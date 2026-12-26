@@ -50,12 +50,10 @@ const shellQuote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
 const makeHarness = Effect.fn("AntigravityRuntimeHealthTest.makeHarness")(function* (
   source: "path" | "override",
   symlink: boolean,
-  threadLauncher = false,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const node = yield* HostProcess.ExecutablePath;
-  const environment = yield* HostProcess.Environment;
   const agent = yield* path.fromFileUrl(
     new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
   );
@@ -71,16 +69,11 @@ const makeHarness = Effect.fn("AntigravityRuntimeHealthTest.makeHarness")(functi
           "#!/bin/sh",
           ...(source === "path"
             ? [
-                `if [ "$1" = "--version" ]; then printf '%s\\n' ${version === "variable" ? `"$(cat ${shellQuote(versionFile)})"` : shellQuote(version)}; exit 0; fi`,
+                `if [ "$1" = "--version" ]; then printf '%s\\n' ${version === "variable" ? `"$(/bin/cat ${shellQuote(versionFile)})"` : shellQuote(version)}; exit 0; fi`,
                 'if [ "$1" = "acp" ] && [ "$2" = "--help" ]; then exit 0; fi',
               ]
             : []),
-          ...(threadLauncher
-            ? [
-                `if [ -n "$T3CODE_THREAD_ID" ]; then export T3_ACP_AGENT_VERSION=1.5.12; exec ${shellQuote(node)} ${shellQuote(agent)} "$@"; fi`,
-              ]
-            : []),
-          `export T3_ACP_AGENT_VERSION=${version === "variable" ? `$(cat ${shellQuote(versionFile)})` : shellQuote(version)}`,
+          `export T3_ACP_AGENT_VERSION=${version === "variable" ? `$(/bin/cat ${shellQuote(versionFile)})` : shellQuote(version)}`,
           `exec ${shellQuote(node)} ${shellQuote(agent)} "$@"`,
           "",
         ].join("\n"),
@@ -105,7 +98,8 @@ const makeHarness = Effect.fn("AntigravityRuntimeHealthTest.makeHarness")(functi
       ...(source === "override" ? { binaryPath: executable } : {}),
     },
     environment: [
-      { name: "PATH", value: `${root}:${environment.PATH ?? ""}`, sensitive: false },
+      { name: "HOME", value: root, sensitive: false },
+      { name: "PATH", value: root, sensitive: false },
       { name: "T3_ACP_ANTIGRAVITY", value: "1", sensitive: false },
     ],
   }).pipe(Effect.provideService(AntigravityInstallation.AntigravityInstallation, installation));

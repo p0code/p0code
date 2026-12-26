@@ -40,6 +40,7 @@ check() {
   [[ $(curl --noproxy '*' -kfsS --retry 5 --retry-all-errors --retry-delay 1 --connect-to "$host:443:$tls" "https://$host/healthz") == "$expected/healthz" ]]
 }
 check relay.test relay
+check relay.test. relay
 check box.relay.test relay
 check port.box.relay.test relay
 check unrelated.test existing
@@ -52,6 +53,7 @@ compose up -d --force-recreate router
 http=$(compose port router 8080)
 tls=$(compose port router 8443)
 check relay.test relay
+check relay.test. relay
 check box.relay.test relay
 check page.public.test relay
 check public.test custom

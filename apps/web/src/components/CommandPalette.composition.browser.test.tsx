@@ -155,7 +155,7 @@ vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
   useProjects: () => scopes.projects,
   useThreadShells: () => [],
-  useVisibleThreadShells: () => [],
+  useSteadyThreadShells: () => [],
   useHiddenThreadKeys: () => new Set(),
   useAnyEnvironmentHiding: () => false,
   useEnvironmentThreadRefs: () => [],

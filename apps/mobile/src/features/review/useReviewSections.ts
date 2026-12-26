@@ -9,8 +9,15 @@ import { useContext, useMemo } from "react";
 import { msg, useMessages } from "gt-react-native";
 
 import { deriveThreadCheckpointSummaries } from "@t3tools/client-runtime/state/thread-checkpoints";
-import type { EnvironmentId, ReviewDiffPreviewSource, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentThread } from "@t3tools/client-runtime/state/shell";
+import type {
+  EnvironmentId,
+  ReviewDiffPreviewResult,
+  ReviewDiffPreviewSource,
+  ThreadId,
+} from "@t3tools/contracts";
 
+import type { MessageResolver } from "../../i18n/messages";
 import { useCheckpointDiff } from "../../state/queries";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentPresentation } from "../../state/presentation";
@@ -42,6 +49,51 @@ const NO_TURN_DIFFS_ATOM = Atom.make<Readonly<Record<number, string>>>({}).pipe(
   Atom.withLabel("mobile:review:turn-diffs:null"),
 );
 
+function buildCachedReviewSections(input: {
+  readonly projection: EnvironmentThread["projection"] | null;
+  readonly projectTitle: string | undefined;
+  readonly showGitSections: boolean;
+  readonly workingTree: ReviewDiffPreviewResult | null;
+  readonly workingTreeState: ReturnType<typeof gitSectionState>;
+  readonly branchRange: ReviewDiffPreviewResult | null;
+  readonly branchRangeState: ReturnType<typeof gitSectionState>;
+  readonly lastGitSections: ReadonlyArray<ReviewDiffPreviewSource>;
+  readonly lastTurnDiffs: Readonly<Record<number, string>>;
+  readonly messages: MessageResolver;
+}) {
+  const { lastGitSections, projectTitle } = input;
+  const readyCheckpoints = getReadyReviewCheckpoints(
+    input.projection === null ? [] : deriveThreadCheckpointSummaries(input.projection),
+  );
+  const checkpointBySectionId = new Map(
+    readyCheckpoints.map((checkpoint) => [getReviewSectionIdForCheckpoint(checkpoint), checkpoint]),
+  );
+  const gitSections = (
+    [
+      ["working-tree", input.workingTree],
+      ["branch-range", input.branchRange],
+    ] as const
+  ).flatMap(([kind, preview]) =>
+    (preview?.incomplete ? lastGitSections : (preview?.sources ?? lastGitSections)).filter(
+      (source) => source.kind === kind,
+    ),
+  );
+  // Turns show their last answered diff; the active turn's live query overrides it afterwards.
+  // Section ids and the selection do not depend on the live query, so they are resolved first.
+  const cachedSections = buildReviewSectionItems({
+    checkpoints: readyCheckpoints,
+    gitSections: input.showGitSections ? gitSections : [],
+    turnDiffById: reviewTurnDiffsBySectionId(readyCheckpoints, input.lastTurnDiffs),
+    gitSectionStates: {
+      "working-tree": input.workingTreeState,
+      "branch-range": input.branchRangeState,
+    },
+    ...(projectTitle === undefined ? {} : { rootName: projectTitle }),
+    resolve: input.messages,
+  });
+  return { readyCheckpoints, checkpointBySectionId, cachedSections };
+}
+
 export function useReviewSections(input: {
   readonly enabled?: boolean;
   readonly environmentId?: EnvironmentId;
@@ -64,7 +116,7 @@ export function useReviewSections(input: {
     },
     messages,
   );
-  const { canReadFiles } = fileAccess;
+  const { canReadFiles, isPending: isFileAccessPending } = fileAccess;
   const selectedThread = useSelectedThreadProjection();
   const { selectedThreadCwd } = useSelectedThreadWorktree();
   const { selectedThreadProject } = useThreadSelection();
@@ -98,43 +150,48 @@ export function useReviewSections(input: {
       : NO_GIT_SECTIONS_ATOM,
   );
 
-  const gitSections = (
-    [
-      ["working-tree", workingTreePreview],
-      ["branch-range", branchPreview],
-    ] as const
-  ).flatMap(([kind, preview]) =>
-    (preview.data?.incomplete
-      ? lastGitSections
-      : (preview.data?.sources ?? lastGitSections)
-    ).filter((source) => source.kind === kind),
-  );
-
   const lastTurnDiffs = useAtomValue(
     environmentId !== undefined && threadId !== undefined
       ? lastReviewTurnDiffsAtom(environmentId, threadId)
       : NO_TURN_DIFFS_ATOM,
   );
 
-  const readyCheckpoints = getReadyReviewCheckpoints(
-    selectedThread === null ? [] : deriveThreadCheckpointSummaries(selectedThread.projection),
+  const projection = selectedThread?.projection ?? null;
+  const projectTitle = selectedThreadProject?.title;
+  const showGitSections = canReadFiles || isFileAccessPending;
+  const workingTree = workingTreePreview.data;
+  const workingTreeState = gitSectionState(isFileAccessPending, workingTreePreview);
+  const branchRange = branchPreview.data;
+  const branchRangeState = gitSectionState(isFileAccessPending, branchPreview);
+  // React Compiler cannot cache these on its own, as they are read again after a later hook. New
+  // sections on every render make each scroll of the diff prepare it again.
+  const { readyCheckpoints, checkpointBySectionId, cachedSections } = useMemo(
+    () =>
+      buildCachedReviewSections({
+        projection,
+        projectTitle,
+        showGitSections,
+        workingTree,
+        workingTreeState,
+        branchRange,
+        branchRangeState,
+        lastGitSections,
+        lastTurnDiffs,
+        messages,
+      }),
+    [
+      projection,
+      projectTitle,
+      showGitSections,
+      workingTree,
+      workingTreeState,
+      branchRange,
+      branchRangeState,
+      lastGitSections,
+      lastTurnDiffs,
+      messages,
+    ],
   );
-  const checkpointBySectionId = new Map(
-    readyCheckpoints.map((checkpoint) => [getReviewSectionIdForCheckpoint(checkpoint), checkpoint]),
-  );
-  // Turns show their last answered diff; the active turn's live query below overrides it.
-  // Section ids and the selection do not depend on the live query, so they are resolved first.
-  const cachedSections = buildReviewSectionItems({
-    checkpoints: readyCheckpoints,
-    gitSections: canReadFiles || fileAccess.isPending ? gitSections : [],
-    turnDiffById: reviewTurnDiffsBySectionId(readyCheckpoints, lastTurnDiffs),
-    gitSectionStates: {
-      "working-tree": gitSectionState(fileAccess.isPending, workingTreePreview),
-      "branch-range": gitSectionState(fileAccess.isPending, branchPreview),
-    },
-    ...(selectedThreadProject ? { rootName: selectedThreadProject.title } : {}),
-    resolve: messages,
-  });
   const selectedSectionId = resolveReviewSelectedSectionId(
     cachedSections,
     reviewCache.selectedSectionId,
@@ -154,7 +211,7 @@ export function useReviewSections(input: {
     toTurnCount: enabled ? (activeCheckpoint?.checkpointTurnCount ?? null) : null,
     ignoreWhitespace: false,
   });
-  const activeTurnDiffData = activeTurnDiff.data;
+  const { data: activeTurnDiffData, isPending: isActiveTurnDiffPending } = activeTurnDiff;
   const activeTurnDiffText = useMemo(
     () => (activeTurnDiffData == null ? null : reviewTurnDiffText(activeTurnDiffData)),
     [activeTurnDiffData],
@@ -166,12 +223,12 @@ export function useReviewSections(input: {
         ? {
             ...section,
             diff: activeTurnDiffText ?? section.diff,
-            isLoading: activeTurnDiff.isPending,
+            isLoading: isActiveTurnDiffPending,
           }
         : section;
     }
     // Keep the selected section while its grant loads, without displaying cached host files.
-    return fileAccess.isPending ? { ...section, diff: null, isLoading: true } : section;
+    return isFileAccessPending ? { ...section, diff: null, isLoading: true } : section;
   });
   const selectedSection =
     reviewSections.find((section) => section.id === selectedSectionId) ?? null;
@@ -222,7 +279,7 @@ export function useReviewSections(input: {
       (selectedSection?.kind === "turn"
         ? activeTurnDiff.error
         : (selectedGitPreview?.error ?? null)) ??
-      (selectedSection === null && !fileAccess.isPending && !canReadFiles
+      (selectedSection === null && !isFileAccessPending && !canReadFiles
         ? (fileAccess.error ?? messages(msg("This connection cannot read local diffs.")))
         : null),
     isSelectedSectionPending:

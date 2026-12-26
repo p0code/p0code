@@ -4,15 +4,18 @@ An eval runs a real model against p0code's real text or code and scores what the
 
 Write or run an eval when a change affects what a model sees or does: agent instructions, MCP tool descriptions and schemas, tool results, generated titles, or the guidance an agent gets for a feature such as Device Manager.
 
-| Eval                                      | Measures                                                                                             |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [mcp-tool-use](mcp-tool-use/)             | Whether agents use T3's MCP tools correctly, including device routing and recovery, in fake threads. |
-| [thread-titles](thread-titles/)           | Whether generated thread titles name the right subject.                                              |
-| [pr-content](pr-content/)                 | Whether PR generation describes the diff when project instructions try to redirect it.               |
-| [voice-cleanup](voice-cleanup/)           | Whether optional dictation cleanup edits only the spoken text and preserves its meaning.             |
-| [workflow-authoring](workflow-authoring/) | Whether a model writes a working workflow file from the `t3-workflows` skill alone.                  |
+| Eval                                      | Measures                                                                                                 |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| [fleet](fleet/)                           | How Claude Code handles recurring fleet failures, including live background work and simulated recovery. |
+| [mcp-tool-use](mcp-tool-use/)             | Whether agents use T3's MCP tools correctly, including device routing and recovery, in fake threads.     |
+| [thread-titles](thread-titles/)           | Whether generated thread titles name the right subject.                                                  |
+| [pr-content](pr-content/)                 | Whether PR generation describes the diff when project instructions try to redirect it.                   |
+| [voice-cleanup](voice-cleanup/)           | Whether optional dictation cleanup edits only the spoken text and preserves its meaning.                 |
+| [workflow-authoring](workflow-authoring/) | Whether a model writes a working workflow file from the `t3-workflows` skill alone.                      |
 
 ## Run an eval
+
+For [fleet](fleet/), use the [fleet-eval skill](../.agents/skills/fleet-eval/SKILL.md) in p0code. It runs Claude Code through the configured account. Preparation and grading are offline and need no API key.
 
 1. Run `vp i` at the repo root.
 2. Put the API keys the eval needs in the repo root `.env`. It is gitignored, and the eval scripts load it. Never print or commit a key.

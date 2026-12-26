@@ -138,6 +138,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))("p0 uninstall com
         );
 
         assert.isFalse(yield* fs.exists(path.join(baseDir, "runtime")));
+        assert.isFalse(yield* fs.exists(path.join(baseDir, "userdata")));
         assert.isFalse(yield* fs.readLink(launcher).pipe(Effect.isSuccess));
       }),
   );

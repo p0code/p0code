@@ -8220,6 +8220,8 @@
   "455a49ba1fb24aef": "Neues Terminal",
   "cbbd08753f9cc234": ["Terminal schließen (", ["shortcut"], ")"],
   "c058cbab7f260701": "Terminal schließen",
+  "f438fadd0a448d3c": ["Terminal ausblenden (", ["shortcut"], ")"],
+  "e78f574e0e98f656": "Terminal ausblenden",
   "9b1326a11cfe3308": "Noch keine Terminal-Sitzungen für diesen Thread.",
   "f49a87f1d9610d58": "Läuft, wenn ein Worktree-Thread startet und wenn sein Ordner wiederhergestellt wird",
   "98afc858aabb8604": "Läuft, wenn der Worktree eines Threads entfernt wird",
@@ -24130,5 +24132,13 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "6248fe0fd67f8a23": "Desktops",
+  "86b0a47139162485": "Live-Desktops der Agenten auf diesem Rechner ansehen.",
+  "91c9e13957fb68ab": "Zum Anzeigen der Desktops ist Vollzugriff auf diesen Rechner erforderlich.",
+  "a7176246592abe76": "Nur ansehen",
+  "201d23b39a70d0df": "Fortsetzen",
+  "434e56cd74e98446": "Pausieren",
+  "576ef1bc4da4c843": "Es sind keine Agenten-Desktops aktiv.",
+  "8239987e1a38a181": "Verbindung zu agent-screens fehlgeschlagen. Prüfe, ob der Adapter auf diesem Rechner läuft."
 }

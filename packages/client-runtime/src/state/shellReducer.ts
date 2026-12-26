@@ -138,6 +138,31 @@ export function applyShellStreamThreadPatch(
   return sameData(existing, patched) ? existing : patched;
 }
 
+// A number counts rows scanned before building an index. Short streams and patches near
+// the front of the shell rarely repay the cost of indexing every thread.
+const patchLookups = new WeakMap<
+  OrchestrationV2ShellSnapshot["threads"],
+  number | ReadonlyMap<OrchestrationV2ThreadShell["id"], number>
+>();
+
+function patchPosition(
+  threads: OrchestrationV2ShellSnapshot["threads"],
+  id: OrchestrationV2ThreadShell["id"],
+) {
+  const lookup = patchLookups.get(threads) ?? 0;
+  if (typeof lookup !== "number") return lookup.get(id);
+  if (lookup < 5 * threads.length) {
+    const index = threads.findIndex((thread) => thread.id === id);
+    if (index === -1) return undefined;
+    patchLookups.set(threads, lookup + index + 1);
+    return index;
+  }
+  const positions = new Map<OrchestrationV2ThreadShell["id"], number>();
+  threads.forEach((thread, index) => positions.set(thread.id, index));
+  patchLookups.set(threads, positions);
+  return positions.get(id);
+}
+
 export function applyShellStreamEvent(
   snapshot: OrchestrationV2ShellSnapshot,
   event: ShellStreamEvent,
@@ -200,15 +225,20 @@ export function applyShellStreamEvent(
           snapshotSequence: event.sequence,
         };
       }
-      const existing = snapshot.threads.find((thread) => thread.id === event.threadId);
-      if (existing === undefined) return snapshot;
+      const index = patchPosition(snapshot.threads, event.threadId);
+      if (index === undefined) return snapshot;
+      const existing = snapshot.threads[index]!;
       const patched = applyShellStreamThreadPatch(existing, event.patch);
       if (patched === existing) {
         return { ...snapshot, snapshotSequence: event.sequence };
       }
+      const threads = snapshot.threads.slice();
+      threads[index] = patched;
+      // Only a patch preserves every id and position. Structural edits start cold.
+      patchLookups.set(threads, patchLookups.get(snapshot.threads)!);
       return {
         ...snapshot,
-        threads: upsertById(snapshot.threads, patched),
+        threads,
         archivedThreads: snapshot.archivedThreads.filter((thread) => thread.id !== event.threadId),
         snapshotSequence: event.sequence,
       };
@@ -264,15 +294,15 @@ export function applyShellStreamEventsWithStatus(
 } {
   if (events.length === 1) {
     const event = events[0]!;
-    if (
-      event.kind === "thread.patched" &&
-      event.location === "active" &&
-      event.sequence > snapshot.snapshotSequence &&
-      !snapshot.threads.some((thread) => thread.id === event.threadId)
-    ) {
-      return { snapshot, missingPatchTarget: true };
-    }
-    return { snapshot: applyShellStreamEvent(snapshot, event), missingPatchTarget: false };
+    const next = applyShellStreamEvent(snapshot, event);
+    return {
+      snapshot: next,
+      missingPatchTarget:
+        event.kind === "thread.patched" &&
+        event.location === "active" &&
+        event.sequence > snapshot.snapshotSequence &&
+        next === snapshot,
+    };
   }
   const projects = batchRows(snapshot.projects);
   const threads = batchRows(snapshot.threads);

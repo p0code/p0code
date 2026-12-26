@@ -257,6 +257,8 @@ import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import type { WorktreeSetupCardProps } from "./worktree-setup-card";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
 
+const NO_PROVIDER_SKILLS: ReturnType<typeof resolveProviderSkillsForCwd> = [];
+
 export interface ThreadDetailScreenProps {
   readonly draftMode?: {
     /** viewportHeight excludes the composer so draft chrome can resize it without feedback. */
@@ -1418,7 +1420,7 @@ function ThreadDetailBody(
     );
     return provider
       ? resolveProviderSkillsForCwd(provider, props.threadCwd ?? props.projectWorkspaceRoot)
-      : [];
+      : NO_PROVIDER_SKILLS;
   })();
 
   const currentPendingApprovals = () =>

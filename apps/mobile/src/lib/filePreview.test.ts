@@ -10,7 +10,7 @@ import {
 } from "../features/threads/ThreadMarkdownVideo";
 import { AudioFilePreview } from "../features/files/AudioFilePreview";
 import { MediaVideoPlayer } from "../components/MediaVideoPlayer";
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts";
 import { acquireAudioSession, activateAudioSession, releaseAudioSession } from "./audioSession";
 import { ThreadFeed } from "../features/threads/ThreadFeed";
 import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
@@ -57,6 +57,7 @@ const audio = vi.hoisted(() => ({
   navigate: vi.fn(),
   query: vi.fn(),
 }));
+const feedRows = vi.hoisted(() => ({ rendered: [] as string[] }));
 vi.mock("../features/read-aloud/ReadAloudButton", () => ({
   ReadAloudButton: () => null,
   useReadAloudHighlight: () => null,
@@ -232,15 +233,36 @@ vi.mock("../native/SelectableMarkdownText", () => ({
     );
   },
 }));
-vi.mock("@legendapp/list/keyboard", () => ({
-  KeyboardAwareLegendList: (props: {
-    data: ThreadFeedEntry[];
-    renderItem(info: { item: ThreadFeedEntry; index: number }): ReactNode;
-  }) =>
-    props.data.map((item, index) =>
-      createElement("div", { key: item.id }, props.renderItem({ item, index })),
-    ),
-}));
+// Like LegendList, renders a mounted row again only for a new item, index or extraData.
+vi.mock("@legendapp/list/keyboard", async () => {
+  const { memo } = await import("react");
+  type RowInfo = { item: ThreadFeedEntry; index: number };
+  type RowProps = RowInfo & { extraData: unknown; renderItem(info: RowInfo): ReactNode };
+  const Row = memo(
+    ({ item, index, renderItem }: RowProps) => {
+      feedRows.rendered.push(item.id);
+      return createElement("div", null, renderItem({ item, index }));
+    },
+    (previous, next) =>
+      previous.item === next.item &&
+      previous.index === next.index &&
+      previous.extraData === next.extraData,
+  );
+  return {
+    KeyboardAwareLegendList: (
+      props: Pick<RowProps, "extraData" | "renderItem"> & { data: ThreadFeedEntry[] },
+    ) =>
+      props.data.map((item, index) =>
+        createElement(Row, {
+          key: item.id,
+          item,
+          index,
+          extraData: props.extraData,
+          renderItem: props.renderItem,
+        }),
+      ),
+  };
+});
 vi.mock("react-native-keyboard-controller", () => ({
   KeyboardController: { dismiss: vi.fn() },
 }));
@@ -297,7 +319,10 @@ vi.mock("../components/ui/Toast", () => ({ Toast: () => null }));
 vi.mock("../components/ui/VideoPreviewModal", () => ({ VideoPreviewModal: () => null }));
 vi.mock("../components/ComposerContextSheet", () => ({}));
 vi.mock("../native/useOpenPullRequest", () => ({ useOpenPullRequest: () => vi.fn() }));
-vi.mock("../native/useMarkdownImageSource", () => ({ useMarkdownImageSource: () => vi.fn() }));
+vi.mock("../native/useMarkdownImageSource", () => {
+  const resolveImageSource = vi.fn();
+  return { useMarkdownImageSource: () => resolveImageSource };
+});
 vi.mock("../native/useEnrichedLinkVariants", () => ({
   enrichedThreadLinkCustomization: () => undefined,
   enrichedContextLinkCustomization: () => undefined,
@@ -324,9 +349,10 @@ vi.mock("../features/settings/appearance/AppearancePreferencesProvider", () => (
     monoFontFamily: "ui-monospace",
   }),
 }));
-vi.mock("./useUniwindTheme", () => ({
-  useUniwindTheme: () => new Proxy({}, { get: () => "#000000" }),
-}));
+vi.mock("./useUniwindTheme", () => {
+  const theme = new Proxy({}, { get: () => "#000000" });
+  return { useUniwindTheme: () => theme };
+});
 vi.mock("./composerContextClipboard", () => ({}));
 vi.mock("./copyTextWithHaptic", () => ({}));
 vi.mock("./openExternalUrl", () => ({}));
@@ -354,7 +380,10 @@ vi.mock("../features/threads/ZoomableImagePressable", async () => {
   const { Pressable } = await import("react-native");
   return { ZoomableImagePressable: Pressable };
 });
-vi.mock("../features/review/ReviewCommentCard", () => ({ useReviewCommentColors: () => ({}) }));
+vi.mock("../features/review/ReviewCommentCard", () => {
+  const colors = {};
+  return { useReviewCommentColors: () => colors };
+});
 vi.mock("../features/prompt-links/prompt-link-actions", () => ({}));
 vi.mock("@react-navigation/elements", async () => {
   const { createContext } = await import("react");
@@ -596,58 +625,95 @@ describe("inline file previews", () => {
   });
 });
 
-describe("ThreadFeed previews", () => {
-  it("opens a tapped workspace image on its own gallery page, in message order", async () => {
+describe("ThreadFeed", () => {
+  const threadId = ThreadId.make("thread-1");
+  const timestamp = "2026-10-20T00:00:00.000Z";
+  type FeedProps = Parameters<typeof ThreadFeed>[0];
+  const reply = (id: string, text: string, runId: RunId | null = null): ThreadFeedEntry => ({
+    type: "message",
+    id,
+    createdAt: timestamp,
+    message: {
+      id: MessageId.make(id),
+      role: "assistant",
+      text,
+      attachments: [],
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      runId,
+      streaming: false,
+      visibility: "local",
+      sourceThreadId: threadId,
+    },
+  });
+  const feedProps = (props: Partial<FeedProps>): FeedProps => ({
+    environmentId: EnvironmentId.make("environment-1"),
+    threadId,
+    detailRef: null,
+    threadTitle: "preview",
+    workspaceRoot: "/repo",
+    feed: [],
+    queuedMessages: [],
+    dispatchingMessageId: null,
+    onEditPendingMessage: null,
+    contentPresentation: { kind: "ready" },
+    latestRun: null,
+    activeWorkStartedAt: null,
+    listRef: { current: null },
+    freeze: { value: false } as FeedProps["freeze"],
+    contentInsetEndAdjustment: { value: 0 } as FeedProps["contentInsetEndAdjustment"],
+    anchorMessageId: null,
+    keyboardOffset: 0,
+    ...props,
+  });
+
+  it("re-renders only the streaming row, and settled rows once their run ends", async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    const threadId = ThreadId.make("thread-1");
-    const messageId = MessageId.make("message-1");
-    const timestamp = "2026-10-20T00:00:00.000Z";
+    const runId = RunId.make("run-1");
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const history = reply("history", "history", RunId.make("run-0"));
+    const render = (feed: ReadonlyArray<ThreadFeedEntry>, status: "running" | "completed") =>
+      act(async () =>
+        root.render(
+          createElement(
+            ThreadFeed,
+            feedProps({
+              feed,
+              latestRun: { runId, status } as FeedProps["latestRun"],
+              // The screen above the feed recreates its handlers.
+              onCiteAssistantText: () => {},
+            }),
+          ),
+        ),
+      );
+    try {
+      await render([history, reply("live", "one", runId)], "running");
+      feedRows.rendered.length = 0;
+      const live = reply("live", "one two", runId);
+      await render([history, live], "running");
+      expect(feedRows.rendered).toEqual(["live"]);
+      const footerTimes = () => container.textContent!.match(/\d:\d\d/g);
+      expect(footerTimes()).toHaveLength(1);
+      // The reply's own row does not change when its run settles, yet it gains its footer.
+      await render([history, live], "completed");
+      expect(footerTimes()).toHaveLength(2);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it("opens a tapped image of a streaming reply on its own gallery page, in message order", async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const container = document.createElement("div");
     const root = createRoot(container);
     try {
-      await act(async () =>
-        root.render(
-          createElement(ThreadFeed, {
-            environmentId: EnvironmentId.make("environment-1"),
-            threadId,
-            detailRef: null,
-            threadTitle: "preview",
-            workspaceRoot: "/repo",
-            feed: [
-              {
-                type: "message",
-                id: messageId,
-                createdAt: timestamp,
-                message: {
-                  id: messageId,
-                  role: "assistant",
-                  text: "![Red](./red.png)\n\n![Blue](./blue.png)",
-                  attachments: [],
-                  createdAt: timestamp,
-                  updatedAt: timestamp,
-                  runId: null,
-                  streaming: false,
-                  visibility: "local",
-                  sourceThreadId: threadId,
-                },
-              },
-            ],
-            queuedMessages: [],
-            dispatchingMessageId: null,
-            onEditPendingMessage: null,
-            contentPresentation: { kind: "ready" },
-            latestRun: null,
-            activeWorkStartedAt: null,
-            listRef: { current: null },
-            freeze: { value: false } as Parameters<typeof ThreadFeed>[0]["freeze"],
-            contentInsetEndAdjustment: { value: 0 } as Parameters<
-              typeof ThreadFeed
-            >[0]["contentInsetEndAdjustment"],
-            anchorMessageId: null,
-            keyboardOffset: 0,
-          }),
-        ),
-      );
+      const render = (text: string) =>
+        act(async () =>
+          root.render(createElement(ThreadFeed, feedProps({ feed: [reply("message-1", text)] }))),
+        );
+      await render("![Red](./red.png)");
+      await render("![Red](./red.png)\n\n![Blue](./blue.png)");
       await act(async () =>
         container.querySelector<HTMLButtonElement>(`[aria-label="Red"]`)!.click(),
       );

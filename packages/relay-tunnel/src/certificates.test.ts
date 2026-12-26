@@ -248,3 +248,34 @@ it("reports success when a background retry recovers from a failed order", async
     await NodeFSP.rm(directory, { recursive: true, force: true });
   }
 });
+
+it("retryNow clears backoff and retries issuance immediately", async () => {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "p0code-cert-retrynow-"));
+  const fixture = testCertificate(directory, "relay.test");
+  const manager = new AcmeCertificateManager({
+    directory: NodePath.join(directory, "managed"),
+    challenges: new HttpChallengeStore(),
+    directoryUrl: "https://acme.invalid/directory",
+  });
+  using _account = vi
+    .spyOn(Client.prototype, "createAccount")
+    .mockResolvedValue({ status: "valid", orders: "https://acme.invalid/orders" });
+  using _uri = vi
+    .spyOn(Client.prototype, "getAccountUrl")
+    .mockReturnValue("https://acme.invalid/acct/123");
+  using _csr = vi.spyOn(crypto, "createCsr").mockResolvedValue([fixture.key, Buffer.from("csr")]);
+  using issued = vi
+    .spyOn(Client.prototype, "auto")
+    .mockRejectedValueOnce(new Error("port 80 is closed"))
+    .mockResolvedValue(fixture.cert.toString());
+  try {
+    await expect(manager.getSecureContext("relay.test")).rejects.toThrow("port 80 is closed");
+    await expect(manager.getSecureContext("relay.test")).rejects.toThrow("port 80 is closed");
+    expect(issued).toHaveBeenCalledTimes(1);
+    await expect(manager.retryNow("relay.test")).resolves.toBeDefined();
+    expect(issued).toHaveBeenCalledTimes(2);
+  } finally {
+    manager.close();
+    await NodeFSP.rm(directory, { recursive: true, force: true });
+  }
+});

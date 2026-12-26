@@ -81,8 +81,10 @@ model.
   hooks by a digest of their contents. Hooks are the files in the hooks directory and the ones
   Git's configuration defines (`hook.<name>.command` with `hook.<name>.event`, which Git 2.54 and
   later run, read from every configuration file Git reads and whatever those include). Off means
-  `-c core.hooksPath=/dev/null` on the command line, which every supported Git honors, and
-  `hook.<name>.enabled=false` for each configured hook. The driver reads the hooks again as its
+  `-c core.hooksPath=/dev/null` on the command line and `hook.<name>.enabled=false` for each
+  configured hook. `git remote` is the exception: it never reads `core.hooksPath`, so its ref
+  changes (`set-head`, `rename`, `remove`) start `.git/hooks/reference-transaction` regardless.
+  Write those refs with `symbolic-ref` or `update-ref`. The driver reads the hooks again as its
   last step before starting that push. If they are not the approved ones, nothing is pushed and
   the person is asked about the hooks as they are now; if none is left to run, the push goes ahead
   with hooks off and no request. A hook file or a setting that cannot be read (anything but a
@@ -127,6 +129,9 @@ model.
   there is and is taken as the person's answer.
   What those files go on to run, such as a package script or a file they source, is not part of
   the digest, so an approval is for the named files and not for everything the push executes.
+- **Git work nobody asked for starts no repository hooks.** An agent in any mode may have written
+  them, so background fetches, automatic pulls, the storage sweep and review guides run with hooks
+  off. Git a person starts, such as Pull, runs them as usual.
 - **Peer-link client pairing.** Only a full-access peer link may mint a one-time client pairing on
   the linked environment (since full-access agents can already run `t3 auth pairing create`). The
   linked side enforces this itself, and the operation stays a human-triggered RPC/HTTP route rather

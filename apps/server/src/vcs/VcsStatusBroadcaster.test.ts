@@ -31,6 +31,7 @@ import { applyGitStatusStreamEvent } from "@t3tools/shared/git";
 
 import * as VcsAutomaticFetchInterval from "./VcsAutomaticFetchInterval.ts";
 import * as VcsStatusBroadcaster from "./VcsStatusBroadcaster.ts";
+import * as GitVcsDriver from "./GitVcsDriver.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
@@ -149,6 +150,8 @@ function layerTestFor(state: {
                 Effect.andThen(Effect.sync(() => state.currentLocalStatus.refName)),
               ),
         readStatusRefreshRefs: () =>
+          Effect.sync(() => (state.refSnapshot === undefined ? "refs" : state.refSnapshot)),
+        readStatusInputStamp: () =>
           Effect.sync(() => (state.refSnapshot === undefined ? "refs" : state.refSnapshot)),
         readStatusPoll: (_cwd, branch) =>
           Effect.sync(() =>
@@ -734,7 +737,7 @@ describe("VcsStatusBroadcaster", () => {
     "automatically pulls an enabled clean default branch when status detects it is behind",
     () => {
       let remoteStatus: VcsStatusRemoteResult = { ...baseRemoteStatus, behindCount: 2 };
-      let pullCalls = 0;
+      const pullHooks: Array<GitVcsDriver.RepositoryHooksPolicy["_tag"]> = [];
       let configuredWorkspaceRoot = "";
       const localStatus: VcsStatusLocalResult = {
         ...baseLocalStatus,
@@ -761,8 +764,8 @@ describe("VcsStatusBroadcaster", () => {
             invalidateRemoteStatus: () => Effect.void,
             invalidateStatus: () => Effect.void,
             pullCurrentBranch: () =>
-              Effect.sync(() => {
-                pullCalls += 1;
+              Effect.map(GitVcsDriver.RepositoryHooks, (hooks) => {
+                pullHooks.push(hooks._tag);
                 remoteStatus = { ...remoteStatus, behindCount: 0 };
                 return {
                   status: "pulled" as const,
@@ -789,7 +792,8 @@ describe("VcsStatusBroadcaster", () => {
         const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
         const status = yield* broadcaster.refreshStatus(configuredWorkspaceRoot);
 
-        assert.equal(pullCalls, 1);
+        // Nobody asked for this pull, so the repository's own code must not run for it.
+        assert.deepStrictEqual(pullHooks, ["none"]);
         assert.equal(status.behindCount, 0);
       }).pipe(Effect.provide(layerTest));
     },
@@ -950,6 +954,39 @@ describe("VcsStatusBroadcaster", () => {
       );
     }).pipe(Effect.provide(layerTestFor(state)), Effect.scoped);
   });
+
+  it.effect(
+    "a cold subscription re-reads local status only when refs moved during the read",
+    () => {
+      const state: Parameters<typeof layerTestFor>[0] = {
+        currentLocalStatus: baseLocalStatus,
+        currentRemoteStatus: baseRemoteStatus,
+        localStatusCalls: 0,
+        remoteStatusCalls: 0,
+        localInvalidationCalls: 0,
+        remoteInvalidationCalls: 0,
+      };
+
+      return Effect.gen(function* () {
+        const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+        const firstPollPublished = (cwd: string) =>
+          broadcaster.streamStatus({ cwd }).pipe(
+            Stream.filter((event) => event._tag === "remoteUpdated"),
+            Stream.runHead,
+          );
+
+        yield* firstPollPublished("/unmoved");
+        assert.equal(state.localStatusCalls, 1);
+
+        state.localStatusCalls = 0;
+        state.beforeLocalStatus = Effect.sync(() => {
+          state.refSnapshot = "moved";
+        });
+        yield* firstPollPublished("/moved");
+        assert.equal(state.localStatusCalls, 2);
+      }).pipe(Effect.provide(layerTestFor(state)));
+    },
+  );
 
   it.effect("backs off idle remote polls and resumes the interval after a change", () => {
     const state: Parameters<typeof layerTestFor>[0] = {

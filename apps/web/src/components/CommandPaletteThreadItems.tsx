@@ -25,9 +25,10 @@ import {
   type ProviderInstanceEntry,
 } from "../providerInstances";
 import {
+  readThreadShell,
   useProfileHiddenEnvironmentIds,
   useProfileThreads,
-  useVisibleThreadShells,
+  useSteadyThreadShells,
 } from "../state/entities";
 import {
   useEnvironmentProviders,
@@ -133,7 +134,7 @@ function useThreadActionItems(input: {
   const { activeThread, runThread } = input;
   const messages = useMessages();
   const gt = useGT();
-  const threads = useProfileThreads(useVisibleThreadShells());
+  const threads = useProfileThreads(useSteadyThreadShells());
   const { environments } = useEnvironments();
   const { projectEnvironmentLocationById } = useEnvironmentLookups();
   const providerEntryByEnvironmentAndInstanceId = useProviderEntryByEnvironmentAndInstanceId();
@@ -212,6 +213,7 @@ export function useCommandPaletteThreadItems(input: {
   const [shownOrder, setShownOrder] = useState<ShownOrder | null>(null);
   // Reads the query when picked, so the rows need not be rebuilt on every keystroke.
   const runThread = useStableCallback(async (thread: SidebarThreadSummary) => {
+    const threadRef = scopeThreadRef(thread.environmentId, thread.id);
     // A pick sends its open with the query, always, so the server records
     // it; the thread view then skips its own open. The open thread is no pick.
     const isOpen =
@@ -229,7 +231,8 @@ export function useCommandPaletteThreadItems(input: {
         environmentId: thread.environmentId,
         input: {
           threadId: thread.id,
-          visitedAt: thread.updatedAt,
+          // The row's shell holds still while its thread runs; a visit marks the current time.
+          visitedAt: (readThreadShell(threadRef) ?? thread).updatedAt,
           opened: true,
           searchQuery: pickedQuery(threadSearchQuery),
         },
@@ -237,7 +240,7 @@ export function useCommandPaletteThreadItems(input: {
     }
     await navigate({
       to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
+      params: buildThreadRouteParams(threadRef),
     });
   });
   const threadItems = useThreadActionItems({ activeThread, runThread });

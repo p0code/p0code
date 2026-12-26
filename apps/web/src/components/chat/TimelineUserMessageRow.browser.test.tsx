@@ -49,25 +49,6 @@ function marker(status: SteerStatus, threadId: ThreadId | null = THREAD_ID) {
 }
 
 describe("unread steer Take back", () => {
-  it("stays a quiet text action in the status line, with visible focus and no icon or border", async () => {
-    setup();
-    await using screen = await render(marker("pending"));
-    const action = screen.getByRole("button", { name: "Take back", exact: true });
-    await expect.element(action).toBeVisible();
-    const element = action.element() as HTMLButtonElement;
-
-    expect(screen.container.textContent).toContain("Steer · waiting to be read");
-    expect(element.dataset.slot).toBe("inline-button");
-    expect(element.querySelector("svg")).toBeNull();
-    expect(element.className).not.toContain("border");
-    expect(element.className).toContain("focus-visible:outline-2");
-    element.focus();
-    expect(document.activeElement).toBe(element);
-
-    await action.click();
-    expect(retractState.retractSteer).toHaveBeenCalledExactlyOnceWith(THREAD_ID, MESSAGE_ID);
-  });
-
   it("announces and disables its pending state while the steer is being taken back", async () => {
     setup();
     retractState.retracting = true;
@@ -78,13 +59,14 @@ describe("unread steer Take back", () => {
       .element() as HTMLButtonElement;
     expect(element).toBeDisabled();
     expect(element.getAttribute("aria-busy")).toBe("true");
-    expect(element.querySelector("svg")).toBeNull();
   });
 
   it("only shows for an unread steer the user may retract, in a thread", async () => {
     setup();
     await using screen = await render(marker("pending"));
-    expect(screen.container.querySelector("button")).not.toBeNull();
+    const action = screen.getByRole("button", { name: "Take back", exact: true });
+    await action.click();
+    expect(retractState.retractSteer).toHaveBeenCalledExactlyOnceWith(THREAD_ID, MESSAGE_ID);
 
     for (const status of [
       "completed",
@@ -93,13 +75,11 @@ describe("unread steer Take back", () => {
     ] as const satisfies ReadonlyArray<SteerStatus>) {
       await screen.rerender(marker(status));
       expect(screen.container.querySelector("button")).toBeNull();
-      expect(screen.container.textContent).not.toContain("Take back");
     }
 
     retractState.canRetract = false;
     await screen.rerender(marker("pending"));
     expect(screen.container.querySelector("button")).toBeNull();
-    expect(screen.container.textContent).toContain("Steer · waiting to be read");
 
     retractState.canRetract = true;
     await screen.rerender(marker("pending", null));

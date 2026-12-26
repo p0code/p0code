@@ -2249,7 +2249,9 @@ export function deriveThreadFeedPresentation(
   // compaction it asked for.
   const compactionCommandRunIds = new Set<RunId>();
   const compactionItemRunIds = new Set<RunId>();
-  for (const entry of feed) {
+  // Reused rows never share a run with the rebuilt tail, so only the tail can match.
+  for (let index = start; index < feed.length; index += 1) {
+    const entry = feed[index]!;
     if (
       entry.type === "message" &&
       entry.message.runId !== null &&
@@ -2771,11 +2773,6 @@ function appendToolGroupRows(
   const latestActivity = latestActiveActivity ?? activities.at(-1)!;
   const shimmer = activeTail && (active || latestActivity.status === "success");
   const singleActivity = activities.length === 1 ? latestActivity : null;
-  const groupSummary = summarizeToolGroup(
-    activities.map((activity) => activity.workEntry),
-    resolve,
-    locale,
-  );
   const latestThought =
     live && !expanded
       ? activities.findLast(
@@ -2797,7 +2794,11 @@ function appendToolGroupRows(
       ? singleToolCallLabel(singleActivity, expanded, resolve)
       : singleActivity !== null && !singleActivity.toolLike
         ? singleActivity.workEntry.label
-        : groupSummary.summary;
+        : summarizeToolGroup(
+            activities.map((activity) => activity.workEntry),
+            resolve,
+            locale,
+          ).summary;
   const id = shimmer ? LIVE_ACTIVITY_ROW_ID : `${live ? "work-live" : "work-toggle"}:${groupId}`;
   // Lone calls replace the header and disclose directly; lone thoughts retain the header to show text on expansion.
   if (singleActivity !== null && singleActivity.workEntry.itemType !== "reasoning") {

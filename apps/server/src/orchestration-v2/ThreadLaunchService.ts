@@ -284,9 +284,11 @@ export class ThreadLaunchService extends Context.Service<
     >;
     /** Check a new worktree's base ref and branch name before creation for early errors; launch otherwise accepts and reports these failures inside the thread. */
     readonly checkWorktreeBase: (
-      input: Pick<ThreadLaunchInput, "projectId" | "workspaceStrategy"> & {
+      input: Pick<ThreadLaunchInput, "projectId" | "workspaceStrategy" | "linkOrigin"> & {
         /** Skips the check when this launch was already accepted, so its retry replays. */
         readonly commandId?: CommandId;
+        /** Set when an agent asks, with its modes: the check may fetch, which can start hooks. */
+        readonly askedByAgent?: Pick<ThreadLaunchInput, "runtimeMode" | "interactionMode">;
       },
     ) => Effect.Effect<
       void,
@@ -540,14 +542,19 @@ const make = Effect.gen(function* () {
         ? new ThreadLaunchRepositoryUnusableError({ ...attributes, cause: unusable.value })
         : new ThreadLaunchNotRepositoryError(attributes);
     }
+    const projectCommands =
+      input.askedByAgent === undefined
+        ? TaskFolders.projectCommandsForLink(input.linkOrigin)
+        : TaskFolders.projectCommandsForAgent(input.linkOrigin, input.askedByAgent, maxRuntimeMode);
     const resolvesIn = Effect.fnUntraced(function* (repository: string) {
       if (strategy.startFromOrigin === true) {
         const remote = yield* git.resolveWorktreeBaseRemote({ cwd: repository, refName: baseRef });
         // The remote may have deleted the branch; ask it rather than trusting the name.
         if (
           remote !== null &&
-          (yield* git.fetchWorktreeBaseCommit({ cwd: repository, refName: baseRef, remote })) !==
-            null
+          (yield* git
+            .fetchWorktreeBaseCommit({ cwd: repository, refName: baseRef, remote })
+            .pipe(TaskFolders.withRepositoryHooksFor(Effect.succeed(projectCommands)))) !== null
         )
           return true;
       }
@@ -1050,6 +1057,7 @@ const make = Effect.gen(function* () {
             threadId,
             branch: recordedBranch,
             worktreePath,
+            workspacePreparation: null,
           })
           .pipe(
             Effect.mapError(mapError(input, "update-thread", threadId)),
@@ -1375,6 +1383,7 @@ const make = Effect.gen(function* () {
                   expectedWorktreePath: workspaceRecorded ? removedPath : null,
                   worktreePath: null,
                   branch: null,
+                  ...(runId === null ? { workspacePreparation: input.workspaceStrategy } : {}),
                 })
                 .pipe(Effect.ignore);
             }).pipe(
@@ -1677,6 +1686,12 @@ const make = Effect.gen(function* () {
                   : { outputSchema: input.initialMessage.outputSchema }),
                 ...(input.generateTitle === true ? { titleSeed: input.title } : {}),
               };
+        // A message's run records the worktree it waits for. Without one the thread does, so a
+        // failed setup or a restart does not leave it looking like a project root thread.
+        const awaitedWorktree =
+          initialMessage === undefined && workspaceStrategy.type === "worktree"
+            ? { workspacePreparation: workspaceStrategy }
+            : {};
         const claimDispatch =
           input.reuseExistingThread === true
             ? threads.dispatch({
@@ -1684,6 +1699,7 @@ const make = Effect.gen(function* () {
                 commandId: input.commandId,
                 threadId: candidateThreadId,
                 expectedEmpty: true,
+                ...awaitedWorktree,
               })
             : threads.dispatch({
                 type: "thread.create",
@@ -1697,6 +1713,7 @@ const make = Effect.gen(function* () {
                 interactionMode: input.interactionMode,
                 branch: initialBranch,
                 worktreePath: initialWorktreePath,
+                ...awaitedWorktree,
                 ...(input.toolOverrides === undefined
                   ? {}
                   : { toolOverrides: input.toolOverrides }),
@@ -1799,11 +1816,15 @@ const make = Effect.gen(function* () {
           yield* Effect.gen(function* () {
             // An overlapping retry may have bound a worktree and released the reservation
             // since `committedThread` was read; only a read under the reservation is current.
+            let awaited: ThreadLaunchWorkspaceStrategy | null | undefined;
             if (resumesEmptyWorktree) {
-              const latest = yield* threads
-                .getThreadShell(threadId)
+              const { thread } = yield* threads
+                .getThreadRecords(threadId, [])
                 .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
-              if (latest?.worktreePath !== null) {
+              awaited = thread.workspacePreparation;
+              // Null: another workspace was chosen since. Threads from before this was recorded
+              // hold nothing, and resume as asked.
+              if (thread.worktreePath !== null || awaited === null) {
                 return yield* releasePreparation(input.commandId);
               }
             }
@@ -1822,7 +1843,8 @@ const make = Effect.gen(function* () {
             const boundWorktreePath = current?.thread.worktreePath ?? null;
             // A retry prepares the workspace the accepted launch asked for, not the
             // retry's own strategy, whose defaults may resolve differently.
-            const accepted = current?.runs.find((run) => run.id === runId)?.workspacePreparation;
+            const accepted =
+              awaited ?? current?.runs.find((run) => run.id === runId)?.workspacePreparation;
             const retryStrategy =
               Option.isSome(launchReceipt) && accepted?.type === "root"
                 ? accepted

@@ -85,6 +85,15 @@ export class AcmeCertificateManager {
     }
     return this.attempt(hostname);
   }
+  /** Clears recorded failure backoff and immediately retries issuance for `hostname`. */
+  retryNow(hostname: string): Promise<NodeTls.SecureContext> {
+    if (!/^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/.test(hostname) || hostname.includes(".."))
+      return Promise.reject(new Error("Invalid certificate hostname"));
+    clearTimeout(this.timers.get(hostname));
+    this.timers.delete(hostname);
+    this.failures.delete(hostname);
+    return this.attempt(hostname);
+  }
   private attempt(hostname: string): Promise<NodeTls.SecureContext> {
     const existing = this.pending.get(hostname);
     if (existing) return existing;

@@ -76,7 +76,11 @@ export type GroupedThreadFeedRow = ThreadFeedRow & {
 };
 
 export function createThreadFeedGrouping() {
-  const rows = new WeakMap<ThreadFeedRow, GroupedThreadFeedRow>();
+  type Message = Parameters<typeof resolveUserMessageGrouping>[0];
+  const rows = new WeakMap<
+    ThreadFeedRow,
+    { message: Message; before: Message; after: Message; row: GroupedThreadFeedRow }
+  >();
   const ungrouped = resolveUserMessageGrouping(undefined, undefined, undefined);
   return (
     feed: ReadonlyArray<ThreadFeedRow>,
@@ -93,23 +97,33 @@ export function createThreadFeedGrouping() {
     };
     return feed.map((entry, index) => {
       const message = groupingMessage(index);
-      const grouping =
-        message === undefined
-          ? ungrouped
-          : resolveUserMessageGrouping(
-              message,
-              index - 1 === options.setupAnchorIndex ? undefined : groupingMessage(index - 1),
-              index === options.setupAnchorIndex ? undefined : groupingMessage(index + 1),
-            );
-      const previous = rows.get(entry);
+      const before =
+        message === undefined || index - 1 === options.setupAnchorIndex
+          ? undefined
+          : groupingMessage(index - 1);
+      const after =
+        message === undefined || index === options.setupAnchorIndex
+          ? undefined
+          : groupingMessage(index + 1);
+      const cached = rows.get(entry);
       if (
+        cached !== undefined &&
+        cached.message === message &&
+        cached.before === before &&
+        cached.after === after
+      ) {
+        return cached.row;
+      }
+      const grouping =
+        message === undefined ? ungrouped : resolveUserMessageGrouping(message, before, after);
+      const previous = cached?.row;
+      const row =
         previous?.userMessageGrouping.groupedWithPrevious === grouping.groupedWithPrevious &&
         previous.userMessageGrouping.groupedWithNext === grouping.groupedWithNext &&
         previous.userMessageGrouping.continuesSteer === grouping.continuesSteer
-      )
-        return previous;
-      const row = { ...entry, userMessageGrouping: grouping };
-      rows.set(entry, row);
+          ? previous
+          : { ...entry, userMessageGrouping: grouping };
+      rows.set(entry, { message, before, after, row });
       return row;
     });
   };

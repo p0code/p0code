@@ -1,6 +1,6 @@
-# Standalone install file for the self-hosted relay. Fetch this and .env.example
-# into an empty directory; nothing else from the repository is needed.
-# Setup and backup notes: docs/operations/02_relay-setup.md#docker-ghcr
+# Standalone Compose file for the self-hosted p0code relay.
+# Copy .env.example to .env and set RELAY_HOST before running docker compose up -d.
+# Setup guide: https://github.com/p0code/p0code/blob/main/docs/operations/02_relay-setup.md
 #
 # Stable project name so the data volume keeps the same name in any directory.
 name: p0code-relay
@@ -8,28 +8,13 @@ name: p0code-relay
 services:
   relay:
     image: ${RELAY_IMAGE:-ghcr.io/p0code/p0code-relay}:${RELAY_VERSION:-latest}
-    # Compose can build if the registry denies an anonymous pull.
+    # Fallback build when the registry is unreachable or private.
     build:
-      context: "https://github.com/p0code/p0code.git#${RELAY_SOURCE_REF:-${RELAY_VERSION:-main}}"
+      context: "https://github.com/p0code/p0code.git#${RELAY_SOURCE_REF:-main}"
       dockerfile: apps/relay/Dockerfile
     restart: unless-stopped
     healthcheck:
-      # Keep the real hostname for TLS and HTTP while probing locally, even behind NAT.
-      test:
-        - CMD
-        - node
-        - -e
-        - |
-          const host = process.env.RELAY_HOST.trim().toLowerCase().replace(/\.$/, "");
-          const cert = process.env.RELAY_CERT;
-          require("node:https").get({
-            hostname: "127.0.0.1", servername: host, headers: { host }, path: "/healthz",
-            ...(cert ? { ca: require("node:fs").readFileSync(cert), allowPartialTrustChain: true } : {})
-          }, async response => {
-            let body = "";
-            for await (const chunk of response) body += chunk;
-            process.exitCode = response.statusCode === 200 && body.trim() === "ok" ? 0 : 1;
-          }).on("error", error => { console.error(error.message); process.exitCode = 1; });
+      test: ["CMD", "p0relay", "healthcheck"]
       interval: 30s
       timeout: 5s
       start_period: 90s
@@ -40,10 +25,13 @@ services:
     environment:
       RELAY_HOST: ${RELAY_HOST:?Copy .env.example to .env and set RELAY_HOST to your relay hostname}
       RELAY_ACME_EMAIL: ${RELAY_ACME_EMAIL:-}
+      RELAY_ACME_DIRECTORY_URL: ${RELAY_ACME_DIRECTORY_URL:-}
       RELAY_DEPLOY_SERVERS: ${RELAY_DEPLOY_SERVERS:-}
       RELAY_PUBLIC_HOSTS: ${RELAY_PUBLIC_HOSTS:-}
       RELAY_PUBLIC_DOMAIN: ${RELAY_PUBLIC_DOMAIN:-}
       RELAY_ALLOW_SIGNUP: ${RELAY_ALLOW_SIGNUP:-}
+      RELAY_BEHIND_PROXY: ${RELAY_BEHIND_PROXY:-}
+      RELAY_TRUSTED_PROXIES: ${RELAY_TRUSTED_PROXIES:-}
       RELAY_PROXY_PROTOCOL_FROM: ${RELAY_PROXY_PROTOCOL_FROM:-}
       # BYO certificate and key, as paths inside the volume. Leave both unset for ACME.
       RELAY_CERT: ${RELAY_CERT:-}
@@ -55,9 +43,20 @@ services:
     profiles: [shared-ip]
     image: haproxy:3.2-alpine
     restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "${EDGE_HTTP_PORT:-8080}:8080"
       - "${EDGE_TLS_PORT:-8443}:8443"
+    environment:
+      PROXY_IP: ${PROXY_IP:-}
+    entrypoint:
+      - /bin/sh
+      - -eu
+      - -c
+      - |
+        [ -n "$${PROXY_IP:-}" ] || { echo "error: Set PROXY_IP in .env before enabling COMPOSE_PROFILES=shared-ip." >&2; exit 1; }
+        exec docker-entrypoint.sh haproxy -f /usr/local/etc/haproxy/haproxy.cfg
     configs:
       - source: routing
         target: /usr/local/etc/haproxy/haproxy.cfg
@@ -72,6 +71,8 @@ configs:
         hold valid 5s
 
       defaults
+        option tcpka
+        timeout http-request 10s
         timeout connect 5s
         timeout client 1h
         timeout server 1h
@@ -79,8 +80,8 @@ configs:
       frontend http_in
         mode http
         bind :8080
-        acl relay hdr(host),field(1,:) -i ${RELAY_HOST:?Set RELAY_HOST}
-        acl relay hdr(host),field(1,:) -m end -i .${RELAY_HOST} .${RELAY_PUBLIC_DOMAIN:-${RELAY_HOST}}
+        acl relay hdr(host),field(1,:),regsub(\.$$,,) -i ${RELAY_HOST:?Set RELAY_HOST}
+        acl relay hdr(host),field(1,:),regsub(\.$$,,) -m end -i .${RELAY_HOST} .${RELAY_PUBLIC_DOMAIN:-${RELAY_HOST}}
         use_backend relay_http if relay
         default_backend existing_http
 
@@ -97,8 +98,8 @@ configs:
         bind :8443
         tcp-request inspect-delay 5s
         tcp-request content accept if { req.ssl_hello_type 1 }
-        acl relay req.ssl_sni -i ${RELAY_HOST}
-        acl relay req.ssl_sni -m end -i .${RELAY_HOST} .${RELAY_PUBLIC_DOMAIN:-${RELAY_HOST}}
+        acl relay req.ssl_sni,regsub(\.$$,,) -i ${RELAY_HOST}
+        acl relay req.ssl_sni,regsub(\.$$,,) -m end -i .${RELAY_HOST} .${RELAY_PUBLIC_DOMAIN:-${RELAY_HOST}}
         use_backend relay_tls if relay
         default_backend existing_tls
 

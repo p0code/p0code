@@ -16,7 +16,7 @@ Enter the hostname, optionally the p0server panel URL, and a new password for **
 
 **Proxmox** automatically creates an unprivileged Debian container on `vmbr0`. No Docker is needed. Press Enter for DHCP, then reserve the container address on your router. Forward ports 80 and 443 to the container. If DNS was missing during setup, run `pct exec ID -- systemctl restart p0code-relay` after configuring it, replacing ID with the container number.
 
-**Docker** creates `~/p0code-relay`, starts Compose, and checks HTTPS. If the image is unavailable it builds locally.
+**Docker** creates `~/p0code-relay`, starts Compose, and checks HTTPS. If the image is unavailable it builds locally. Running the installer again keeps your existing Compose file and uses the port and proxy settings saved in `.env`. To change modes, edit `.env` first. For reverse-proxy mode use a current image with the `p0relay healthcheck` command.
 
 Once the relay is running, open **Settings → Sharing & access → Self-hosted relay** on each machine. Enter the HTTPS relay URL, **admin**, and your password. Pair a machine under **Settings → Environments → Add**. On Docker, run `docker compose up -d` from `~/p0code-relay` to start it again.
 
@@ -54,22 +54,12 @@ Desktop integration or the PowerShell commands below. Keep the host awake.
 
 Choose one routing method:
 
-- **Existing TCP router** (for example HAProxy, Nginx stream or Traefik TCP).
-  Enter `passthrough` for a TCP proxy running on the Docker host. For a separate router with direct access to relay ports 80 and 443 leave the answer blank. Send the relay name and its
-  subdomains to the relay's HTTP and TLS listeners. Preserve Host on HTTP and
-  use SNI passthrough on TCP 443. Keep long-lived connections open. For a proxy
-  running on the same host, the passthrough option sets
-  `RELAY_HTTP_BIND=127.0.0.1:18080` and `RELAY_TLS_BIND=127.0.0.1:18443` in
-  `.env`. A proxy container on the same Docker network can use `relay:80`
-  and `relay:443` instead. Loopback inside a container points to itself.
-- **HTTP proxy** (for example a normal Nginx Proxy Manager Proxy Host or Caddy
-  reverse_proxy). Use the included router in front of that proxy. The relay
-  keeps its own TLS connections. Other sites still reach the existing proxy.
-  Use a private IP, an internal DNS name reachable from the router, or
-  `host.docker.internal` on Docker Desktop for a host service. Set
-  `PROXY_HTTP_PORT` and `PROXY_TLS_PORT` for nonstandard backend ports.
-  Never point the backend back at the router. A CDN or tunnel that only
-  forwards decrypted HTTP cannot carry this relay by itself.
+- **Direct on ports 80 and 443 (end-to-end TLS).** Choose mode `1` (`direct`) when ports 80 and 443 are dedicated to the relay.
+- **Reverse proxy with TLS termination (recommended if you already run Nginx Proxy Manager / NPMplus, Caddy, or Traefik).**
+  Choose mode `2` (`reverse-proxy`, or set `RELAY_BEHIND_PROXY=1`). Your existing reverse proxy stays on ports 80 and 443 and terminates TLS with a wildcard certificate for `RELAY_HOST` and `*.RELAY_HOST`, forwarding HTTP and WebSockets to the relay's HTTP port (default `8080`). No router port-forward changes and no extra HAProxy container are needed. Because your proxy terminates TLS, only use this mode with a reverse proxy and relay you operate yourself.
+- **Existing TCP router with E2E TLS passthrough** (for example NPMplus/Nginx `stream` with `ssl_preread`, HAProxy, or Traefik TCP).
+  Choose mode `3` (`passthrough`) for a TCP proxy running on the Docker host. Send the relay name and its subdomains to the relay's HTTP and TLS listeners (`127.0.0.1:18080` and `127.0.0.1:18443`). Preserve Host on HTTP without redirecting HTTP-01, and use SNI passthrough on TCP 443. Keep long-lived connections open. A proxy container on the same Docker network can use `relay:80` and `relay:443` instead.
+- **Built-in HAProxy shared-IP router (advanced E2E).** Choose mode `4` (`shared-ip`) only if you must keep end-to-end TLS passthrough without configuring `stream`/`ssl_preread` in your existing HTTP proxy. Requires forwarding public 80/443 to the HAProxy edge instead of your existing proxy.
 
 For PowerShell, start in an empty directory:
 
@@ -86,7 +76,7 @@ router settings in `.env`, including `COMPOSE_PROFILES=shared-ip`, the proxy add
 ```powershell
 docker compose -p p0code-relay up -d
 docker compose -p p0code-relay ps
-docker compose -p p0code-relay exec relay node apps/relay/src/cli.ts user add admin
+docker compose -p p0code-relay exec relay p0relay user add admin
 ```
 
 For an older installer-managed directory, back up the Compose files before
@@ -94,7 +84,30 @@ moving both old YAML files out of the directory. Download the single `docker-com
 If `RELAY_VERSION=local`, add `RELAY_SOURCE_REF=main` or the original Git ref
 before rebuilding. Test from outside the LAN after forwarding ports.
 
-## Sharing an IP with Nginx Proxy Manager
+## Sharing an IP with Nginx Proxy Manager / NPMplus
+
+### Option 1: Normal Proxy Host with TLS termination (recommended, no router changes)
+
+Run the relay with `RELAY_BEHIND_PROXY=1` (type `reverse-proxy` in `install.sh`). Your router keeps pointing ports 80 and 443 at NPM/NPMplus, IPv6 and real client IPs on your other sites stay untouched, and no HAProxy container is needed:
+
+1. Run `install.sh` and choose mode `2` (`reverse-proxy`, or set `RELAY_BEHIND_PROXY=1`, `RELAY_HTTP_BIND=8080`, `RELAY_TLS_BIND=127.0.0.1:0` in `.env` and run `docker compose up -d`).
+2. In NPM / NPMplus, request or attach a wildcard SSL certificate covering `relay.yourdomain.tld` and `*.relay.yourdomain.tld` (e.g. via Let's Encrypt DNS-01).
+3. Create **one Proxy Host** for both `relay.yourdomain.tld` and `*.relay.yourdomain.tld` forwarding to `http://<relay-host-ip>:8080`, with **WebSockets Support** enabled.
+4. Run `docker compose exec relay p0relay doctor` to verify HTTPS, wildcard TLS, and routing.
+
+Restrict access to the relay HTTP port to your proxy. By default the relay sees the proxy address, so clients share its rate limit. For per-client limits, set `RELAY_TRUSTED_PROXIES` in `.env` to the proxy IP as seen by the relay and run `docker compose up -d`.
+
+Because TLS terminates at your reverse proxy rather than inside each environment, environments linked to a behind-proxy relay do not request ACME certificates or show CAA pins. An environment originally linked for end-to-end TLS refuses behind-proxy streams until you explicitly link it again.
+
+### Option 2: Keep E2E TLS passthrough inside NPMplus (`stream` + `ssl_preread`)
+
+If you want TLS to keep terminating inside each environment **without** putting HAProxy in front of NPMplus or changing your router's port forwards, let NPMplus's own Nginx `stream` module split port 443 by SNI:
+
+1. Run the relay in direct mode (no `shared-ip.yml`, listening on `80` and `443` on the relay host).
+2. Move NPMplus's internal HTTPS listener off port 443 (e.g. `127.0.0.1:8443`) and add a `stream` block with `ssl_preread on` that maps `relay.yourdomain.tld` and `*.relay.yourdomain.tld` to `<relay-host-ip>:443` and `default` to `127.0.0.1:8443`.
+3. On port 80, proxy `/.well-known/acme-challenge/` for `relay.yourdomain.tld` and `*.relay.yourdomain.tld` to `http://<relay-host-ip>:80` without Force SSL redirect.
+
+### Option 3: HAProxy edge in front of Nginx Proxy Manager
 
 **New Docker installation:** Enter the existing proxy host’s private IP or internal DNS name when prompted
 or set `PROXY_IP` before running the installer. This assumes NPM listens on 80/443
@@ -155,7 +168,7 @@ the edge; see [Keep client addresses](#keep-client-addresses).
 
 **Single public IP on a VPS without port remapping:** Keep the NPM admin port unchanged. Back up its Compose file and check that you can still reach the VPS independently. Use a maintenance window. Move NPM’s published HTTP and HTTPS ports to 9080 and 9443 (container ports remain 80 and 443). Restrict those backend ports to the router. Use the private host address reachable by the router container. Set `PROXY_HTTP_PORT=9080` and `PROXY_TLS_PORT=9443` in the relay’s `.env`. Test the edge on 8080 and 8443 as in step 2. Then set `EDGE_HTTP_PORT=80` and `EDGE_TLS_PORT=443` and run `docker compose up -d` in the relay directory. Check an existing HTTPS site immediately. To roll back, stop the router with `docker compose stop router`, restore NPM’s original ports and recreate NPM from its saved Compose configuration.
 
-**After cutover:** If the first certificate request ran before forwarding was ready, leave the containers running. The first retry can take five minutes or more. Check `docker compose logs --tail=30 relay` for the retry time. Run `docker compose exec relay node apps/relay/src/cli.ts doctor` to check wildcard DNS, HTTP routing, and the relay HTTPS response. Test a paired environment from mobile data even if all checks pass.
+**After cutover:** If the first certificate request ran before forwarding was ready, trigger an immediate certificate retry with `docker compose kill -s HUP relay` (without dropping tunnels) and run `docker compose exec relay p0relay doctor` to verify wildcard DNS, HTTP routing, and HTTPS. Test a paired environment from mobile data even if all checks pass.
 
 The router works with an existing relay installation. Updated relays add an
 HTTP-01 response marker for `hhh-relay doctor`. Older versions can appear as
@@ -195,16 +208,17 @@ curl -fsSLO https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/.env
 mv .env.example .env   # set RELAY_HOST (required) and RELAY_ACME_EMAIL
 docker compose up -d
 docker compose ps
-docker compose exec relay node apps/relay/src/cli.ts user add alice
+docker compose exec relay p0relay user add alice
 ```
 
-The admin commands work the same in the container — `enroll`, `ls`, `revoke`, `block`:
+The admin commands work the same in the container — `enroll`, `ls`, `revoke`, `block`, `doctor`:
 
 ```sh
-docker compose exec relay node apps/relay/src/cli.ts enroll
-docker compose exec relay node apps/relay/src/cli.ts ls
-docker compose exec relay node apps/relay/src/cli.ts revoke abcdef
-docker compose exec relay node apps/relay/src/cli.ts block docs-abcdef
+docker compose exec relay p0relay enroll
+docker compose exec relay p0relay ls
+docker compose exec relay p0relay revoke abcdef
+docker compose exec relay p0relay block docs-abcdef
+docker compose exec relay p0relay doctor
 ```
 
 If you would rather not use compose, the same image with `docker run`:
@@ -214,7 +228,7 @@ docker run -d --name relay --restart unless-stopped \
   -p 80:80 -p 443:443 -v relay-data:/data \
   -e RELAY_HOST="${RELAY_HOST:?Set RELAY_HOST to your real DNS name first}" \
   ghcr.io/p0code/p0code-relay:latest
-docker exec -it relay node apps/relay/src/cli.ts user add alice
+docker exec -it relay p0relay user add alice
 ```
 
 What to know about this install:
@@ -231,10 +245,10 @@ What to know about this install:
   from GitHub. Allow a few minutes on the first run. Leave RELAY_VERSION unset for main,
   or use a release tag. For other image tags, set RELAY_SOURCE_REF to the matching full
   Git commit. To refresh a local build, run `docker compose up -d --build`.
-- **Readiness.** `docker compose ps` shows healthy once HTTPS works inside the container.
+- **Readiness.** `docker compose ps` shows healthy once the relay answers `p0relay healthcheck` inside the container (HTTPS in E2E mode, HTTP in behind-proxy mode).
   Check `https://<relay-host>/healthz` from outside your network too. Expect `ok`.
   For DNS, forwarding or certificate problems, run
-  `docker compose exec relay node apps/relay/src/cli.ts doctor`.
+  `docker compose exec relay p0relay doctor`.
 
 To run from a checkout and build the image yourself, use the contributor overlay:
 
@@ -273,15 +287,8 @@ Both take their answers from the environment too (`RELAY_HOST`, `RELAY_ACME_EMAI
   `packages/relay-tunnel` from the repository in `/opt/p0code-relay`, built like the Docker image.
 - Settings in `/etc/p0code-relay.env`; state and certificates in `/var/lib/p0code-relay`, owned by
   the `p0relay` user. Back that directory up before upgrades.
-- The `p0code-relay` service, which binds 80 and 443 with only `CAP_NET_BIND_SERVICE`. A failed
-  certificate order no longer exits: the relay stays up, logs the reason, and retries with
-  exponential backoff (5 minutes, doubling, at most hourly) so it stays inside Let's Encrypt's
-  failed-validation limit. Until `RELAY_HOST` resolves, the installer enables it without starting
-  it; start it with `systemctl restart p0code-relay` once DNS and port forwarding are in place.
-- `hhh-relay` is the installer's wrapper for admin commands against the service's state
-  (`hhh-relay user add alice`, `hhh-relay enroll`, `hhh-relay doctor`), and
-  `p0code-relay-update` reinstalls the latest relay, keeping settings and accounts. On Proxmox:
-  `pct exec <ctid> -- p0code-relay-update`.
+- The `p0code-relay` service, which binds 80 and 443 with only `CAP_NET_BIND_SERVICE` (or plain HTTP in behind-proxy mode). Missing DNS is re-checked every 10–60 seconds; failed ACME orders back off exponentially (5 minutes, doubling, at most hourly) to respect Let's Encrypt rate limits. Run `systemctl reload p0code-relay` (sends `SIGHUP`) after fixing DNS or port forwarding to retry certificate issuance immediately without dropping tunnels.
+- `p0relay` (and its legacy alias `hhh-relay`) wraps admin commands against the service's state (`p0relay user add alice`, `p0relay enroll`, `p0relay doctor`), and `p0code-relay-update` reinstalls the latest relay atomically, keeping settings and accounts. On Proxmox: `pct exec <ctid> -- p0code-relay-update`.
 
 ## Run with Node
 
@@ -295,13 +302,7 @@ RELAY_HOST=relay.example.com RELAY_ACME_EMAIL=you@example.com \
 
 ## Admin commands
 
-`hhh-relay [serve|doctor|enroll|ls|revoke|block|unblock|blocked|user] [options]` exists on the
-Debian/Proxmox install, where it runs against the service's settings and state. On Docker use
-`docker compose exec relay node apps/relay/src/cli.ts <command>`; from a checkout use
-`node apps/relay/src/cli.ts <command>`. Every command opens the same SQLite state file as `serve`
-(default `./relay-data/state.sqlite`; pass `--state` or set `RELAY_STATE` consistently). Run only
-one `serve` per state file. A running server observes revocations from another process within about
-one second and closes the live tunnel; a newer authenticated tunnel for a slug replaces the old one.
+`p0relay [serve|healthcheck|doctor|enroll|ls|revoke|release|block|unblock|blocked|user] [options]` (legacy alias: `hhh-relay`) is installed in both the Docker image (`docker compose exec relay p0relay <command>`) and Debian/Proxmox installs (`p0relay <command>`). From a checkout, run `node apps/relay/src/cli.ts <command>`. Commands that read or write state open the SQLite file at `--state` / `RELAY_STATE` (default `./relay-data/state.sqlite`); `doctor`, `healthcheck`, and `--help` never create or modify state. Run only one `serve` per state file. A running server observes revocations from another process within about one second and closes the live tunnel; a newer authenticated tunnel for a slug replaces the old one.
 
 - `serve` — run the relay. Requires `--host` / `RELAY_HOST`. It refuses the documentation
   placeholder `relay.example.com`, checks that the host resolves before ordering a certificate, and
@@ -365,23 +366,25 @@ route for agents and CI.
 
 ## Flags
 
-| Flag                    | Environment variable        | Default                                        |
-| ----------------------- | --------------------------- | ---------------------------------------------- |
-| `--host`                | `RELAY_HOST`                | required for serve                             |
-| `--state`               | `RELAY_STATE`               | `./relay-data/state.sqlite`                    |
-| `--bind-host`           | `RELAY_BIND_HOST`           | `0.0.0.0`                                      |
-| `--tls-port`            | `RELAY_TLS_PORT`            | `443`                                          |
-| `--http-port`           | `RELAY_HTTP_PORT`           | `80`                                           |
-| `--cert-dir`            | `RELAY_CERT_DIR`            | `./relay-data/certs`                           |
-| `--cert`, `--key`       | `RELAY_CERT`, `RELAY_KEY`   | ACME when omitted                              |
-| `--email`               | `RELAY_ACME_EMAIL`          | optional ACME contact                          |
-| `--directory-url`       | `RELAY_ACME_DIRECTORY_URL`  | Let's Encrypt production                       |
-| `--max-streams`         | `RELAY_MAX_STREAMS`         | `128` per tunnel                               |
-| `--idle-timeout-ms`     | `RELAY_IDLE_TIMEOUT_MS`     | `120000` per stream                            |
-| `--public-hosts`        | `RELAY_PUBLIC_HOSTS=1`      | off                                            |
-| `--public-domain`       | `RELAY_PUBLIC_DOMAIN`       | none (names use `--host`)                      |
-| `--allow-signup`        | `RELAY_ALLOW_SIGNUP=1`      | off                                            |
-| `--proxy-protocol-from` | `RELAY_PROXY_PROTOCOL_FROM` | none; comma-separated addresses or CIDR ranges |
+| Flag                    | Environment variable        | Default                                                   |
+| ----------------------- | --------------------------- | --------------------------------------------------------- |
+| `--host`                | `RELAY_HOST`                | required for serve                                        |
+| `--state`               | `RELAY_STATE`               | `./relay-data/state.sqlite`                               |
+| `--bind-host`           | `RELAY_BIND_HOST`           | `0.0.0.0`                                                 |
+| `--tls-port`            | `RELAY_TLS_PORT`            | `443`                                                     |
+| `--http-port`           | `RELAY_HTTP_PORT`           | `80`                                                      |
+| `--cert-dir`            | `RELAY_CERT_DIR`            | `./relay-data/certs`                                      |
+| `--cert`, `--key`       | `RELAY_CERT`, `RELAY_KEY`   | ACME when omitted                                         |
+| `--email`               | `RELAY_ACME_EMAIL`          | optional ACME contact                                     |
+| `--directory-url`       | `RELAY_ACME_DIRECTORY_URL`  | Let's Encrypt production                                  |
+| `--max-streams`         | `RELAY_MAX_STREAMS`         | `128` per tunnel                                          |
+| `--idle-timeout-ms`     | `RELAY_IDLE_TIMEOUT_MS`     | `120000` per stream                                       |
+| `--public-hosts`        | `RELAY_PUBLIC_HOSTS=1`      | off                                                       |
+| `--public-domain`       | `RELAY_PUBLIC_DOMAIN`       | none (names use `--host`)                                 |
+| `--allow-signup`        | `RELAY_ALLOW_SIGNUP=1`      | off                                                       |
+| `--proxy-protocol-from` | `RELAY_PROXY_PROTOCOL_FROM` | none; comma-separated addresses or CIDR ranges            |
+| `--behind-proxy`        | `RELAY_BEHIND_PROXY=1`      | off; accept HTTP/WS behind a TLS-terminating proxy        |
+| `--trusted-proxies`     | `RELAY_TRUSTED_PROXIES`     | none; comma-separated proxy IPs/CIDRs for X-Forwarded-For |
 
 ## Public hosts
 

@@ -78,6 +78,7 @@ import { useAppActive, useReduceMotionEnabled } from "../../lib/appState";
 import { cn } from "../../lib/cn";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { THREAD_WORK_ROW_MIN_HEIGHT, type deriveThreadWorkLogSizing } from "../../lib/layout";
+import { createReuse, shallowEqual, useStableHandler } from "../../lib/stableIdentity";
 import {
   formatItemFullDetail,
   type ThreadFeedActivity,
@@ -508,7 +509,7 @@ export function ThreadWorkLog(props: ThreadWorkLogProps) {
   const fetchTurnItem = useAtomQueryRunner(orchestrationEnvironment.turnItem, {
     reportFailure: false,
   });
-  const handleCopyRow = (request: Omit<WorkRowCopyRequest, "fetchTurnItem">) => {
+  const handleCopyRow = useStableHandler((request: Omit<WorkRowCopyRequest, "fetchTurnItem">) => {
     props.onCopyRow({
       ...request,
       fetchTurnItem: async (input, signal) => {
@@ -519,7 +520,7 @@ export function ThreadWorkLog(props: ThreadWorkLogProps) {
         return result._tag === "Success" ? result.value.item : null;
       },
     });
-  };
+  });
   const renderRow = (row: ThreadFeedActivity) => (
     <ThreadWorkLogRow
       key={row.id}
@@ -765,6 +766,16 @@ function ThreadWorkGroupList(props: {
       for (const stop of stops) stop();
     };
   }, [handleMetricsChange]);
+  // Everything a mounted row or its fixed height reads besides its own activity. The count is here
+  // because the last row has no gap under it.
+  const [reuseExtraData] = useState(() => createReuse(shallowEqual));
+  const extraData = reuseExtraData({
+    renderRow: props.renderRow,
+    expandedRows: props.expandedRows,
+    textSizeKey: props.rowSizing.textSizeKey,
+    fixedRowHeight: props.rowSizing.fixedRowHeight,
+    count: props.activities.length,
+  });
   const getFixedItemSize = (row: ThreadFeedActivity, index: number) =>
     props.expandedRows[row.id] || props.rowSizing.fixedRowHeight === undefined
       ? undefined
@@ -787,7 +798,7 @@ function ThreadWorkGroupList(props: {
         getFixedItemSize={getFixedItemSize}
         initialScrollIndex={initialScrollIndex}
         recycleItems={false}
-        extraData={props.renderRow}
+        extraData={extraData}
         renderItem={renderItem}
         sharedValues={sharedValues}
         onReady={handleReady}

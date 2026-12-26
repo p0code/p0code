@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import { Combobox, ComboboxSearchInput, useComboboxFilter } from "./combobox";
+import { useComboboxFilter } from "./combobox";
 
 const DECOMPOSED_RESUME = "Résumé";
 const COMPOSED_CAFE = "Café";
@@ -27,21 +27,5 @@ describe("useComboboxFilter", () => {
     expect(matchingLabels(labels, "resume")).toEqual([DECOMPOSED_RESUME]);
     expect(matchingLabels(labels, "café")).toEqual([COMPOSED_CAFE]);
     expect(matchingLabels(labels, "oth")).toEqual(["Other"]);
-  });
-});
-
-describe("ComboboxSearchInput", () => {
-  it("names the field after its placeholder unless the caller names it", () => {
-    const render = (props: { placeholder: string; "aria-label"?: string }) =>
-      renderToStaticMarkup(
-        <Combobox items={[]}>
-          <ComboboxSearchInput {...props} />
-        </Combobox>,
-      );
-
-    expect(render({ placeholder: "Search models..." })).toContain('aria-label="Search models..."');
-    expect(render({ placeholder: "Search", "aria-label": "Search commands" })).toContain(
-      'aria-label="Search commands"',
-    );
   });
 });

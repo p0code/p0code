@@ -18,7 +18,6 @@ import * as Path from "effect/Path";
 
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
-import { threadHasUnfinishedWork } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "./ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -219,7 +218,10 @@ const make = Effect.gen(function* () {
       if (records.thread.deletedAt !== null) {
         return yield* fail(target, "Thread not found.");
       }
-      if (threadHasUnfinishedWork(records)) {
+      const blocker = yield* threads
+        .getWorkspaceMoveBlocker(records)
+        .pipe(Effect.mapError(readFailure(target, "Could not read the thread's activity.")));
+      if (blocker === "unfinished-work") {
         return yield* fail(target, "This thread is still working. Finish or stop it first.");
       }
 
