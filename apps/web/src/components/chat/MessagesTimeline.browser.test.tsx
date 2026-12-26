@@ -596,6 +596,7 @@ describe("MessagesTimeline work rows", () => {
     });
     const heading = screen.getByRole("button", { name: /^Worked for/ });
     await expect.element(heading).toHaveStyle({ pointerEvents: "auto" });
+    await waitForInitialPlacement(props.listRef.current!);
     const viewport = props.listRef.current!.getScrollableNode()!;
     const distanceFromEnd = () =>
       viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;

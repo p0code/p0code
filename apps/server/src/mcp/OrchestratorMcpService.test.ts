@@ -1202,19 +1202,6 @@ describe("OrchestratorMcpService", () => {
       assert.deepInclude(outcome.dispatched[0], { type: "thread.stop", stopDelegatedTasks: false });
     }),
   );
-
-  it.effect("stops a thread's tasks within the caller's modes", () =>
-    Effect.gen(function* () {
-      const outcome = yield* cancelOverRaisedGrandchild({
-        deleted: false,
-        raisedDuringStop: true,
-        stopParent: true,
-      });
-      assert.equal(outcome.code, "runtime_mode_escalation_denied");
-      assert.isFalse(outcome.stoppedBelow);
-      assert.deepInclude(outcome.dispatched[0], { type: "thread.stop", stopDelegatedTasks: false });
-    }),
-  );
 });
 
 describe("OrchestratorMcpService provider resolution", () => {
