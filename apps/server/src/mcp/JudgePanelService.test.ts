@@ -2,6 +2,7 @@
 
 import { expect, it } from "@effect/vitest";
 import {
+  AccountProfileId,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   NodeId,
@@ -122,6 +123,7 @@ it("resolves an OpenCode source exception only on its allowed account", () => {
     })),
     0,
     {
+      ...DEFAULT_SERVER_SETTINGS,
       blockedSubagentModels: [],
       blockedOpenCodeSources: [
         { source: "openrouter", exceptions: [{ providerInstanceId: second, model }] },
@@ -141,6 +143,7 @@ it("skips judges on an account or model blocked for subagents, trying the driver
     [provider("first"), provider("second"), provider("third")],
     0,
     {
+      ...DEFAULT_SERVER_SETTINGS,
       blockedSubagentModels: [
         { providerInstanceId: ProviderInstanceId.make("first") },
         { providerInstanceId: ProviderInstanceId.make("third"), model: "gpt-6.1-sol" },
@@ -149,6 +152,54 @@ it("skips judges on an account or model blocked for subagents, trying the driver
   );
   expect(resolved.map((entry) => entry.target?.providerInstanceId)).toEqual(["second", undefined]);
   expect(resolved[1]?.unavailableReason).toBe("blocked in Settings");
+});
+
+it("preserves a pinned judge when account failover can recover it", () => {
+  const first = provider("first");
+  const second = provider("second");
+  const activeAccountProfileId = AccountProfileId.make("personal");
+  const profile = {
+    ...DEFAULT_SERVER_SETTINGS,
+    activeAccountProfileId,
+    accountProfiles: [
+      {
+        id: activeAccountProfileId,
+        name: "Personal",
+        instanceOrder: [first.instanceId, second.instanceId],
+        excludedInstanceIds: [],
+        linkedEnvironmentIds: [],
+        autoSwitchOnLimit: true,
+      },
+    ],
+    providerInstances: {
+      first: { driver: first.driver, enabled: true },
+      second: { driver: second.driver, enabled: true },
+    },
+  };
+  const limited: ServerProvider = {
+    ...first,
+    usageLimits: {
+      checkedAt: "1970-01-01T00:00:00.000Z",
+      windows: [
+        {
+          id: "primary",
+          kind: "session",
+          label: "Session",
+          usedPercent: 100,
+          resetsAt: "2030-01-01T00:00:00.000Z",
+        },
+      ],
+    },
+  };
+  const resolve = (providers: ServerProvider[]) =>
+    resolveJudges(
+      [{ providerInstanceId: first.instanceId, model: "gpt-6.1-sol", enabled: true }],
+      providers,
+      0,
+      profile,
+    )[0]?.target;
+  expect(resolve([limited, second])?.providerInstanceId).toBe(first.instanceId);
+  expect(resolve([limited])).toBeUndefined();
 });
 
 it.effect("skips an exhausted judge at launch without renumbering the remaining requests", () =>

@@ -8,6 +8,7 @@ import { McpInvocationContext } from "./McpInvocationContext.ts";
 import { OrchestratorMcpConveneJudgesInput as PanelInput } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import {
+  DEFAULT_SERVER_SETTINGS,
   type JudgeMember,
   type OrchestratorMcpConveneJudgesInput,
   type OrchestratorMcpDelegateTaskInput,
@@ -21,6 +22,10 @@ import * as Effect from "effect/Effect";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { clampRuntimeMode, runtimeModeRank } from "./delegatedTaskModes.ts";
 import { isBlockedForSubagents } from "@t3tools/shared/serverSettings";
+import {
+  autoSwitchesAccountOnLimit,
+  limitFailoverSelection,
+} from "@t3tools/shared/accountProfiles";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 
 interface Coordinator {
@@ -137,12 +142,17 @@ const withConfigured = (member: JudgeMember, configured: ReadonlyArray<JudgeMemb
   };
 };
 
+function quotaReset(provider: ServerProvider, model: string, now: number) {
+  if (provider.usageLimits?.unavailable || provider.usageLimits?.needsUsageAccess) return;
+  const reset = exhaustedUsageWindow(provider, now, model)?.resetsAt;
+  return reset && Date.parse(reset) > now ? reset : undefined;
+}
+
 export function resolveJudges(
   members: ReadonlyArray<JudgeMember>,
   providers: ReadonlyArray<ServerProvider>,
   now: number,
-  settings: Pick<ServerSettings, "blockedSubagentModels"> &
-    Partial<Pick<ServerSettings, "blockedOpenCodeSources">> = { blockedSubagentModels: [] },
+  settings: ServerSettings = DEFAULT_SERVER_SETTINGS,
 ) {
   return members
     .filter((member) => member.enabled)
@@ -163,18 +173,28 @@ export function resolveJudges(
                 p.status !== "error" &&
                 p.auth.status !== "unauthenticated" &&
                 p.models.some((m) => m.slug === member.model) &&
-                !isBlockedForSubagents(settings, p.instanceId, member.model, p.driver),
+                !isBlockedForSubagents(settings, p.instanceId, member.model, p.driver) &&
+                !quotaReset(p, member.model, now),
             )
           : undefined) ?? candidates[0];
       const blocked =
         provider !== undefined &&
         isBlockedForSubagents(settings, provider.instanceId, member.model, provider.driver);
-      // Failed probes can retain old quota bars. Only skip a model until a known reset.
-      const reset =
-        provider?.usageLimits?.unavailable || provider?.usageLimits?.needsUsageAccess
-          ? undefined
-          : exhaustedUsageWindow(provider, now, member.model)?.resetsAt;
-      const exhausted = reset !== undefined && Date.parse(reset) > now;
+      const reset = provider && quotaReset(provider, member.model, now);
+      // Keep the original target when the recovery worker can switch accounts.
+      // It applies the project's restrictions and rechecks policy before switching.
+      const canRecover =
+        provider &&
+        reset &&
+        autoSwitchesAccountOnLimit(settings) &&
+        limitFailoverSelection({
+          settings,
+          providers,
+          projectId: null,
+          now,
+          selection: { instanceId: provider.instanceId, model: member.model },
+        }) !== null;
+      const exhausted = reset !== undefined && !canRecover;
       return {
         member,
         unavailableReason: blocked
