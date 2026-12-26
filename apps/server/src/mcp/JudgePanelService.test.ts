@@ -79,26 +79,29 @@ it("resolves unpinned drivers to the first enabled instance, preserves pins, and
     { driverKind: ProviderDriverKind.make("codex"), model: "missing", enabled: true },
     { driverKind: ProviderDriverKind.make("codex"), model: "gpt-6.1-sol", enabled: false },
   ];
-  const resolved = resolveJudges(members, [
-    provider("off", false),
-    provider("first"),
-    provider("second"),
-  ]);
+  const resolved = resolveJudges(
+    members,
+    [provider("off", false), provider("first"), provider("second")],
+    0,
+  );
   expect(resolved.map((entry) => entry.target?.providerInstanceId)).toEqual([
     "first",
     "second",
     undefined,
   ]);
-  const signedOut = resolveJudges(members.slice(0, 1), [
-    { ...provider("first"), auth: { status: "unauthenticated" } },
-  ])[0];
+  const signedOut = resolveJudges(
+    members.slice(0, 1),
+    [{ ...provider("first"), auth: { status: "unauthenticated" } }],
+    0,
+  )[0];
   expect(signedOut?.target).toBeUndefined();
   expect(signedOut?.unavailableReason).toBe("provider unauthenticated");
   expect(
-    resolveJudges(members.slice(0, 1), [
-      { ...provider("first"), installed: false },
-      provider("second"),
-    ])[0]?.target,
+    resolveJudges(
+      members.slice(0, 1),
+      [{ ...provider("first"), installed: false }, provider("second")],
+      0,
+    )[0]?.target,
   ).toBeUndefined();
 });
 
@@ -117,6 +120,7 @@ it("resolves an OpenCode source exception only on its allowed account", () => {
       driver: driverKind,
       models: [{ slug: model, name: model, isCustom: false, capabilities: null }],
     })),
+    0,
     {
       blockedSubagentModels: [],
       blockedOpenCodeSources: [
@@ -135,6 +139,7 @@ it("skips judges on an account or model blocked for subagents, trying the driver
   const resolved = resolveJudges(
     members,
     [provider("first"), provider("second"), provider("third")],
+    0,
     {
       blockedSubagentModels: [
         { providerInstanceId: ProviderInstanceId.make("first") },
@@ -145,6 +150,57 @@ it("skips judges on an account or model blocked for subagents, trying the driver
   expect(resolved.map((entry) => entry.target?.providerInstanceId)).toEqual(["second", undefined]);
   expect(resolved[1]?.unavailableReason).toBe("blocked in Settings");
 });
+
+it.effect("skips an exhausted judge at launch without renumbering the remaining requests", () =>
+  Effect.gen(function* () {
+    const judges = ["first", "second"].map((id) => ({
+      providerInstanceId: ProviderInstanceId.make(id),
+      model: "gpt-6.1-sol",
+      enabled: true,
+    }));
+    const launched: OrchestratorMcpDelegateTaskInput[] = [];
+    const resetsAt = "2030-01-01T00:00:00.000Z";
+    const coordinator = ThreadId.make("quota-panel");
+    const panel = makeJudgePanel({
+      settings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, judges }),
+      providers: Effect.sync(() =>
+        judges.map(({ providerInstanceId }, index) => ({
+          ...provider(providerInstanceId),
+          usageLimits: {
+            checkedAt: "1970-01-01T00:00:00.000Z",
+            windows: [
+              {
+                id: "primary",
+                kind: "session" as const,
+                label: "Session",
+                modelIds: [index === 0 ? "gpt-6.1-sol" : "other"],
+                usedPercent: launched.length ? 100 : 0,
+                resetsAt,
+              },
+            ],
+          },
+        })),
+      ),
+      callerRuntimeMode: Effect.succeed("auto"),
+      delegate: (_, input) => {
+        launched.push(input);
+        return Effect.succeed({
+          ...result,
+          childThreadId: input.role === "review" ? ThreadId.make("quota-reviewer") : coordinator,
+        });
+      },
+    });
+    yield* panel.convene(scope, {});
+    const report = yield* panel.convene(
+      { ...scope, thread: { ...scope.thread!, threadId: coordinator } },
+      { asCoordinator: true },
+    );
+    expect(report.skipped).toEqual([`gpt-6.1-sol: usage limit until ${resetsAt}`]);
+    expect(
+      launched.slice(1).map((task) => [task.target?.providerInstanceId, task.clientRequestId]),
+    ).toEqual([["second", "panel:judge:1"]]);
+  }),
+);
 
 it.effect("refuses a panel whose every judge is blocked for subagents", () =>
   Effect.gen(function* () {

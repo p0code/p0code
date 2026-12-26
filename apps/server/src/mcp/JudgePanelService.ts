@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - roles are read synchronously by tool listing
 import * as NodeFS from "node:fs";
 
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Fiber from "effect/Fiber";
 import { McpInvocationContext } from "./McpInvocationContext.ts";
@@ -20,6 +21,7 @@ import * as Effect from "effect/Effect";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { clampRuntimeMode, runtimeModeRank } from "./delegatedTaskModes.ts";
 import { isBlockedForSubagents } from "@t3tools/shared/serverSettings";
+import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 
 interface Coordinator {
   /** The panel the main agent asked for. The coordinator launches this, whatever it passes. */
@@ -138,6 +140,7 @@ const withConfigured = (member: JudgeMember, configured: ReadonlyArray<JudgeMemb
 export function resolveJudges(
   members: ReadonlyArray<JudgeMember>,
   providers: ReadonlyArray<ServerProvider>,
+  now: number,
   settings: Pick<ServerSettings, "blockedSubagentModels"> &
     Partial<Pick<ServerSettings, "blockedOpenCodeSources">> = { blockedSubagentModels: [] },
 ) {
@@ -166,6 +169,12 @@ export function resolveJudges(
       const blocked =
         provider !== undefined &&
         isBlockedForSubagents(settings, provider.instanceId, member.model, provider.driver);
+      // Failed probes can retain old quota bars. Only skip a model until a known reset.
+      const reset =
+        provider?.usageLimits?.unavailable || provider?.usageLimits?.needsUsageAccess
+          ? undefined
+          : exhaustedUsageWindow(provider, now, member.model)?.resetsAt;
+      const exhausted = reset !== undefined && Date.parse(reset) > now;
       return {
         member,
         unavailableReason: blocked
@@ -178,9 +187,12 @@ export function resolveJudges(
                 ? "provider unauthenticated"
                 : provider.status === "error"
                   ? "provider error"
-                  : "model missing",
+                  : exhausted
+                    ? `usage limit until ${reset}`
+                    : "model missing",
         target:
           !blocked &&
+          !exhausted &&
           provider?.installed &&
           provider.status !== "error" &&
           provider.auth.status !== "unauthenticated" &&
@@ -237,10 +249,11 @@ export function makeJudgePanel(deps: {
       const resolved = resolveJudges(
         panel.members?.map((member) => withConfigured(member, settings.judges)) ?? settings.judges,
         providers,
+        yield* Clock.currentTimeMillis,
         settings,
       );
-      const available = resolved.flatMap((entry) =>
-        entry.target ? [{ ...entry, target: entry.target }] : [],
+      const available = resolved.flatMap((entry, index) =>
+        entry.target ? [{ ...entry, index, target: entry.target }] : [],
       );
       const skipped = resolved
         .filter((entry) => !entry.target)
@@ -259,7 +272,7 @@ export function makeJudgePanel(deps: {
             message: "This panel's judges are already launching.",
           });
         launching.add(key);
-        // Stable ids, so launching again after a restart replays judges instead of adding more.
+        // Keep each saved member’s slot across retries, even if an earlier judge ran out of quota.
         const requestId = panel.clientRequestId ?? input.clientRequestId ?? "panel";
         const tasks = yield* Effect.forEach(
           available,
@@ -274,7 +287,7 @@ export function makeJudgePanel(deps: {
                 runtimeMode: runtimeModeOn(entry.target.providerInstanceId),
                 isolation: "shared",
                 mode: "async",
-                clientRequestId: `${requestId}:judge:${index}`,
+                clientRequestId: `${requestId}:judge:${entry.index}`,
               })
               .pipe(
                 // Saved as each one starts, so a restart cannot forget a running judge.
