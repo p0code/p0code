@@ -271,10 +271,9 @@ jobs:
           chmod +x "$dir/jsign"
           echo "T3CODE_JSIGN=$dir/jsign" >> "$GITHUB_ENV"
 
-      # A retry of only failed jobs can reuse a successful bundle from an
-      # earlier attempt. Select the artifact belonging to the latest producer.
+      # GitHub can copy a successful job to a retry with a new attempt number.
+      # Wait for success, then use the same run-scoped name even on retries.
       - name: Wait for the JS bundle
-        id: bundle
         if: inputs.bundle_job != ''
         timeout-minutes: 45
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
@@ -282,15 +281,17 @@ jobs:
           BUNDLE_JOB: ${{ inputs.bundle_job }}
         with:
           retries: 3
-          result-encoding: string
           script: |
+            const missingDeadline = Date.now() + 120_000;
             const run = { ...context.repo, run_id: context.runId, filter: 'latest', per_page: 100 };
             for (;;) {
               const { data } = await github.rest.actions.listJobsForWorkflowRun(run);
               const job = data.jobs.find(({ name }) => name === process.env.BUNDLE_JOB);
-              if (!job) return core.setFailed('Missing bundle producer in this workflow run.');
-              if (job.conclusion === 'success') return 'js-bundle-' + job.run_attempt;
-              if (job.conclusion) return core.setFailed(job.name + ' ended with ' + job.conclusion);
+              if (!job && Date.now() >= missingDeadline) {
+                return core.setFailed('Missing bundle producer in this workflow run.');
+              }
+              if (job?.conclusion === 'success') return;
+              if (job?.conclusion) return core.setFailed(job.name + ' ended with ' + job.conclusion);
               await new Promise(resolve => setTimeout(resolve, 10_000));
             }
 
@@ -300,7 +301,7 @@ jobs:
       - name: Download JS bundle
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ steps.bundle.outputs.result || 'js-bundle' }}
+          name: js-bundle
           path: apps
 
       - name: Restore web asset manifest

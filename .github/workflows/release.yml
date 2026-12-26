@@ -386,7 +386,7 @@ jobs:
         run: vp run --filter p0 test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
 
   # The platform-independent JS (server bundle, web client, Electron main) is
-  # built exactly once here and handed to every platform job as a run-attempt-specific artifact.
+  # built exactly once here and handed to every platform job as `js-bundle`.
   build_bundle:
     name: Build JS bundle
     needs: [preflight]
@@ -461,7 +461,8 @@ jobs:
       - name: Upload JS bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: js-bundle-${{ github.run_attempt }}
+          name: js-bundle
+          overwrite: true
           path: |
             apps/server/dist
             apps/desktop/dist-electron
