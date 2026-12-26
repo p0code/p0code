@@ -86,12 +86,12 @@ it("stamps authoritative provenance on commands that create threads or messages"
       workflow: "fix",
       step: "write",
     },
+    // Nor the worktree a launch still owes it.
+    workspacePreparation: { type: "worktree", baseRef: "main" },
   };
 
-  const stamped = ThreadManagementService.withCreationProvenance(command, {
-    createdBy: "user",
-    creationSource: "web",
-  });
+  const provenance = { createdBy: "user", creationSource: "web" } as const;
+  const stamped = ThreadManagementService.withCreationProvenance(command, provenance);
   expect(stamped).toMatchObject({
     createdBy: "user",
     creationSource: "web",
@@ -100,6 +100,18 @@ it("stamps authoritative provenance on commands that create threads or messages"
   expect(stamped).not.toHaveProperty("delegatedFrom");
   expect(stamped).not.toHaveProperty("initialMessage");
   expect(stamped).not.toHaveProperty("workflowRun");
+  expect(stamped).not.toHaveProperty("workspacePreparation");
+  expect(
+    ThreadManagementService.withCreationProvenance(
+      {
+        type: "thread.metadata.update",
+        commandId: CommandId.make("command:thread-management:settle"),
+        threadId: command.threadId,
+        workspacePreparation: null,
+      },
+      provenance,
+    ),
+  ).not.toHaveProperty("workspacePreparation");
 });
 
 const layerReceiptsTest = CommandReceiptStore.layer.pipe(

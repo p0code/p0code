@@ -894,6 +894,7 @@ function deriveSupersededAttemptFolds(
   liveSubagentEntryIds: ReadonlySet<string>,
   retainedReplyEntryIds: ReadonlySet<string>,
 ): ReadonlyMap<string, SupersededAttemptFold> {
+  if (!timelineEntries.some((entry) => entry.attempt?.status === "superseded")) return new Map();
   const retainedAttemptIds = new Set(
     timelineEntries.flatMap((entry) =>
       entry.attempt !== undefined && retainedReplyEntryIds.has(entry.id) ? [entry.attempt.id] : [],
@@ -2323,7 +2324,9 @@ export function deriveMessagesTimelineRows(
         label:
           active && reason ? resolve(IDLE_COMPACTING_LABELS[reason]) : timelineEntry.entry.label,
         tokenCounts:
-          compaction?.type === "compaction" ? contextCompactionTokenCounts(compaction) : null,
+          compaction?.type === "compaction"
+            ? contextCompactionTokenCounts(compaction, input.locale)
+            : null,
         active,
       });
       continue;

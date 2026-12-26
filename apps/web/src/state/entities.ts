@@ -171,6 +171,11 @@ export function useVisibleThreadShells(enabled = true): ReadonlyArray<Environmen
   );
 }
 
+/** Visible thread shells for search and pickers, held through streaming ticks but not opens. */
+export function useSteadyThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
+  return useAtomValue(environmentThreadShells.steadyThreadShellsAtom);
+}
+
 const EMPTY_PROFILE_VISIBILITY_ATOM = Atom.make(null).pipe(
   Atom.withLabel("web-profile-thread-visibility:disabled"),
 );
@@ -209,12 +214,6 @@ export function useDelegatedUnderParent(): ReadonlySet<string> {
   return useAtomValue(environmentThreadShells.delegatedUnderParentAtom);
 }
 
-export function useThreadShellsForProjectRefs(
-  refs: ReadonlyArray<ScopedProjectRef>,
-): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(environmentThreadShells.threadShellsForProjectRefsAtom(refs));
-}
-
 export function useProject(ref: ScopedProjectRef | null): EnvironmentProject | null {
   return useAtomValue(ref === null ? EMPTY_PROJECT_ATOM : environmentProjects.projectAtom(ref));
 }
@@ -232,11 +231,18 @@ export function useQuietThreadShell(ref: ScopedThreadRef | null): EnvironmentThr
   );
 }
 
-/** Every thread shell, held through streaming ticks and recorded opens unless `live` is set. */
-export function useQuietThreadShells(live = false): ReadonlyArray<EnvironmentThreadShell> {
+/** The shell a thread row shows: held through streaming ticks, current on opens and shown times. */
+export function useSteadyThreadShell(ref: ScopedThreadRef | null): EnvironmentThreadShell | null {
   return useAtomValue(
-    live
-      ? environmentThreadShells.visibleThreadShellsAtom
+    ref === null ? EMPTY_THREAD_SHELL_ATOM : environmentThreadShells.steadyThreadShellAtom(ref),
+  );
+}
+
+/** Every thread shell, held through streaming ticks, and recorded opens unless `followOpens`. */
+export function useQuietThreadShells(followOpens = false): ReadonlyArray<EnvironmentThreadShell> {
+  return useAtomValue(
+    followOpens
+      ? environmentThreadShells.steadyThreadShellsAtom
       : environmentThreadShells.quietThreadShellsAtom,
   );
 }

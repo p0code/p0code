@@ -48,17 +48,18 @@ export function resolveWorktreeSetupAnchorIndex(
   feed: ReadonlyArray<ThreadFeedRow>,
   handedOffSnapshot: WorktreeSetupSnapshot | null,
 ): number {
+  if (handedOffSnapshot === null) {
+    return feed.findIndex((entry) => entry.type === "message" && entry.message.role === "user");
+  }
   const userEntries = feed.flatMap((entry, index) =>
     entry.type === "message" && entry.message.role === "user"
       ? [{ index, sentAt: entry.message.createdAt }]
       : [],
   );
-  const lateTurn = handedOffSnapshot
-    ? worktreeSetupSettledTurn(
-        handedOffSnapshot,
-        userEntries.map((entry) => entry.sentAt),
-      )
-    : -1;
+  const lateTurn = worktreeSetupSettledTurn(
+    handedOffSnapshot,
+    userEntries.map((entry) => entry.sentAt),
+  );
   return lateTurn > 0
     ? (userEntries[lateTurn + 1]?.index ?? feed.length) - 1
     : (userEntries[0]?.index ?? -1);

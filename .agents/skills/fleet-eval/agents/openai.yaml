@@ -1,0 +1,4 @@
+interface:
+  display_name: "Fleet Eval"
+  short_description: "Replay agent failures with Claude Code in p0code"
+  default_prompt: "Use $fleet-eval to compare p0code tooling changes against a Claude Code baseline."

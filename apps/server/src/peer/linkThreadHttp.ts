@@ -32,6 +32,16 @@ const NO_STORE = { "cache-control": "no-store" };
 const encodeStreamItem = Schema.encodeEffect(
   Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadStreamItem)),
 );
+// Later deltas may build on an item that cannot be sent, so the relay gets one it cannot read
+// and starts over without them.
+const encodeDeltaStreamItem = (item: OrchestrationV2ThreadStreamItem) =>
+  encodeStreamItem(item).pipe(
+    Effect.catch(() =>
+      Effect.logWarning("Replaced a linked thread item that failed to encode.").pipe(
+        Effect.as("null"),
+      ),
+    ),
+  );
 const encodeHistoryPage = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2ThreadHistoryPage));
 const encodeItem = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
 
@@ -99,12 +109,14 @@ const streamRoute = HttpRouter.add(
   Effect.gen(function* () {
     const admitted = yield* admitLink;
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
+    const textDeltas = admitted.params.get("textDeltas") === "1";
     const items = yield* subscribeOrchestrationV2Thread({
       threadId: admitted.threadId,
       acceptBoundedSnapshot: true,
       ...(admitted.params.get("compactTurnItems") === "1" ? { acceptCompactTurnItems: true } : {}),
       ...(admitted.params.get("dedupeBodies") === "1" ? { acceptDedupedBodies: true } : {}),
       ...(admitted.params.get("compactIds") === "1" ? { acceptCompactIds: true } : {}),
+      ...(textDeltas ? { acceptTextDeltas: true } : {}),
     }).pipe(Effect.option);
     if (items._tag === "None") return refusal(500, "thread_read_failed");
     return withLinkExpiry(
@@ -114,7 +126,7 @@ const streamRoute = HttpRouter.add(
           Stream.catchCause(() => Stream.empty),
           Stream.interruptWhen(admitted.revoked),
         ),
-        encodeStreamItem,
+        textDeltas ? encodeDeltaStreamItem : encodeStreamItem,
       ),
       admitted.linkExpiresAt,
     );

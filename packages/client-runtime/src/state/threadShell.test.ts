@@ -807,6 +807,7 @@ describe("v2 thread shell lists", () => {
       status: "running",
       itemCount: 1,
       visibleItemCount: 1,
+      latestUserMessageAt: v2Now,
     };
     const setThread = (thread: OrchestrationV2ThreadShell, sequence: number) =>
       harness.registry.set(harness.snapshotAtom(environmentId), {
@@ -818,12 +819,27 @@ describe("v2 thread shell lists", () => {
     setThread(running, 1);
     const ref = { environmentId, threadId: v2ThreadShell.id };
     const quietAtom = harness.threads.quietThreadShellAtom(ref);
+    const steadyListAtom = harness.threads.steadyThreadShellsAtom;
     const dispose = harness.registry.mount(quietAtom);
+    const disposeSteady = harness.registry.mount(steadyListAtom);
     try {
       const first = harness.registry.get(quietAtom);
+      const steady = harness.registry.get(steadyListAtom);
       setThread({ ...running, updatedAt: at(1), itemCount: 4, visibleItemCount: 3 }, 2);
       expect(harness.registry.get(quietAtom)).toBe(first);
+      expect(harness.registry.get(steadyListAtom)).toBe(steady);
       expect(harness.registry.get(harness.threads.threadShellAtom(ref))?.itemCount).toBe(4);
+
+      // Views show updatedAt for a thread without a user message, and for an older server's run end.
+      for (const falling of [
+        { ...running, latestUserMessageAt: null },
+        { ...running, status: "completed" as const, activityRunStatus: "running" as const },
+      ]) {
+        setThread(falling, 2);
+        const before = harness.registry.get(steadyListAtom);
+        setThread({ ...falling, updatedAt: at(1) }, 2);
+        expect(harness.registry.get(steadyListAtom)).not.toBe(before);
+      }
 
       setThread({ ...running, updatedAt: at(2), itemCount: 5, title: "Renamed" }, 3);
       const renamed = harness.registry.get(quietAtom);
@@ -842,6 +858,7 @@ describe("v2 thread shell lists", () => {
       expect(harness.registry.get(quietAtom)).not.toBe(completed);
     } finally {
       dispose();
+      disposeSteady();
       harness.registry.dispose();
     }
   });
@@ -906,6 +923,7 @@ describe("v2 thread shell lists", () => {
     const ref = { environmentId, threadId: idle.id };
     const quietAtom = harness.threads.quietThreadShellAtom(ref);
     const quietListAtom = harness.threads.quietThreadShellsAtom;
+    const steadyListAtom = harness.threads.steadyThreadShellsAtom;
     const navListAtom = harness.threads.navigationThreadShellsAtom;
     const liveNavListAtom = harness.threads.liveNavigationThreadShellsAtom;
     const liveAtom = harness.threads.threadShellAtom(ref);
@@ -913,6 +931,7 @@ describe("v2 thread shell lists", () => {
     const dispose = [
       harness.registry.mount(quietAtom),
       harness.registry.mount(quietListAtom),
+      harness.registry.mount(steadyListAtom),
       harness.registry.mount(navListAtom),
       harness.registry.mount(liveNavListAtom),
       harness.registry.mount(liveAtom),
@@ -934,6 +953,7 @@ describe("v2 thread shell lists", () => {
       expect(harness.registry.get(liveAtom)?.opens?.openedAt).toBe(1_000);
       expect(harness.registry.get(visibleListAtom)[0]?.opens?.openedAt).toBe(1_000);
       expect(harness.registry.get(liveNavListAtom)[0]?.opens?.openedAt).toBe(1_000);
+      expect(harness.registry.get(steadyListAtom)[0]?.opens?.openedAt).toBe(1_000);
 
       const revisit: OrchestrationV2ThreadShell = {
         ...idle,
@@ -950,6 +970,7 @@ describe("v2 thread shell lists", () => {
       expect(harness.registry.get(navListAtom)).toBe(navListBefore);
       expect(harness.registry.get(liveAtom)?.opens?.openedAt).toBe(2_000);
       expect(harness.registry.get(liveNavListAtom)[0]?.opens?.openedAt).toBe(2_000);
+      expect(harness.registry.get(steadyListAtom)[0]?.opens?.openedAt).toBe(2_000);
 
       // A visit mark or rename arriving with an open still updates quiet and navigation shells.
       const visited = { ...revisit, lastVisitedAt: DateTime.add(v2Now, { seconds: 5 }) };

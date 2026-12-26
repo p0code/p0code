@@ -14,6 +14,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
@@ -64,7 +65,7 @@ it.effect("keeps what it read while a linked environment is out of reach, and as
     let opened = 0;
     const views = yield* Queue.unbounded<LinkedThreadView>();
     const following = yield* followLinkedThread({
-      items: Stream.suspend(() => attempts[opened++]!),
+      items: () => Stream.suspend(() => attempts[opened++]!),
       historyPage: () => Effect.die("unused"),
     }).pipe(
       Stream.runForEach((view) => Queue.offer(views, view)),
@@ -93,6 +94,32 @@ it.effect("keeps what it read while a linked environment is out of reach, and as
   }),
 );
 
+it.effect("reads the thread again without deltas when one does not fit the text it holds", () =>
+  Effect.gen(function* () {
+    const misfit: OrchestrationV2ThreadStreamItem = {
+      kind: "text-delta",
+      sequence: 2,
+      target: "message",
+      id: MessageId.make("msg-unknown"),
+      offset: 3,
+      chunk: "lo",
+      occurredAt: v2Now,
+    };
+    const opened: boolean[] = [];
+    const last = yield* followLinkedThread({
+      items: (acceptTextDeltas) => {
+        opened.push(acceptTextDeltas);
+        return acceptTextDeltas
+          ? Stream.make(snapshot(1), misfit).pipe(Stream.concat(Stream.never))
+          : Stream.make(snapshot(5), retitled(6, "Read again"));
+      },
+      historyPage: () => Effect.die("unused"),
+    }).pipe(Stream.runLast, Effect.map(Option.getOrThrow));
+    expect(opened).toEqual([true, false]);
+    expect([titleOf(last), last.thread.sequence]).toEqual(["Read again", 6]);
+  }),
+);
+
 it.effect("loads the turns before a snapshot's window once per request", () =>
   Effect.gen(function* () {
     const asked: string[] = [];
@@ -104,7 +131,7 @@ it.effect("loads the turns before a snapshot's window once per request", () =>
     };
     const views = yield* Queue.unbounded<LinkedThreadView>();
     yield* followLinkedThread({
-      items: Stream.make(snapshot(1, "cursor-1")).pipe(Stream.concat(Stream.never)),
+      items: () => Stream.make(snapshot(1, "cursor-1")).pipe(Stream.concat(Stream.never)),
       historyPage: (cursor) =>
         Effect.sync(() => {
           asked.push(cursor);
@@ -155,7 +182,7 @@ it.effect("preserves older loaded messages across a same-sequence linked snapsho
     const items = yield* Queue.unbounded<OrchestrationV2ThreadStreamItem>();
     const views = yield* Queue.unbounded<LinkedThreadView>();
     yield* followLinkedThread({
-      items: Stream.fromQueue(items),
+      items: () => Stream.fromQueue(items),
       historyPage: () => Effect.succeed(page),
     }).pipe(
       Stream.runForEach((view) => Queue.offer(views, view)),

@@ -186,6 +186,11 @@ function PdfPage(props: {
   useEffect(() => {
     const node = text.current;
     if (!node) return;
+    if (!props.query.trim()) {
+      for (const hit of node.querySelectorAll(".pdf-find-match"))
+        hit.classList.remove("pdf-find-match");
+      return;
+    }
     const mark = () => {
       const elements = Array.from(node.querySelectorAll('span[role="presentation"], br'));
       const hits = pdfFindMatchRuns(
@@ -522,6 +527,8 @@ export default function PdfViewer(props: {
     // Several pinch events can arrive before React commits the previous zoom.
     const pending = zoomAnchor.current;
     const from = pending?.zoom ?? scale;
+    // Fit width can sit outside the manual range; a pinch farther out would clamp to the limit and leave Fit.
+    if (factor === 1 || (factor < 1 ? from <= PDF_MIN_ZOOM : from >= PDF_MAX_ZOOM)) return;
     const next = Math.min(PDF_MAX_ZOOM, Math.max(PDF_MIN_ZOOM, from * factor));
     if (next === from) return;
     if (pending) {

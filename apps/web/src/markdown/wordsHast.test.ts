@@ -215,6 +215,13 @@ describe("wordsHast", () => {
     },
   );
 
+  it.each([
+    ["Line one</br>line two", "Line one<br>line two"],
+    ['<p>Fast</br class="x">notes</p>', "<p>Fast<br>notes</p>"],
+  ])("reads a </br> end tag in %j as a line break, as an HTML parser does", (markdown, opened) => {
+    expect(wordsHtml(markdown)).toBe(wordsHtml(opened));
+  });
+
   it("breaks soft lines as remark-breaks did", () => {
     const markdown = "one\ntwo **three\nfour**\n\n- item\n  next\n  - sub\n\n```\nkept\nlines\n```";
     expect(wordsHtml(markdown, { breaks: true })).toBe(
@@ -302,19 +309,6 @@ describe("wordsHast", () => {
     };
     visitMath(wordsHast(withInsight, { ...ASSISTANT, math: true, insights: true }));
     expect(mathSlices).toEqual(["$x^2$", "$$\ny = 1\n$$", "$z$"]);
-  });
-
-  it("drops the line ending right after a raw HTML <pre>, as an HTML parser does", () => {
-    const preText = (markdown: string) => {
-      const pre = wordsHast(markdown, ASSISTANT).children.find(
-        (node): node is Element => node.type === "element" && node.tagName === "pre",
-      );
-      return pre?.children.map((node) => (node.type === "text" ? node.value : "")).join("");
-    };
-    expect(preText("<pre>\n$ npm install\n</pre>")).toBe("$ npm install\n");
-    expect(preText("<pre>\r\n$ npm install\r\n</pre>")).toBe("$ npm install\n");
-    expect(preText("<pre>\n\nafter a blank line\n</pre>")).toBe("\nafter a blank line\n");
-    expect(preText("<pre>  kept indent\n</pre>")).toBe("  kept indent\n");
   });
 
   it("drops the line ending right after a raw HTML <pre>, as an HTML parser does", () => {

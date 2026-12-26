@@ -127,6 +127,8 @@ export const PeerLinkSubscribeThreadInput = Schema.Struct({
   acceptCompactTurnItems: Schema.optional(Schema.Boolean),
   /** Opt in to body deduplication within the initial bounded snapshot. */
   acceptDedupedBodies: Schema.optional(Schema.Boolean),
+  /** Opt in to incremental `text-delta` items for streaming text, reasoning, and plans. */
+  acceptTextDeltas: Schema.optional(Schema.Boolean),
 });
 export type PeerLinkSubscribeThreadInput = typeof PeerLinkSubscribeThreadInput.Type;
 

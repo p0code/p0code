@@ -12,7 +12,7 @@ import {
   useProfileProjects,
   useProfileThreads,
   useProjects,
-  useVisibleThreadShells,
+  useSteadyThreadShells,
 } from "../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
@@ -67,7 +67,7 @@ export const selectCommandPaletteClientSettings = (settings: ClientSettings) => 
 export function useSortedProjectGroups(environmentLabelById: ReadonlyMap<EnvironmentId, string>) {
   const resolve = useMessages();
   const projects = useProfileProjects(useProjects());
-  const threads = useProfileThreads(useVisibleThreadShells());
+  const threads = useProfileThreads(useSteadyThreadShells());
   const projectOrder = useUiStateStore((store) => store.projectOrder);
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
   const primaryEnvironmentId = usePrimaryEnvironmentId();

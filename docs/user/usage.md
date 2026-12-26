@@ -246,12 +246,11 @@ and Linux, hold Alt+Shift. Use Control+Shift on macOS or Alt+Shift elsewhere wit
 or right bracket to cycle. Terminal focus suspends these shortcuts. If macOS uses Control
 with numbers for Spaces, rebind the keys in Settings.
 
-On desktop, right-click a profile to edit it without switching. With two profiles, **…**
-opens the active profile's settings. With three or more, **…** or **+N** lists every
-profile and offers **Manage profiles**. When you pick a hidden profile, it appears in the
-third slot so the first two stay in place. Hover over an inactive
-profile for its activity counts. The dot shows the highest priority activity, in order
-of attention needed (amber), failed (red), completed (green), and working (blue).
+On desktop, right-click a profile to edit it without switching, or edit it in
+**Settings → Providers → Account profiles**. With three or more profiles, **…** or **+N**
+lists every profile and offers **Manage profiles**. When you pick a hidden profile, it
+appears in the third slot so the first two stay in place. Hover over an inactive profile
+for its activity counts.
 
 With two or more profiles, profiles also separate projects and threads. Existing projects and
 threads belong to your first profile until you move them; a new project belongs to the active

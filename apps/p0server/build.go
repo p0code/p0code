@@ -770,7 +770,7 @@ func (s service) recoverDeployments(ctx context.Context, st *state) error {
 		}
 		if marker != "" {
 			data, err := os.ReadFile(marker)
-			if err != nil || string(data) != name+"\n"+current.ID {
+			if err != nil || strings.TrimSuffix(string(data), markerRestart) != name+"\n"+current.ID {
 				continue
 			}
 		} else {
@@ -787,11 +787,13 @@ func (s service) recoverDeployments(ctx context.Context, st *state) error {
 		if _, err := s.docker.call(ctx, "rm", "--force", "--", id); err != nil {
 			fmt.Fprintln(os.Stderr, "p0s: remove abandoned container:", err)
 		} else if marker != "" {
-			os.Remove(marker)
+			markers[id] = marker
 		}
 	}
 	for _, marker := range markers {
-		os.Remove(marker)
+		if err := s.resumeStopped(ctx, st, marker); err != nil {
+			fmt.Fprintln(os.Stderr, "p0s: finish interrupted deployment:", err)
+		}
 	}
 	images, err := s.docker.call(ctx, "image", "ls", "--format", "{{.Repository}}:{{.Tag}}", "--filter", "label="+labelPrefix+"owner="+owner)
 	if err != nil {

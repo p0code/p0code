@@ -491,12 +491,8 @@ export function makeP0dServiceDriver(input: MakeP0dServiceDriverInput): BackendS
   );
 
   const probeStatus: Effect.Effect<BackendServiceInfo> = Effect.gen(function* () {
-    const [readyFile, serviceStatus, versionFromCli] = yield* Effect.all(
-      [
-        readReadyFileFromDisk(input.fileSystem, input.readyFilePath),
-        readServiceStatus,
-        readVersion,
-      ],
+    const [readyFile, serviceStatus] = yield* Effect.all(
+      [readReadyFileFromDisk(input.fileSystem, input.readyFilePath), readServiceStatus],
       { concurrency: "unbounded" },
     );
     const candidateUrl =
@@ -506,7 +502,7 @@ export function makeP0dServiceDriver(input: MakeP0dServiceDriverInput): BackendS
       running: healthy,
       installed: serviceStatus.installed,
       pid: serviceStatus.pid ?? readyFile?.pid ?? null,
-      version: serviceStatus.version ?? readyFile?.version ?? versionFromCli,
+      version: serviceStatus.version ?? readyFile?.version ?? (yield* readVersion),
       url: healthy ? candidateUrl : parseUrlOrNull(serviceStatus.url ?? readyFile?.url ?? null),
       binaryPath: input.binaryPath,
       managedByService: true,

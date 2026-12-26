@@ -7,6 +7,7 @@ import type {
   PeerLinkClientPairingResult,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
@@ -284,13 +285,18 @@ export const keepLinkedThreadView = (
  * after a wait, with what was read kept; any other failure ends the stream.
  */
 export const followLinkedThread = <E, R, E2, R2>(source: {
-  readonly items: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>;
+  /** Opens the thread's stream, which starts with a snapshot. */
+  readonly items: (
+    acceptTextDeltas: boolean,
+  ) => Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>;
   readonly historyPage: (cursor: string) => Effect.Effect<OrchestrationV2ThreadHistoryPage, E2, R2>;
   readonly previous?: LinkedThreadView | null;
 }): Stream.Stream<LinkedThreadView, E, R | R2> =>
   Stream.unwrap(
     Effect.gen(function* () {
       const requests = yield* Queue.unbounded<LinkedHistoryRequest | null>();
+      const deltaRejected = yield* Deferred.make<void>();
+      let textDeltas = true;
       let requested = false;
       let previous = source.previous ?? null;
       let snapshotWindow: LinkedHistoryWindow | null = null;
@@ -321,6 +327,16 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
 
       const onItem = (item: OrchestrationV2ThreadStreamItem) => {
         let thread = applyThreadStreamItem(view.thread, item);
+        // Skipping a delta that does not fit would cut the text short, so read again without deltas.
+        if (
+          textDeltas &&
+          item.kind === "text-delta" &&
+          item.sequence > view.thread.sequence &&
+          thread === view.thread
+        ) {
+          textDeltas = false;
+          Deferred.doneUnsafe(deltaRejected, Effect.void);
+        }
         if (item.kind !== "snapshot") return show({ thread, error: null });
 
         const kept = view.thread.projection === null ? previous : view;
@@ -375,13 +391,25 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
         });
       };
 
+      const openItems = () =>
+        textDeltas
+          ? source
+              .items(true)
+              .pipe(
+                Stream.interruptWhen(Deferred.await(deltaRejected)),
+                Stream.concat(
+                  Stream.suspend(() => (textDeltas ? Stream.empty : source.items(false))),
+                ),
+              )
+          : source.items(false);
+
       const attempt = (): Stream.Stream<
         | { readonly kind: "item"; readonly item: OrchestrationV2ThreadStreamItem }
         | { readonly kind: "unreachable"; readonly error: E },
         E,
         R
       > =>
-        source.items.pipe(
+        Stream.suspend(openItems).pipe(
           Stream.map((item) => ({ kind: "item" as const, item })),
           Stream.catch((error) =>
             isLinkedThreadUnreachable(error)

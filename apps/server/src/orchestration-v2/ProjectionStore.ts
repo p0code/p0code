@@ -553,6 +553,7 @@ export interface ProjectionRecordFilter {
   /** Keeps the run `latestExecutedRun` picks even when `runStatuses` excludes it. Ignores `includeLatestRun`. */
   readonly includeLatestExecutedRun?: true;
   readonly providerTurnThreadIds?: ReadonlyArray<ProviderThreadId>;
+  readonly runningProviderTurnsOnly?: true;
   /** Keeps the highest-ordinal turn of the selected provider thread. */
   readonly latestProviderTurnOnly?: true;
   /** Only the provider turn whose token usage was updated last. */
@@ -1137,6 +1138,10 @@ export const writeThreadTouches = Effect.fnUntraced(function* (
         updated_at = ${updatedAt},
         payload_json = json_set(payload_json, '$.updatedAt', ${updatedAt})
       WHERE thread_id = ${threadId}
+        AND (
+          updated_at IS NOT ${updatedAt}
+          OR payload_json IS NOT json_set(payload_json, '$.updatedAt', ${updatedAt})
+        )
     `;
   }
 });
@@ -4132,9 +4137,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   ORDER BY recent_run.ordinal DESC
                   LIMIT ${THREAD_HISTORY_MAX_RAW_TURNS + 2}
                 ), turn_anchors AS (
-                  SELECT ordinal, payload_json
+                  SELECT ordinal, created_by
                   FROM (
-                    SELECT ordinal, payload_json
+                    SELECT ordinal, json_extract(payload_json, '$.createdBy') AS created_by
                     FROM eligible
                     WHERE type = 'user_message'
                       AND json_extract(payload_json, '$.inputIntent') IN ('turn_start', 'queued_turn')
@@ -4149,7 +4154,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ), user_anchors AS (
                   SELECT ordinal
                   FROM turn_anchors
-                  WHERE json_extract(payload_json, '$.createdBy') = 'user'
+                  WHERE created_by = 'user'
                   ORDER BY ordinal DESC
                   LIMIT ${(window.userTurnLimit ?? 0) + 2}
                 ), boundary AS (
@@ -5718,6 +5723,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ${filter?.providerTurnAttemptIds === undefined ? sql`` : sql`AND run_attempt_id IN (SELECT value FROM json_each(${encodeIdList(filter.providerTurnAttemptIds)}))`}
               ${filter?.providerTurnAttemptId === undefined ? sql`` : sql`AND run_attempt_id IS ${filter.providerTurnAttemptId}`}
               ${filter?.providerTurnThreadIds === undefined ? sql`` : sql`AND provider_thread_id IN (SELECT value FROM json_each(${encodeIdList(filter.providerTurnThreadIds)}))`}
+              ${filter?.runningProviderTurnsOnly === true ? sql`AND status = 'running'` : sql``}
               ${
                 filter?.latestProviderTurnUsageOnly === true
                   ? sql`AND json_extract(payload_json, '$.tokenUsage') IS NOT NULL
@@ -6581,11 +6587,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               AND julianday(snoozed_until) < julianday(${OPEN_ENDED_SNOOZE_UNTIL})
               THEN (julianday(snoozed_until) - 2440587.5) * 86400000 END) AS snooze_ms
           FROM (
-            SELECT json_extract(payload_json, '$.limitRecovery.resetAt') AS reset_at,
-              json_extract(payload_json, '$.snoozedUntil') AS snoozed_until
+            SELECT
+              CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.limitRecovery.resetAt') END AS reset_at,
+              CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.snoozedUntil') END AS snoozed_until
             FROM orchestration_v2_projection_threads
             WHERE deleted_at IS NULL
-              AND json_extract(payload_json, '$.limitRecovery.autoResume') = 1
+              AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.limitRecovery.autoResume') = 1 END
           )
         `;
         const wakes = [rows[0]?.reset_ms, rows[0]?.snooze_ms].filter(
@@ -7086,12 +7093,28 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 )
               ORDER BY rowid ASC
             `.pipe(Effect.flatMap(decodeRows(decodeContextTransferPayload, threadId)));
-            const turnItems = yield* sql<PayloadRow>`
+            const currentRunTurnItems = yield* sql<PayloadRow>`
               SELECT payload_json FROM orchestration_v2_projection_turn_items
               -- Look up one run's items by key, not by walking the thread's whole history in ordinal order.
               INDEXED BY orchestration_v2_projection_turn_items_run_ordinal_idx
               WHERE thread_id = ${threadId} AND run_id = ${runId} ORDER BY ordinal ASC, turn_item_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeTurnItemPayload, threadId)));
+            // contextBoundaryOrdinal checks fresh-context prompts to ignore scheduled fresh runs.
+            const freshContextRunIds = runs
+              .filter((candidate) => candidate.freshContext === true && candidate.id !== runId)
+              .map((candidate) => candidate.id);
+            const freshContextPrompts =
+              freshContextRunIds.length === 0
+                ? []
+                : yield* readCommandPrompts(threadId, freshContextRunIds);
+            const turnItems =
+              freshContextPrompts.length === 0
+                ? currentRunTurnItems
+                : [...currentRunTurnItems, ...freshContextPrompts].toSorted(
+                    (left, right) =>
+                      left.ordinal - right.ordinal ||
+                      (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+                  );
             const providerSessions = yield* sql<PayloadRow>`
               SELECT sessions.payload_json FROM orchestration_v2_projection_provider_sessions AS sessions
               INNER JOIN orchestration_v2_projection_provider_session_bindings AS bindings
@@ -11398,6 +11421,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       providerThreadIds.length === 0
         ? Effect.succeed([] as ReadonlyArray<ShellTurnUsageRow>)
         : sql<ShellTurnUsageRow>`
+            WITH usage AS (
+              -- Same expressions as orchestration_v2_projection_provider_turns_latest_usage_idx.
+              SELECT rowid AS turn_rowid, provider_thread_id, ordinal,
+                CASE WHEN typeof(json_extract(payload_json, '$.tokenUsage.usedTokens')) = 'integer'
+                  AND json_extract(payload_json, '$.tokenUsage.updatedAt') GLOB '????-*'
+                THEN CASE WHEN strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(payload_json, '$.tokenUsage.updatedAt'), '+0 seconds')
+                    = json_extract(payload_json, '$.tokenUsage.updatedAt')
+                  THEN json_extract(payload_json, '$.tokenUsage.updatedAt') END END AS sortable_at
+              FROM orchestration_v2_projection_provider_turns
+              WHERE CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.tokenUsage') IS NOT NULL END
+            )
             SELECT
               thread_id,
               provider_thread_id,
@@ -11405,8 +11439,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               json_extract(payload_json, '$.tokenUsage.maxTokens') AS max_tokens,
               json_extract(payload_json, '$.tokenUsage.updatedAt') AS updated_at
             FROM orchestration_v2_projection_provider_turns
-            WHERE provider_thread_id IN (SELECT value FROM json_each(${encodeIdList(providerThreadIds)}))
-              AND json_extract(payload_json, '$.tokenUsage') IS NOT NULL
+            WHERE rowid IN (
+              SELECT (
+                SELECT turn_rowid FROM usage
+                WHERE provider_thread_id = requested.value
+                ORDER BY sortable_at DESC, ordinal DESC
+                LIMIT 1
+              )
+              FROM json_each(${encodeIdList(providerThreadIds)}) AS requested
+              UNION ALL
+              -- Only the reducer can rank usage with an unusual timestamp or token count.
+              SELECT turn_rowid FROM usage
+              WHERE provider_thread_id IN (SELECT value FROM json_each(${encodeIdList(providerThreadIds)}))
+                AND sortable_at IS NULL
+            )
             ORDER BY provider_thread_id ASC, ordinal ASC
           `;
 

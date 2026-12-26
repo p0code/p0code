@@ -434,12 +434,17 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
       const cli = fakeClaudeCli(
         [
           'dir=$(dirname "$0")',
-          `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c 'sleep 600 > "$1/alive" & echo $! > "$1/leftover.pid"' sh "$dir"`,
+          `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c 'node "$1/job.cjs" & echo $! > "$1/leftover.pid"' sh "$dir"`,
           "cat > /dev/null",
         ].join("\n"),
       );
       const dir = NodePath.dirname(cli);
       NodeChildProcess.execFileSync("mkfifo", [NodePath.join(dir, "alive")]);
+      // Open the FIFO in the job itself. A shell redirection signals readiness before exec.
+      NodeFS.writeFileSync(
+        NodePath.join(dir, "job.cjs"),
+        'require("node:fs").openSync(__dirname + "/alive", "w"); setInterval(() => {}, 60000);',
+      );
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           try {

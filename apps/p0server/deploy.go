@@ -39,6 +39,7 @@ type deployInput struct {
 	HostPort      *int              `json:"hostPort"`
 	Env           map[string]string `json:"env"`
 	Subdomain     *string           `json:"subdomain"`
+	Storage       []string          `json:"storage"` // nil keeps the current paths
 }
 
 func (i deployInput) validate() error {
@@ -55,7 +56,7 @@ func (i deployInput) validate() error {
 			return errors.New("invalid environment variable")
 		}
 	}
-	return nil
+	return validStorage(i.Storage)
 }
 
 func validDomain(domain string) bool {
@@ -87,6 +88,10 @@ func (st *state) available(label, name string) error {
 	}
 	if label == st.Config.Admin {
 		return errConflict
+	}
+	// An app that had the name before it was reserved keeps working.
+	if label == cnameLabel && st.Apps[name].Subdomain != label {
+		return errReserved
 	}
 	for other, a := range st.Apps {
 		if slices.Contains(a.Domains, label+"."+st.Config.BaseDomain) {
@@ -159,6 +164,9 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
 			// Many app servers read "_" in a header name as "-", and older Caddy passes both on.
 			for _, prefix := range []string{"X-P0s-", "X-P0s_", "X_P0s-", "X_P0s_"} {
 				fmt.Fprintf(&routes, "  request_header -%s*\n", prefix)
+			}
+			if a.CloudflareOnly && len(a.Domains) > 0 {
+				writeCloudflareOnly(&routes, a.Domains)
 			}
 			if a.WAF {
 				writeWAF(&routes, a.BlockedIPs)
@@ -351,6 +359,9 @@ func (s service) deploy(ctx context.Context, st *state, i deployInput) error {
 	if i.Env != nil {
 		revision.Env = i.Env
 	}
+	if i.Storage != nil {
+		a.Storage = slices.Clone(i.Storage)
+	}
 	if i.RequireSignIn != nil {
 		a.setSignIn(*i.RequireSignIn)
 	}
@@ -477,8 +488,13 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 	if label == "" {
 		label = action
 	}
-	var wasRunning, changed, quiesced, gone bool
+	var wasRunning, changed, quiesced, gone, restart, stopped bool
 	var created, marker string
+	if len(old.Storage) > 0 || len(next.Storage) > 0 {
+		if restart, err = s.clearCandidates(ctx, name, old.ID); err != nil {
+			return err
+		}
+	}
 	if exists {
 		c, err := s.docker.inspect(ctx, name, old.ID)
 		gone = errors.Is(err, errNoContainer)
@@ -490,12 +506,17 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		}
 		wasRunning = c.State.Status == "running" || c.State.Status == "restarting"
 	}
+	restart = restart || wasRunning
 	defer func() {
 		if err == nil {
 			return
 		}
 		repair, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
+		if stopped {
+			err = errors.Join(err, s.restoreStopped(repair, st, old.ID, created, marker, restart))
+			return
+		}
 		if exists {
 			st.Apps[name] = old
 			if changed {
@@ -527,17 +548,35 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 			}
 		}
 	}()
-	if wasRunning && action != "start" && action != "replace" && old.Current.Port != 0 {
+	quiesce := func() error {
+		if !wasRunning || old.Current.Port == 0 {
+			return nil
+		}
 		// Unpublish before Docker can release a port that another process might reuse.
-		if err = s.applySnippet(ctx, st, s.snippet(ctx, st, name)); err != nil {
+		if err := s.applySnippet(ctx, st, s.snippet(ctx, st, name)); err != nil {
 			return err
 		}
 		quiesced = true
+		return nil
+	}
+	if action != "start" && action != "replace" {
+		if err = quiesce(); err != nil {
+			return err
+		}
 	}
 	switch action {
 	case "replace":
 		if wasRunning && next.Current.HostPort != 0 && next.Current.HostPort == old.Current.HostPort {
 			return errors.New("The current app still uses this fixed host port. Choose a different host port, or stop the app before replacing it.")
+		}
+		// Two containers must never write to the same volumes, so an app with storage goes offline
+		// until its new container is ready.
+		exclusive := exists && !gone && len(old.Storage) > 0
+		start := func() error {
+			if err := s.docker.mutate(ctx, "start", created); err != nil {
+				return err
+			}
+			return s.docker.waitReady(ctx, name, created, next.Current.Port)
 		}
 		err = st.prepareApp(name, next.Subdomain, func() error {
 			var createErr error
@@ -547,16 +586,38 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 			}
 			// A created but never started container cannot auto-restart. Journal before start.
 			marker = filepath.Join(s.store.dir, "candidate-"+created)
-			if err := atomicWrite(marker, []byte(name+"\n"+old.ID), 0600); err != nil {
+			record := name + "\n" + old.ID
+			if exclusive && restart {
+				record += markerRestart
+			}
+			if err := atomicWrite(marker, []byte(record), 0600); err != nil {
 				return err
 			}
-			if err := s.docker.mutate(ctx, "start", created); err != nil {
-				return err
+			if exclusive {
+				return nil
 			}
-			return s.docker.waitReady(ctx, name, created, next.Current.Port)
+			return start()
 		})
 		if err != nil {
 			return err
+		}
+		if exclusive {
+			// Still under the state lock, so reconcile cannot publish the old route again before the stop.
+			if err = quiesce(); err != nil {
+				return err
+			}
+			stopped = true
+			// Docker finishes a stop it has begun. Wait for it even when the caller is gone, so that
+			// a repair does not start the container too early.
+			stopping, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			err = s.docker.mutate(stopping, "stop", old.ID)
+			cancel()
+			if err != nil {
+				return err
+			}
+			if err = st.prepareApp(name, next.Subdomain, start); err != nil {
+				return err
+			}
 		}
 		next.ID = created
 		next.record(label)

@@ -204,11 +204,16 @@ export function composerMathRanges(
   const links = [
     ...mentions.filter((mention) => mention.type === "mention" && mention.source.startsWith("[")),
     ...collectComposerContextReferences(text),
-  ];
-  let masked = text;
-  for (const { start, end } of links) {
-    masked = masked.slice(0, start) + "x".repeat(end - start) + masked.slice(end);
+  ].sort((a, b) => a.start - b.start);
+  let masked = "";
+  let from = 0;
+  for (const link of links) {
+    if (link.end <= from) continue;
+    const start = Math.max(link.start, from);
+    masked += text.slice(from, start) + "x".repeat(link.end - start);
+    from = link.end;
   }
+  masked += text.slice(from);
   return findMath(masked).map(({ start, end }) => ({
     start,
     end,
