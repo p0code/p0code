@@ -118,7 +118,7 @@ const ConveneJudgesTool = Tool.make("convene_judges", {
 
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
-    "Start one child agent with only `task`. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
+    "One child sees only `task` (no secrets). Other local folder: absolute path in `task`, omit `target.projectId`. Separate checkout/PR: `isolation:'worktree'`. Keep `taskId` for status/cancel.",
   parameters: OrchestratorMcpDelegateTaskInput,
   success: OrchestratorMcpDelegateTaskResult,
   failure: OrchestratorMcpFailure,
@@ -175,7 +175,7 @@ const WorkflowStopTool = Tool.make("t3_workflow_stop", {
 
 const BackgroundWaitTool = Tool.make("t3_background_wait", {
   description:
-    "Keep thread Working for background shells/Monitors (not subagents, dev servers). `waiting=false` clears.",
+    "Keep Working for shells/Monitors. Wait once per returned ID. Skip servers and agents. `waiting=false` clears.",
   parameters: Schema.Struct({
     taskIds: Schema.Array(TrimmedNonEmptyString).check(
       Schema.isMinLength(1),

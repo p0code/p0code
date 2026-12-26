@@ -525,7 +525,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   MessageToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
 // McpHttpServer decodes arguments with each tool's JSON codec, which drops undeclared keys.
-const t3InputDecoders = new Map(
+export const t3InputDecoders = new Map(
   t3SourceTools.map((tool) => [
     tool.name,
     Schema.decodeUnknownOption(
@@ -595,7 +595,7 @@ const forgeToolNames = new Set(
 /** T3's text for an arm: `raw` drops the PR linking block that names T3's PR tools. */
 const forArm = (value: string, arm: Arm | undefined) =>
   arm === "raw" ? value.replace(`\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`, "") : value;
-const visibleT3Tools = (options: {
+export const visibleT3Tools = (options: {
   readonly subagent?: boolean;
   readonly links?: boolean;
   readonly forge?: boolean;

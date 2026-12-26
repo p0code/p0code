@@ -2882,7 +2882,7 @@ const CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS = `
 
 ### Background work you wait on
 
-To wait for a background command or Monitor, call \`t3_background_wait\` with \`taskIds: ["<id>"]\` before ending your turn. If only the user can end it (a sign-in), add \`needsUserAction: true\`. Do not mark work you leave running, or PRs.
+After a background job returns its ID, call \`t3_background_wait\` once with \`taskIds: ["<id>"]\`. Matched? End the turn if idle. No polling or reads until notified. User must act? Add \`needsUserAction: true\`. Skip PRs and work left running.
 `;
 
 // Claude 5.1+ returns text written before a tool call as a progress update, which the API
