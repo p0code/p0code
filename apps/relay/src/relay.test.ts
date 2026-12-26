@@ -1116,7 +1116,12 @@ it("migrates a pre-account state file and keeps its token-enrolled environments"
   }
 });
 
-it("routes control, HTTP, and WebSocket traffic behind a TLS-terminating reverse proxy", async () => {
+it("uses the direct peer address when no reverse proxy is trusted", () =>
+  exerciseReverseProxy([], "127.0.0.1"));
+it("routes control, HTTP, and WebSocket traffic behind a trusted TLS-terminating reverse proxy", () =>
+  exerciseReverseProxy(["127.0.0.1"], "203.0.113.42"));
+
+async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: string) {
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hhh-relay-proxy-"));
   const state = new RelayState(NodePath.join(directory, "state.sqlite"));
   const proxyCert = testCertificate(directory, "relay.test", "relay-proxy", ["*.relay.test"]);
@@ -1126,6 +1131,7 @@ it("routes control, HTTP, and WebSocket traffic behind a TLS-terminating reverse
     bindHost: "127.0.0.1",
     httpPort: 0,
     behindProxy: true,
+    trustedProxies,
   });
   const seen: Array<{
     encrypted: boolean;
@@ -1273,7 +1279,7 @@ it("routes control, HTTP, and WebSocket traffic behind a TLS-terminating reverse
     });
     expect(reply.status).toBe(200);
     expect(reply.body).toBe("proxied:/hello?ok=1");
-    expect(seen).toEqual([{ encrypted: true, remoteAddress: "203.0.113.42", proto: "https" }]);
+    expect(seen).toEqual([{ encrypted: true, remoteAddress: expectedAddress, proto: "https" }]);
 
     // WebSocket upgrade over behind-proxy stream works end-to-end.
     const ws = new WebSocket(`wss://abcdef.relay.test:${proxyPort}/ws`, {
@@ -1320,7 +1326,7 @@ it("routes control, HTTP, and WebSocket traffic behind a TLS-terminating reverse
     state.close();
     await NodeFSP.rm(directory, { recursive: true, force: true });
   }
-});
+}
 
 it("accepts mixed-case and trailing-dot Host headers on control and HTTP-01 endpoints", async () => {
   await using fixture = await startRelay();

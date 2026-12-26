@@ -60,8 +60,7 @@ export interface RelayServerOptions {
   behindProxy?: boolean;
   /**
    * Addresses or CIDR ranges of trusted reverse proxies whose X-Forwarded-For headers may be
-   * used as the client address in behind-proxy mode. When unset, behind-proxy mode trusts the
-   * immediate proxy hop (rightmost X-Forwarded-For entry or X-Real-IP).
+   * used as the client address in behind-proxy mode. By default use the direct peer.
    */
   trustedProxies?: readonly string[];
   /** Total lifetime of one request on the relay's own host. Tunnel upgrades are exempt. */
@@ -166,9 +165,8 @@ function forwardedClientAddress(
   headerLines: readonly string[],
   peerAddress: string | undefined,
   trustedProxies: NodeNet.BlockList,
-  hasExplicitTrustedProxies: boolean,
 ): string | undefined {
-  if (hasExplicitTrustedProxies && !isRouter(trustedProxies, peerAddress)) return undefined;
+  if (!isRouter(trustedProxies, peerAddress)) return undefined;
   const xff: string[] = [];
   let realIp: string | undefined;
   for (const line of headerLines) {
@@ -186,7 +184,6 @@ function forwardedClientAddress(
     }
   }
   if (xff.length > 0) {
-    if (!hasExplicitTrustedProxies) return xff[xff.length - 1];
     for (let index = xff.length - 1; index >= 0; index--) {
       if (!isRouter(trustedProxies, xff[index])) return xff[index];
     }
@@ -303,7 +300,6 @@ export class RelayServer {
   );
   private readonly routers: NodeNet.BlockList;
   private readonly trustedProxies: NodeNet.BlockList;
-  private readonly hasExplicitTrustedProxies: boolean;
   private readonly clientAddresses = new WeakMap<object, string>();
   /** TLSSocket does not expose the socket it wraps, but both report the same remote port. */
   private readonly routedPeers = new Map<string, string>();
@@ -433,9 +429,7 @@ export class RelayServer {
   constructor(options: RelayServerOptions) {
     this.options = options;
     this.routers = routerAddresses(options.proxyProtocolFrom ?? []);
-    const trustedEntries = options.trustedProxies ?? [];
-    this.hasExplicitTrustedProxies = trustedEntries.length > 0;
-    this.trustedProxies = routerAddresses(trustedEntries);
+    this.trustedProxies = routerAddresses(options.trustedProxies ?? []);
     if (!options.behindProxy && !options.getSecureContext)
       throw new Error("getSecureContext is required unless behindProxy is enabled");
     if (!HOSTNAME.test(options.relayHost)) throw new Error("Invalid relay hostname");
@@ -960,7 +954,6 @@ export class RelayServer {
           lines,
           this.clientAddress(socket),
           this.trustedProxies,
-          this.hasExplicitTrustedProxies,
         );
         if (forwarded !== undefined) this.clientAddresses.set(socket, forwarded);
         if (hostname === this.options.relayHost) {

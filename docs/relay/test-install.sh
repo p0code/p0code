@@ -14,7 +14,15 @@ case "$*" in
   "compose version --short") echo "${TEST_VERSION:-2.23.1}" ;;
   "compose version"|"info") ;;
   "info --format "*) echo linux ;;
-  *"config -q") echo configured; exit 42 ;;
+  *"config -q")
+    if [[ "${TEST_SUCCESS:-}" == 1 ]]; then
+      [[ -z "${RELAY_BEHIND_PROXY:-}" && -z "${COMPOSE_PROFILES:-}" ]] || exit 2
+      exit 0
+    fi
+    echo configured; exit 42 ;;
+  *"pull relay"|*"up -d --pull never --no-build"|*"-- healthcheck") exit 0 ;;
+  *"-- user list") echo '[{"username":"admin"}]' ;;
+  *"port relay 80") echo "0.0.0.0:29081" ;;
   *) exit 1 ;;
 esac
 SH
@@ -92,6 +100,15 @@ install_fixture configured
   test ! -e docker-compose.override.yml
   test "$(docker compose config --services)" = relay
 )
+
+# Rerunning a successful installation preserves local edits, uses the saved
+# reverse proxy settings and cleans its temporary directory after main returns.
+echo '# keep me' >>"$RELAY_INSTALL_DIR/docker-compose.yaml"
+mkdir "$tmp/cleanup"
+PATH="$tmp/bin:$PATH" TMPDIR="$tmp/cleanup" TEST_SUCCESS=1 RELAY_BEHIND_PROXY=0 COMPOSE_PROFILES=shared-ip bash install.sh >"$tmp/output"
+grep -q 'behind-proxy mode' "$tmp/output"
+grep -qx '# keep me' "$RELAY_INSTALL_DIR/docker-compose.yaml"
+test -z "$(ls -A "$tmp/cleanup")"
 
 # 3. Passthrough mode (local TCP/SNI proxy)
 export RELAY_INSTALL_DIR="$tmp/passthrough"

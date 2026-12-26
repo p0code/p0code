@@ -134,10 +134,10 @@ read_env_value() {
   sed -n "s/^${key}=//p" "$file" | tail -n 1
 }
 
+# The EXIT trap runs after main returns, so its directory must outlive the function.
 main() {
   if command -v pct >/dev/null 2>&1 && command -v pveam >/dev/null 2>&1; then
     echo "Proxmox VE detected. The relay will run in a new unprivileged Debian container."
-    local tmp
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
     curl -fsSL --retry 2 "${P0CODE_RAW:-https://raw.githubusercontent.com/p0code/p0code/${P0CODE_REF:-main}}/docs/relay/proxmox.sh" -o "$tmp/proxmox.sh"
@@ -156,7 +156,6 @@ main() {
   mkdir -p "$dir"
   cd "$dir"
 
-  local tmp
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
 
@@ -301,6 +300,10 @@ main() {
   host=$(normalize_host "$host")
   validate_host "$host"
   export RELAY_HOST="$host"
+  # Compose gives exported variables precedence over .env. Use the same saved topology
+  # for the containers as for the checks and instructions below.
+  unset COMPOSE_PROFILES RELAY_BEHIND_PROXY RELAY_HTTP_BIND RELAY_TLS_BIND RELAY_IP
+  unset EDGE_HTTP_PORT EDGE_TLS_PORT PROXY_IP PROXY_HTTP_PORT PROXY_TLS_PORT
 
   local files=()
   if [[ -f docker-compose.yml ]]; then
@@ -312,7 +315,7 @@ main() {
       files+=(-f docker-compose.override.yml)
     fi
   else
-    if [[ ! -f docker-compose.yaml || -z "${RELAY_KEEP_COMPOSE:-}" ]]; then
+    if [[ ! -f docker-compose.yaml ]]; then
       curl -fsSL --retry 2 "$raw/docs/relay/docker-compose.yaml" -o "$tmp/compose"
       mv "$tmp/compose" docker-compose.yaml
     fi
@@ -399,6 +402,7 @@ main() {
     relay_cli healthcheck || die "Local relay healthcheck failed. Run 'docker compose logs relay' in $dir."
     echo
     echo "Relay is running locally on HTTP port ${listen_port:-8080} (behind-proxy mode)."
+    echo "Restrict this port to your proxy. Set RELAY_TRUSTED_PROXIES in .env to its IP for per-client rate limits."
     echo "Next steps (no router port-forward changes needed):"
     echo "  1. In your reverse proxy (NPM / NPMplus / Caddy / Traefik), add a Proxy Host covering"
     echo "     BOTH '$host' and '*.$host' forwarding to http://<this-host-ip>:${listen_port:-8080}"

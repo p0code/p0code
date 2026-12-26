@@ -16,7 +16,7 @@ Enter the hostname, optionally the p0server panel URL, and a new password for **
 
 **Proxmox** automatically creates an unprivileged Debian container on `vmbr0`. No Docker is needed. Press Enter for DHCP, then reserve the container address on your router. Forward ports 80 and 443 to the container. If DNS was missing during setup, run `pct exec ID -- systemctl restart p0code-relay` after configuring it, replacing ID with the container number.
 
-**Docker** creates `~/p0code-relay`, starts Compose, and checks HTTPS. If the image is unavailable it builds locally.
+**Docker** creates `~/p0code-relay`, starts Compose, and checks HTTPS. If the image is unavailable it builds locally. Running the installer again keeps your existing Compose file and uses the port and proxy settings saved in `.env`. To change modes, edit `.env` first. For reverse-proxy mode use a current image with the `p0relay healthcheck` command.
 
 Once the relay is running, open **Settings → Sharing & access → Self-hosted relay** on each machine. Enter the HTTPS relay URL, **admin**, and your password. Pair a machine under **Settings → Environments → Add**. On Docker, run `docker compose up -d` from `~/p0code-relay` to start it again.
 
@@ -94,6 +94,8 @@ Run the relay with `RELAY_BEHIND_PROXY=1` (type `reverse-proxy` in `install.sh`)
 2. In NPM / NPMplus, request or attach a wildcard SSL certificate covering `relay.yourdomain.tld` and `*.relay.yourdomain.tld` (e.g. via Let's Encrypt DNS-01).
 3. Create **one Proxy Host** for both `relay.yourdomain.tld` and `*.relay.yourdomain.tld` forwarding to `http://<relay-host-ip>:8080`, with **WebSockets Support** enabled.
 4. Run `docker compose exec relay p0relay doctor` to verify HTTPS, wildcard TLS, and routing.
+
+Restrict access to the relay HTTP port to your proxy. By default the relay sees the proxy address, so clients share its rate limit. For per-client limits, set `RELAY_TRUSTED_PROXIES` in `.env` to the proxy IP as seen by the relay and run `docker compose up -d`.
 
 Because TLS terminates at your reverse proxy rather than inside each environment, environments linked to a behind-proxy relay do not request ACME certificates or show CAA pins. An environment originally linked for end-to-end TLS refuses behind-proxy streams until you explicitly link it again.
 
