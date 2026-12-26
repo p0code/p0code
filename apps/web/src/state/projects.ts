@@ -52,6 +52,7 @@ const sameProfileFilteringSettings = (a: ProfileFilteringSettings, b: ProfileFil
   (a.accountProfiles === b.accountProfiles &&
     a.activeAccountProfileId === b.activeAccountProfileId &&
     a.projectAccountProfileIds === b.projectAccountProfileIds &&
+    a.botThreads === b.botThreads &&
     a.threadAccountProfileIds === b.threadAccountProfileIds);
 
 const sameProfileSettingsMap = (
@@ -217,12 +218,17 @@ export function isThreadVisibleInActiveProfile(
   if (visibility.hiddenEnvironments.has(thread.environmentId)) return false;
   const projectKey =
     thread.projectId === null ? null : `${thread.environmentId}:${thread.projectId}`;
-  if (projectKey !== null && visibility.hiddenProjectKeys.has(projectKey)) return false;
   const settings = resolveEffectiveProfileSettings(
     thread.environmentId,
     visibility.separatingByEnvironment,
     visibility.primarySeparating,
   );
+  if (
+    projectKey !== null &&
+    visibility.hiddenProjectKeys.has(projectKey) &&
+    !settings?.botThreads?.[thread.id]
+  )
+    return false;
   if (settings === undefined) return true;
   const isScratchProject =
     projectKey === null ? true : visibility.projectScratchByKey.get(projectKey);

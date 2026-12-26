@@ -454,6 +454,7 @@ export function applyServerSettingsPatch(
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAccountProfileIds: projectAccountProfileIdsPatch,
+    botThreads: botThreadsPatch,
     threadAccountProfileIds: threadAccountProfileIdsPatch,
     threadTeams: threadTeamsPatch,
     defaultTeam: defaultTeamPatch,
@@ -686,6 +687,9 @@ export function applyServerSettingsPatch(
             projectAccountProfileIdsPatch,
           ),
         }
+      : {}),
+    ...(botThreadsPatch !== undefined
+      ? { botThreads: mergeSettingsEntries(current.botThreads, botThreadsPatch) }
       : {}),
     ...(threadAccountProfileIdsPatch !== undefined
       ? {

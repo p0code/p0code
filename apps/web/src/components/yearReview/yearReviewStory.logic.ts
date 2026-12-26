@@ -1,6 +1,6 @@
 import type { WrappedYear } from "@t3tools/contracts";
 
-export type WrappedSlide =
+export type YearReviewSlide =
   | "intro"
   | "volume"
   | "rhythm"
@@ -14,7 +14,7 @@ export type WrappedSlide =
   | "shipping"
   | "summary";
 
-export type WrappedArchetype =
+export type YearReviewArchetype =
   | "nightOwl"
   | "conductor"
   | "earlyBird"
@@ -45,10 +45,10 @@ function hasActivity(year: WrappedYear): boolean {
 }
 
 /** Slides with nothing to say are left out rather than shown as zeros. */
-export function wrappedSlides(year: WrappedYear): ReadonlyArray<WrappedSlide> {
+export function yearReviewSlides(year: WrappedYear): ReadonlyArray<YearReviewSlide> {
   if (!hasActivity(year)) return ["intro"];
   const { rhythm, models, projects, agents, devices, shipping } = year;
-  const include: ReadonlyArray<readonly [WrappedSlide, boolean]> = [
+  const include: ReadonlyArray<readonly [YearReviewSlide, boolean]> = [
     ["intro", true],
     ["volume", rhythm.prompts > 0 || rhythm.turns > 0],
     ["rhythm", rhythm.activeDays > 1],
@@ -75,7 +75,7 @@ export function wrappedSlides(year: WrappedYear): ReadonlyArray<WrappedSlide> {
   return include.flatMap(([slide, shown]) => (shown ? [slide] : []));
 }
 
-export function wrappedArchetype(year: WrappedYear): WrappedArchetype {
+export function yearReviewArchetype(year: WrappedYear): YearReviewArchetype {
   const { rhythm, models, agents, shipping } = year;
   if (rhythm.prompts >= 20 && lateNightPrompts(year) / rhythm.prompts >= 0.15) return "nightOwl";
   if (agents.peakParallel >= 6) return "conductor";

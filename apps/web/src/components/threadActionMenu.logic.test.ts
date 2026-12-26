@@ -130,6 +130,7 @@ describe("buildSidebarThreadMenuItems", () => {
     canMoveWorkspace: true,
     canContinueElsewhere: true,
     canShareWithGuest: true,
+    canManageThreadKeys: true,
   };
 
   it("keeps all thread actions reachable and the long-running toggle direct", () => {
@@ -143,6 +144,7 @@ describe("buildSidebarThreadMenuItems", () => {
       "rename",
       "organize",
       "judges",
+      "thread-keys",
       "hand-off",
       "copy",
       "project",

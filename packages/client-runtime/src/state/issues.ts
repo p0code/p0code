@@ -346,6 +346,11 @@ export function createIssueEnvironmentAtoms<R, E>(
       staleTimeMs: 0,
       refreshTrigger: ({ environmentId }) => linkedThreadSignals(environmentId),
     }),
+    deploymentAdvisories: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:issues:deployment-advisories",
+      tag: WS_METHODS.issuesDeploymentAdvisories,
+      staleTimeMs: 5 * 60_000,
+    }),
     list,
     refreshList(
       registry: AtomRegistry.AtomRegistry,

@@ -38,7 +38,7 @@ import { Label } from "../ui/label";
 import { useCloudRead } from "./CloudVoiceConfiguration";
 import { OpenRouterSignIn } from "./OpenRouterSignIn";
 import { SecretInput } from "./SecretInput";
-import { SecretSourceSelect } from "./SecretSourceInput";
+import { SecretSourceSelect, withSecretSourceKinds } from "./SecretSourceInput";
 
 const isApiKey = Schema.is(CloudSpeechApiKey);
 
@@ -198,7 +198,10 @@ export function ReadAloudKeyDialog({
                     {sources.length > 0 && (
                       <SecretSourceSelect
                         value={sourceId}
-                        sources={sources}
+                        sources={withSecretSourceKinds(
+                          sources,
+                          environment.serverConfig?.settings?.secretProviders,
+                        )}
                         label={gt`${{ company }} API key`}
                         disabled={busy}
                         onValueChange={(next) => {

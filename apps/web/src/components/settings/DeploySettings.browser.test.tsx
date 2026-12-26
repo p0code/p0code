@@ -101,6 +101,7 @@ const mocks = vi.hoisted(() => ({
   refreshCalls: [] as Array<string>,
   plugins: [] as ReadonlyArray<PluginInfo>,
   canManagePlugins: true,
+  updateError: null as string | null,
   setEnabledResponse: null as
     | { readonly _tag: "Success"; readonly value: { readonly plugins: ReadonlyArray<PluginInfo> } }
     | { readonly _tag: "Failure"; readonly cause: unknown }
@@ -299,6 +300,9 @@ vi.mock("../../state/use-atom-command", () => ({
     (cmd: { readonly __name?: string }) => async (arg: { readonly input: unknown }) => {
       const name = cmd.__name ?? "unknown";
       mocks.commandCalls.push({ name, input: arg.input });
+      if (name === "updateAccount" && mocks.updateError) {
+        return { _tag: "Failure", cause: Cause.fail(new Error(mocks.updateError)) };
+      }
       if (name === "start") return mocks.startResponse;
       if (name === "link") return mocks.linkResponse;
       if (name === "pluginsSetEnabled") {
@@ -388,6 +392,7 @@ function setup(overview: DeployOverview = OVERVIEW, overviewAll: DeployOverview 
   mocks.refreshCalls = [];
   mocks.plugins = [];
   mocks.canManagePlugins = true;
+  mocks.updateError = null;
   mocks.setEnabledResponse = null;
   mocks.linkResponse = {
     _tag: "Success",
@@ -501,7 +506,7 @@ describe("DeploySettingsPanel", () => {
     await expect.element(dialog.getByRole("link", { name: "Plugins" })).toBeVisible();
   });
 
-  it("does not preselect a linked provider, groups existing connections separately, and disables single-account ones", async () => {
+  it("keeps connected services in their original categories and allows additional accounts where supported", async () => {
     setup({
       ...EMPTY_OVERVIEW,
       activeProfileId: WORK,
@@ -537,24 +542,27 @@ describe("DeploySettingsPanel", () => {
     const indexOf = (text: string) =>
       radios.findIndex((el) => (el.textContent ?? "").includes(text));
     expect(indexOf("Cloudflare")).toBeGreaterThan(-1);
-    expect(indexOf("Cloudflare")).toBeLessThan(indexOf("Vercel"));
+    expect(indexOf("Vercel")).toBe(0);
+    expect(indexOf("Cloudflare")).toBe(1);
     await expect.element(dialog.getByRole("radio", { name: /Vercel/ })).toBeEnabled();
     await expect.element(dialog.getByRole("heading", { name: "Hosting services" })).toBeVisible();
-    await expect.element(dialog.getByRole("heading", { name: "Already linked" })).toBeVisible();
+    expect(dialog.getByRole("heading", { name: "Already linked" }).elements()).toHaveLength(0);
     await expect.element(dialog.getByText("Deploy to Cloudflare with Wrangler")).toBeVisible();
     expect(dialog.getByText("Linked", { exact: true }).elements()).toHaveLength(0);
     await userEvent.click(dialog.getByRole("radio", { name: /Cloudflare/ }));
     await expect
       .element(dialog.getByRole("button", { name: "Next with Cloudflare" }))
       .toBeEnabled();
-    await expect.element(dialog.getByText("Add another account")).toBeVisible();
+    await expect
+      .element(dialog.getByText("Deploy a site or app to a Vercel project"))
+      .toBeVisible();
     await expect
       .element(dialog.getByRole("radio", { name: /Remote server \(SSH\)/ }))
       .toBeDisabled();
     await expect.element(dialog.getByText("Only one connection is supported")).toBeVisible();
   });
 
-  it("marks a provider linked only in another profile when Show all is on", async () => {
+  it("respects single-account limits across profiles without moving providers when Show all is on", async () => {
     const plain: DeployOverview = {
       ...EMPTY_OVERVIEW,
       activeProfileId: WORK,
@@ -596,9 +604,12 @@ describe("DeploySettingsPanel", () => {
     const radios = dialog.getByRole("radio").elements();
     const indexOf = (text: string) =>
       radios.findIndex((el) => (el.textContent ?? "").includes(text));
-    expect(indexOf("Cloudflare")).toBeLessThan(indexOf("Vercel"));
+    expect(indexOf("Vercel")).toBe(0);
+    expect(indexOf("Cloudflare")).toBe(1);
     await expect.element(dialog.getByRole("radio", { name: /Vercel/ })).toBeEnabled();
-    await expect.element(dialog.getByText("Add another account")).toBeVisible();
+    await expect
+      .element(dialog.getByText("Deploy a site or app to a Vercel project"))
+      .toBeVisible();
     await expect.element(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
     await expect
       .element(dialog.getByRole("radio", { name: /Remote server \(SSH\)/ }))
@@ -614,9 +625,8 @@ describe("DeploySettingsPanel", () => {
     });
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
-    await expect.element(dialog.getByText("Turned off. Select it to turn it on.")).toBeVisible();
+    await expect.element(dialog.getByText("Connect to your Dokploy dashboard")).toBeVisible();
     await userEvent.click(dialog.getByRole("radio", { name: /Dokploy/ }));
-    await expect.element(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
     await userEvent.click(dialog.getByRole("button", { name: "Turn on Dokploy" }));
     expect(mocks.commandCalls).toContainEqual({
       name: "pluginsSetEnabled",
@@ -659,7 +669,33 @@ describe("DeploySettingsPanel", () => {
     expect(dialog.getByRole("button", { name: "Turn on Dokploy" }).elements()).toHaveLength(0);
   });
 
-  it("lists Docker and offers to turn it on when its plugin is off", async () => {
+  it("enables SSH directly without asking for account credentials or deploying", async () => {
+    setup({
+      ...EMPTY_OVERVIEW,
+      providers: [
+        {
+          pluginId: PluginId.make("p0deploy"),
+          label: "Remote server (SSH)",
+          running: true,
+          singleAccount: true,
+          icon: null,
+        },
+      ],
+    });
+    await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
+      router: "/settings/deploy",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
+    const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
+    await userEvent.click(dialog.getByRole("radio", { name: /Remote server/ }));
+    await expect.element(dialog.getByText(/No server is contacted/)).toBeVisible();
+    expect(mocks.commandCalls).toHaveLength(0);
+    await userEvent.click(dialog.getByRole("button", { name: "Enable SSH deployments" }));
+    expect(mocks.commandCalls).toEqual([{ name: "link", input: { pluginId: "p0deploy" } }]);
+    await expect.element(dialog).not.toBeInTheDocument();
+  });
+
+  it("enables only the Docker plugin before checking the configured engine", async () => {
     setup({ ...EMPTY_OVERVIEW, providers: [dockerProvider(false)] });
     mocks.plugins = [bundledPlugin("docker", "Docker", "disabled")];
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
@@ -668,7 +704,20 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
     await userEvent.click(dialog.getByRole("radio", { name: /Docker/ }));
-    await expect.element(dialog.getByRole("button", { name: "Turn on Docker" })).toBeVisible();
+    await expect
+      .element(dialog.getByText(/active Docker context, including OrbStack/))
+      .toBeVisible();
+    expect(mocks.commandCalls).toHaveLength(0);
+    mocks.setEnabledResponse = {
+      _tag: "Success",
+      value: { plugins: [bundledPlugin("docker", "Docker", "running")] },
+    };
+    await userEvent.click(dialog.getByRole("button", { name: "Enable Docker plugin" }));
+    expect(mocks.commandCalls).toEqual([
+      { name: "pluginsSetEnabled", input: { pluginId: "docker", enabled: true } },
+      { name: "link", input: { pluginId: "docker" } },
+    ]);
+    await expect.element(dialog).not.toBeInTheDocument();
   });
 
   it("links this machine's Docker Engine without asking for a token", async () => {
@@ -683,10 +732,9 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
     await userEvent.click(dialog.getByRole("radio", { name: /Docker/ }));
-    await userEvent.click(dialog.getByRole("button", { name: /^Next with Docker/ }));
     expect(dialog.getByRole("button", { name: "Advanced" }).elements()).toHaveLength(0);
-    await userEvent.click(dialog.getByRole("button", { name: "Link Docker" }));
-    await expect.element(dialog.getByRole("button", { name: "Done" })).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Connect Docker" }));
+    await expect.element(dialog).not.toBeInTheDocument();
     expect(mocks.commandCalls).toContainEqual({
       name: "link",
       input: { pluginId: PluginId.make("docker") },
@@ -705,8 +753,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
     await userEvent.click(dialog.getByRole("radio", { name: /Docker/ }));
-    await userEvent.click(dialog.getByRole("button", { name: /^Next with Docker/ }));
-    await userEvent.click(dialog.getByRole("button", { name: "Link Docker" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Connect Docker" }));
     await expect.element(dialog.getByRole("alert")).toHaveTextContent("Docker is not running.");
   });
 
@@ -1112,7 +1159,28 @@ describe("DeploySettingsPanel", () => {
       .element(page.getByRole("textbox", { name: "Display name for Business-A" }))
       .not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Manage Business-A" }));
-    await userEvent.click(page.getByRole("checkbox", { name: "Home", exact: true }));
+    const work = page.getByRole("checkbox", { name: "Work", exact: true });
+    const home = page.getByRole("checkbox", { name: "Home", exact: true });
+    const save = page.getByRole("button", { name: "Save changes", exact: true });
+    await userEvent.click(work);
+    await expect.element(save).toBeDisabled();
+    await userEvent.click(home);
+    await expect.element(page.getByText(/After saving, choose Show all/)).toBeVisible();
+    expect(mocks.commandCalls.filter(({ name }) => name === "updateAccount")).toHaveLength(1);
+    await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
+    await expect.element(work).toBeChecked();
+    await expect.element(home).not.toBeChecked();
+    await userEvent.click(home);
+    await expect
+      .element(page.getByRole("checkbox", { name: "Also allow future profiles" }))
+      .not.toBeChecked();
+    mocks.updateError = "Could not save profile access";
+    await userEvent.click(save);
+    await expect.element(page.getByText("Could not save profile access")).toBeVisible();
+    await expect.element(home).toBeChecked();
+    mocks.updateError = null;
+    await userEvent.click(save);
+    await expect.element(save).not.toBeInTheDocument();
     expect(mocks.commandCalls).toContainEqual({
       name: "updateAccount",
       input: { accountId: "acc-biz", profileIds: [WORK, HOME] },
@@ -1133,10 +1201,21 @@ describe("DeploySettingsPanel", () => {
     expect(enable.elements()).toHaveLength(0);
     await expect.element(page.getByText("Current profile: Home")).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Manage Legacy" }));
-    await userEvent.click(page.getByRole("radio", { name: "Only these profiles", exact: true }));
+    const future = page.getByRole("checkbox", { name: "Also allow future profiles" });
+    await expect.element(future).toBeChecked();
+    await userEvent.click(work);
+    await userEvent.click(save);
     expect(mocks.commandCalls).toContainEqual({
       name: "updateAccount",
       input: { accountId: "acc-old", profileIds: [HOME] },
+    });
+    await userEvent.click(work);
+    await expect.element(future).not.toBeChecked();
+    await userEvent.click(future);
+    await userEvent.click(save);
+    expect(mocks.commandCalls.at(-1)).toEqual({
+      name: "updateAccount",
+      input: { accountId: "acc-old", profileIds: [] },
     });
     mocks.overview = { ...mocks.overview!, otherProfileAccountCount: 1 };
     mocks.overviewAll = { ...mocks.overview, otherProfileAccounts: [OVERVIEW.accounts[0]!] };
@@ -1274,7 +1353,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(
       page.getByTestId("deploy-account-acc-hidden").getByRole("button", { name: "Manage Legacy" }),
     );
-    await expect.element(page.getByRole("radio", { name: "Only these profiles" })).toBeChecked();
+    await expect.element(page.getByText("Select at least one profile.")).toBeVisible();
     await expect
       .element(page.getByRole("checkbox", { name: "Work", exact: true }))
       .not.toBeChecked();

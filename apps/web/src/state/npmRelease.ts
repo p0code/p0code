@@ -8,6 +8,7 @@ import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
 
+import { isStockT3Server } from "../versionSkew";
 import { environmentSummaries } from "./presentation";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { serverEnvironment } from "./server";
@@ -20,7 +21,7 @@ function unsupportedLookup(config: ServerConfig | null): ServerNpmReleaseError |
       reason: m(msg("Connect to this server to check releases.")),
     });
   }
-  return config.environment.capabilities.githubReleaseLookup === true
+  return !isStockT3Server(config) && config.environment.capabilities.githubReleaseLookup === true
     ? null
     : new ServerNpmReleaseError({
         reason: m(
@@ -43,12 +44,16 @@ export function npmReleaseFailureMessage(
       );
 }
 
+const isPrimaryT3 = (config: ServerConfig | null) => config !== null && isStockT3Server(config);
+
 export const npmReleaseAtom = Atom.family((spec: string) =>
   Atom.make((get) => {
     const primary = get(primaryEnvironmentIdAtom);
     // With the desktop's local server turned off there is no primary, so a connected server answers.
     const candidates =
-      primary === null ? get(environmentSummaries.connectedEnvironmentIdsAtom) : [primary];
+      primary === null || isPrimaryT3(get(serverEnvironment.configValueAtom(primary)))
+        ? get(environmentSummaries.connectedEnvironmentIdsAtom)
+        : [primary];
     const environmentId =
       candidates.find(
         (id) => unsupportedLookup(get(serverEnvironment.configValueAtom(id))) === null,

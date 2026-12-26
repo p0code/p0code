@@ -9,12 +9,15 @@ import { m, type MessageResolver } from "~/i18n/messages";
 
 import {
   collectChannelSwitchTargets,
+  t3ReleaseTrack,
   localSwitchBlockReason,
   collectServerUpdateTargets,
   describeUpdateEverything,
   describeUpdateCapsule,
   describeDeployServer,
   deduplicateDeployServers,
+  deduplicateRelays,
+  describeRelay,
   isSkippedUpdateRow,
   resolveFleetTargetVersion,
   resolveRestoredRetry,
@@ -126,6 +129,70 @@ describe("linked deploy servers", () => {
     const denied = { ...host("remote.example.com", "one", "0.2.7"), skipped: "no permission" };
     const allowed = host("remote.example.com", "two", "0.2.7");
     expect(deduplicateDeployServers([denied, allowed])).toEqual([allowed]);
+  });
+});
+
+describe("self-hosted relays", () => {
+  const relay = (
+    status: Partial<Parameters<typeof describeRelay>[0]> = {},
+    environment = "one",
+    policy?: Parameters<typeof describeRelay>[4],
+  ) =>
+    describeRelay(
+      {
+        linked: true,
+        connected: true,
+        relayUrl: "https://relay.example.com",
+        relayVersion: "0.2.7",
+        relayCanUpdate: true,
+        ...status,
+      },
+      EnvironmentId.make(environment),
+      "0.2.8",
+      m,
+      policy,
+    );
+
+  it("offers only supported relays behind the release, and says why it skips the others", () => {
+    expect(relay({ linked: false, relayUrl: null })).toBeNull();
+    expect(relay()).toMatchObject({ host: "relay.example.com", version: "0.2.7", skipped: null });
+    expect(relay({ relayCanUpdate: false })?.skipped).toBe("Update this relay on its host.");
+    expect(relay({ connected: false })?.skipped).toBe("not connected");
+    expect(relay({ relayVersion: "0.2.8" })).toMatchObject({
+      skipped: "Up to date",
+      current: true,
+    });
+    expect(relay({ relayVersion: "0.2.9" })?.skipped).toBe("already on a newer version");
+    expect(relay({ relayUpdate: { id: "a", state: "running", target: "0.2.8" } })?.skipped).toBe(
+      "already updating",
+    );
+    expect(
+      relay({}, "one", {
+        organization: "Acme",
+        lockedSettings: [],
+        limits: { updates: { mode: "off" } },
+      })?.skipped,
+    ).toBe("Acme manages p0code updates.");
+  });
+
+  it("lists a relay once, through an environment that can update it", () => {
+    const down = relay({ connected: false }, "one")!;
+    const up = relay({}, "two")!;
+    expect(deduplicateRelays([down, up])).toEqual([up]);
+    expect(deduplicateRelays([up, down])).toEqual([up]);
+  });
+
+  it("does not count a relay among the updates that run by default", () => {
+    const { summary, rows } = describeUpdateEverything({
+      localVersion: null,
+      localMachines: [],
+      servers: [],
+      providerMachines: [],
+      skipped: [],
+      relays: [relay()!],
+    });
+    expect(summary).toBe("Relay update available");
+    expect(rows).toHaveLength(1);
   });
 });
 
@@ -368,7 +435,107 @@ describe("stock T3 Code servers", () => {
   it("are never offered a p0code update", () => {
     const { targets, skipped } = collectServerUpdateTargets([stock], "0.2.6");
     expect(targets).toEqual([]);
-    expect(skipped.map((entry) => entry.reason)).toEqual(["runs T3 Code, not p0code"]);
+    expect(skipped.map((entry) => entry.reason)).toEqual(["Update T3 Code on that machine"]);
+  });
+
+  const upstream = (version: string, release: string | null): UpdateEverythingMachine => ({
+    ...stock,
+    t3ReleaseVersion: release,
+    serverConfig: {
+      ...stock.serverConfig!,
+      environment: {
+        ...stock.serverConfig!.environment,
+        serverVersion: version,
+        capabilities: {
+          repositoryIdentity: true,
+          npmReleaseLookup: true,
+          serverSelfUpdate: "boot-service",
+        },
+      },
+    },
+  });
+
+  it("updates T3 separately even when it appears newer than p0code", () => {
+    const nightly = upstream("0.8.1-nightly.20261210.10", "0.8.1-nightly.20261210.11");
+    expect(t3ReleaseTrack(nightly.serverConfig)).toBe("nightly");
+    const { targets } = collectServerUpdateTargets(
+      [nightly, machine("legacy", "0.1.1", "respawn")],
+      "0.2.6",
+    );
+    expect(
+      targets.map(({ serverProduct, targetVersion }) => [serverProduct, targetVersion]),
+    ).toEqual([
+      ["t3code", "0.8.1-nightly.20261210.11"],
+      ["p0code", "0.2.6"],
+    ]);
+    const view = describeUpdateEverything({
+      localVersion: null,
+      localMachines: [],
+      servers: targets,
+      providerMachines: [],
+      skipped: [],
+    });
+    expect(view.version).toBe("0.2.6");
+    expect(view.rows[0]).toMatchObject({
+      serverProduct: "t3code",
+      targetVersion: "0.8.1-nightly.20261210.11",
+    });
+    expect(
+      collectChannelSwitchTargets([nightly], {
+        channel: "latest",
+        version: "0.2.6",
+        databaseMigration: 10,
+      }).targets,
+    ).toEqual([]);
+  });
+
+  it("keeps lookup failures, cross-track releases and unavailable servers out of the plan", () => {
+    const t3 = upstream("0.1.11", "0.1.12");
+    expect(t3ReleaseTrack(t3.serverConfig)).toBe("latest");
+    const { targets } = collectServerUpdateTargets(
+      [
+        ...[
+          null,
+          "bad",
+          "0.2",
+          "v1.0.0",
+          "0.1.11",
+          "0.1.10",
+          "0.1.12-nightly.20261210.6",
+          "0.1.12-rc.1",
+        ].map((next) => upstream("0.1.11", next)),
+        { ...t3, connected: false },
+        { ...t3, turnedOff: true },
+        { ...t3, canMaintain: false },
+        { ...t3, serverConfig: null },
+      ],
+      "0.2.6",
+    );
+    expect(targets).toEqual([]);
+  });
+
+  it("prefers the explicit product over legacy capabilities", () => {
+    const p0 = upstream("0.1.11", "0.1.12");
+    const config = p0.serverConfig!;
+    const tagged = {
+      ...p0,
+      serverConfig: {
+        ...config,
+        environment: { ...config.environment, serverProduct: "p0code" as const },
+      },
+    };
+    expect(t3ReleaseTrack(tagged.serverConfig)).toBeNull();
+    expect(collectServerUpdateTargets([tagged], "0.2.6").targets[0]?.targetVersion).toBe("0.2.6");
+    expect(
+      t3ReleaseTrack({
+        ...config,
+        environment: {
+          ...config.environment,
+          serverProduct: "t3code",
+          capabilities: { ...config.environment.capabilities, plugins: true },
+        },
+      }),
+    ).toBe("latest");
   });
 });
 
@@ -531,6 +698,14 @@ describe("runUpdateEverything", () => {
     const calls: string[] = [];
     const result = await runUpdateEverything({
       downloadLocal: async () => false,
+      updateRelays: async () => {
+        await Promise.resolve();
+        calls.push("relays");
+      },
+      stageServers: () => {
+        calls.push("stage");
+        return new Map();
+      },
       updateDeployServers: async () => {
         calls.push("deploy");
       },
@@ -542,7 +717,8 @@ describe("runUpdateEverything", () => {
       },
     });
 
-    expect(calls).toEqual(["deploy", "providers", "servers"]);
+    // Everything after the relay may be connected through it.
+    expect(calls).toEqual(["relays", "stage", "deploy", "providers", "servers"]);
     expect(result.localReady).toBe(false);
   });
 });
@@ -561,12 +737,38 @@ describe("resolveRestoredRetry", () => {
     providerFailure: null,
   });
 
+  it("does not retry across products or silently advance the reviewed T3 release", () => {
+    const legacy = machine("remote", "0.1.10", "boot-service");
+    const config = legacy.serverConfig!;
+    const stock = {
+      ...legacy,
+      t3ReleaseVersion: "0.1.12",
+      serverConfig: {
+        ...config,
+        environment: {
+          ...config.environment,
+          serverProduct: "t3code" as const,
+          capabilities: { ...config.environment.capabilities, npmReleaseLookup: true },
+        },
+      },
+    };
+    const t3 = { ...restored("remote"), handedOffProduct: "t3code" as const };
+    expect(resolveRestoredRetry(t3, [legacy])).toBeNull();
+    expect(resolveRestoredRetry(restored("remote"), [stock])).toBeNull();
+    expect(resolveRestoredRetry(t3, [{ ...stock, t3ReleaseVersion: "0.1.13" }])).toBeNull();
+    expect(resolveRestoredRetry(t3, [stock])).toMatchObject({
+      serverProduct: "t3code",
+      targetVersion: "0.1.12",
+    });
+  });
+
   it("rebuilds the target from the server as it is now, so the capsule offers Retry", () => {
     const retry = resolveRestoredRetry(restored("remote"), [
       machine("other", "0.1.10", "boot-service"),
       machine("remote", "0.1.10", "boot-service"),
     ]);
     expect(retry).toEqual({
+      serverProduct: "p0code",
       environmentId: "remote",
       serverLabel: "remote",
       selfUpdate: "boot-service",

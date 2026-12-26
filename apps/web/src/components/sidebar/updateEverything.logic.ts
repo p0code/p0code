@@ -8,6 +8,7 @@ import {
   type DeployServerHost,
   type EnvironmentId,
   type ManagedPolicySummary,
+  type SelfRelayStatus,
   type ServerConfig,
   type ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
@@ -33,6 +34,8 @@ export interface UpdateEverythingMachine {
     readonly settings: Pick<ServerConfig["settings"], "continueThreadsAfterServerUpdate">;
     readonly managedPolicy?: ServerConfig["managedPolicy"];
   } | null;
+  /** Latest release reported by this upstream server on its own track. */
+  readonly t3ReleaseVersion?: string | null | undefined;
   readonly connected: boolean;
   /** Why the connection is down, when it says, in the active language. */
   readonly connectionError?: string | null;
@@ -81,7 +84,7 @@ export interface SkippedMachine {
 // Desktop servers without the desktop control fd (older apps, WSL backends: wsl.exe cannot pass
 // fds) cannot be updated from here, and their desktop app is not necessarily the stale part.
 const UPDATE_ON_THAT_MACHINE = msg("update p0code on that machine");
-const STOCK_T3 = msg("runs T3 Code, not p0code");
+const STOCK_T3 = msg("T3 Code keeps its own release track");
 
 /** The registry can know a release this app's own check has not found yet. Only a newer release on
  * the app's track raises the version servers move to. */
@@ -114,12 +117,28 @@ export function canFollowNewestRelease(
   return !desktopApp || localUpdateVersion !== null;
 }
 
-/** Skip current and app-hosted servers; the latter update with the app and would relaunch mid-run.
- * Desktop-managed servers use their own feed. Each server's updater checks that it can install the
- * release before it restarts, so no registry precheck runs here. */
+function t3Track(version: string): DesktopUpdateChannel | null {
+  // Unlike loose semver comparison, the updater needs an exact published version.
+  if (version.length > 64 || !/^\d+\.\d+\.\d+(?:-nightly\.\d{8}\.\d+)?$/.test(version)) return null;
+  return desktopUpdateChannelOf(version);
+}
+
+export function t3ReleaseTrack(config: UpdateEverythingMachine["serverConfig"]) {
+  if (
+    !config ||
+    !isStockT3Server(config) ||
+    config.environment.capabilities.npmReleaseLookup !== true ||
+    !resolveServerSelfUpdateCapability(config)
+  )
+    return null;
+  return t3Track(config.environment.serverVersion);
+}
+
+/** Desktop-managed servers use their own feed. Upstream servers never receive this
+ * client's version, even if their own release lookup is unavailable. */
 export function collectServerUpdateTargets(
   machines: ReadonlyArray<UpdateEverythingMachine>,
-  targetVersion: string,
+  p0codeVersion: string,
   resolve: MessageResolver = m,
 ): {
   readonly targets: ServerUpdateTarget[];
@@ -134,22 +153,35 @@ export function collectServerUpdateTargets(
     if (
       config !== null &&
       !stock &&
-      resolveVersionMismatch(config.environment.serverVersion, targetVersion) === null
+      resolveVersionMismatch(config.environment.serverVersion, p0codeVersion) === null
     ) {
       continue;
     }
     const skip = (reason: string) =>
       skipped.push({ environmentId: machine.environmentId, label: machine.label, reason });
-    if (stock) {
-      skip(resolve(STOCK_T3));
-      continue;
-    }
     const unavailable = unavailableReason(machine, resolve);
     if (config === null || unavailable !== null) {
       skip(unavailable ?? resolve(msg("not connected")));
       continue;
     }
+    let targetVersion = p0codeVersion;
+    const current = config.environment.serverVersion;
     const selfUpdate = resolveServerSelfUpdateCapability(config);
+    if (stock) {
+      const track = t3ReleaseTrack(config);
+      if (track === null) {
+        skip(resolve(msg("Update T3 Code on that machine")));
+        continue;
+      }
+      const release = machine.t3ReleaseVersion;
+      if (release === undefined) continue; // The dialog is still checking this host.
+      if (!release || t3Track(release) !== track) {
+        skip(resolve(msg("Could not determine the T3 Code release")));
+        continue;
+      }
+      if (compareSemverVersions(release, current) <= 0) continue;
+      targetVersion = release;
+    }
     const managedDenial = managedMachineUpdateDenial(
       config,
       selfUpdate === "desktop-managed" ? undefined : targetVersion,
@@ -165,7 +197,7 @@ export function collectServerUpdateTargets(
       continue;
     }
     if (selfUpdate === "desktop-managed" && !desktopAppUpdate) {
-      skip(resolve(UPDATE_ON_THAT_MACHINE));
+      skip(resolve(stock ? msg("Update T3 Code on that machine") : UPDATE_ON_THAT_MACHINE));
       continue;
     }
     const serverChannel = cliReleaseChannelOf(config.environment.serverVersion);
@@ -179,6 +211,7 @@ export function collectServerUpdateTargets(
       continue;
     }
     const target: ServerUpdateTarget = {
+      serverProduct: stock ? "t3code" : "p0code",
       environmentId: machine.environmentId,
       serverLabel: machine.label,
       selfUpdate,
@@ -371,6 +404,7 @@ export function collectChannelSwitchTargets(
       environmentId: machine.environmentId,
       serverLabel: machine.label,
       selfUpdate,
+      serverProduct: "p0code",
       installation: config?.environment.capabilities.serverInstallation,
       desktopAppUpdate: config !== null && supportsDesktopAppUpdate(config),
       targetVersion,
@@ -490,6 +524,7 @@ function trackSwitchMove(
 
 export interface UpdateEverythingSteps<Providers, Servers> {
   readonly downloadLocal?: () => Promise<boolean>;
+  readonly updateRelays?: () => Promise<void>;
   readonly updateDeployServers?: () => Promise<void>;
   readonly updateProviders: () => Promise<Providers>;
   readonly stageServers?: () => ReadonlyMap<EnvironmentId, Promise<unknown>>;
@@ -498,7 +533,8 @@ export interface UpdateEverythingSteps<Providers, Servers> {
   ) => Promise<Servers>;
 }
 
-/** Finish provider installs before server restarts; servers stage meanwhile and each server's
+/** Relays go first: restarting one drops every connection through it, which would cut off the other
+ * steps. Finish provider installs before server restarts; servers stage meanwhile and each server's
  * update waits only on its own stage. Install this app last when localReady; failed downloads skip
  * only that install. */
 export async function runUpdateEverything<Providers, Servers>(
@@ -508,19 +544,24 @@ export async function runUpdateEverything<Providers, Servers>(
   readonly providers: Providers;
   readonly servers: Servers;
 }> {
-  const staged = new Map(
-    Array.from(steps.stageServers?.() ?? [], ([id, stage]) => [id, stage.catch(() => undefined)]),
-  );
+  const updateRemote = async () => {
+    if (steps.updateRelays) await steps.updateRelays();
+    const staged = new Map(
+      Array.from(steps.stageServers?.() ?? [], ([id, stage]) => [id, stage.catch(() => undefined)]),
+    );
+    if (steps.updateDeployServers) await steps.updateDeployServers();
+    const providers = await steps.updateProviders();
+    return { providers, servers: await steps.updateServers(staged) };
+  };
   const [localReady, remote] = await Promise.all([
     steps.downloadLocal?.() ?? Promise.resolve(true),
-    (steps.updateDeployServers?.() ?? Promise.resolve())
-      .then(() => steps.updateProviders())
-      .then(async (providers) => ({ providers, servers: await steps.updateServers(staged) })),
+    updateRemote(),
   ]);
   return { localReady, ...remote };
 }
 
 export type UpdateRunMachineStatus =
+  | "relay"
   | "deploy"
   | "providers"
   | "waiting"
@@ -535,11 +576,24 @@ export interface UpdateRunMachine {
   readonly updatesProviders: boolean;
   readonly server: ServerUpdateTarget | null;
   readonly handedOffVersion: string | null;
+  readonly handedOffProduct?: "p0code" | "t3code";
   readonly startedAt: number;
   readonly result: "done" | "failed" | null;
   readonly failure: string | null;
   readonly providerFailure: string | null;
   readonly deployServer?: DeployServerTarget;
+  readonly relay?: RelayUpdateTarget;
+}
+
+/** The self-hosted relay an environment is linked to. */
+export interface RelayUpdateTarget {
+  readonly environmentId: EnvironmentId;
+  readonly relayUrl: string;
+  readonly host: string;
+  readonly version: string | null;
+  readonly targetVersion: string;
+  readonly skipped: string | null;
+  readonly current: boolean;
 }
 
 export interface DeployServerTarget extends DeployServerHost {
@@ -552,7 +606,106 @@ export interface DeployServerTarget extends DeployServerHost {
 export const updateRunMachineKey = (machine: UpdateRunMachine) =>
   machine.deployServer
     ? `${machine.environmentId}:${machine.deployServer.accountId}`
-    : machine.environmentId;
+    : machine.relay
+      ? relayUpdateKey(machine.relay)
+      : machine.environmentId;
+
+/** Deploy servers and relays have their own rows; settling an environment must not touch them. */
+export const isEnvironmentRunRow = (machine: UpdateRunMachine) =>
+  machine.deployServer === undefined && machine.relay === undefined;
+
+function releaseSkipReason(
+  host: {
+    readonly version: string | null;
+    readonly permitted: boolean;
+    /** Why this host takes no updates from p0code; null when it does. */
+    readonly unsupported: string | null;
+  },
+  targetVersion: string,
+  managedPolicy: ManagedPolicySummary | undefined,
+  resolve: MessageResolver,
+): string | null {
+  if (host.version === targetVersion) return resolve(msg("Up to date"));
+  const managedDenial =
+    managedUpdatesDenial(managedPolicy, resolve) ??
+    (managedPolicy?.limits?.updates?.allowNightly === false &&
+    cliReleaseChannelOf(targetVersion) !== "stable"
+      ? managedNightlyDeniedMessage(managedPolicy.organization, resolve)
+      : undefined);
+  if (managedDenial !== undefined) return managedDenial;
+  if (!host.permitted) return resolve(msg("no permission"));
+  if (host.unsupported !== null) return host.unsupported;
+  if (
+    !/^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$/.test(targetVersion) ||
+    targetVersion.length > 128
+  ) {
+    return resolve(msg("needs a manual update"));
+  }
+  return host.version !== null &&
+    parseSemver(host.version) !== null &&
+    compareSemverVersions(host.version, targetVersion) > 0
+    ? resolve(msg("already on a newer version"))
+    : null;
+}
+
+/** Null when the environment has no relay. The relay itself decides who may update it. */
+export function describeRelay(
+  status: Pick<
+    SelfRelayStatus,
+    "linked" | "connected" | "relayUrl" | "relayVersion" | "relayCanUpdate" | "relayUpdate"
+  >,
+  environmentId: EnvironmentId,
+  targetVersion: string,
+  resolve: MessageResolver = m,
+  managedPolicy?: ManagedPolicySummary,
+): RelayUpdateTarget | null {
+  if (!status.linked || status.relayUrl === null) return null;
+  const version = status.relayVersion ?? null;
+  const updating =
+    status.relayUpdate?.state === "pending" || status.relayUpdate?.state === "running";
+  const skipped = updating
+    ? resolve(msg("already updating"))
+    : !status.connected
+      ? resolve(msg("not connected"))
+      : releaseSkipReason(
+          {
+            version,
+            permitted: true,
+            unsupported:
+              status.relayCanUpdate === true
+                ? null
+                : resolve(msg("Update this relay on its host.")),
+          },
+          targetVersion,
+          managedPolicy,
+          resolve,
+        );
+  return {
+    environmentId,
+    relayUrl: status.relayUrl,
+    host: new URL(status.relayUrl).host,
+    version,
+    targetVersion,
+    skipped,
+    current: version === targetVersion,
+  };
+}
+
+/** Several environments can share a relay; keep the one that can update it. */
+export function deduplicateRelays(relays: ReadonlyArray<RelayUpdateTarget>) {
+  const unique = new Map<string, RelayUpdateTarget>();
+  for (const relay of relays) {
+    const existing = unique.get(relay.relayUrl);
+    if (
+      existing === undefined ||
+      (existing.skipped !== null &&
+        (relay.skipped === null || (existing.version === null && relay.version !== null)))
+    ) {
+      unique.set(relay.relayUrl, relay);
+    }
+  }
+  return Array.from(unique.values());
+}
 
 export function describeDeployServer(
   host: DeployServerHost,
@@ -562,30 +715,20 @@ export function describeDeployServer(
   resolve: MessageResolver = m,
   managedPolicy?: ManagedPolicySummary,
 ): DeployServerTarget {
-  const managedDenial =
-    managedUpdatesDenial(managedPolicy, resolve) ??
-    (managedPolicy?.limits?.updates?.allowNightly === false &&
-    cliReleaseChannelOf(targetVersion) !== "stable"
-      ? managedNightlyDeniedMessage(managedPolicy.organization, resolve)
-      : undefined);
   const skipped =
     host.problem ??
-    (host.version === targetVersion
-      ? resolve(msg("Up to date"))
-      : managedDenial !== undefined
-        ? managedDenial
-        : !canUpdate
-          ? resolve(msg("no permission"))
-          : !host.canUpdate
-            ? resolve(msg("Re-run the installer once to enable updates from p0code."))
-            : !/^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$/.test(targetVersion) ||
-                targetVersion.length > 128
-              ? resolve(msg("needs a manual update"))
-              : host.version !== null &&
-                  parseSemver(host.version) !== null &&
-                  compareSemverVersions(host.version, targetVersion) > 0
-                ? resolve(msg("already on a newer version"))
-                : null);
+    releaseSkipReason(
+      {
+        version: host.version,
+        permitted: canUpdate,
+        unsupported: host.canUpdate
+          ? null
+          : resolve(msg("Re-run the installer once to enable updates from p0code.")),
+      },
+      targetVersion,
+      managedPolicy,
+      resolve,
+    );
   return {
     ...host,
     environmentId,
@@ -617,13 +760,13 @@ export function deduplicateDeployServers(hosts: ReadonlyArray<DeployServerTarget
 }
 
 export const isSkippedUpdateRow = (row: UpdateEverythingRow) =>
-  row.skipped !== null && row.deployServer?.current !== true;
+  row.skipped !== null && row.deployServer?.current !== true && row.relay?.current !== true;
 
 export interface UpdateEverythingRun {
   /** Track switches retry through their planner, which re-checks each database. */
   readonly trackSwitch?: boolean;
   readonly localVersion: string | null;
-  readonly phase: "deploy" | "providers" | "servers" | "countdown" | "installing";
+  readonly phase: "relays" | "deploy" | "providers" | "servers" | "countdown" | "installing";
   readonly restartAt: number | null;
   readonly machines: ReadonlyArray<UpdateRunMachine>;
 }
@@ -634,6 +777,7 @@ export function resolveUpdateRunMachineStatus(
   serverState: ServerUpdateState,
 ): UpdateRunMachineStatus {
   if (machine.result !== null) return machine.result;
+  if (machine.relay) return phase === "relays" ? "relay" : "waiting";
   if (machine.deployServer) return phase === "deploy" ? "deploy" : "waiting";
   if (machine.handedOffVersion !== null) return "restarting";
   if (phase === "providers" && machine.updatesProviders) return "providers";
@@ -657,6 +801,7 @@ export function resolveRestoredRetry(
   const current = machines.find(({ environmentId }) => environmentId === machine.environmentId);
   if (current === undefined) return null;
   const config = current.serverConfig;
+  if (config && isStockT3Server(config) !== (machine.handedOffProduct === "t3code")) return null;
   if (
     current.connected &&
     config !== null &&
@@ -664,6 +809,8 @@ export function resolveRestoredRetry(
   ) {
     return "current";
   }
+  if (machine.handedOffProduct === "t3code" && current.t3ReleaseVersion !== targetVersion)
+    return null;
   return collectServerUpdateTargets([current], targetVersion).targets[0] ?? null;
 }
 
@@ -791,6 +938,7 @@ export function describeUpdateCapsule(
 
 /** `msg()` strings: resolve them with `m` or `useMessages()` where they show. */
 export const RUN_STATUS_LABELS: Record<UpdateRunMachineStatus, string> = {
+  relay: msg("updating relay"),
   deploy: msg("updating deploy server"),
   providers: msg("updating providers"),
   waiting: msg("waiting"),
@@ -891,6 +1039,8 @@ export const providerUpdateKey = (
 ) => JSON.stringify(["provider", id, candidate.driver, candidate.instanceId]);
 export const deployUpdateKey = (host: DeployServerTarget) =>
   JSON.stringify(["deploy", host.environmentId, host.accountId, host.host]);
+export const relayUpdateKey = (relay: RelayUpdateTarget) =>
+  JSON.stringify(["relay", relay.relayUrl]);
 
 interface ProviderChoice {
   readonly key: string;
@@ -905,7 +1055,10 @@ export interface UpdateEverythingPlan {
     readonly label: string;
   }>;
   readonly servers: ReadonlyArray<
-    Pick<ServerUpdateTarget, "environmentId" | "serverLabel" | "selfUpdate" | "targetVersion">
+    Pick<
+      ServerUpdateTarget,
+      "environmentId" | "serverLabel" | "selfUpdate" | "targetVersion" | "serverProduct"
+    >
   >;
   readonly providerMachines: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
@@ -914,9 +1067,11 @@ export interface UpdateEverythingPlan {
   }>;
   readonly skipped: ReadonlyArray<SkippedMachine>;
   readonly deployServers?: ReadonlyArray<DeployServerTarget>;
+  readonly relays?: ReadonlyArray<RelayUpdateTarget>;
 }
 
 export interface UpdateEverythingRow {
+  readonly serverProduct?: "t3code";
   readonly environmentId: EnvironmentId | null;
   readonly label: string;
   readonly app: "this-app" | "server" | "desktop-app" | null;
@@ -924,6 +1079,7 @@ export interface UpdateEverythingRow {
   readonly skipped: string | null;
   readonly providers: ReadonlyArray<ProviderChoice>;
   readonly deployServer?: DeployServerTarget;
+  readonly relay?: RelayUpdateTarget;
 }
 
 /** "Update this app, 2 servers, and 3 providers" as one sentence per combination; null when nothing. */
@@ -1121,7 +1277,11 @@ export function describeUpdateEverything(
         providers: providerCount,
       },
       resolve,
-    ) ?? resolve(msg`Update ${{ items: "" }}`);
+    ) ??
+    // Relays stay out of the sentence: they are never updated unless someone picks them.
+    (plan.relays?.some((relay) => relay.skipped === null)
+      ? resolve(msg("Relay update available"))
+      : resolve(msg`Update ${{ items: "" }}`));
 
   const rows = new Map<EnvironmentId | null, UpdateEverythingRow>();
   const update = (
@@ -1149,6 +1309,7 @@ export function describeUpdateEverything(
   for (const server of plan.servers) {
     update(server.environmentId, server.serverLabel, {
       app: server.selfUpdate === "desktop-managed" ? "desktop-app" : "server",
+      ...(server.serverProduct === "t3code" ? { serverProduct: server.serverProduct } : {}),
       targetVersion: server.targetVersion,
     });
   }
@@ -1165,7 +1326,9 @@ export function describeUpdateEverything(
     // so naming the target here would claim a version it will not install.
     version:
       plan.localVersion ??
-      plan.servers.find((server) => server.selfUpdate !== "desktop-managed")?.targetVersion ??
+      plan.servers.find(
+        (server) => server.serverProduct !== "t3code" && server.selfUpdate !== "desktop-managed",
+      )?.targetVersion ??
       plan.deployServers?.find((host) => host.skipped === null)?.targetVersion ??
       null,
     providerCount,
@@ -1178,6 +1341,14 @@ export function describeUpdateEverything(
         providers: [],
         skipped: host.skipped,
         deployServer: host,
+      })),
+      ...(plan.relays ?? []).map((relay) => ({
+        environmentId: relay.environmentId,
+        label: relay.host,
+        app: null,
+        providers: [],
+        skipped: relay.skipped,
+        relay,
       })),
     ],
   };

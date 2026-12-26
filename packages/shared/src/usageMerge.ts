@@ -163,19 +163,21 @@ function bucketKey(bucket: UsageBucket): string {
   return JSON.stringify([bucket.day, bucket.hourStart ?? null, bucket.provider, bucket.model]);
 }
 
+interface SourceOwner {
+  readonly environment: EnvironmentUsage;
+  readonly source: UsageSource;
+}
+
 function claimSources(
   environments: readonly EnvironmentUsage[],
   sourceKey: (fingerprint: UsageSourceFingerprint) => string,
 ): {
-  readonly ownerScanByFingerprint: ReadonlyMap<string, { readonly source: UsageSource }>;
+  readonly ownerScanByFingerprint: ReadonlyMap<string, SourceOwner>;
   readonly supplementalBucketsByEnvironment: ReadonlyMap<EnvironmentId, ReadonlySet<UsageBucket>>;
   readonly sessionsByFingerprint: ReadonlyMap<string, number>;
   readonly duplicates: readonly string[];
 } {
-  const ownerScanByFingerprint = new Map<
-    string,
-    { environment: EnvironmentUsage; source: UsageSource }
-  >();
+  const ownerScanByFingerprint = new Map<string, SourceOwner>();
   const seenBucketKeysByFingerprint = new Map<string, Set<string>>();
   const supplementalBucketsByEnvironment = new Map<EnvironmentId, Set<UsageBucket>>();
   const sessionsByFingerprint = new Map<string, number>();
@@ -251,7 +253,7 @@ function claimSources(
 
 function ownedContribution(
   environment: EnvironmentUsage,
-  ownerScanByFingerprint: ReadonlyMap<string, { readonly source: UsageSource }>,
+  ownerScanByFingerprint: ReadonlyMap<string, SourceOwner>,
   supplementalBuckets: ReadonlySet<UsageBucket>,
   sessionsByFingerprint: ReadonlyMap<string, number>,
   sourceKey: (fingerprint: UsageSourceFingerprint) => string,
@@ -265,9 +267,9 @@ function ownedContribution(
   for (const source of environment.summary.sources) {
     if (source.status === "missing") continue;
     const key = sourceKey(source.fingerprint);
-    // By source, not environment: one server can reach a directory through two
-    // mounts, and only the winning reading may count.
-    if (ownerScanByFingerprint.get(key)?.source === source) {
+    // Two environments can share a cached scan, and one can have two mounts of the same folder.
+    const owner = ownerScanByFingerprint.get(key);
+    if (owner?.environment === environment && owner.source === source) {
       const provider = source.fingerprint.provider;
       ownedProviders.add(provider);
       ownedSources.add(`${provider}\u0000${source.fingerprint.resolvedHomePath}`);
@@ -303,6 +305,82 @@ function bucketTokens(bucket: UsageBucket): number {
 
 export function isCompatibleUsageContractVersion(version: number, expected: number): boolean {
   return version >= USAGE_MERGE_COMPATIBLE_SINCE && version <= expected;
+}
+
+interface ProviderSpend {
+  readonly usd: number;
+  readonly t3Usd: number;
+}
+
+/** What one computer's own history adds up to. Environments that read the same folder are one. */
+export interface ComputerUsage {
+  readonly environmentIds: ReadonlyArray<EnvironmentId>;
+  /** Only providers whose history could be read, even if there was none, and the part p0code ran. */
+  readonly spend: ReadonlyMap<UsageProviderKind, ProviderSpend>;
+}
+
+/** Each computer's cost by provider, counting every folder once as `mergeUsage` does. */
+export function usageByComputer(
+  environments: readonly EnvironmentUsage[],
+  expectedContractVersion: number,
+): ReadonlyArray<ComputerUsage> {
+  const current = environments.filter(({ summary }) =>
+    isCompatibleUsageContractVersion(summary.contractVersion, expectedContractVersion),
+  );
+  const sourceKey = sourceIdentity(
+    current.flatMap(({ summary }) => summary.sources.map(({ fingerprint }) => fingerprint)),
+  );
+  const { ownerScanByFingerprint, supplementalBucketsByEnvironment, sessionsByFingerprint } =
+    claimSources(current, sourceKey);
+  let computers: Array<{
+    readonly environmentIds: EnvironmentId[];
+    readonly folders: Set<string>;
+    readonly spend: Map<UsageProviderKind, ProviderSpend>;
+  }> = [];
+  const add = (
+    spend: Map<UsageProviderKind, ProviderSpend>,
+    provider: UsageProviderKind,
+    more: ProviderSpend,
+  ) => {
+    const known = spend.get(provider) ?? { usd: 0, t3Usd: 0 };
+    spend.set(provider, { usd: known.usd + more.usd, t3Usd: known.t3Usd + more.t3Usd });
+  };
+  for (const environment of current) {
+    const read = environment.summary.sources.filter(({ status }) => status !== "failed");
+    const computer = {
+      environmentIds: [environment.environmentId],
+      // Cursor's usage belongs to an account, which several computers can share.
+      folders: new Set(
+        read.flatMap(({ fingerprint }) =>
+          fingerprint.provider === "cursor" ? [] : [sourceKey(fingerprint)],
+        ),
+      ),
+      spend: new Map<UsageProviderKind, ProviderSpend>(
+        read.map(({ fingerprint }) => [fingerprint.provider, { usd: 0, t3Usd: 0 }]),
+      ),
+    };
+    const { buckets } = ownedContribution(
+      environment,
+      ownerScanByFingerprint,
+      supplementalBucketsByEnvironment.get(environment.environmentId) ?? new Set(),
+      sessionsByFingerprint,
+      sourceKey,
+    );
+    for (const { provider, costUsd, t3CostUsd = 0 } of buckets) {
+      add(computer.spend, provider, { usd: costUsd, t3Usd: t3CostUsd });
+    }
+    const shared = computers.filter(({ folders }) =>
+      [...folders].some((folder) => computer.folders.has(folder)),
+    );
+    computers = computers.filter((known) => !shared.includes(known));
+    for (const known of shared) {
+      computer.environmentIds.unshift(...known.environmentIds);
+      for (const folder of known.folders) computer.folders.add(folder);
+      for (const [provider, spend] of known.spend) add(computer.spend, provider, spend);
+    }
+    computers.push(computer);
+  }
+  return computers;
 }
 
 const EMPTY_MERGED: MergedUsage = {

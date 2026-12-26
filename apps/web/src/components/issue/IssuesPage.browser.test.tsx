@@ -3,9 +3,11 @@ import {
   EnvironmentId,
   IssueTrackerKind,
   ProjectId,
+  type DeploymentAdvisoriesResult,
   type IssueListInput,
   type IssueListResult,
 } from "@t3tools/contracts";
+import { mergeDeploymentAdvisories } from "@t3tools/client-runtime/deployment-advisories";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -30,9 +32,51 @@ const state = vi.hoisted(() => ({
   registry: null as unknown as AtomRegistry.AtomRegistry,
   detailReads: [] as Array<string>,
   search: null as Record<string, string> | null,
+  advisoriesEnabled: false,
+  advisoryTargets: [] as unknown[],
+  newThread: vi.fn(),
 }));
 const environmentId = EnvironmentId.make("env-1");
 const answers = Atom.make<ReadonlyArray<readonly [EnvironmentId, IssueListResult]>>([]);
+
+const ADVISORIES: DeploymentAdvisoriesResult = {
+  advisories: [
+    {
+      ghsaId: "GHSA-fake-0000-0001",
+      cveId: "CVE-2026-00001",
+      severity: "critical",
+      summary: "Fixture advisory",
+      ecosystem: "npm",
+      packageName: "fixture-package",
+      projects: [
+        {
+          projectId: ProjectId.make("project-1"),
+          projectTitle: "Web",
+          host: "github.com",
+          repository: "acme/web",
+          alerts: [
+            {
+              number: 1,
+              url: "https://github.com/acme/web/security/dependabot/1",
+              manifestPath: "package-lock.json",
+              vulnerableRange: "< 1.2.3",
+              patchedVersion: "1.2.3",
+            },
+          ],
+          deployments: [
+            {
+              targetName: "web-app",
+              environment: "production",
+              deployedAt: "2026-10-01T00:00:00.000Z",
+            },
+          ],
+        },
+      ],
+    },
+  ],
+  unavailable: [],
+  truncated: [],
+};
 
 vi.mock(import("@tanstack/react-router"), async (original) => ({
   ...(await original()),
@@ -53,7 +97,10 @@ vi.mock(import("~/state/environments"), async (original) => ({
       {
         environmentId: "env-1",
         label: "Local",
-        serverConfig: { environment: { capabilities: { issues: true } } },
+        serverConfig: {
+          environment: { capabilities: { issues: true } },
+          settings: { deploymentAdvisoriesEnabled: state.advisoriesEnabled },
+        },
       },
     ],
   })) as never,
@@ -61,7 +108,14 @@ vi.mock(import("~/state/environments"), async (original) => ({
 }));
 vi.mock(import("~/state/entities"), async (original) => ({
   ...(await original()),
-  useProjects: () => [],
+  useProjects: (() =>
+    state.advisoriesEnabled
+      ? [{ environmentId: "env-1", id: "project-1", title: "Web" }]
+      : []) as never,
+}));
+vi.mock(import("~/hooks/useHandleNewThread"), async (original) => ({
+  ...(await original()),
+  useNewThreadHandler: () => state.newThread,
 }));
 vi.mock(import("~/state/issues"), async (original) => {
   const actual = await original();
@@ -83,6 +137,10 @@ vi.mock(import("~/state/issues"), async (original) => {
       reload: () => {},
       retry: () => {},
     }),
+    useDeploymentAdvisories: (targets) => {
+      state.advisoryTargets.push(targets);
+      return { ...mergeDeploymentAdvisories([[environmentId, ADVISORIES]]), failed: false };
+    },
     useIssueFilterCandidates: () => ({
       labels: [
         { name: "bug", color: "d73a4a", description: null },
@@ -122,6 +180,9 @@ function setup() {
   state.loadPage.mockReset();
   state.detailReads = [];
   state.search = null;
+  state.advisoriesEnabled = false;
+  state.advisoryTargets = [];
+  state.newThread.mockReset().mockResolvedValue(null);
   const registry = AtomRegistry.make();
   state.registry = registry;
   useRightPanelStore.setState({ byThreadKey: {}, userActionRevisionByThreadKey: {} });
@@ -206,5 +267,34 @@ describe("IssuesPage selection", () => {
     await screen.rerender(ui());
     await expect.element(row).toHaveAttribute("aria-current", "true");
     expect(panelOpen()).toBe(true);
+  });
+
+  it("reads deployment alerts only after opting in and drafts an update in the affected project", async () => {
+    using setupState = setup();
+    state.search = { who: "involves", status: "open" };
+    const ui = () => (
+      <RegistryContext value={setupState.registry}>
+        <IssuesPage />
+      </RegistryContext>
+    );
+    await using screen = await render(ui());
+    expect(state.advisoryTargets).toEqual([]);
+
+    state.advisoriesEnabled = true;
+    await screen.rerender(ui());
+    expect(state.advisoryTargets.at(-1)).toEqual([
+      { environmentId: "env-1", input: { profileId: null, projectIds: ["project-1"] } },
+    ]);
+    const header = screen.getByRole("button", { name: /Alerts for deployed projects/ });
+    await expect.element(header).toHaveAttribute("aria-expanded", "false");
+    await act(() => (header.element() as HTMLButtonElement).click());
+    await expect.element(screen.getByText("CVE-2026-00001")).toBeVisible();
+    await expect.element(screen.getByText(/deployed version may differ/)).toBeVisible();
+    const draft = screen.getByRole("button", { name: "Draft update" });
+    await act(() => (draft.element() as HTMLButtonElement).click());
+    expect(state.newThread).toHaveBeenCalledExactlyOnceWith(
+      { environmentId: "env-1", projectId: "project-1" },
+      { prompt: expect.stringContaining("CVE-2026-00001") },
+    );
   });
 });

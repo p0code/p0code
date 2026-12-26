@@ -120,6 +120,7 @@ import * as SpeechSynthesisStreams from "./speech/synthesisStreams.ts";
 import * as PullRequestProviderRegistry from "./pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as CloudAgentService from "./cloudAgents/CloudAgentService.ts";
+import * as DeploymentAdvisories from "./issue/DeploymentAdvisories.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as IssueTrackerBindings from "./persistence/IssueTrackerBindings.ts";
@@ -273,6 +274,7 @@ import { MuseUsageHome } from "@t3tools/provider-muse/server";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as WrappedService from "./usage/WrappedService.ts";
+import * as WrappedHistoryService from "./wrapped/WrappedService.ts";
 import * as ProjectCostService from "./usage/ProjectCostService.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
@@ -528,9 +530,11 @@ const layerPullRequestService = PullRequestService.layer.pipe(
 
 // Both read the one registry, so a standalone tracker connected in Settings is the same
 // instance the listing reads through.
-const layerIssueService = Layer.merge(IssueService.layer, IssueTrackerConnections.layer).pipe(
-  Layer.provide(Layer.merge(IssueTrackerRegistry.layer, IssueTrackerBindings.layer)),
-);
+const layerIssueService = Layer.mergeAll(
+  IssueService.layer,
+  IssueTrackerConnections.layer,
+  DeploymentAdvisories.layer.pipe(Layer.provide(DeployStore.layer)),
+).pipe(Layer.provide(Layer.merge(IssueTrackerRegistry.layer, IssueTrackerBindings.layer)));
 
 // One instance serves MCP link calls and refreshes snapshots on thread events.
 const layerThreadIssueService = ThreadIssueService.layer;
@@ -844,7 +848,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
   // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
   Layer.provideMerge(
-    Layer.mergeAll(ProjectStore.layer, ThreadSearch.layer, PendingSettleScripts.layer),
+    Layer.mergeAll(
+      ProjectStore.layer,
+      ThreadSearch.layer,
+      PendingSettleScripts.layer,
+      WrappedHistoryService.layer,
+    ),
   ),
   Layer.provideMerge(Layer.merge(CustomModelProviders.layer, SecretCheck.layer)),
   Layer.provideMerge(SecretResolver.layer),

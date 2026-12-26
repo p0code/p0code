@@ -21,6 +21,7 @@ import type { StreamLabel, StreamMultiplexer } from "@t3tools/relay-tunnel/mux";
 import { testCertificate } from "../../../packages/relay-tunnel/src/testing/certificate.ts";
 import { InvalidCredentialsError, LinkConflictError, RelayBusyError, RelayState } from "./state.ts";
 import { RelayServer, sourceKey, type RelayServerOptions } from "./server.ts";
+import { RelayUpdateRefusedError } from "./updater.ts";
 
 const lookup: NodeNet.LookupFunction = (_hostname, options, callback) => {
   if (options.all) callback(null, [{ address: "127.0.0.1", family: 4 }]);
@@ -1376,15 +1377,9 @@ it("accepts mixed-case and trailing-dot Host headers on control and HTTP-01 endp
   expect(challenge.status).toBe(404);
 });
 
-it("keeps portal sessions scoped to the account, even for a user named admin", async () => {
-  await using fixture = await startRelay();
-  const { state, tlsPort } = fixture;
-  const portal = (
-    cookie = "",
-    action = "",
-    fields: Record<string, string> = {},
-    origin = "https://relay.test",
-  ) =>
+const portalRequest =
+  (tlsPort: number) =>
+  (cookie = "", action = "", fields: Record<string, string> = {}, origin = "https://relay.test") =>
     httpsRequest(
       {
         hostname: "relay.test",
@@ -1396,6 +1391,26 @@ it("keeps portal sessions scoped to the account, even for a user named admin", a
       action ? new URLSearchParams(fields).toString() : undefined,
     );
 
+const operatorRequest =
+  (tlsPort: number) => (method: string, path: string, token?: string, body?: unknown) =>
+    httpsRequest(
+      {
+        hostname: "relay.test",
+        port: tlsPort,
+        path: `/_hhh/operator/${path}`,
+        method,
+        headers: {
+          "content-type": "application/json",
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+      },
+      body === undefined ? undefined : JSON.stringify(body),
+    );
+
+it("keeps portal sessions scoped to the account, even for a user named admin", async () => {
+  await using fixture = await startRelay();
+  const { state, tlsPort } = fixture;
+  const portal = portalRequest(tlsPort);
   await state.addUser("admin", ACCOUNT_PASSWORD);
   await state.addUser("otherperson", ACCOUNT_PASSWORD);
   const keys = generateEnvironmentKeyPair();
@@ -1470,6 +1485,171 @@ it("expires operator codes and sessions at the relay even if a browser keeps the
     expect(state.portalSession(session)).toEqual({ role: "operator" });
     now.mockReturnValue(1_200_000);
     expect(state.portalSession(session)).toBeUndefined();
+  } finally {
+    state.close();
+  }
+});
+
+it("supports CLI operator codes for updates and rejects ordinary account sessions", async () => {
+  const update = { id: "one", state: "pending" as const, target: "1.3.0" };
+  const updater = {
+    version: "1.2.3",
+    canUpdate: true,
+    refresh: async () => true,
+    status: () => update,
+    request: vi.fn(async (version: string) => {
+      if (version !== "1.3.0")
+        throw new RelayUpdateRefusedError(409, "This relay already runs it.");
+      return update;
+    }),
+  };
+  await using setup = await startRelay({ updater });
+  const { state, tlsPort } = setup;
+  const call = operatorRequest(tlsPort);
+  await state.addUser("admin", ACCOUNT_PASSWORD);
+  const account = await state.signInAccount("admin", ACCOUNT_PASSWORD);
+  for (const token of [undefined, account!, "x".repeat(43)]) {
+    expect((await call("GET", "update", token)).status).toBe(401);
+    expect((await call("POST", "update", token, { version: "1.3.0" })).status).toBe(401);
+  }
+  expect((await call("POST", "session", undefined, { code: "wrong" })).status).toBe(401);
+  expect(updater.request).not.toHaveBeenCalled();
+
+  const code = state.issueOperatorCode();
+  const opened = await call("POST", "session", undefined, { code });
+  expect(opened.status).toBe(201);
+  expect((await call("POST", "session", undefined, { code })).status).toBe(401);
+  const { token } = JSON.parse(opened.body) as { token: string };
+  expect((await call("POST", "update", token, { version: "1.2.3" })).status).toBe(409);
+  const accepted = await call("POST", "update", token, { version: "1.3.0" });
+  expect([accepted.status, JSON.parse(accepted.body)]).toEqual([202, update]);
+  expect(JSON.parse((await call("GET", "update", token)).body)).toEqual({
+    version: "1.2.3",
+    update,
+  });
+  expect((await call("DELETE", "session", token)).status).toBe(204);
+  expect((await call("GET", "update", token)).status).toBe(401);
+});
+
+it("tells enrolled machines its release and whether it takes updates", async () => {
+  const updater = {
+    version: "1.2.3",
+    canUpdate: true,
+    refresh: async () => true,
+    status: () => undefined,
+    request: async () => Promise.reject(new Error("unused")),
+  };
+  await using setup = await startRelay({ updater });
+  const keys = generateEnvironmentKeyPair();
+  setup.state.enroll(setup.state.issueToken(), keys.publicKey, "abcdef");
+  const client = setup.tunnel(keys.privateKey);
+  const connected = NodeEvents.EventEmitter.once(client, "connected");
+  client.start();
+  await connected;
+  expect(client.relayInfo).toMatchObject({ version: "1.2.3", canUpdate: true });
+});
+
+it("allows a granted account to issue an update-only code without operator or enrollment privileges", async () => {
+  const updater = {
+    version: "1.2.3",
+    canUpdate: true,
+    refresh: async () => true,
+    status: () => undefined,
+    request: vi.fn(async (target: string) => ({ id: "one", state: "pending" as const, target })),
+  };
+  await using setup = await startRelay({ updater });
+  const { state, tlsPort } = setup;
+  const portal = portalRequest(tlsPort);
+  const call = operatorRequest(tlsPort);
+  const { username, createdAt } = await state.addUser("admin", ACCOUNT_PASSWORD);
+  const accountSession = await state.signInAccount(username, ACCOUNT_PASSWORD);
+  const account = "__Host-p0relay=" + accountSession;
+  const operator = "__Host-p0relay=" + state.signInOperator(state.issueOperatorCode());
+  const grant = { username, createdAt: String(createdAt), action: "allow" };
+  expect((await portal(operator)).body).toContain("Allow updates");
+  expect((await portal(account)).body).not.toContain("Generate update code");
+  expect((await portal(account, "/update-code")).status).toBe(403);
+  expect((await portal(account, "/update-permission", grant)).status).toBe(403);
+  expect(
+    (await portal(operator, "/update-permission", grant, "https://other.relay.test")).status,
+  ).toBe(403);
+  expect((await portal(operator, "/update-permission", { ...grant, createdAt: "1" })).status).toBe(
+    409,
+  );
+  expect((await portal(operator, "/update-permission", grant)).status).toBe(303);
+  expect((await portal(operator)).body).toContain("Revoke updates");
+  const page = await portal(account);
+  expect(page.body).toContain("Generate update code");
+  expect(page.body).not.toContain("/portal/update-permission");
+  expect((await portal(account, "/update-code", {}, "https://other.relay.test")).status).toBe(403);
+  const issued = await portal(account, "/update-code");
+  expect(issued.headers["cache-control"]).toBe("no-store");
+  const code = issued.body.match(/id="update-code"[^>]*value="([\w-]{43})"/)?.[1];
+  if (!code) throw new Error("Update code missing");
+  expect((await portal("", "/operator", { code })).status).toBe(401);
+  expect(() => state.enroll(code, generateEnvironmentKeyPair().publicKey)).toThrow(
+    "Invalid or expired",
+  );
+  expect((await call("GET", "update", accountSession)).status).toBe(401);
+  const opened = await call("POST", "session", undefined, { code });
+  expect(opened.status).toBe(201);
+  expect((await call("POST", "session", undefined, { code })).status).toBe(401);
+  const { token } = JSON.parse(opened.body) as { token: string };
+  expect(state.portalSession(token)).toBeUndefined();
+  expect((await portal("__Host-p0relay=" + token, "/revoke", { slug: "abcdef" })).status).toBe(403);
+  const requestUpdate = () => call("POST", "update", token, { version: "1.3.0" });
+  expect((await requestUpdate()).status).toBe(202);
+  expect((await requestUpdate()).status).toBe(401);
+  expect(updater.request).toHaveBeenCalledTimes(1);
+  expect((await call("GET", "update", token)).status).toBe(200);
+  const unused = state.issueUpdateCode(accountSession!)!;
+  expect(
+    (await portal(operator, "/update-permission", { ...grant, action: "revoke" })).status,
+  ).toBe(303);
+  expect((await portal(account, "/update-code")).status).toBe(403);
+  expect((await call("GET", "update", token)).status).toBe(401);
+  expect((await portal(operator, "/update-permission", grant)).status).toBe(303);
+  expect((await call("GET", "update", token)).status).toBe(401);
+  expect(state.openUpdateSession(unused)).toBeUndefined();
+});
+
+it("rechecks update permission, expiry and account identity before consumption and use", async () => {
+  const state = new RelayState(":memory:");
+  try {
+    using now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const user = await state.addUser("alice", ACCOUNT_PASSWORD);
+    const account = (await state.signInAccount(user.username, ACCOUNT_PASSWORD))!;
+    const grant = (allow: boolean) =>
+      state.setUpdatePermission(user.username, user.createdAt, allow);
+    expect(grant(true)).toBe(true);
+    const first = state.issueUpdateCode(account)!;
+    const second = state.issueUpdateCode(account)!;
+    expect(state.openUpdateSession(first)).toBeUndefined();
+    now.mockReturnValue(301_000);
+    expect(state.openUpdateSession(second)).toBeUndefined();
+    const session = () => state.openUpdateSession(state.issueUpdateCode(account)!)!;
+    const expired = session();
+    const revoked = session();
+    const signedOut = session();
+    state.signOut(signedOut);
+    expect(state.authorizeUpdate(signedOut, true)).toBe(false);
+    expect(grant(false)).toBe(true);
+    expect(grant(true)).toBe(true);
+    expect(state.authorizeUpdate(revoked, true)).toBe(false);
+    const oldPassword = session();
+    await state.setPassword(user.username, "another private password");
+    expect(state.issueUpdateCode(account)).toBeUndefined();
+    expect(state.authorizeUpdate(oldPassword, true)).toBe(false);
+    const fresh = (await state.signInAccount(user.username, "another private password"))!;
+    const active = state.openUpdateSession(state.issueUpdateCode(fresh)!)!;
+    expect(state.authorizeUpdate(active, false)).toBe(true);
+    now.mockReturnValue(1_201_000);
+    expect(state.authorizeUpdate(active, true)).toBe(false);
+    expect(state.authorizeUpdate(expired, false)).toBe(false);
+    state.removeUser(user.username);
+    await state.addUser(user.username, ACCOUNT_PASSWORD);
+    expect(state.updateAccounts().has(user.username)).toBe(false);
+    expect(grant(true)).toBe(false);
   } finally {
     state.close();
   }

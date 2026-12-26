@@ -1179,7 +1179,11 @@ it("requires plugins:manage for backup restore RPCs", () => {
 });
 
 it("requires relay configuration and access scopes consistently on WS RPC", () => {
-  for (const method of [WS_METHODS.serverRelayLink, WS_METHODS.serverRelayUnlink])
+  for (const method of [
+    WS_METHODS.serverRelayLink,
+    WS_METHODS.serverRelayUnlink,
+    WS_METHODS.serverRelayUpdate,
+  ])
     expect(RpcAuthorization.requiredScopesForRpcCall(method, {})).toEqual([
       AuthAccessWriteScope,
       "relay:write",

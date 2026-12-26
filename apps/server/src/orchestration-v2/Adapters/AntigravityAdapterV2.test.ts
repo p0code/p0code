@@ -4768,7 +4768,7 @@ describe("AntigravityAdapterV2 runtime mode ceiling", () => {
 // regression: #39917 a runtime that replaced a dead agent loaded the session, lost the model list,
 // and every later send failed on the rejected model.
 describe("AntigravityAdapterV2 runtime restart", () => {
-  const threadAfterAgentExit = (env: Record<string, string>) =>
+  const threadAfterAgentExit = (env: Record<string, string>, rejectFirstResumedModel = false) =>
     Effect.gen(function* () {
       const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const path = yield* Path.Path;
@@ -4798,6 +4798,15 @@ describe("AntigravityAdapterV2 runtime restart", () => {
             Effect.provideService(SecureRandom.SecureRandom, crypto),
             Effect.map((runtime): RuntimeService => ({
               ...runtime,
+              // A missing catalog alone does not mean agy will refuse a model.
+              setConfigOption: (id, value, options) =>
+                id === "model" && rejectFirstResumedModel && activations.length === 1
+                  ? Effect.fail(
+                      EffectAcpErrors.AcpRequestError.invalidParams(
+                        "Unknown session config option: model",
+                      ),
+                    )
+                  : runtime.setConfigOption(id, value, options),
               loadSession: (sessionId, options) =>
                 Effect.sync(() => void activations.push("load")).pipe(
                   Effect.andThen(runtime.loadSession(sessionId, options)),
@@ -4869,9 +4878,20 @@ describe("AntigravityAdapterV2 runtime restart", () => {
     }).pipe(Effect.provide(layerSession), Effect.scoped),
   );
 
-  it.effect("activates the session again on the send after its model was rejected", () =>
+  it.effect("sends the selection when the resumed agent omits its catalog", () =>
     Effect.gen(function* () {
       const thread = yield* threadAfterAgentExit({ T3_ACP_RESUMES_OMITTING_CONFIG_OPTIONS: "1" });
+      assert.deepEqual(yield* thread.send(2), Option.some("completed"));
+      assert.deepEqual(thread.activations, ["resume"]);
+    }).pipe(Effect.provide(layerSession), Effect.scoped),
+  );
+
+  it.effect("activates the session again on the send after its model was rejected", () =>
+    Effect.gen(function* () {
+      const thread = yield* threadAfterAgentExit(
+        { T3_ACP_RESUMES_OMITTING_CONFIG_OPTIONS: "1" },
+        true,
+      );
       const rejected = yield* Effect.flip(thread.send(2));
       assert.instanceOf(rejected, ProviderAdapter.ProviderAdapterTurnStartError);
       assert.deepEqual(yield* thread.send(3), Option.some("completed"));

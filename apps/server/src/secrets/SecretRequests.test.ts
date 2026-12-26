@@ -27,6 +27,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { manageThreadKeys, forgetThreadKeys } from "./ThreadKeys.ts";
 import { loadProjectKeys, manageKeys } from "./ProjectKeys.ts";
 import * as SecretRequests from "./SecretRequests.ts";
 
@@ -72,6 +73,7 @@ const withService = <A, E>(
   }) => Effect.Effect<A, E>,
   options: {
     readonly threadId?: ThreadId;
+    readonly keychain?: boolean;
     readonly label?: string;
     readonly delivery?: "file";
     readonly fields?: ReadonlyArray<{ readonly name: string; readonly label: string }>;
@@ -97,6 +99,7 @@ const withService = <A, E>(
       Layer.succeed(
         ServerSecretStore.ServerSecretStore,
         ServerSecretStore.ServerSecretStore.of({
+          ...(options.keychain ? { storage: { backend: "keychain" as const, label: "Test" } } : {}),
           ...(options.directory === undefined ? {} : { directory: options.directory }),
           list: (prefix) => Effect.succeed([...stored.keys()].filter((k) => k.startsWith(prefix))),
           get: (name) => Effect.yieldNow.pipe(Effect.as(Option.fromNullishOr(stored.get(name)))),
@@ -196,6 +199,70 @@ const valuesOf = (stored: Map<string, Uint8Array>) =>
   Array.from(stored.entries())
     .filter(([name]) => name !== "secret-request-salt")
     .map(([, bytes]) => new TextDecoder().decode(bytes));
+
+it.effect(
+  "thread grants require a keychain and issue one-use handles only inside their scope",
+  () =>
+    withService(
+      ({ service, store, dispatched }) =>
+        Effect.gen(function* () {
+          const name = "OPENAI_API_KEY";
+          const grant = {
+            action: "add",
+            name,
+            threadId,
+            allowFile: false,
+            secret: "synthetic",
+          } as const;
+          const denied = yield* manageThreadKeys(
+            { ...store, storage: { backend: "file", label: "Files" } },
+            grant,
+            "school",
+          ).pipe(Effect.flip);
+          assert.equal(denied.reason, "keychain_required");
+          assert.deepEqual(yield* manageThreadKeys(store, grant, "school"), [
+            { name, allowFile: false },
+          ]);
+          assert.deepEqual(
+            yield* manageThreadKeys(store, { threadId, action: "list" }, "home"),
+            [],
+          );
+          const input = { threadId, projectId, name, scope: "school", asFile: false, nonce: "one" };
+          for (const change of [
+            { scope: "home" },
+            { threadId: ThreadId.make("other") },
+            { asFile: true },
+          ]) {
+            assert.equal(
+              (yield* service.useThreadKey({ ...input, ...change }).pipe(Effect.flip)).reason,
+              "key_not_granted",
+            );
+          }
+          for (const nonce of ["one", "two"]) {
+            const res = yield* service.useThreadKey({ ...input, nonce });
+            if (!("secretRef" in res)) return assert.fail("expected opaque ref");
+            assert.equal(yield* service.consume({ ref: res.secretRef, projectId }), "synthetic");
+            assert.equal(
+              (yield* service.consume({ ref: res.secretRef, projectId }).pipe(Effect.flip)).reason,
+              "ref_unavailable",
+            );
+          }
+          yield* manageThreadKeys(store, { action: "remove", threadId, name }, "school");
+          assert.equal(
+            (yield* service.useThreadKey(input).pipe(Effect.flip)).reason,
+            "key_not_granted",
+          );
+          yield* manageThreadKeys(store, grant, "school");
+          yield* forgetThreadKeys(store, threadId);
+          assert.deepEqual(
+            yield* manageThreadKeys(store, { threadId, action: "list" }, "school"),
+            [],
+          );
+          assert.deepEqual(dispatched, []);
+        }),
+      { keychain: true },
+    ),
+);
 
 it.effect("a saved answer becomes a one-use ref, and the thread only learns it was saved", () =>
   withService(({ service, stored, dispatched }) =>

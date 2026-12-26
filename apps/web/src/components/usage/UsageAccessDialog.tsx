@@ -42,7 +42,8 @@ export interface UsageAccessPrompt {
   readonly driver: ProviderDriverKind;
 }
 
-const promptKey = (prompt: UsageAccessPrompt) => `${prompt.environmentId}\0${prompt.instanceId}`;
+export const usageAccessPromptKey = (prompt: UsageAccessPrompt) =>
+  `${prompt.environmentId}\0${prompt.instanceId}`;
 
 /** Each environment keeps its own answer per agent; one choice here saves to every listed environment. */
 function useUsageAccessChoices(prompts: readonly UsageAccessPrompt[], onAnswered: () => void) {
@@ -56,8 +57,8 @@ function useUsageAccessChoices(prompts: readonly UsageAccessPrompt[], onAnswered
   const toggle = (prompt: UsageAccessPrompt, checked: boolean) =>
     setDeclined((current) => {
       const next = new Set(current);
-      if (checked) next.delete(promptKey(prompt));
-      else next.add(promptKey(prompt));
+      if (checked) next.delete(usageAccessPromptKey(prompt));
+      else next.add(usageAccessPromptKey(prompt));
       return next;
     });
 
@@ -74,7 +75,7 @@ function useUsageAccessChoices(prompts: readonly UsageAccessPrompt[], onAnswered
     const results = await Promise.all(
       prompts.map((prompt, index) => {
         const access: ProviderUsageAccess =
-          allowSelected && !declined.has(promptKey(prompt)) ? "allowed" : "denied";
+          allowSelected && !declined.has(usageAccessPromptKey(prompt)) ? "allowed" : "denied";
         const config = configs[index];
         return mutateProviderInstance({
           environmentId: prompt.environmentId,
@@ -114,7 +115,7 @@ function useUsageAccessChoices(prompts: readonly UsageAccessPrompt[], onAnswered
     toggle,
     saving,
     answer,
-    noneSelected: prompts.every((prompt) => declined.has(promptKey(prompt))),
+    noneSelected: prompts.every((prompt) => declined.has(usageAccessPromptKey(prompt))),
   };
 }
 
@@ -128,7 +129,7 @@ function usePromptLabels(prompts: readonly UsageAccessPrompt[]) {
       ?.serverConfig?.providers.find((provider) => provider.instanceId === prompt.instanceId);
     return {
       prompt,
-      key: promptKey(prompt),
+      key: usageAccessPromptKey(prompt),
       accentColor: snapshot?.accentColor,
       label: resolveProviderInstanceDisplayName(
         snapshot ?? { instanceId: prompt.instanceId, driver: prompt.driver },

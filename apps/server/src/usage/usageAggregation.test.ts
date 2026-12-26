@@ -193,4 +193,20 @@ describe("UsageAggregator", () => {
     expect(result.buckets[0]?.costUsd).toBeCloseTo(0.00925, 9);
     expect(result.buckets[0]?.unpricedRecords).toBe(0);
   });
+
+  it("counts a forked session's shared usage once, as p0code's when it ran either fork", () => {
+    const aggregator = new UsageAggregator({
+      timeZone: "UTC",
+      sinceDay: "2026-08-01",
+      untilDay: "2026-08-31",
+      rates,
+      t3Sessions: new Set(["t3-fork"]),
+    });
+    aggregator.add(record({ sessionId: "original", dedupeKey: "shared" }));
+    aggregator.add(record({ sessionId: "t3-fork", dedupeKey: "shared" }));
+    aggregator.add(record({ sessionId: "elsewhere", dedupeKey: "own" }));
+    const [bucket] = aggregator.finish().buckets;
+    expect(bucket?.records).toBe(2);
+    expect(bucket?.t3CostUsd).toBeCloseTo(bucket!.costUsd / 2);
+  });
 });

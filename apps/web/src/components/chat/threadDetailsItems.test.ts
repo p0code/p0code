@@ -15,6 +15,7 @@ describe("thread details items", () => {
     expect(defaults).toMatchObject({
       environment: true,
       openIn: true,
+      deploy: true,
       branch: true,
       gitActions: true,
       changes: true,
@@ -98,6 +99,7 @@ describe("thread details items", () => {
       "machineLoad",
       "environment",
       "openIn",
+      "deploy",
       "scripts",
       "branch",
       "git",

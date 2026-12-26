@@ -406,6 +406,7 @@
   "a378af4be3c2c500": "Hålls utanför chatten, i privata filer som den här agentens kommandon kan läsa i 24 timmar",
   "a5d0450a81e31cfa": "Klistra in hemligheten",
   "5b9acf8a434c232e": "Sparad säkert och hålls privat",
+  "65c0eecde8939970": "Använd hemlighetens ID från Bitwarden Secrets Manager.",
   "383ec0d25615ca90": ["Använd en 1Password-referens som ", ["example"], "."],
   "6e0ac92f285866e9": ["Inte tillgängligt på den här servern: ", ["hint"]],
   "a033a865a7861bfe": ["Autentiserad som ", ["account"], " · ", ["detail"]],
@@ -6370,7 +6371,8 @@
   "659dbc8d9f183984": "Använd p0code i en annan app (MCP)",
   "c4a57796810f295b": "Öppna arbetsflöden",
   "cb786d50180baabf": "Öppna användning",
-  "e901aa279c99b1a2": "p0code Wrapped: ditt år i sammandrag",
+  "f870e34a14ad3a3c": "Öppna Wrapped 2026",
+  "219552933ceb2008": "Öppna årsåterblicken",
   "43bf8f748f083289": "Fokusera nästa område i arbetsytan",
   "b67bb846c01caafa": "Fokusera föregående område i arbetsytan",
   "534ca1f3a56c84db": "Öppna inställningar",
@@ -7533,6 +7535,7 @@
   "883a7a64f1a60949": "Retry secure storage",
   "bff2cac3aec08574": "Laddar ned…",
   "e0f68c2e11d6a0a1": "Startar om…",
+  "df0befefc0716e2f": "Servern har ändrats eller kopplats från. Sök efter uppdateringar igen.",
   "b9a9dfcbe4b1749e": [["serverLabel"], " uppdaterades inte"],
   "ec8df24926ead85a": ["Uppdateringen av ", ["serverLabel"], " misslyckades"],
   "29a18fcd5f9d57b0": [["serverLabel"], " uppdaterad"],
@@ -8374,6 +8377,7 @@
   "3c857a9759c68dc6": "Genererar om…",
   "a63790d180d14271": "Generera om titel",
   "9d28d58651b90271": "Markera som oläst",
+  "a7b80d3c2c9e9a7c": "Trådnycklar",
   "37217296b2d03faf": "Flytta till projekt…",
   "73b1134b02efda15": "Fortsätt på en annan dator…",
   "c3f232dde5df8094": "Visa alla projekt",
@@ -10498,6 +10502,7 @@
   "97ad719a804368ad": "Klar",
   "2e0222c50414bab0": "Misslyckades",
   "29dee37f2f93f5d4": "Avbruten",
+  "8279db589cda9dcf": "Driftsätt",
   "627e1cdf21b7f37b": [
     "Deploy ",
     {
@@ -10506,7 +10511,6 @@
     }
   ],
   "322fad8f665fdb0f": "Det här projektet har inget distributionsmål ännu.",
-  "8279db589cda9dcf": "Driftsätt",
   "c5db19d4155b1ee9": "Distribuera igen",
   "2318dc7b6158db7c": [
     "Distribuera till ",
@@ -10602,7 +10606,6 @@
   "2a38ecc77815d9a8": "Agenterna väntar hela tiden medan systemet frigör minne.",
   "b4d3e3d43fd03323": "Disk",
   "41301931ddd142c7": [["used"], " av ", ["total"], " använt, ", ["free"], " ledigt"],
-  "1d61efcd698525ee": "Anpassa tråddetaljer",
   "f3e7ef7251a8e6f4": "Tillagd i inmatningsfältet",
   "14f9582ca9470f21": "Uppgiften finns i inmatningsfältet. Läs igenom den och skicka sedan.",
   "3ea879ebf405b05e": [
@@ -10823,6 +10826,48 @@
   "5c22704c8f35eb62": "Fortsätt på en annan dator",
   "f174b5d3c91658f9": "Tråden flyttas med sin konversation och sin kod, inklusive commits som du inte har pushat och ändringar som inte är committade. Den här kopian blir skrivskyddad.",
   "619892264737e0aa": "Frågar länkade datorer…",
+  "1010946cd5a4bd20": "Aktivera lagring i operativsystemets nyckelring på trådens dator för att använda trådnycklar.",
+  "30fdc6e52d92b1ad": "Det här namnet är redan sparat. Välj Ersätt för att ändra nyckeln.",
+  "bff577853d349daf": "Det gick inte att komma åt trådnycklarna. Kontrollera dina behörigheter och serverversionen och försök sedan igen.",
+  "55f941ba6ec96e23": "Använd en hemlighet på högst 4 096 tecken.",
+  "ddcc7ee6f095b1a6": [
+    "Ta bort ",
+    ["_gt_1"],
+    " från den här tråden? Detta återkallar inte nyckeln hos leverantören."
+  ],
+  "90e06ef955b39220": "OPENAI_API_KEY",
+  "a6c2b424ab8dd0c3": "Börja med en versal. Använd upp till 64 versaler, siffror eller understreck.",
+  "ecfde332cd778baf": "Ta bort nyckel",
+  "aeb26bf6fcbadb8b": "Ersätt nyckel",
+  "e3c55a589a37b325": "Add key",
+  "481103a2649f170c": "Trådnycklar",
+  "5efb7537b669ee86": "Den här tråden kan återanvända varje nyckel tills du tar bort den. Värden lagrar nycklar i operativsystemets nyckelring, separat för varje profil.",
+  "cd5d310b86616ecf": [
+    "I en lokal tråd med Full åtkomst och standardläget ber du agenten använda",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "request_secret"
+    },
+    " med ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "savedKey"
+    },
+    " satt till nyckelns namn."
+  ],
+  "cbd1e85c8715fe45": "Nyckelnamn",
+  "a60434fe035b9eb1": "Hemligt värde",
+  "4714342d0897f8c8": "Tillåt tillfällig filåtkomst",
+  "8cd6906815d2aa15": "När detta är aktiverat kan kommandon läsa nyckeln från en tillfällig klartextfil och skulle kunna skriva ut eller kopiera den.",
+  "7ae78ef480247c1d": "Filåtkomst tillåten",
+  "b7088cd1c566d9c9": "Ersätt",
+  "111a44209dc6e701": "Ta bort",
+  "47b7ee7a50fd876b": "Inga nycklar har sparats för den här tråden.",
+  "fb4516dffeebe159": "Klar",
+  "c18827d184b19ca5": "Lägg till nyckel",
   "560be3ec0622a04c": "körs",
   "f854bef94bef8739": "misslyckad",
   "5eec9a47686ed263": "stoppad",
@@ -11445,6 +11490,7 @@
   "4d8e5f1fc0e11bb8": "Den här datorn kan inte ta emot de bifogade filerna. Lägg till en prompt eller välj en annan dator.",
   "50f961cb4246fc92": "Inget körläge är tillåtet på den här datorn.",
   "cbe29abb29b7b6e7": "Miljö och worktree",
+  "36844d082fe2550d": "Driftsätt",
   "4a5b2fa42b4f00e5": "Gren och pull request",
   "aa3c0b142e86e0b7": "Ändringar",
   "89b47ad6c14843e3": "Servrar",
@@ -11560,6 +11606,7 @@
   "ee0fa654072fd5eb": "Utkastet avvisade den här bilagan (dubblett eller gränsen för bilagor nådd).",
   "b3cd0fa7e6b3ed34": "Samla oberoende granskare för den här tråden",
   "9b9e4718603d7ee4": "Byt svarsmodell för den här tråden",
+  "8bc82f51c4683547": "Öppna ditt p0code Wrapped 2026",
   "7622fc5f36567f48": "Ställ en sidofråga i en ny sidochatt",
   "fc03ea4f0b8998b7": "Samma som /side",
   "cdba0f49a3696806": "Starta en ny session; tidigare meddelanden förblir synliga",
@@ -12598,6 +12645,48 @@
   "c82c2e3732669c2f": "Bifogade filer får vara högst 10 MB totalt per meddelande.",
   "b8fa79bd3694a4d5": "Den här filen kan inte bifogas. Bilder måste vara PNG, JPEG, GIF eller WebP.",
   "4ac4425e9c5460e8": "Kunde inte läsa in det här objektet.",
+  "11a0783d87f2c099": "Kritisk",
+  "f0387408e9aba836": "Hög",
+  "92c792c04da03c84": "Medel",
+  "b9bc5fb99ee476a5": "Låg",
+  "8a2b54f96efb3e46": "Ditt befintliga utkast behölls",
+  "b9d9040ae930e651": "Skicka eller rensa det och skapa sedan uppdateringsutkastet igen.",
+  "d61640e3ff8357fd": [["count"], " kritiska"],
+  "7be14388a7c76d5a": [["target"], " produktion"],
+  "f1862ae874557546": [["target"], " förhandsvisning"],
+  "cd3ec704a6fccdfc": ["Åtgärdat i ", ["versions"]],
+  "eb70293c47fb6b51": "Ingen åtgärdad version har rapporterats",
+  "94369f288e88732e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Dependabot-varning",
+        "other": ["Första av ", ["count"], " Dependabot-varningar"]
+      }
+    ]
+  ],
+  "1a4d6cceba50e18f": "Varningar för driftsatta projekt",
+  "842ecb7f92d523fd": "Rapporterat av GitHub Dependabot för varje repos standardgren. Den driftsatta versionen kan skilja sig.",
+  "58a56cb3f0905132": "Visa mer",
+  "53431fce76e6ef13": [
+    "Fler varningar är öppna på GitHub för ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "4f602a86e5ce32b8": [
+    "Det gick inte att läsa beroendevarningar för ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "496baee384340133": "Det gick inte att läsa beroendevarningarna för vissa driftsatta projekt.",
+  "a7d5750bb372303e": "Skapa uppdateringsutkast",
   "bbb158c9f8808458": "Kommentaren kunde inte publiceras",
   "c0a2d58ea50122a3": "Ärendehanteraren nekade.",
   "687d9e0b04e5d23e": "Lägg till en kommentar",
@@ -12790,7 +12879,6 @@
   "dc6557ee6c13281b": ["Går ut ", ["time"], " · en användning"],
   "a25aa3b0fd78e5ae": ["Kopiera ", ["label"]],
   "af036929f69c9eca": ["Länkade: ", ["environments"]],
-  "fb4516dffeebe159": "Klar",
   "82b53d699f86a160": "Vilken app?",
   "9df5ffc1581d2291": "Något annat…",
   "075d29f5f2849178": "Appar som kräver ett eget klient-ID kan inte ansluta.",
@@ -15640,10 +15728,32 @@
     },
     "."
   ],
+  "bbef3ab950f1e10c": [
+    "Installera Hermes Agent och kör ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "hermes setup"
+    },
+    " på",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Öppna Visa mer för att anpassa",
+    " ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": "hermes acp"
+    },
+    "."
+  ],
+  "9588289bb956e0d6": "Dokumentation",
   "ad7e13b5449c0e58": "Anslut ett ChatGPT-konto i stället",
   "87885e38700e366f": "Eller välj från ACP Registry",
   "2b69552f9e747c4e": "Sök i registret",
-  "9588289bb956e0d6": "Dokumentation",
   "100e99f08fd3ab4b": "Visas i leverantörslistan.",
   "e628a0c1626b11b1": "Instans-ID",
   "dc87902396b8ade4": "Bokstäver, siffror, '-' eller '_'.",
@@ -15977,22 +16087,35 @@
   "032d66e767d42d1f": "Inga aktiverade konton.",
   "9adb332bc6ce753f": "Dölj inaktiverade konton",
   "61b98b85a7be1143": "Visa inaktiverade konton",
-  "c15547ac19cb4fad": "Välj först en standardmodell för det här projektet.",
+  "9c774c025c34022c": "Namnlös",
+  "8a83248892704b1a": "Flytta bot till profil",
+  "df1fb90eb9a77fbf": "Schemalagda uppgifter",
+  "30377b3ef61d972a": "Spara bot i profil",
+  "6f3392e55b4a5d3e": "Hantera bot",
+  "52d0aad8b2121b6d": "Profil",
+  "a56372d45fdde9ed": "Vid flytten behålls samma projekt och historik, och botmeddelanden stängs av.",
+  "3821658bec8b877a": "Tillåt meddelanden med andra botar",
+  "984f1b731a62a829": "Båda botarna måste ha detta aktiverat på samma dator och i samma profil.",
+  "b32139769c050fb0": "Ta bort bot och behåll tråden",
+  "03027d58fe8e299a": "Botar",
+  "7f9772531ce66333": "Boten har sparats. Välj Fäst tråd i trådmenyn för att visa den bland dina fästa trådar.",
   "bf7290f45c87b4ab": "Det gick inte att bekräfta att boten skapades. Kontrollera trådlistan innan du försöker igen.",
+  "7af2ca5aed9ca1ae": "Tråden har skapats. Kontrollera värdversionen och behörigheterna och försök sedan igen med Spara bot i profil nedan.",
   "280d7bbd068cc77b": "Boten har skapats. Välj ”Markera som långvarig” i trådens meny så att den inte markeras som klar automatiskt.",
   "6e68a20c181a1e0d": "Låt en agent arbeta i en långvarig tråd. Arbetet fortsätter när du stänger klienten om värden är online.",
   "d02a31a4a5ddeedb": "Botens avatar",
   "70c4276eea57cad1": "Botens namn",
   "11d1ca4a4a6c5388": "Projekt och dator",
   "fe6952f50dcb7bcc": "Välj projekt och dator",
+  "c64ab020a8d1c210": "Modell",
   "d1206685d08ffd40": "Startinstruktioner",
   "22a89752ffbadb37": "Vad ska boten hjälpa till med?",
   "15803be23a4fc975": "Ny bot",
   "4de383c8ff9932fc": "Anslut en dator som stöder långvariga trådar och har ett projekt som du kan skriva till.",
+  "a032e6b214a32ddf": "Välj en modell som är tillgänglig på den här datorn.",
   "4cb9c56cbf020512": "Boten använder projektmappen direkt. Granska instruktioner, modell och behörigheter i chatten innan du skickar meddelandet.",
   "c8bfedd612141fc0": "Skapa och öppna",
-  "df1fb90eb9a77fbf": "Schemalagda uppgifter",
-  "ff41478d6cb6e8ab": "Välj botens tråd som mål för återkommande uppgifter. Ta bort avataren och prefixet ”Bot” från trådens titel för att dölja den här.",
+  "6ca5f00a1ac7d9aa": "Släpp text eller filer på en bot för att granska dem i dess utkast innan du skickar.",
   "f9808ed6776e5b04": "Statiskt prefix",
   "902116e86a4329e5": "Semantiskt prefix",
   "696d4f99ef8a6902": "Anpassade instruktioner",
@@ -16691,7 +16814,6 @@
   "5072bcbf12c66257": ["Utmatningspris för ", ["model"]],
   "77dbdb1f4b8a0e94": ["Ta bort ", ["model"]],
   "f5b66c481aa3e4df": "Redigera",
-  "111a44209dc6e701": "Ta bort",
   "086f5a6d6476d383": [
     "Ta bort ",
     {
@@ -16885,37 +17007,31 @@
   "ac3c236b4b4f4627": "Anslut en värdtjänst, en server eller ett konto för AI-publicering.",
   "65ebba5b2c676795": ["Could not turn on ", ["name"], "."],
   "ebc96318d9b04852": [["name"], " did not start."],
+  "c837b4802d5969a9": "Aktivera driftsättning via SSH",
+  "85c9ae71b1eea33d": "Aktivera Docker-tillägget",
+  "b3b5b6cdde2655c2": "Anslut Docker",
+  "45cb3e35e8555473": ["Turn on ", ["name"]],
+  "f1ac3b9994243df2": ["Next with ", ["name"]],
+  "5eb8c8980296dbfb": "Next",
   "3248f7a3dcd616d7": "Deploy a site or app to a Vercel project",
   "7d7eb130a175b4e6": "Deploy to Cloudflare with Wrangler",
   "0d80936b656f8314": "Klistra in en parkopplingslänk från p0server-panelen",
-  "538490d1402d47d4": "Use SSH hosts defined in p0deploy.json",
-  "a3efed4046a85a42": ["Run containers on ", ["environment"]],
+  "0908f22d626d0c93": "Driftsätt via SSH på värdarna i p0deploy.json",
+  "54a1097f77d5cf14": "Använd aktiv Docker-kontext, även OrbStack",
   "9ab8ff1c4058c0e1": "Connect to your Dokploy dashboard",
   "51c877a638707ae0": "Publish an artifact with Claude",
   "514d4f2e9a224640": "Publish a site with ChatGPT",
   "aa9297f08971cbe5": "Only one connection is supported",
-  "f71a40c5705d617d": "Lägg till ett annat konto",
   "28e21551d0158c4d": "Din server (p0server)",
   "ca7881751a9ba6b3": "Fjärrserver (SSH)",
   "2d2b164fe3b49ff5": "Lägg till driftsättningsleverantör",
   "084f16b58824e713": ["Choose where to deploy from ", ["environment"], "."],
   "54696ff0d5fe1b8e": "Anslut",
   "0efcac64ea1b8025": "Driftsättningsleverantörer",
-  "4a31338b70056ab8": "Docker is included with p0code but turned off. Turning it on lets p0code build and run apps with Docker Engine on this machine.",
-  "c1cdb96d21399e41": [
-    ["name"],
-    " is included with p0code but turned off. Turn it on to link an account."
-  ],
-  "3a9d9e3ceb1a5c3d": "Turning on…",
-  "45cb3e35e8555473": ["Turn on ", ["name"]],
   "a475b46e9f3f144e": "Hide advanced options",
   "caba0d2991f8a230": "Avancerat",
-  "f1ac3b9994243df2": ["Next with ", ["name"]],
-  "5eb8c8980296dbfb": "Next",
-  "30f5445b99b33034": "Uses Docker Engine on this machine. No sign-in needed: p0code checks that Docker answers.",
-  "d56b971c632c79a4": "Docker is not available.",
-  "497c92fede93e2f0": "Docker did not link. Try again.",
-  "56c9825192f396bd": "Link Docker",
+  "fbf05c352cf169c9": "p0code kontrollerar motorn som valts i Docker CLI utan att installera eller byta motor.",
+  "1d3a2a776c6cd75f": "Kontrollerar att SSH-kommandot finns. Servern kontaktas först vid driftsättning.",
   "39f8d4f0f6e932d9": "Slå på i Inställningar → Leverantörer.",
   "b9768b3987f0daf8": "Installera i Inställningar → Leverantörer.",
   "5b811fe10c8da6b8": "Inte tillgänglig ännu",
@@ -16950,7 +17066,9 @@
   "c06909a990e002d8": ["Visningsnamn för ", ["account"]],
   "50cdcc0c3eed63a9": "Profilåtkomst",
   "2382ae060843d913": "Välj vilka profiler som får använda det här kontot för driftsättningar.",
-  "401e9f9bcde6bae8": "Använd detta konto i",
+  "fa8b82a342f63f95": "Aktuell",
+  "47821acb5c12bab0": "Välj minst en profil.",
+  "8101acd9b945fc82": "Välj Visa alla efter att du sparat för att hitta kontot.",
   "832476b723323f08": "Hosting services",
   "ef84b15217252645": "Servers and containers",
   "bc598e33585a69ca": "AI-publicering",
@@ -16958,7 +17076,6 @@
   "3a1273be4efcfb70": "Turned off. Ask someone who can manage plugins to turn it on.",
   "6a3459ad500416fc": "Not running. Check Plugins.",
   "27d2170ac422faae": "Turned off in Plugins.",
-  "ab333affbdfbffdd": "Turned off. Select it to turn it on.",
   "9e208b0b19987873": "Lägg till driftsättningsleverantör",
   "d6fa7cba1bca80ff": "En agent med full åtkomst publicerar bara statiska sidor.",
   "eeddbaf9b60a1b36": [
@@ -16976,10 +17093,8 @@
   "6a4c8edee7d78217": "Slutför inloggningen",
   "62fe78f40530ddd8": "Öppna Insticksprogram",
   "9f90d63bcad3e2a7": "Hantera",
-  "0ff72af5fbb1cafa": "Alla profiler",
-  "65983914c5cdc9ae": "Endast dessa profiler",
   "78a1a02732fc74e8": "Logga ut",
-  "36844d082fe2550d": "Driftsätt",
+  "9e2e91ed265ad191": "Tillåt även framtida profiler",
   "6b0c9b1a8d6f3216": "Länkad app",
   "3523f13cff5c5356": "Driftsättningar",
   "ba135fc7d33a361e": ["Deploy ", ["project"]],
@@ -18068,6 +18183,7 @@
   "d4345c90894a3220": "Öppna keybindings.json",
   "e56a8d51219efaa0": "Inga kortkommandon matchar sökningen.",
   "9d32746c0e493ffb": "Beta",
+  "cda8181726b89f35": "Visar avsnittet Bottar i inställningarna där du kan skapa och hantera långvariga agenter. Om du stänger av detta döljs bara avsnittet. Befintliga bottar fortsätter att arbeta.",
   "305873990baf4738": "Gruppera trådar i sidofältet i projektmappar. Fästa trådar ligger överst, och Snoozade och Klara ligger under mapparna.",
   "ccc1e5c173b087a2": "Enkelt sidofält (gruppera per projekt)",
   "f91a1cb978eeb51f": "Använd automatiskt sparade återställningskrediter under de sista fem minuterna innan de löper ut. Detta gäller konton med användningsåtkomst och anslutna CLI Proxy-konton. Det går inte att ångra. Låt p0code-servern vara igång eller håll skrivbordsappen öppen om den kör servern.",
@@ -18078,6 +18194,8 @@
   "4461664e77ac57f6": "Agent account switching for outside clients",
   "450a2adc716f74ab": "Håll den här datorns relaterade trådar samlade i sidofältet, med trådar från andra projekt och datorer. Dess agenter kan läsa och ändra grupper. Slå på det för varje dator. När det är av behåller trådarna sina grupper, men inget visar dem.",
   "2f50aa20dc2b1bf0": "Trådgrupper",
+  "6ed23386edd76d2f": "Visa öppna Dependabot-varningar på ärendesidan för GitHub-projekt som den här datorn har driftsatt.",
+  "b5232e82fd015c9d": "Varningar för driftsatta projekt",
   "d15c3375b72fa1de": "Visa trådar i mappar på två rader: rubriken och därunder de objekt du placerar på sidofältets trådkort under Utseende.",
   "6601877529f4e924": "Mapprader på två rader",
   "3c308ae0ad70a2b1": "Högerklicka på en tråd för att öppna den i ett eget fönster.",
@@ -18662,7 +18780,6 @@
   "ac497701853768ee": [["provider"], " är avstängd."],
   "200ff55eaf23c2f1": [["provider"], " är inte tillgänglig."],
   "97c143e17621f8a1": "Standardmodellen sparades inte",
-  "c64ab020a8d1c210": "Modell",
   "3ff3dc70aa94787d": "Modell för nya trådar i det här projektet.",
   "d7aedaf2fd73c419": "Standardmodell för nya trådar, vald automatiskt. Projekt kan åsidosätta den.",
   "da6b32170d640ab8": "Standardmodell för nya trådar. Projekt kan åsidosätta den.",
@@ -18756,7 +18873,6 @@
   "dde0da569cfe0210": "Test key name",
   "51187b142a370efb": "Test key value",
   "5df3ff22d75d2d30": "Secret value",
-  "e3c55a589a37b325": "Add key",
   "e901ba94d98915dc": "Use an uppercase name like STRIPE_TEST_KEY or TEST_API_TOKEN.",
   "00d6e08dd1f3649f": "Could not access project test keys. Try again.",
   "bf3283f05a785a2d": "Mapp",
@@ -18966,6 +19082,8 @@
   "6b841ed86e53896b": "Drivrutin",
   "502e1de56ce98af5": "Instansetikett",
   "50a9b1c6fe507fe3": "Märke",
+  "3d745f59ef05fc41": "Visa i trådars modellväljare",
+  "88a4ea0e39edf2e0": "Stäng av för att behålla kontot tillgängligt för botar och befintliga trådar utan att visa det i andra trådar.",
   "9cd256a649ccf009": "Användningsåtkomst",
   "8b47a54db7cec7b7": ["Användningsåtkomst för ", ["provider"]],
   "35ec87449559ba42": "Konfiguration",
@@ -19793,7 +19911,7 @@
   "ee817488b5716bc0": "Ange 1Password-kontot.",
   "75302d75e5939d6a": "Det finns redan en hemlighetsleverantör med det här namnet.",
   "96f46fc6fb6f61f4": ["Redigera ", ["label"]],
-  "a6163bffd6001d73": "Lägg till en 1Password-leverantör",
+  "1530004d22f67c92": "Lägg till hemlighetsleverantör",
   "bb3d45845cb2f870": "Personlig",
   "bfea440b9c1f4c9d": "Spara ändringar",
   "8fce5b783b71ed3f": [
@@ -19803,6 +19921,14 @@
       "v": "v"
     },
     " kan läsa värden från den via namn. Värden läses med op-CLI:t på den servern när en leverantör startar."
+  ],
+  "1cdec246ded05370": [
+    "Leverantörsvariabler på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kan läsa värden från den via ID. Värdena läses med bws CLI och den åtkomsttoken som finns på den servern."
   ],
   "daf8daec701f0863": "Konto",
   "c3d6c8494c7d4b8f": "Kontots kortnamn, inloggningsadressen utan https:// eller id:t som op account list visar.",
@@ -19819,7 +19945,7 @@
   "7b4a7b001b62dc5e": ["Kontrollera ", ["label"]],
   "5207923ffaa3ba45": ["Röst · ", ["provider"]],
   "f4c41486b4a774b1": "Inga hemlighetsleverantörer konfigurerade.",
-  "64f4418aeb64d5dc": "Lägg till ett 1Password-konto och välj det sedan som källa för en leverantörsvariabel.",
+  "4982c7ed7e8ef9a3": "Lägg till en och välj den sedan som källa för en leverantörsvariabel.",
   "89f807b5e63060fe": "Växla kontots synlighet",
   "c65abbd37077ac5b": ["Leverantör som inte stöds (", ["kind"], ")"],
   "9a3e6dad45c6c4fd": [
@@ -19897,10 +20023,7 @@
   "16478211fb0b9deb": "Registreringstoken",
   "8b0316bf30df60a3": "Koppla relä",
   "f5185f3896be813f": "Logga in och koppla",
-  "d50a7155b4e1939d": "Set up a relay with Docker",
-  "a69d494b7168b6d0": "Peka reläets värdnamn och dess DNS-post med jokertecken mot din publika IP-adress. Kör det här kommandot på Docker-servern. Välj läge 2 (omvänd proxy) för Nginx Proxy Manager.",
-  "ea96dc1a56f12801": "Lägg till båda namnen under samma Proxy Host i Nginx Proxy Manager. Vidarebefordra HTTP till port 8080 på reläservern, aktivera WebSockets och lägg till ett certifikat som täcker båda namnen. Håll porten stängd för allmänheten. I det här läget kan både proxyn och reläet läsa trafiken.",
-  "148b2ee572bc631e": "När du ombeds ange ett lösenord kan du trycka på Retur för att skapa ett automatiskt. Förvara det säkert. Använd konfigurationslänken som installationsprogrammet visar eller kör det här kommandot för att kontrollera routningen och få en ny länk.",
+  "a0c0f9c4f0530dc6": "Guide för reläkonfiguration på GitHub",
   "1ba5e05507cab0bf": "Lägg till de här CAA-posterna i DNS för att begränsa utfärdandet av certifikat till den här datorns ACME-konto. En DNS-operatör kan ta bort begränsningen.",
   "816447658a94a17d": "Öppna den här adressen från ett annat nätverk för att kontrollera att den är offentligt åtkomlig.",
   "8dd8583cb63446de": "Avlänka relay",
@@ -20572,7 +20695,6 @@
   "1fe4639e50fea576": "Check for new and updated skills",
   "0475363ab0dea4b0": "New",
   "6d5fe0f3ed0e8102": "Shared skills",
-  "9a113d8ebaf71bc9": "Install only trusted skills. One switch controls the default Claude and Codex skill folders on this machine. Start a fresh session after changes.",
   "38dc18a023d29ca8": "Find skills",
   "94ed346aa788f4ed": "Scan package skills",
   "10f172b560fd1441": "For TanStack Intent, enter a project folder to scan its installed packages for skills.",
@@ -20581,6 +20703,7 @@
   "16d2f0c5a8c262a3": "No matching skills.",
   "558dda482079e018": "Name conflict",
   "56d8a0d7d6c7c76b": "Install selected skills",
+  "9a113d8ebaf71bc9": "Install only trusted skills. One switch controls the default Claude and Codex skill folders on this machine. Start a fresh session after changes.",
   "aea955d43377a7fc": "Kontrollerar ögonblicksbilder…",
   "47c140553625f808": "Stöds inte på den här plattformen.",
   "b86ef3ff81126e2d": "Slå på detta för att konfigurera ögonblicksbilder.",
@@ -22200,13 +22323,13 @@
   "a2a1cdb7e5352733": "block deny delegate subagents models accounts providers OpenCode OpenRouter allowlist exceptions",
   "97159b8f9c3349a4": "användning kvot hastighetsbegränsning återställning återhämta fortsätt",
   "cac7d70a0cd22347": "dölj fäll ihop pågående bevakning trådar inkorg sidofält hylla",
-  "03027d58fe8e299a": "Botar",
   "d35074611f0cec40": "agent beständig chatt team dela schemalagda uppgifter",
   "743dda5e37bdd614": "beta mappar projektträd klassiskt sidofält",
   "148c5d5e18620c17": "användningsgränser utgående sparade återställningskrediter pass",
   "671fa3d081648757": "beta MCP leverantör konto behörighet",
   "298b879cf68d9558": "beta MCP outside external client agent account switching permission",
   "cb6e8342b756a092": "beta grupp relaterade trådar sidofält datorer",
+  "1af7370dbb6aca84": "beta dependabot beroende säkerhet varning dependency security advisory cve ghsa ärenden deploy driftsätt",
   "43eeee8c6cc810b8": "beta enkelt sidofält mapprader flera rader gren pull request detaljer",
   "0419a86dcbff1088": "beta popout lossa flytande fristående tråd fönster",
   "87826b0c9c56666e": "dölj verktygsanrop kommandon redigeringar sökningar arbetslogg aktivitet tyst chatt zen bara slutliga svar",
@@ -22375,9 +22498,8 @@
   "71d313d6073a3f20": "automatisk dator miljö resurser cpu minne kapacitet preferens vikt delade projekt",
   "27c0cd860622936f": "Delning av pull requests",
   "f820aa6f07a35735": "Hemlighetsleverantörer",
-  "59dec694d3e79544": "1password valv autentiseringsuppgifter api-nyckel",
-  "1530004d22f67c92": "Lägg till hemlighetsleverantör",
-  "f1d6eafab620f7a8": "nytt 1password valv op cli konto",
+  "6eb5e4254338daff": "1password bitwarden valv vault inloggningsuppgifter autentiseringsuppgifter api key nyckel",
+  "cce2f0d9fd95b4d7": "ny 1password bitwarden valv vault op bws cli konto",
   "5a63620b2d4a7bba": "driftsättning konton leverantörer värdtjänster vercel cloudflare docker",
   "5a581f8bb51ef966": "t3 connect brygga relä pushnotiser tillägg plugin",
   "3ef2f40a87c9dfca": "Arkiverade trådar",
@@ -22467,6 +22589,7 @@
   "cf25ac2917f8c741": "Manage profiles",
   "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
+  "5afc832c2b411877": "Wrapped 2026",
   "9192568540b5a6c4": [
     "Driftsättning på ",
     ["provider"],
@@ -22741,6 +22864,7 @@
   ],
   "bd552766bcbbe3b3": "Skrivbordsapp",
   "8d3523b4fafff051": "Distributionsservrar",
+  "d5ff3c859aca3865": "Reläer",
   "d34613bf880c6c24": "Inget att uppdatera",
   "e4dcbd093869fce0": "Granska uppdateringar",
   "9f1635a2f4fa4dad": [
@@ -22767,6 +22891,10 @@
   "bd0bd9a0b4971c1f": "Appen behåller sin nuvarande version. Uppdaterade servrar kan kräva en nyare version av appen.",
   "531d6135bd5925a8": "Söker efter fler…",
   "3621b68bdaed7854": "Överhoppad",
+  "8524fd0912c9f50b": ["Operatörskod för ", ["relay"]],
+  "af0dd8fb0ec99eb9": "Engångskod",
+  "30e56df7f623a277": "Hämta en uppdateringskod från reläportalen",
+  "9df4c6be928a9910": "Alla datorer på det här reläet kopplas från medan det startar om.",
   "5f1892b54fb11d35": [
     [
       "count",
@@ -22823,7 +22951,10 @@
   "f938bb483eb3d189": "startar om sist",
   "f4baf8deafbb227d": "Överhoppad",
   "b9e0dc38b63f7fb2": "uppdatera p0code på den datorn",
+  "0e262ebc509be7dd": "T3 Code har sin egen utgivningskanal",
   "4a537961b4c9ed6d": "inte ansluten",
+  "56ea2de4712dce28": "Uppdatera T3 Code på den datorn",
+  "c11b0453fa264ff9": "Det gick inte att fastställa versionen av T3 Code",
   "b65827a0bb2842d9": "behöver uppdateras manuellt",
   "034c3b83bc55849a": ["på kanalen ", ["channel"]],
   "9e1ce5b0b20181ef": "avstängd",
@@ -22878,13 +23009,15 @@
   "57b3e781016d3dff": "kör en förhandsversion",
   "c046472a4d7893f5": "byt uppdateringsspår på den datorn",
   "a939bb5278f574b8": "byt Mac-appen på den Macen",
-  "f48403772783d7d2": "Kör installationsprogrammet en gång till för att aktivera uppdateringar från p0code.",
   "c6d5c80075f04606": "har redan en nyare version",
+  "a0a3dbf6ef0e4429": "Uppdatera det här reläet på dess värd.",
+  "f48403772783d7d2": "Kör installationsprogrammet en gång till för att aktivera uppdateringar från p0code.",
   "b901380bbc18e512": "<1 min",
   "b3ca03ce18aecae6": ["Startar om om ", ["seconds"], " s"],
   "6b03a76101be7b38": [["done"], " av ", ["total"], " uppdaterade"],
   "ec53e7669c2028c5": ["Laddar ned ", ["percent"], " %"],
   "ad034b5017a756fd": [["machine"], " misslyckades"],
+  "4612df76b61f7250": "uppdaterar relä",
   "ec67769eee85a073": "uppdaterar distributionsserver",
   "dc8379827614781d": "uppdaterar leverantörer",
   "702991d004304b1c": "väntar",
@@ -23071,6 +23204,7 @@
       }
     ]
   ],
+  "fdf210e9a8a51b45": "Reläuppdatering tillgänglig",
   "98fa843b3d894abe": ["Uppdatera ", ["items"]],
   "e419a0d544b3220c": "Kunde inte starta uppdateringen",
   "ef55990f7990c126": [["machine"], ": ", ["failure"]],
@@ -23842,6 +23976,1126 @@
     },
     "."
   ],
+  "d2917d2696aabe50": "läser…",
+  "f1a98f131e72cfba": "offline",
+  "27444177092eb8ec": "uppdatera p0code där",
+  "f9c3c5c2df1da30a": "ingen åtkomst till historiken",
+  "376bf97e90a3413a": "kunde inte läsas",
+  "c91c0d0d26e881d1": "För få prompter.",
+  "64a8a87697e0cda6": "Ditt år i p0code.",
+  "1787dd2b8d4ac56f": "Anslut enheter",
+  "b1300aafd1f80e70": "Starta ändå",
+  "3def0d73d1916f2b": "Läser ditt år…",
+  "e05cc9a80f484300": "Min huvudmodell",
+  "4f6fc5a5be3a4bef": [
+    "i ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["formatted"], " dag"],
+        "other": [["formatted"], " dagar"]
+      }
+    ]
+  ],
+  "00206b6e8a67534b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "prompt",
+        "other": "promptar"
+      }
+    ]
+  ],
+  "693c7d5e0cea7df1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "prompt i en tråd",
+        "other": "promptar i en tråd"
+      }
+    ]
+  ],
+  "dd58c9fe9afc2416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "avslutad tråd",
+        "other": "avslutade trådar"
+      }
+    ]
+  ],
+  "c3ad558ba1290928": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "agent samtidigt",
+        "other": "agenter samtidigt"
+      }
+    ]
+  ],
+  "e8afdedc9dbcecf9": ["Topp ", ["percent"]],
+  "91be4d526cef0c85": "av T3 Code-användarna",
+  "4806c59a46feca45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "aktiv dag",
+        "other": "aktiva dagar"
+      }
+    ]
+  ],
+  "d6fe74dcd184be57": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "agenttimme på en dag",
+        "other": "agenttimmar på en dag"
+      }
+    ]
+  ],
+  "f7633a648cae18e2": "min mest aktiva timme",
+  "7fac7f6b896f0afc": ["Wrapped ", ["year"]],
+  "91beaf29638c8c51": "Vi ses nästa år.",
+  "c8f628c10dd40f1c": "Spela",
+  "8dd9d6a52f3dd876": "Spela igen",
+  "d641174cfa3ac0ec": "Resten",
+  "da743582dbdae91f": "under en timme",
+  "03076419aa017a3f": "Uppgifter som en modell lämnat till en annan",
+  "071deebc2945bffa": "Varje punkt är 1 % av T3 Code-användarna. De ljusa är din grupp.",
+  "aafff7419638bdb2": "Du",
+  "4dbec5d42198ff7f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["prompt den ", ["date"]],
+        "other": ["prompter den ", ["date"]]
+      }
+    ]
+  ],
+  "fbf57f6361748ad7": [["prompts"], " promptar i år."],
+  "a311a3450cc55f27": [
+    "Du körde ",
+    ["n"],
+    " agenter samtidigt, fler än ",
+    ["beat"],
+    " av T3 Code-användarna."
+  ],
+  "02754409ffd0e3f8": [
+    "Dina agenter lämnade över ",
+    ["n"],
+    " uppgifter på en månad, fler än för ",
+    ["beat"],
+    " av T3 Code-användarna."
+  ],
+  "4c3b9cf9dc5a33b1": [
+    "Dina agenter arbetade ",
+    ["n"],
+    " minuter per prompt, mer än för ",
+    ["beat"],
+    " av T3 Code-användarna."
+  ],
+  "e41bca0bea800667": [
+    "Du skickade ",
+    ["n"],
+    " prompter den ",
+    ["date"],
+    ", fler än ",
+    ["beat"],
+    " av T3 Code-användarna under sin mest aktiva dag."
+  ],
+  "2f12ab928a1f2ada": [
+    "Du skickade ",
+    ["n"],
+    " prompter på en dag, fler än ",
+    ["beat"],
+    " av T3 Code-användarna."
+  ],
+  "2892cec8bd89e7eb": [
+    ["share"],
+    " av dina prompter kom efter midnatt, mer än för ",
+    ["beat"],
+    " av T3 Code-användarna."
+  ],
+  "09829e51ad1b5b1b": [
+    ["share"],
+    " av dina prompter kom mellan 5 och 9 på morgonen, mer än för ",
+    ["beat"],
+    " av T3 Code-användarna."
+  ],
+  "e67740751dc60640": [
+    ["share"],
+    " av dina prompter kom på helger, mer än för ",
+    ["beat"],
+    " av T3 Code-användarna."
+  ],
+  "b5b73353fe9a5db6": [
+    ["share"],
+    " av dina prompter kom från en telefon, mer än för ",
+    ["beat"],
+    " av T3 Code-användarna."
+  ],
+  "40843eb8b12e4efa": [
+    "Topp",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "av T3 Code-användarna."
+  ],
+  "11e403ef7282e9d9": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " ",
+        {
+          "t": "Plural",
+          "i": 3,
+          "d": {
+            "b": {
+              "one": "prompt",
+              "other": "prompter"
+            },
+            "t": "p"
+          }
+        }
+      ]
+    },
+    " sedan ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    "."
+  ],
+  "caf145fef1368e5b": [
+    "Du började före",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "av T3 Code-användarna."
+  ],
+  "1819ecd71d2df58f": [
+    "Sedan dess har du skickat ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " prompter."
+  ],
+  "e2f5a3551c85ac34": "Du",
+  "b53431028fba8227": "T3 Code-användare som redan hade börjat",
+  "e69a861076ada9c1": [
+    "Du höll dig till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "74a4e55c667b69a5": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " eller ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Du bytte en gång."
+  ],
+  "880d12b753407ef3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " eller ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Du bytte två gånger."
+  ],
+  "96bc9bdb9dfd7fc9": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " eller ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Du bytte ",
+    {
+      "t": "Plural",
+      "i": 3,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C4",
+            "i": 4,
+            "c": [
+              {
+                "i": 5,
+                "v": "n"
+              },
+              " gång"
+            ]
+          },
+          "other": [
+            {
+              "i": 4,
+              "v": "n"
+            },
+            " gånger"
+          ]
+        },
+        "t": "p"
+      }
+    },
+    "."
+  ],
+  "7f4a7f1cd7a19fab": "Övriga",
+  "054926746d29dbb6": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " var din huvudmodell i ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "n"
+              },
+              " dag"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " dagar"
+          ]
+        },
+        "t": "p"
+      }
+    },
+    "."
+  ],
+  "5b86a138f04b229c": [
+    "Det var ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " också."
+  ],
+  "2d81addbfbc35b23": [
+    "Du körde agenter för minst",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "t": "Count",
+        "i": 2
+      }
+    },
+    " ",
+    "i p0code."
+  ],
+  "8470facbfc055ea5": [
+    "Du promptade mest till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", men ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " stod för ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " av kostnaden. Toppdag:",
+    " ",
+    {
+      "t": "b",
+      "i": 4,
+      "c": {
+        "i": 5,
+        "v": "v"
+      }
+    },
+    " ",
+    "den ",
+    {
+      "i": 6,
+      "v": "v"
+    },
+    "."
+  ],
+  "00e95c414163ad1d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " till API-priser. Toppdag:",
+    " ",
+    {
+      "t": "b",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " ",
+    "den ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    "."
+  ],
+  "2a18d781d432d334": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", till API-priser. Inte vad du betalade."
+  ],
+  "1b74f05773a2b923": [
+    "Alla dina verktyg kom upp i",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        {
+          "t": "Key",
+          "i": 2,
+          "c": {
+            "t": "Count",
+            "i": 3
+          }
+        },
+        "."
+      ]
+    },
+    " ",
+    {
+      "t": "Key",
+      "i": 4,
+      "c": {
+        "i": 5,
+        "v": "v"
+      }
+    },
+    " ",
+    "var i p0code."
+  ],
+  "9d23a74df771196d": [
+    "Dina verktyg kostade minst",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "t": "Count",
+        "i": 2
+      }
+    },
+    "."
+  ],
+  "90da82f71ae2b09f": [
+    "Du spenderade mer än",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "av T3 Code-användarna."
+  ],
+  "acd2a5f89f5a7877": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "kostade mest."
+  ],
+  "b9d9585ca92e05be": [
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "av dina ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " i p0code."
+  ],
+  "49cf3f0c6ad22b35": [
+    "Du spenderade",
+    " ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "i p0code under de senaste 30 dagarna."
+  ],
+  "baa28638e334e276": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " datorer till"
+  ],
+  "a949839d3f4e2c98": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " i p0code"
+  ],
+  "84158e26361bfca2": "endast p0code",
+  "d62b2c47eea7ba1a": [
+    "Till API-priser sedan ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", inte vad du betalade."
+  ],
+  "f60951699b4add19": "Rankningen jämför dina utgifter i p0code med vad andra spenderade i T3 Code.",
+  "be1562800f695b94": [
+    "Du testade ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "Key",
+      "i": 2,
+      "c": "inom en timme"
+    },
+    "."
+  ],
+  "427021252bdfe64e": [
+    "Det tog dig ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " att testa ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "e0e542bc687568e3": "Släpp",
+  "97f731cb1058f478": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " jobbar åt ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "d42266e521717a41": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " gav ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "b",
+      "i": 3,
+      "c": {
+        "i": 4,
+        "v": "n"
+      }
+    },
+    " ",
+    {
+      "t": "Plural",
+      "i": 5,
+      "d": {
+        "b": {
+          "one": "uppgift",
+          "other": "uppgifter"
+        },
+        "t": "p"
+      }
+    },
+    "."
+  ],
+  "07a3ecc193be3073": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " gav den ",
+    {
+      "t": "b",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " uppgifter."
+  ],
+  "be16947ca0fcf60c": [
+    "Du promptar knappt mellan ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " och ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    },
+    "."
+  ],
+  "a5872d9b00c33c1a": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " är din timme."
+  ],
+  "56df2482433c5f7c": [
+    "Du är mest aktiv ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "0f44ffd9f983a072": "Du promptar dygnet runt.",
+  "2d3083d8f8b6f381": "Varje block är en prompt en vanlig dag.",
+  "3cd8e4232a60c0e9": [
+    "Varje block är ",
+    {
+      "i": 1,
+      "v": "n"
+    },
+    " prompter en vanlig dag."
+  ],
+  "02aec6449d65c53f": [
+    "Som mest skickade du ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "n"
+        },
+        " prompter"
+      ]
+    },
+    " om dagen."
+  ],
+  "ca81e3f407c7df3a": [
+    "Du gick från ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "n"
+        },
+        " till ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    },
+    " prompter om dagen."
+  ],
+  "0676e55538c9c08e": [
+    "Det var ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "86241209f44e2336": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " till ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "8fa1adfbd06a75c5": [
+    "Dina agenter lämnade över ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " uppgifter"
+      ]
+    },
+    "."
+  ],
+  "01a5ea23ccd10a01": [
+    "En prompt ger dig ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " minuter"
+      ]
+    },
+    " agentarbete."
+  ],
+  "9525a26fea25c515": [
+    "Du skickade ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " prompter"
+      ]
+    },
+    " på en dag."
+  ],
+  "16f863befb5af11e": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " av dina prompter kommer efter midnatt."
+  ],
+  "30fe715f91f90aba": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " av dina prompter kommer mellan 5 och 9."
+  ],
+  "a7ebbd3e4b1a8808": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " av dina prompter kommer på helgen."
+  ],
+  "403b366ff4a7a51e": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " av dina prompter kommer från mobilen."
+  ],
+  "547d1e641f7936b3": [
+    "Normalt är ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "937fca5e20dad16c": "T3 Code-användare",
+  "330a94b4122f5787": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " till ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "44ea09150f95ebf8": [
+    "Du hade ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " agenter"
+      ]
+    },
+    " igång samtidigt."
+  ],
+  "b4ef37cf8f170158": [
+    "Normalt är ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "n"
+      }
+    },
+    "."
+  ],
+  "dfaf2477232415ba": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " till ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 3,
+      "v": "n"
+    },
+    " min"
+  ],
+  "e0931e1ac7386ffe": [
+    "Dina agenter gjorde ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " timmars"
+      ]
+    },
+    " arbete utan dig."
+  ],
+  "a5e43d60f01965b8": [
+    "Du skickade inga prompter på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " timmar. Upp till ",
+    {
+      "i": 2,
+      "v": "n"
+    },
+    " agenter fortsatte jobba."
+  ],
+  "8469f72028a7a5ec": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "n"
+              },
+              " agent"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "n"
+            },
+            " agenter"
+          ]
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "04ff343b06efd4fe": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "En tråd."
+    },
+    " ",
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        {
+          "t": "Key",
+          "i": 3,
+          "c": [
+            {
+              "i": 4,
+              "v": "v"
+            },
+            " prompter"
+          ]
+        },
+        "."
+      ]
+    }
+  ],
+  "d0116a7819653214": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "n"
+              },
+              " aktiv dag"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "n"
+            },
+            " aktiva dagar"
+          ]
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "a624689352d18c84": [
+    "Dina agenter jobbade ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " timmar"
+      ]
+    },
+    "på en dag."
+  ],
+  "cdc5fc4d2cdf859b": "dagar",
+  "a68d1d5a1334ed52": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "n"
+              },
+              " tråd"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "n"
+            },
+            " trådar"
+          ]
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "12442c41ff0caf09": [
+    "Din roll: ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "6a46665bf291e113": "Dela",
+  "d5148430be3f85e7": "Spara PNG",
+  "83e7877f7d52c59f": "Spara",
+  "7b82ecc522028dbb": "Kopiera bild",
+  "f10839f789a22ef5": "Kopiera",
+  "26dd8ea75515ee06": "Kortram",
+  "4bd649d50a5475c7": "Mörk",
+  "a9d328cedab978fc": "Ljus",
+  "52b9e69b4614a964": ["Delningskort för p0code Wrapped ", ["year"]],
+  "8a1f9bbe21d7c3c8": "Föregående",
+  "3a715cdd915d06c5": "Spela igen",
+  "4dcdb6a8a498b435": "Flygledare",
+  "f745ff17333b2ec0": "Mellanchef",
+  "903c28f0cd9e4252": "Frånvarande chef",
+  "b396a444013448b4": "Sprinter",
+  "8eac536d49330862": "Nattskiftet",
+  "e339c31b07f1c40c": "Morgonskiftet",
+  "c26a007dc434d457": "Helgskiftet",
+  "c2a9b9e6f1c45dc1": "Distansarbetare",
+  "c730667812c88598": "Free agent",
+  "fd871c192e85974f": "Stammis",
   "6040ce23a9b8e298": "Agentturer",
   "9064e4d7d19a2d66": "Aktiva dagar",
   "9f53b85d5cd4d9e7": [["month"], " var din mest intensiva månad."],
@@ -23869,7 +25123,7 @@
   "fa634181f55f4f15": "Det gick inte att kopiera kortet",
   "2fba3bfb6b52165b": "bild",
   "2d73953823ca7484": [["position"], " av ", ["total"]],
-  "4ec9afae6b1a398c": ["p0code Wrapped ", ["year"]],
+  "352afcf801b5a383": ["Årsåterblick ", ["year"]],
   "92ae24f4b2e0f7b9": ["Projekt ", ["letter"]],
   "cff6118bfb82a8c5": "Prompter",
   "a6d33cb1253afcc8": "Toppmodell",
@@ -23877,7 +25131,7 @@
   "a85b47a3f605095c": "Commits",
   "dfbf0c0b3cd22b82": "Mergade PR:er",
   "f7f67fcd40f8fb87": "Agenter samtidigt",
-  "cdf79359fef41cd7": "p0code Wrapped",
+  "4876095ab76a1449": "Årsåterblick",
   "c419ad72c642a73c": "Beräknat lokalt i p0code",
   "dcc6f806aa60100f": ["Flest turer: ", ["project"]],
   "3d64c0d0d873ab15": "Nattuggla",
@@ -23892,7 +25146,7 @@
   "9f5f0c3fad922e44": ["Pull requests mergade från dina trådar: ", ["count"], "."],
   "2b1c2701f28207ac": "Stadig byggare",
   "11393c69392761d3": "En prompt i taget, hela året.",
-  "0da3ebeed5f429fd": "p0code Wrapped",
+  "33f31746b5a429c3": "Årsåterblick",
   "ee1cdac309949cbe": [
     "Ditt",
     " ",
@@ -23934,7 +25188,6 @@
   "49d29fd5095c1bc6": "Ladda ned PNG",
   "7bd0b4e85c75c8ae": "Kopiera bild",
   "02cae85ce253a251": "Inga e-postadresser, sökvägar, värdnamn eller nycklar hamnar på kortet.",
-  "8dd9d6a52f3dd876": "Spela igen",
   "0b75d82136d66fc5": "Inget att se tillbaka på än",
   "aa3549466a1b87de": [
     "Trådar, agentturer och commits från ",

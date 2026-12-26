@@ -5,6 +5,8 @@
 import * as Schema from "effect/Schema";
 import type * as Effect from "effect/Effect";
 import type {
+  DependencyAdvisoryAlert,
+  DependencyAdvisorySeverity,
   IssueState,
   IssueCandidates,
   IssueCapabilities,
@@ -106,6 +108,21 @@ export interface TrackerIssueDetail extends TrackerIssueSummary {
 export type IssueInvolvementFilter =
   | { readonly involvement: "all" }
   | { readonly involvement: Exclude<IssueInvolvement, "all">; readonly viewer: string };
+
+export interface DependencyAlert extends DependencyAdvisoryAlert {
+  readonly ghsaId: string;
+  readonly cveId: string | null;
+  readonly severity: DependencyAdvisorySeverity;
+  readonly summary: string;
+  readonly ecosystem: string;
+  readonly packageName: string;
+}
+
+export interface DependencyAlertPage {
+  readonly alerts: ReadonlyArray<DependencyAlert>;
+  /** The host has more open alerts than were read. */
+  readonly truncated: boolean;
+}
 
 export interface IssueTrackerApi {
   readonly kind: IssueTrackerKind;
@@ -217,6 +234,11 @@ export interface IssueTrackerApi {
   readonly listCandidates?: (
     input: IssueScopeTarget & { readonly query?: string | undefined },
   ) => Effect.Effect<IssueCandidates, IssueTrackerError>;
+
+  /** Open dependency alerts the host itself already reported for the scope's default branch. */
+  readonly listDependencyAlerts?: (
+    input: IssueScopeTarget,
+  ) => Effect.Effect<DependencyAlertPage, IssueTrackerError>;
 }
 
 /** What a user saved to reach a standalone tracker: the secret, and the descriptor's fields. */

@@ -6,6 +6,8 @@ Open the relay HTTPS address in a browser to check sign-in availability, copy th
 
 Choose **Open portal** to [find and open your machines](../../docs/user/relay-portal.md). Operators can run `p0relay admin` on the relay host for a one-time code to review accounts and revoke machine enrollments.
 
+The same code lets a p0code server update a Debian relay that was [set up for it](../../docs/operations/02_relay-setup.md#proxmox-or-debian-no-docker). `POST /_hhh/operator/session` trades the code for a 15-minute bearer session (`DELETE` ends it), and `/_hhh/operator/update` reports (`GET`) or requests (`POST {"version"}`) an update.
+
 ## Link a machine
 
 If you use **Nginx Proxy Manager**, choose reverse-proxy mode and [configure one Proxy Host](../../docs/operations/02_relay-setup.md#sharing-an-ip-with-nginx-proxy-manager--npmplus) with WebSockets and a certificate for both the relay name and its wildcard. The proxy terminates TLS here. Keep the relay HTTP port private and use only a proxy and relay you trust.

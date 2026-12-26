@@ -226,6 +226,7 @@ export const make = Effect.gen(function* () {
   const baseDescriptor: Omit<ExecutionEnvironmentDescriptor, "label" | "platform"> = {
     environmentId,
     serverVersion: packageJson.version,
+    serverProduct: "p0code",
     orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
     ...(databaseMigration === undefined ? {} : { databaseMigration }),
     capabilities: {
@@ -315,6 +316,7 @@ export const make = Effect.gen(function* () {
       npmReleaseLookup: true,
       githubReleaseLookup: true,
       deployServerUpdates: true,
+      relayUpdates: true,
       voiceTranscription: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),
       cloudVoiceTranscription: true,
       ...(serverSelfUpdate === null ? {} : { serverSelfUpdate }),
@@ -339,6 +341,7 @@ export const make = Effect.gen(function* () {
       mcpHostedApproval: true,
       shellThreadFamilies: true,
       shellOlderSettled: true,
+      wrappedHistory: true,
       htmlPreviewTheme: true,
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,
     },

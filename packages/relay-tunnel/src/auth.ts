@@ -160,18 +160,32 @@ function retryAfterMs(headers: NodeHttp.IncomingHttpHeaders): number | undefined
   return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
 }
 
-function postJson(
+/** Sends one JSON request to the relay's own host. Redirects are never followed. */
+export function relayRequest(
   url: URL,
   body: unknown,
-  options: RelayRequestOptions,
+  options: RelayRequestOptions & {
+    readonly method?: "GET" | "POST" | "DELETE";
+    readonly bearer?: string;
+  },
 ): Promise<{ status: number; headers: NodeHttp.IncomingHttpHeaders; body: string }> {
   return new Promise((resolve, reject) => {
-    const payload = Buffer.from(JSON.stringify(body));
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopbackHost(url.hostname))) {
+      reject(
+        new RelayEnrollmentError(
+          "url",
+          "Relay requests require HTTPS (HTTP is allowed only on loopback)",
+        ),
+      );
+      return;
+    }
+    const payload = Buffer.from(body === undefined ? "" : JSON.stringify(body));
     const timeoutMs = options.timeoutMs ?? 15_000;
     const ca = options.ca === undefined ? undefined : [...NodeTls.rootCertificates, options.ca];
     const requestOptions: NodeHttps.RequestOptions = {
-      method: "POST",
+      method: options.method ?? "POST",
       headers: {
+        ...(options.bearer === undefined ? {} : { authorization: `Bearer ${options.bearer}` }),
         "content-type": "application/json",
         "content-length": String(payload.length),
         accept: "application/json",
@@ -234,12 +248,7 @@ async function enrollment(
   kind: "token" | "account",
   options: RelayRequestOptions,
 ): Promise<Enrollment> {
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopbackHost(url.hostname)))
-    throw new RelayEnrollmentError(
-      "url",
-      "Enrollment requires HTTPS (HTTP is allowed only on loopback)",
-    );
-  const response = await postJson(url, body, options);
+  const response = await relayRequest(url, body, options);
   if (response.status < 200 || response.status >= 300)
     throw new RelayEnrollmentError(
       enrollmentFailureReason(response.status, kind),

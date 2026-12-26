@@ -20,12 +20,13 @@ import { m } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { desktopUpdateStateAtom } from "~/state/desktopUpdate";
 import { serverEnvironment } from "~/state/server";
-import { resolveVersionMismatch } from "~/versionSkew";
+import { isStockT3Server, resolveVersionMismatch } from "~/versionSkew";
 import type { ServerUpdateOutcome, ServerUpdateTarget } from "../ServerUpdateAction";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   closeFinishedUpdateRun,
   getUpdateEverythingToastView,
+  isEnvironmentRunRow,
   isServerUpdateHandedOff,
   type RestoredRetry,
   type UpdateEverythingResult,
@@ -63,7 +64,7 @@ export function settleUpdateRunMachine(
   }: { readonly serverUpdated?: boolean; readonly providerFailure?: string | null } = {},
 ): void {
   updateRunMachines((machine) =>
-    machine.environmentId === environmentId && machine.deployServer === undefined
+    machine.environmentId === environmentId && isEnvironmentRunRow(machine)
       ? {
           ...machine,
           result: failure === null ? "done" : "failed",
@@ -75,9 +76,14 @@ export function settleUpdateRunMachine(
   );
 }
 
-function runsVersion(config: ServerConfig | null, targetVersion: string): boolean {
+function runsVersion(
+  config: ServerConfig | null,
+  targetVersion: string,
+  product: ServerUpdateTarget["serverProduct"],
+): boolean {
   return (
     config !== null &&
+    isStockT3Server(config) === (product === "t3code") &&
     resolveVersionMismatch(config.environment.serverVersion, targetVersion) === null
   );
 }
@@ -91,7 +97,7 @@ export function retryFailedUpdateRunServers(
 ): void {
   const failed = (appAtomRegistry.get(updateEverythingRunAtom)?.machines ?? []).flatMap(
     (machine) => {
-      if (machine.deployServer !== undefined) return [];
+      if (!isEnvironmentRunRow(machine)) return [];
       const target = machine.server ?? restored.get(machine.environmentId);
       const targetVersion = target === "current" ? machine.handedOffVersion : target?.targetVersion;
       return machine.result === "failed" && target !== undefined && targetVersion
@@ -100,6 +106,7 @@ export function retryFailedUpdateRunServers(
               environmentId: machine.environmentId,
               target,
               targetVersion,
+              product: target === "current" ? machine.handedOffProduct : target.serverProduct,
               providerFailure: machine.providerFailure,
             },
           ]
@@ -107,12 +114,13 @@ export function retryFailedUpdateRunServers(
     },
   );
   const pending: Array<{ target: ServerUpdateTarget; providerFailure: string | null }> = [];
-  for (const { environmentId, target, targetVersion, providerFailure } of failed) {
+  for (const { environmentId, target, targetVersion, product, providerFailure } of failed) {
     // The host rejects a same-version update; a server that came back on the target is done.
     if (
       runsVersion(
         appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId)),
         targetVersion,
+        product,
       )
     ) {
       settleUpdateRunMachine(environmentId, providerFailure, { serverUpdated: true });
@@ -123,8 +131,7 @@ export function retryFailedUpdateRunServers(
   const retried = new Map(pending.map(({ target }) => [target.environmentId, target]));
   const startedAt = Date.now();
   updateRunMachines((machine) => {
-    const target =
-      machine.deployServer === undefined ? retried.get(machine.environmentId) : undefined;
+    const target = isEnvironmentRunRow(machine) ? retried.get(machine.environmentId) : undefined;
     return target === undefined
       ? machine
       : {
@@ -185,6 +192,31 @@ export function waitForServerUpdateHandoff(
   });
 }
 
+const isConnected = (environmentId: EnvironmentId) =>
+  AsyncResult.getOrElse(
+    appAtomRegistry.get(environmentCatalog.stateAtom(environmentId)),
+    () => AVAILABLE_CONNECTION_STATE,
+  ).phase === "connected";
+
+/** A relay restart drops the machines behind it. Gives them a minute to return, so the steps after
+ * it do not fail on a connection that is already coming back. */
+export async function waitForConnections(
+  environmentIds: ReadonlyArray<EnvironmentId>,
+): Promise<void> {
+  for (let second = 0; second < 60; second++) {
+    const missing = environmentIds.filter((environmentId) => !isConnected(environmentId));
+    if (missing.length === 0) return;
+    if (second % 5 === 0) {
+      for (const environmentId of missing) {
+        Effect.runFork(
+          environmentCatalog.retryNow.run(appAtomRegistry, environmentId).pipe(Effect.ignoreCause),
+        );
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+}
+
 let decideRestart: ((restart: boolean) => void) | null = null;
 
 export function waitForUpdateRestart(delayMs: number): Promise<boolean> {
@@ -215,6 +247,7 @@ const HandedOffServer = Schema.Struct({
   environmentId: EnvironmentId,
   label: Schema.String,
   targetVersion: Schema.String,
+  serverProduct: Schema.optionalKey(Schema.Literals(["p0code", "t3code"])),
   startedAt: Schema.Number,
   updateId: Schema.optionalKey(Schema.String),
 });
@@ -235,7 +268,7 @@ const decodeSavedResult = Schema.decodeUnknownOption(Schema.fromJsonString(Saved
 export function saveUpdateEverythingResult(result: UpdateEverythingResult): void {
   const run = appAtomRegistry.get(updateEverythingRunAtom);
   const handedOff = (run?.machines ?? []).flatMap((machine): HandedOffServer[] => {
-    if (machine.result !== null || machine.deployServer !== undefined) return [];
+    if (machine.result !== null || !isEnvironmentRunRow(machine)) return [];
     const state = appAtomRegistry.get(serverEnvironment.updateStateAtom(machine.environmentId));
     // Only the desktop-managed server's update state knows its own feed version.
     const targetVersion =
@@ -248,6 +281,7 @@ export function saveUpdateEverythingResult(result: UpdateEverythingResult): void
         environmentId: machine.environmentId,
         label: machine.label,
         targetVersion,
+        serverProduct: machine.server?.serverProduct ?? machine.handedOffProduct ?? "p0code",
         startedAt: machine.startedAt,
         ...(updateId === undefined ? {} : { updateId }),
       },
@@ -321,6 +355,7 @@ function followHandedOffServers(
       updatesProviders: false,
       server: null,
       handedOffVersion: server.targetVersion,
+      handedOffProduct: server.serverProduct ?? "p0code",
       startedAt: server.startedAt,
       result: null,
       failure: null,
@@ -390,7 +425,7 @@ function followHandedOffServers(
     const unsubscribe = appAtomRegistry.subscribe(
       serverEnvironment.configValueAtom(server.environmentId),
       (config) => {
-        if (runsVersion(config, server.targetVersion)) settle(null);
+        if (runsVersion(config, server.targetVersion, server.serverProduct)) settle(null);
       },
       { immediate: true },
     );

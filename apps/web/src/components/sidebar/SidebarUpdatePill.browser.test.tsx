@@ -141,7 +141,7 @@ describe("SidebarUpdatePill update everything", () => {
       expect(box.getAttribute("aria-checked")).toBe("false");
     }
     await userEvent.click(page.getByRole("button", { name: "Update", exact: true }));
-    expect(confirm).toHaveBeenCalledWith(new Set(["Local-provider"]));
+    expect(confirm).toHaveBeenCalledWith(new Set(["Local-provider"]), new Map());
   });
 
   it("shows deploy-server versions and skipped reasons alongside this app", async () => {

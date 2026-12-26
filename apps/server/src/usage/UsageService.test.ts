@@ -2000,6 +2000,55 @@ describe("UsageService", () => {
     }),
   );
 
+  it.effect("tells which cost came from sessions p0code ran, not ones it only imported", () =>
+    Effect.gen(function* () {
+      const { transcript, settings, home } = yield* setup;
+      const dir = NodePath.dirname(transcript);
+      yield* Effect.promise(async () => {
+        for (const [index, session] of ["current", "earlier", "imported", "elsewhere"].entries()) {
+          await NodeFSP.writeFile(
+            NodePath.join(dir, `${session}.jsonl`),
+            claudeLine(index, 100, undefined, session),
+          );
+        }
+      });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        for (const [threadId, nativeId] of [
+          ["thread-1", "current"],
+          ["import:claudeAgent:imported", "imported"],
+        ] as const) {
+          yield* sql`INSERT INTO orchestration_v2_projection_provider_threads ${sql.insert({
+            provider_thread_id: `provider-${nativeId}`,
+            thread_id: threadId,
+            provider: "claudeAgent",
+            status: "idle",
+            updated_at: "2026-08-01T10:00:00Z",
+            payload_json: encodeUnknownJsonString({ nativeThreadRef: { nativeId } }),
+          })}`;
+        }
+        yield* seedCodexHistory({ id: "earlier", sessionId: "earlier" });
+        const service = yield* UsageService.make;
+        const [bucket] = (yield* service.readSummary(WINDOW)).buckets;
+        assert.strictEqual(bucket?.records, 4);
+        assert.isAbove(bucket!.costUsd, 0);
+        assert.closeTo(bucket!.t3CostUsd ?? 0, bucket!.costUsd / 2, 1e-6);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          layerService({
+            prefix: "usage-service-t3-sessions-test",
+            home,
+            settings,
+            ratesDocument: {
+              "claude-fable-5": { input_cost_per_token: 0.01, output_cost_per_token: 0.01 },
+            },
+          }),
+        ),
+      );
+    }),
+  );
+
   it.effect("prices a turn's provider/model by the alias for the bare model name", () =>
     Effect.gen(function* () {
       const { settings, home } = yield* setup;

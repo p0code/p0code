@@ -28,6 +28,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { readThreadKey } from "./ThreadKeys.ts";
 import { keyName } from "./ProjectKeys.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as Metrics from "../observability/Metrics.ts";
@@ -79,6 +80,17 @@ export class SecretRequests extends Context.Service<
       input: SecretRequestAnswerInput,
       expectedProjectId?: ProjectId,
     ) => Effect.Effect<void, SecretRequestError>;
+    readonly useThreadKey: (input: {
+      readonly threadId: ThreadId;
+      readonly projectId: ProjectId;
+      readonly name: string;
+      readonly scope: string;
+      readonly asFile: boolean;
+      readonly nonce: string;
+    }) => Effect.Effect<
+      { readonly file: string } | { readonly secretRef: SecretRef },
+      SecretRequestError
+    >;
     readonly savedRef: (input: {
       readonly threadId: ThreadId;
       readonly turnItemId: string;
@@ -427,6 +439,38 @@ const make = Effect.gen(function* () {
     }).pipe(consumeLock.withPermits(1));
   });
 
+  // The durable grant never leaves the keychain. Each invocation gets its own short-lived delivery.
+  const useThreadKey: SecretRequests["Service"]["useThreadKey"] = Effect.fn(
+    "SecretRequests.useThreadKey",
+  )(function* (input) {
+    const value = yield* readThreadKey(
+      store,
+      input.threadId,
+      input.name,
+      input.scope,
+      input.asFile,
+    );
+    if (input.asFile) {
+      const file = yield* savePasted({
+        threadId: input.threadId,
+        requestNamespace: "thread-vault",
+        requestKey: input.nonce,
+        value,
+      });
+      return { file };
+    }
+    const secretRef = yield* refFor(input.threadId, "vault:" + input.nonce);
+    const data = yield* encodeStored({
+      projectId: input.projectId,
+      value,
+      savedAt: yield* Clock.currentTimeMillis,
+    }).pipe(Effect.orDie);
+    yield* store
+      .create(storeName(secretRef), new TextEncoder().encode(data))
+      .pipe(Effect.mapError(() => new SecretRequestError({ reason: "store_failed" })));
+    return { secretRef };
+  });
+
   const sweepExpired = Effect.gen(function* () {
     if (store.list === undefined) return;
     const now = yield* Clock.currentTimeMillis;
@@ -472,7 +516,7 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  return SecretRequests.of({ answer, savedRef, consume, saveToFile, savePasted });
+  return SecretRequests.of({ useThreadKey, answer, savedRef, consume, saveToFile, savePasted });
 });
 
 export const layer = Layer.effect(SecretRequests, make);

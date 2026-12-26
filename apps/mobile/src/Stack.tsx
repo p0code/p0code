@@ -160,6 +160,7 @@ import {
 } from "./features/threads/ThreadRouteScreen";
 import { UsageLimitAccountScreen } from "./features/usage/UsageLimitsPooled";
 import { UsageRouteScreen } from "./features/usage/UsageRouteScreen";
+import { WrappedRouteScreen } from "./features/wrapped/WrappedRouteScreen";
 import { WorkflowRunRouteScreen } from "./features/workflows/WorkflowRunRouteScreen";
 import { WorkflowStepSheet } from "./features/workflows/WorkflowStepSheet";
 import { deriveLayout } from "./lib/layout";
@@ -871,6 +872,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: SettingsLegalRouteScreen,
       linking: "settings/legal",
       options: modalRoute({ header: "solid" }),
+    }),
+    Wrapped: createNativeStackScreen({
+      screen: WrappedRouteScreen,
+      linking: "wrapped",
+      options: modalRoute({ header: "none" }),
     }),
     Connections: createNativeStackScreen({
       screen: ConnectionsRouteScreen,

@@ -6,9 +6,11 @@ Open **Settings → Deploy → Add deploy provider** on the machine that will de
 - **Servers and containers** run apps on [p0server](./p0server.md), a server you reach over SSH, [Docker](./docker-deploys.md), or [Dokploy](./deploy-dokploy.md).
 - **AI publishing** uses a Claude or Codex account from **Settings → Providers**. Deploying starts a separate Full access agent in your project to build and publish a public static site through Claude Artifacts or ChatGPT sites. Choose a different destination if your app needs a server, database or runtime variables.
 
+Providers stay in these groups after you connect them. To add another account, select the same provider again. SSH and Docker each use one connection per machine.
+
 ## Choose who can use an account
 
-New connections belong to the active profile. With no active profile, they are available in all profiles. Choose **Manage** to rename an account or change which profiles can use it. **Show all** lets you manage accounts from other profiles without switching your active profile.
+New connections belong to the active profile. With no active profile, they are available in all profiles. Choose **Manage**, check the profiles that can deploy, then choose **Save changes**. If all current profiles are checked, **Also allow future profiles** gives new profiles access automatically. **Show all** lets you manage accounts from other profiles without switching your active profile.
 
 Turn an account off to pause deployments and keep the project links and history. **Sign out** removes those links and that history from this environment. If a sign-in expires, use **Reconnect** to keep the links.
 
@@ -18,13 +20,15 @@ In **Project settings → Deploy**, choose an app and a default environment. Lin
 
 You can also ask a Full access agent to find an existing Vercel or Dokploy app and link it. For example, “Find the Vercel app linked to this repository and connect it. Leave the live site alone.” The agent can check the active profile for matches. A different target already linked to the project must be cleared in Project settings before switching.
 
-When you're ready, use the rocket menu in the main sidebar or ask the agent to deploy. If the project has no target and exactly one p0server is linked and enabled, an agent deployment can use that server automatically. [No project threads](./docker-deploys.md#deploy-from-no-project) each get their own app on p0server or Docker.
+When you're ready, use **Deploy** in Thread details or ask the agent to deploy. If the project has no target and exactly one p0server is linked and enabled, an agent deployment can use that server automatically. [No project threads](./docker-deploys.md#deploy-from-no-project) each get their own app on p0server or Docker.
 
 Threads below Full access need your approval for deployments and rollbacks. Review the destination and source in **Project settings → Deploy**, or **Settings → Deploy** for No project threads. The agent can check progress and report the live URL. Reading logs requires Full access.
 
+To see open Dependabot alerts for projects you have deployed, turn on [Alerts for deployed projects](./source-control.md#alerts-for-deployed-projects-beta).
+
 ## Connect a custom domain on p0server
 
-Open the rocket in the main sidebar and choose **Domains → Manage in p0server**. The same link appears under **Project settings → Deploy → Custom domains**. For a No project thread, open **Settings → Deploy → Deployments → Domains** on its deployment. Sign in to the server panel to attach the hostname. Check the suggested CNAME against your DNS provider's records.
+Open **Deploy** in Thread details and choose **Domains → Manage in p0server**. The same link appears under **Project settings → Deploy → Custom domains**. For a No project thread, open **Settings → Deploy → Deployments → Domains** on its deployment. Sign in to the server panel to attach the hostname. Check the suggested CNAME against your DNS provider's records.
 
 An agent can use `deploy_domains` to show the app's settings link, distinguish attached hostnames from the generated address, and ask you to create a missing DNS record. This command doesn't edit DNS or test certificate issuance. If the site returns a [Cloudflare 525](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-525/), check the origin's certificate for that hostname before changing DNS.
 

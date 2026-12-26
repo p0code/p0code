@@ -1008,6 +1008,10 @@ const RequestSecretFields = Schema.Array(
   );
 
 export const OrchestratorMcpRequestSecretInput = Schema.Struct({
+  savedKey: Schema.optionalKey(TrimmedNonEmptyString).annotate({
+    description:
+      "Exact name of a key the user already granted this thread, e.g. OPENAI_API_KEY. Full access only. Omit for a private prompt. File delivery requires a separate grant.",
+  }),
   label: TrimmedNonEmptyString.annotate({
     description: "Card title, such as 'GitHub webhook secret'.",
   }),

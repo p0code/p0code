@@ -4,6 +4,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
+import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
+import { forgetThreadKeys } from "../secrets/ThreadKeys.ts";
+import * as Option from "effect/Option";
 import { forkParked } from "../serverActivation.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -20,6 +23,7 @@ export const layer = Layer.effectDiscard(
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const settings = yield* ServerSettings.ServerSettingsService;
     const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+    const keyStore = yield* Effect.serviceOption(ServerSecretStore);
     const file = Effect.fn("AccountProfileThreadFiling.file")(function* (
       event: OrchestrationV2DomainEvent,
     ) {
@@ -39,10 +43,16 @@ export const layer = Layer.effectDiscard(
         });
         if (patch !== undefined) yield* settings.updateSettings(patch);
       } else if (event.type === "thread.deleted") {
+        if (Option.isSome(keyStore))
+          yield* forgetThreadKeys(keyStore.value, event.threadId).pipe(
+            Effect.catch(() => Effect.logWarning("Could not remove deleted thread credentials.")),
+          );
         const current = yield* settings.getSettings;
         if (Object.hasOwn(current.threadAccountProfileIds, event.threadId)) {
           yield* settings.updateSettings({ threadAccountProfileIds: { [event.threadId]: null } });
         }
+        if (Object.hasOwn(current.botThreads ?? {}, event.threadId))
+          yield* settings.updateSettings({ botThreads: { [event.threadId]: null } });
         // Saving "default" removes the thread's team entry.
         if (Object.hasOwn(current.threadTeams ?? {}, event.threadId)) {
           yield* settings.updateSettings({ threadTeams: { [event.threadId]: "default" } });

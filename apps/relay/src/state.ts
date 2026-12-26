@@ -50,6 +50,11 @@ export class UserExistsError extends Error {
 /** Signup and CLI passwords must be at least this long. */
 export const MIN_PASSWORD_LENGTH = 12;
 export const PORTAL_SESSION_SECONDS = 15 * 60;
+// Validate the grant and current account in the same statement as each code or session use.
+const ACTIVE_UPDATE_ACCESS = `EXISTS (
+  SELECT 1 FROM update_grants g JOIN users u ON u.username = g.userId
+  WHERE g.id = update_access.grantId AND u.salt = update_access.userSalt AND u.disabled = 0
+)`;
 const SCRYPT = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 } as const;
 /** scrypt runs on libuv's pool of four threads, which DNS and file access also need. */
 const HASH_CONCURRENCY = 2;
@@ -71,6 +76,12 @@ export class RelayState {
       CREATE TABLE IF NOT EXISTS environments (slug TEXT PRIMARY KEY, publicKey TEXT NOT NULL, createdAt INTEGER NOT NULL, userId TEXT);
       CREATE TABLE IF NOT EXISTS tokens (hash TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL, userId TEXT);
       CREATE TABLE IF NOT EXISTS operator_codes (hash TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS update_grants (userId TEXT PRIMARY KEY, id TEXT UNIQUE NOT NULL);
+      CREATE TABLE IF NOT EXISTS update_access (
+        hash TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL, grantId TEXT NOT NULL,
+        userSalt TEXT NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('code', 'request', 'status'))
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS one_update_code ON update_access(grantId) WHERE phase = 'code';
       CREATE TABLE IF NOT EXISTS portal_sessions (hash TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL, userId TEXT, userSalt TEXT);
       CREATE TABLE IF NOT EXISTS blocked_labels (label TEXT PRIMARY KEY, createdAt INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS retired_slugs (slug TEXT PRIMARY KEY, publicKey TEXT NOT NULL, retiredAt INTEGER NOT NULL);
@@ -91,6 +102,7 @@ export class RelayState {
     const now = Date.now();
     this.db.prepare("DELETE FROM tokens WHERE expiresAt <= ?").run(now);
     this.db.prepare("DELETE FROM operator_codes WHERE expiresAt <= ?").run(now);
+    this.db.prepare("DELETE FROM update_access WHERE expiresAt <= ?").run(now);
     this.db.prepare("DELETE FROM portal_sessions WHERE expiresAt <= ?").run(now);
   }
   /**
@@ -207,6 +219,7 @@ export class RelayState {
       ).map((row) => row.slug);
       for (const slug of revoked) this.retire(slug);
       this.db.prepare("DELETE FROM tokens WHERE userId = ?").run(name);
+      this.db.prepare("DELETE FROM update_grants WHERE userId = ?").run(name);
       this.db.prepare("DELETE FROM users WHERE username = ?").run(name);
       this.db.exec("COMMIT");
       return { removed: true, revoked };
@@ -240,6 +253,69 @@ export class RelayState {
       .run(this.hash(code), Date.now());
     return result.changes ? this.createPortalSession(null) : undefined;
   }
+  updateAccounts(): Set<string> {
+    return new Set(
+      this.db
+        .prepare("SELECT userId FROM update_grants")
+        .all()
+        .map((row) => String(row.userId)),
+    );
+  }
+  /** Bind the operator's choice to the account shown, even when a name is reused. */
+  setUpdatePermission(username: string, createdAt: number, allow: boolean): boolean {
+    if (!Number.isSafeInteger(createdAt)) return false;
+    const result = allow
+      ? this.db
+          .prepare(`INSERT OR IGNORE INTO update_grants
+          SELECT username, ? FROM users WHERE username = ? AND createdAt = ? AND disabled = 0`)
+          .run(NodeCrypto.randomUUID(), username, createdAt)
+      : this.db
+          .prepare(`DELETE FROM update_grants WHERE userId IN
+          (SELECT username FROM users WHERE username = ? AND createdAt = ?)`)
+          .run(username, createdAt);
+    return result.changes === 1;
+  }
+  /** Only the most recent unused code works. Leave active status polling alone. */
+  issueUpdateCode(accountSession: string): string | undefined {
+    const code = NodeCrypto.randomBytes(32).toString("base64url");
+    const now = Date.now();
+    const result = this.db
+      .prepare(`INSERT OR REPLACE INTO update_access
+      SELECT ?, ?, g.id, u.salt, 'code' FROM portal_sessions p
+      JOIN users u ON u.username = p.userId AND u.salt = p.userSalt
+      JOIN update_grants g ON g.userId = u.username
+      WHERE p.hash = ? AND p.expiresAt > ? AND u.disabled = 0`)
+      .run(this.hash(code), now + 300_000, this.hash(accountSession), now);
+    return result.changes ? code : undefined;
+  }
+  /** Atomically exchange a code for a bearer token that is never a portal session. */
+  openUpdateSession(code: string): string | undefined {
+    const token = NodeCrypto.randomBytes(32).toString("base64url");
+    const now = Date.now();
+    const result = this.db
+      .prepare(`UPDATE update_access SET hash = ?, expiresAt = ?, phase = 'request'
+      WHERE hash = ? AND expiresAt > ? AND phase = 'code' AND ${ACTIVE_UPDATE_ACCESS}`)
+      .run(this.hash(token), now + PORTAL_SESSION_SECONDS * 1000, this.hash(code), now);
+    return result.changes ? token : undefined;
+  }
+  authorizeUpdate(token: string, start: boolean): boolean {
+    if (this.portalSession(token)?.role === "operator") return true;
+    const valid = `hash = ? AND expiresAt > ? AND ${ACTIVE_UPDATE_ACCESS}`;
+    const args = [this.hash(token), Date.now()];
+    if (start)
+      return (
+        this.db
+          .prepare(`UPDATE update_access SET phase = 'status'
+        WHERE phase = 'request' AND ${valid}`)
+          .run(...args).changes === 1
+      );
+    return (
+      this.db
+        .prepare(`SELECT 1 FROM update_access
+      WHERE phase IN ('request','status') AND ${valid}`)
+        .get(...args) !== undefined
+    );
+  }
   async signInAccount(username: string, password: string): Promise<string | undefined> {
     const user = this.userRow(username);
     if (!(await this.verifyPassword(user, password)) || !user) return undefined;
@@ -259,6 +335,9 @@ export class RelayState {
   }
   signOut(token: string): void {
     this.db.prepare("DELETE FROM portal_sessions WHERE hash = ?").run(this.hash(token));
+    this.db
+      .prepare("DELETE FROM update_access WHERE hash = ? AND phase != 'code'")
+      .run(this.hash(token));
   }
   portalSession(token: string) {
     const row = this.db
@@ -271,7 +350,8 @@ export class RelayState {
     // A password reset or re-created account gets a new salt. Check it in the same
     // snapshot as the ownership lookup, even if the CLI changed it during sign-in.
     const rows = this.db
-      .prepare(`SELECT e.slug, e.publicKey FROM users u
+      .prepare(`SELECT e.slug, e.publicKey, g.id IS NOT NULL AS canUpdate FROM users u
+      LEFT JOIN update_grants g ON g.userId = u.username
       LEFT JOIN environments e ON e.userId = u.username
       WHERE u.username = ? AND u.salt = ? AND u.disabled = 0 ORDER BY e.slug`)
       .all(userId, userSalt);
@@ -279,6 +359,7 @@ export class RelayState {
     return {
       role: "account" as const,
       username: userId,
+      canUpdate: rows[0]?.canUpdate === 1,
       environments: rows.flatMap(({ slug, publicKey }) =>
         slug === null ? [] : [{ slug: String(slug), publicKey: String(publicKey), userId }],
       ),

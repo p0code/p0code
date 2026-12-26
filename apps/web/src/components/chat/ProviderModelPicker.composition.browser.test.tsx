@@ -10,13 +10,20 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { act, render } from "../../../test/render";
-import { deriveProviderInstanceEntries } from "../../providerInstances";
+import { providerInstanceEntriesFor } from "../../providerInstances";
 import { PortalContainerContext } from "../ui/portal-container";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 
 const instanceId = ProviderInstanceId.make("codex");
 
-function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig }) {
+const hermesId = ProviderInstanceId.make("hermes_bots");
+function Picker({
+  keybindings = [],
+  composer = true,
+}: {
+  keybindings?: ResolvedKeybindingsConfig;
+  composer?: boolean;
+}) {
   const [model, setModel] = useState("original");
   return (
     <>
@@ -26,24 +33,53 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
         activeInstanceId={instanceId}
         model={model}
         lockedProvider={null}
-        instanceEntries={deriveProviderInstanceEntries([
+        isComposerOwned={composer}
+        instanceEntries={providerInstanceEntriesFor(
+          [
+            {
+              instanceId,
+              driver: ProviderDriverKind.make("codex"),
+              enabled: true,
+              installed: true,
+              version: null,
+              status: "ready",
+              auth: { status: "authenticated" },
+              checkedAt: "2026-01-01T00:00:00.000Z",
+              models: [],
+              slashCommands: [],
+              skills: [],
+            },
+            {
+              instanceId: hermesId,
+              driver: ProviderDriverKind.make("acpRegistry"),
+              displayName: "Hermes Agent",
+              enabled: true,
+              installed: true,
+              version: null,
+              status: "ready",
+              auth: { status: "authenticated" },
+              checkedAt: "2026-01-01T00:00:00.000Z",
+              models: [],
+              slashCommands: [],
+              skills: [],
+            },
+          ],
           {
-            instanceId,
-            driver: ProviderDriverKind.make("codex"),
-            enabled: true,
-            installed: true,
-            version: null,
-            status: "ready",
-            auth: { status: "authenticated" },
-            checkedAt: "2026-01-01T00:00:00.000Z",
-            models: [],
-            slashCommands: [],
-            skills: [],
+            providerInstances: {
+              [hermesId]: {
+                driver: ProviderDriverKind.make("acpRegistry"),
+                config: { source: "local", commandPath: "/opt/bin/hermes", commandArgs: ["acp"] },
+                hideFromComposer: true,
+              },
+            },
+            projectSettingsOverrides: {},
           },
-        ])}
+          null,
+        )}
         keybindings={keybindings}
         modelOptionsByInstance={
           new Map([
+            [hermesId, [{ slug: "hermes", name: "Hermes model" }]],
             [
               instanceId,
               [
@@ -59,6 +95,19 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
     </>
   );
 }
+
+it.each([true, false])(
+  "hides bot-only accounts only in the composer (composer=%s)",
+  async (composer) => {
+    await using _screen = await render(<Picker composer={composer} />);
+    await page.getByRole("button", { name: "Choose model" }).click();
+    await page.getByPlaceholder("Search models...").fill("model");
+    await expect.element(page.getByRole("option", { name: /Original model/ })).toBeVisible();
+    const choice = page.getByRole("option", { name: /Hermes model/ });
+    if (composer) await expect.element(choice).not.toBeInTheDocument();
+    else await expect.element(choice).toBeVisible();
+  },
+);
 
 it("keeps composition keys out of model selection and dismissal", async () => {
   await using screen = await render(<Picker />);

@@ -4,11 +4,11 @@ p0code can read credentials from a secret provider, so the credential stays in y
 manager and p0code saves only a reference to it. Agents can also ask you for a secret in a
 private card instead of in the chat.
 
-> Note: **Settings → Secrets** is in preview and may not appear in every build. In-thread secret request cards from agents work everywhere.
+Web and desktop show **Settings → Secrets** by default on updated p0code servers. To hide the provider picker, set `T3CODE_FEATURE_FLAGS=secret_providers=0` on the server and restart it. Hiding the picker leaves existing references in effect.
 
 ## Connect 1Password
 
-1Password is the supported provider. p0code reads secrets with the
+p0code reads 1Password secrets with the
 [1Password CLI](https://developer.1password.com/docs/cli/) (`op`), so `op` must be installed and
 signed in on the machine that runs the p0code server. When you use p0code on another machine or
 from your phone, that is the remote machine, not the device in front of you.
@@ -16,32 +16,61 @@ from your phone, that is the remote machine, not the device in front of you.
 1. Open **Settings → Secrets → Add provider** (configured per environment).
 2. Enter a name and the 1Password account shorthand, sign-in address (without `https://`), or ID from `op account list`.
 
-## Use secret references
+## Connect Bitwarden Secrets Manager
 
-Credential fields in Settings (provider env vars, source control tokens, usage keys, device host tokens) include a source picker: choose **Value** for a literal value or select your 1Password provider and paste a reference like `op://vault/item/field`.
+p0code reads secrets with the
+[Secrets Manager CLI](https://bitwarden.com/help/secrets-manager-cli/) (`bws`), so `bws` must be
+installed on the machine that runs the p0code server. This is Bitwarden's product for machine
+credentials. Logins in a Bitwarden password vault cannot be read.
+
+1. In Secrets Manager, create a [machine account](https://bitwarden.com/help/machine-accounts/) with
+   read access to only the projects p0code needs, then create an access token for it.
+2. Give the server the token, in one of two ways:
+   - Set `P0CODE_BWS_ACCESS_TOKEN` in the server's environment and restart it. For a background
+     service, see
+     [Configure the service environment](./background-service.md#configure-the-service-environment).
+   - If p0code keeps its credentials in the OS keychain (`P0CODE_SECRET_BACKEND=keychain`), run
+     `p0 secrets bitwarden set` with that variable set and paste the token when asked.
+     `p0 secrets bitwarden remove` deletes it.
+3. For the EU cloud or your own server, also set `P0CODE_BWS_SERVER_URL`, for example
+   `https://vault.bitwarden.eu`. It must start with `https://`. p0code does not use the servers or
+   profiles saved with `bws config`.
+4. Open **Settings → Secrets → Add provider**, pick **Bitwarden Secrets Manager** and enter a name.
+
+The reference to a secret is its ID, such as `382580ab-1368-4e85-bfa3-b02e01400c9f`.
+
+The token never appears in Settings, and all Bitwarden providers on a server use the same one. When
+both are set, the environment variable wins over the keychain. The server removes the variable from
+its own environment when it starts, so agents and terminals do not inherit it. An agent running as
+the same system user is not fully isolated, though: it may be able to read files such as
+`service.env`, so limit what the machine account can read.
+
+## Use secret references
 
 Credential fields in Settings, such as provider environment variables and credentials, source
 control tokens, usage limit keys, and device host tokens, show a source picker next to the field.
 Pick **Value** to save the credential itself, or pick a secret provider and enter a reference such
-as `op://vault/item/field`. Copy the reference from 1Password with **Copy Secret Reference**.
+as `op://vault/item/field`. Copy the reference from 1Password with **Copy Secret Reference**, or the
+secret's ID from Bitwarden.
 Select the check button next to a reference to read it now. If it reads, providers that use it
 start using the new value.
 
 p0code reads the secret when it needs it, for example when a provider starts. Change the
-credential in 1Password and refresh to use the new value.
+credential in the secret provider and refresh to use the new value.
 
 ## When a secret cannot be read
 
 If 1Password is locked or signed out, the provider or feature that needs the secret shows an error
 naming the secret provider. Unlock 1Password on the server's machine, then select **Refresh** in
-**Settings → Providers**. p0code never replaces a saved credential it cannot read with another
+**Settings → Providers**. For Bitwarden, check that the access token is valid and that its machine
+account can read the secret. p0code waits up to 45 seconds for an answer. p0code never replaces a saved credential it cannot read with another
 login.
 
 ## Remove a secret provider
 
 When you remove a secret provider in **Settings → Secrets**, p0code lists the fields that read
-from it. Removing it clears those fields, so set them again before you need them. The secrets in
-1Password are not touched.
+from it. Removing it clears those fields, so set them again before you need them. The secrets
+themselves are not touched, and neither is a Bitwarden access token on the server.
 
 ## When an agent asks for a secret
 
@@ -56,6 +85,31 @@ The value never appears in the conversation. Most requests keep it from the agen
 passes it to the tool that needs it. When an agent has to run a command with the value, the card
 says so instead: the value goes into a private file that the agent's commands can read for about 24
 hours.
+
+## Give one thread or bot a reusable key
+
+On web or desktop, open the thread menu or the bot's controls and choose **Thread keys**.
+Check the machine name. The p0code server on that machine needs OS keychain storage
+(`P0CODE_SECRET_BACKEND=keychain`) and your session needs permission to manage providers.
+If the keychain is unavailable, saving fails. File storage is disabled for this feature.
+
+1. Add a name like `OPENAI_API_KEY` and paste the value into the private input. Leave file access
+   off for tools that accept secret references.
+2. Give the trusted thread Full access in Default mode. Tell it to call `request_secret` with
+   `savedKey` set to the name. Give it only the name in chat. A fresh, single-use reference is
+   issued each time. A child thread gets no grant.
+3. For a command that needs the actual value, explicitly allow temporary file access for that key.
+   This permits the agent and commands running under the same OS user to read plaintext.
+   Ask the agent to use `delivery: "file"` and delete the file when finished. Never print its contents.
+
+Keys stay in this thread's keychain scope until removed. Changing projects, moving a bot to another
+profile or changing its bot status switches scopes. Returning to the original scope restores access.
+Remove old keys before moving if that is undesirable. Replacing or removing a grant affects future
+requests. Rotate the credential at the provider to invalidate copies or already issued references.
+
+Use narrowly scoped keys with spending limits. A keychain protects storage on disk but cannot
+guarantee confidentiality against a compromised user session. Prefer one-time requests for
+administrator passwords and high-impact operations.
 
 ## Project test keys
 

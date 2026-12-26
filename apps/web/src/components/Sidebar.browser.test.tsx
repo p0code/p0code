@@ -54,13 +54,12 @@ import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import type { Project } from "../types";
-import { ThreadDeployButton } from "./chat/ThreadDeployButton";
 import Sidebar from "./Sidebar";
 import { createSidebarListMotion } from "./Sidebar.motion";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
-import { SidebarProvider, SidebarTrigger } from "./ui/sidebar";
+import { SidebarProvider } from "./ui/sidebar";
 
 vi.mock(import("../state/olderSettledShelf"), async (original) => {
   const actual = await original();
@@ -71,7 +70,6 @@ vi.mock("../state/environments", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useNowMinute", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
-vi.mock("./chat/ThreadDeployButton", { spy: true });
 vi.mock("./sidebar/SidebarThreadRow", { spy: true });
 vi.mock("../state/session", { spy: true });
 vi.mock("../state/use-orchestration-command", { spy: true });
@@ -230,43 +228,6 @@ function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShel
     title: `Thread ${index}`,
   });
 }
-
-it("shows sidebar deploy for the active thread even when the default project is different", async () => {
-  const active = project("active");
-  const other = project("other");
-  const thread = threadShell(active.id, 0);
-  const threadRef = { environmentId: active.environmentId, threadId: thread.id };
-  vi.mocked(useProjects).mockReturnValue([other, active]);
-  vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
-  vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
-  vi.mocked(useHandleNewThread).mockReturnValue({
-    activeDraftThread: null,
-    activeThread: thread,
-    defaultProjectRef: { environmentId: other.environmentId, projectId: other.id },
-    defaultProjectFallbackReady: true,
-    handleNewThread: vi.fn().mockResolvedValue(null),
-    routeDraftId: null,
-    routeThreadRef: threadRef,
-  });
-  using stack = new DisposableStack();
-  stack.defer(() => vi.mocked(ThreadDeployButton).mockRestore());
-  vi.mocked(ThreadDeployButton).mockImplementation(({ environmentId, projectId, threadId }) => (
-    <button>
-      {environmentId}/{projectId}/{threadId}
-    </button>
-  ));
-  await using screen = await render(
-    <SidebarProvider defaultOpen={false}>
-      <SidebarTrigger />
-      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-    </SidebarProvider>,
-    { router: "/local/thread-0" },
-  );
-  const deploy = screen.getByRole("button", { name: "local/active/thread-0" });
-  expect(deploy.query()).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
-  await expect.element(deploy).toBeVisible();
-});
 
 describe("sidebar render isolation", () => {
   // regression: #33100 Cmd+J re-rendered every sidebar row, which took hundreds of ms with many threads

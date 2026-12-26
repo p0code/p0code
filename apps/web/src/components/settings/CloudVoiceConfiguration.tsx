@@ -59,7 +59,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { OpenRouterSignIn } from "./OpenRouterSignIn";
 import { SecretInput } from "./SecretInput";
-import { SecretSourceSelect } from "./SecretSourceInput";
+import { SecretSourceSelect, withSecretSourceKinds } from "./SecretSourceInput";
 
 // Per dialog instance, not an Atom.family: key presence must be read fresh each time it opens.
 export function useCloudRead<A, E>(
@@ -272,7 +272,10 @@ export function CloudVoiceConfiguration({
         {sources.length > 0 && (
           <SecretSourceSelect
             value={sourceId}
-            sources={sources}
+            sources={withSecretSourceKinds(
+              sources,
+              environment.serverConfig?.settings?.secretProviders,
+            )}
             label={gt`${{ company }} API key`}
             disabled={busy}
             onValueChange={(next) => {

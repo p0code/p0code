@@ -619,6 +619,8 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   proactivePanelsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   showSkillsInSlashMenu: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Labs beta: shows Settings → Bots. Hiding it never changes the bots themselves. */
+  botsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   boringSidebarMultilineRows: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -1660,6 +1662,11 @@ export const DEFAULT_JUDGES: ReadonlyArray<JudgeMember> = [
   },
 ];
 
+const BotThreadSettings = Schema.Struct({
+  profileId: Schema.NullOr(AccountProfileId),
+  allowMessages: Schema.Boolean,
+});
+
 export const ServerSettings = Schema.Struct({
   defaultTeam: Schema.optionalKey(Schema.NullOr(AgentTeam)),
   threadTeams: Schema.optionalKey(ThreadTeamOverrides),
@@ -1780,6 +1787,9 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
   /** Used while the thread's project has no explicit profile, e.g. "No project" threads. */
+  botThreads: Schema.Record(ThreadId, BotThreadSettings).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   threadAccountProfileIds: Schema.Record(ThreadId, AccountProfileId).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -1850,6 +1860,13 @@ export const ServerSettings = Schema.Struct({
    * groups and refuses agent edits; threads keep their group.
    */
   threadGroupsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /**
+   * Beta: read the open dependency alerts GitHub already reported for repositories this machine
+   * has deployed. Off makes no alert reads.
+   */
+  deploymentAdvisoriesEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   /** Spend pinned reset credits during their final five minutes on this server. */
   autoResetApplierEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   agentAccountSwitchingEnabled: Schema.Boolean.pipe(
@@ -2560,6 +2577,7 @@ export const ServerSettingsPatch = Schema.Struct({
   projectAccountProfileIds: Schema.optionalKey(
     Schema.Record(ProjectId, Schema.NullOr(AccountProfileId)),
   ),
+  botThreads: Schema.optionalKey(Schema.Record(ThreadId, Schema.NullOr(BotThreadSettings))),
   threadAccountProfileIds: Schema.optionalKey(
     Schema.Record(ThreadId, Schema.NullOr(AccountProfileId)),
   ),
@@ -2599,6 +2617,7 @@ export const ServerSettingsPatch = Schema.Struct({
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
   threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
+  deploymentAdvisoriesEnabled: Schema.optionalKey(Schema.Boolean),
   autoResetApplierEnabled: Schema.optionalKey(Schema.Boolean),
   agentAccountSwitchingEnabled: Schema.optionalKey(Schema.Boolean),
   agentAccountSwitchingForOutsideClientsEnabled: Schema.optionalKey(Schema.Boolean),
@@ -2879,6 +2898,7 @@ export const ClientSettingsPatch = Schema.Struct({
   fileLinkOpenTarget: Schema.optionalKey(FileLinkOpenTarget),
   proactivePanelsEnabled: Schema.optionalKey(Schema.Boolean),
   showSkillsInSlashMenu: Schema.optionalKey(Schema.Boolean),
+  botsEnabled: Schema.optionalKey(Schema.Boolean),
   boringSidebarEnabled: Schema.optionalKey(Schema.Boolean),
   boringSidebarMultilineRows: Schema.optionalKey(Schema.Boolean),
   threadPopoutWindowsEnabled: Schema.optionalKey(Schema.Boolean),

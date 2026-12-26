@@ -41,7 +41,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { ClaudeAI, OpenAI, CloudflareIcon, VercelIcon } from "../Icons";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
-import { Radio, RadioGroup } from "../ui/radio-group";
 import { useEnvironmentProviders } from "../../state/environments";
 import { Dialog } from "../ui/dialog";
 import { DraftInput } from "../ui/draft-input";
@@ -276,70 +275,103 @@ function AddDeployProviderDialog({
     someOff && canEnablePlugins ? serverEnvironment.plugins({ environmentId, input: {} }) : null,
   );
   const plugins = pluginsQuery.data?.plugins ?? [];
-  const [turningOn, setTurningOn] = useState(false);
-  const [turnOnError, setTurnOnError] = useState<string | null>(null);
+  const link = useAtomCommand(deployEnvironment.link, { reportFailure: false });
+  const canLink = useAtomValue(deployEnvironment.link.permissionAtom(environmentId));
+  const [setupError, setSetupError] = useState<string | null>(null);
   const selected = providers.find((candidate) => candidate.pluginId === id);
   const provider = selected?.running ? selected : undefined;
   const offPlugin = (candidate: DeployProviderSummary | undefined) =>
     offPluginState(gt, candidate, plugins, canEnablePlugins);
   const selectedOff = offPlugin(selected);
 
-  const turnOn = async (target: DeployProviderSummary) => {
-    setTurningOn(true);
-    setTurnOnError(null);
-    const result = await setPluginEnabled({
-      environmentId,
-      input: { pluginId: target.pluginId, enabled: true },
-    });
-    setTurningOn(false);
+  const docker = id === DOCKER_DEPLOY_PROVIDER_ID;
+  const ssh = id === "p0deploy";
+
+  const setupProvider = async (target: DeployProviderSummary) => {
+    const pluginId = target.pluginId;
+    if (!target.running) {
+      if (!selectedOff?.canTurnOn) return;
+      const result = await setPluginEnabled({
+        environmentId,
+        input: { pluginId, enabled: true },
+      });
+      if (result._tag === "Failure") {
+        setSetupError(failureText(result, gt`Could not turn on ${{ name: target.label }}.`));
+        return;
+      }
+      const started = result.value.plugins.find((info) => info.manifest.id === pluginId);
+      if (started?.state === "failed") {
+        setSetupError(started.message ?? gt`${{ name: target.label }} did not start.`);
+        return;
+      }
+      refreshOverview();
+      if (!docker || started?.state !== "running") return;
+    }
+
+    // SSH and Docker check the host's CLI without an account sign-in.
+    const result = await link({ environmentId, input: { pluginId } });
     if (result._tag === "Failure") {
-      setTurnOnError(failureText(result, gt`Could not turn on ${{ name: target.label }}.`));
+      setSetupError(failureText(result, gt`The request failed.`));
+    } else if (result.value.result._tag === "linked") {
+      const { accountId, result: account, existing } = result.value;
+      onLinked(accountId, account.accountLabel, account.warnings, existing);
+      refreshOverview();
+      onClose();
+    } else {
+      setSetupError(gt`The request failed.`);
+    }
+  };
+
+  const advance = () => {
+    if (!selected || busy) return;
+    if (provider && !docker && !ssh) {
+      setStep(1);
       return;
     }
-    const started = result.value.plugins.find((info) => info.manifest.id === target.pluginId);
-    if (started?.state === "failed") {
-      setTurnOnError(started.message ?? gt`${{ name: target.label }} did not start.`);
-      return;
-    }
-    // The overview reports the provider as running once it reloads; Next then turns on.
-    refreshOverview();
+    setBusy(true);
+    setSetupError(null);
+    void setupProvider(selected).finally(() => setBusy(false));
+  };
+
+  const nextLabel = () => {
+    if (busy) return gt`Connecting…`;
+    if (ssh) return gt`Enable SSH deployments`;
+    if (docker) return selectedOff ? gt`Enable Docker plugin` : gt`Connect Docker`;
+    if (selected && selectedOff?.canTurnOn) return gt`Turn on ${{ name: selected.label }}`;
+    return provider ? gt`Next with ${{ name: provider.label }}` : gt`Next`;
   };
 
   const destinations: Readonly<Record<string, string>> = {
     vercel: gt`Deploy a site or app to a Vercel project`,
     cloudflare: gt`Deploy to Cloudflare with Wrangler`,
     p0server: gt`Paste a pairing link from the p0server panel`,
-    p0deploy: gt`Use SSH hosts defined in p0deploy.json`,
-    docker: gt`Run containers on ${{ environment: environmentLabel }}`,
+    p0deploy: gt`Deploy over SSH to hosts in p0deploy.json`,
+    docker: gt`Use the active Docker context, including OrbStack`,
     dokploy: gt`Connect to your Dokploy dashboard`,
     "claude-artifacts": gt`Publish an artifact with Claude`,
     "chatgpt-sites": gt`Publish a site with ChatGPT`,
   };
-  const sections = [...deployGroups(gt), { key: "linked", label: gt`Already linked` }];
+  const sections = deployGroups(gt);
   const option = (id: string, label: string, icon?: string | null) => {
     const candidate = providers.find((entry) => entry.pluginId === id);
-    const linked = accounts.some((account) => account.pluginId === id);
+    const atLimit =
+      candidate?.singleAccount === true && accounts.some((account) => account.pluginId === id);
     const off = offPlugin(candidate);
-    const key = linked ? "linked" : deployGroup(id, candidate);
+    const key = deployGroup(id, candidate);
     const group = sections.findIndex((section) => section.key === key);
     return {
       id,
       label,
       icon: <DeployProviderIcon id={id} icon={icon ?? candidate?.icon ?? null} />,
       // A turned-off bundled plugin stays selectable when this person can turn it on here.
-      disabled:
-        (candidate?.running !== true && off?.canTurnOn !== true) ||
-        (candidate?.singleAccount === true && linked),
+      disabled: (candidate?.running !== true && off?.canTurnOn !== true) || atLimit,
       group,
       section: sections[group]!.label,
       hint:
         candidate?.unavailableReason ??
-        off?.reason ??
-        (linked
-          ? candidate?.singleAccount
-            ? gt`Only one connection is supported`
-            : gt`Add another account`
-          : (destinations[id] ?? candidate?.description)),
+        (atLimit ? gt`Only one connection is supported` : off?.reason) ??
+        destinations[id] ??
+        candidate?.description,
     };
   };
   const options = [
@@ -373,11 +405,13 @@ function AddDeployProviderDialog({
           title={gt`Add deploy provider`}
           description={gt`Choose where to deploy from ${{ environment: environmentLabel }}.`}
         >
-          <WizardSteps
-            steps={[gt({ context: "wizard step" })`Provider`, gt`Connect`, gt`Done`]}
-            currentStep={step === 0 ? 0 : linked ? 2 : 1}
-            summaries={[provider?.label ?? null]}
-          />
+          {step !== 0 ? (
+            <WizardSteps
+              steps={[gt({ context: "wizard step" })`Provider`, gt`Connect`, gt`Done`]}
+              currentStep={linked ? 2 : 1}
+              summaries={[provider?.label ?? null]}
+            />
+          ) : null}
         </WizardHeader>
         <WizardPanel>
           {step === 0 ? (
@@ -387,34 +421,11 @@ function AddDeployProviderDialog({
                 value={id}
                 onValueChange={(next) => {
                   setId(next);
-                  setTurnOnError(null);
+                  setSetupError(null);
                 }}
-                disabled={turningOn}
+                disabled={busy}
                 aria-label={gt`Deploy providers`}
               />
-              {selected && selectedOff?.canTurnOn ? (
-                <SettingsGroup className="mt-3">
-                  <SettingsRow
-                    title={selected.label}
-                    description={
-                      selected.pluginId === DOCKER_DEPLOY_PROVIDER_ID
-                        ? gt`Docker is included with p0code but turned off. Turning it on lets p0code build and run apps with Docker Engine on this machine.`
-                        : gt`${{ name: selected.label }} is included with p0code but turned off. Turn it on to link an account.`
-                    }
-                  >
-                    <div className="space-y-2 py-3">
-                      <Button size="sm" disabled={turningOn} onClick={() => void turnOn(selected)}>
-                        {turningOn ? gt`Turning on…` : gt`Turn on ${{ name: selected.label }}`}
-                      </Button>
-                      {turnOnError ? (
-                        <p role="alert" className="text-sm text-destructive">
-                          {turnOnError}
-                        </p>
-                      ) : null}
-                    </div>
-                  </SettingsRow>
-                </SettingsGroup>
-              ) : null}
               <p className="mt-3 text-xs text-muted-foreground">
                 <T>
                   Find more providers in{" "}
@@ -437,14 +448,7 @@ function AddDeployProviderDialog({
           ) : provider ? (
             <div className="space-y-3">
               <SettingsGroup>
-                {provider.pluginId === DOCKER_DEPLOY_PROVIDER_ID ? (
-                  <DeployDockerLink
-                    environmentId={environmentId}
-                    provider={provider}
-                    onLinked={finishLink}
-                    onBusyChange={setBusy}
-                  />
-                ) : provider.agentDriver ? (
+                {provider.agentDriver ? (
                   <DeployAgentSignIn
                     environmentId={environmentId}
                     provider={provider}
@@ -485,7 +489,25 @@ function AddDeployProviderDialog({
             </div>
           ) : null}
         </WizardPanel>
-        <WizardFooter>
+        <WizardFooter
+          leading={
+            step === 0 && (setupError || docker || ssh) ? (
+              <p
+                role={setupError ? "alert" : undefined}
+                className={
+                  setupError
+                    ? "max-sm:order-last min-w-0 self-center wrap-anywhere text-sm text-destructive sm:flex-1"
+                    : "max-sm:order-last min-w-0 self-center text-xs text-muted-foreground sm:flex-1"
+                }
+              >
+                {setupError ??
+                  (docker
+                    ? gt`p0code checks the engine selected by the Docker CLI. It won’t install or switch engines.`
+                    : gt`This checks for the SSH command. No server is contacted until you deploy.`)}
+              </p>
+            ) : null
+          }
+        >
           {linked ? (
             <Button
               size="sm"
@@ -517,11 +539,14 @@ function AddDeployProviderDialog({
                 <Button
                   size="sm"
                   disabled={
-                    !provider || turningOn || options.find((option) => option.id === id)?.disabled
+                    !canLink ||
+                    busy ||
+                    !selected ||
+                    options.find((option) => option.id === id)?.disabled
                   }
-                  onClick={() => setStep(1)}
+                  onClick={advance}
                 >
-                  {provider ? gt`Next with ${{ name: provider.label }}` : gt`Next`}
+                  {nextLabel()}
                 </Button>
               ) : null}
             </>
@@ -538,7 +563,7 @@ function offPluginState(
   provider: DeployProviderSummary | undefined,
   plugins: ReadonlyArray<PluginInfo>,
   canEnable: boolean,
-): { readonly reason: string; readonly canTurnOn: boolean } | null {
+): { readonly reason: string | null; readonly canTurnOn: boolean } | null {
   if (provider === undefined || provider.origin !== "plugin" || provider.running) return null;
   const plugin = plugins.find((info) => info.manifest.id === provider.pluginId);
   if (plugin?.state === "starting") return { reason: gt`Starting…`, canTurnOn: false };
@@ -556,65 +581,7 @@ function offPluginState(
     };
   if (plugin === undefined) return { reason: gt`Not running. Check Plugins.`, canTurnOn: false };
   if (!bundled) return { reason: gt`Turned off in Plugins.`, canTurnOn: false };
-  return { reason: gt`Turned off. Select it to turn it on.`, canTurnOn: true };
-}
-
-/** Docker needs no sign-in: linking checks that Docker Engine answers and turns Docker deploys on. */
-function DeployDockerLink({
-  environmentId,
-  provider,
-  onLinked,
-  onBusyChange,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly provider: DeployProviderSummary;
-  readonly onLinked: OnLinked;
-  readonly onBusyChange: (busy: boolean) => void;
-}) {
-  const gt = useGT();
-  const canLink = useAtomValue(deployEnvironment.link.permissionAtom(environmentId));
-  const link = useAtomCommand(deployEnvironment.link, { reportFailure: false });
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  return (
-    <ProviderAccountRow
-      description={gt`Uses Docker Engine on this machine. No sign-in needed: p0code checks that Docker answers.`}
-    >
-      <div className="space-y-2 py-3">
-        <Button
-          size="sm"
-          disabled={!canLink || busy}
-          onClick={async () => {
-            setBusy(true);
-            onBusyChange(true);
-            setFailure(null);
-            const result = await link({ environmentId, input: { pluginId: provider.pluginId } });
-            setBusy(false);
-            onBusyChange(false);
-            if (result._tag === "Failure") {
-              setFailure(failureText(result, gt`Docker is not available.`));
-            } else if (result.value.result._tag === "linked") {
-              onLinked(
-                result.value.accountId,
-                result.value.result.accountLabel,
-                result.value.result.warnings,
-                result.value.existing,
-              );
-            } else {
-              setFailure(gt`Docker did not link. Try again.`);
-            }
-          }}
-        >
-          {busy ? gt`Linking…` : gt`Link Docker`}
-        </Button>
-        {failure ? (
-          <p role="alert" className="text-sm text-destructive">
-            {failure}
-          </p>
-        ) : null}
-      </div>
-    </ProviderAccountRow>
-  );
+  return { reason: null, canTurnOn: true };
 }
 
 function DeployAgentSignIn({
@@ -958,17 +925,14 @@ function DeployAccountRow({
   const gt = useGT();
   const canUpdate = useAtomValue(deployEnvironment.updateAccount.permissionAtom(environmentId));
   const canUnlink = useAtomValue(deployEnvironment.unlink.permissionAtom(environmentId));
-  const updateAccount = useAtomCommand(deployEnvironment.updateAccount);
+  const updateAccount = useAtomCommand(deployEnvironment.updateAccount, { reportFailure: false });
   const unlink = useAtomCommand(deployEnvironment.unlink);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<"manage" | "reconnect" | null>(null);
   const canLink = useAtomValue(deployEnvironment.link.permissionAtom(environmentId));
   const [error, setError] = useState<string | null>(null);
   const name = account.label ?? account.status.accountLabel ?? provider?.label ?? account.pluginId;
-  const validProfileIds = account.profileIds.filter((id) =>
-    profiles.some((profile) => profile.id === id),
-  );
-  const defaultProfile = profiles.find((profile) => profile.id === activeProfileId) ?? profiles[0];
+  const assignedProfiles = profiles.filter(({ id }) => account.profileIds.includes(id));
   const providerName = provider?.label ?? account.pluginId;
   const enabled = account.enabled !== false;
   const linked = account.status.state === "linked";
@@ -977,10 +941,7 @@ function DeployAccountRow({
   const scope =
     account.profileIds.length === 0
       ? gt`All profiles`
-      : profiles
-          .filter((profile) => validProfileIds.includes(profile.id))
-          .map((profile) => profile.name)
-          .join(", ") || gt`No matching profile`;
+      : assignedProfiles.map((profile) => profile.name).join(", ") || gt`No matching profile`;
   const problem = !running
     ? (provider?.unavailableReason ?? gt`Provider unavailable`)
     : linked
@@ -999,8 +960,17 @@ function DeployAccountRow({
 
   const update = async (patch: Omit<Parameters<typeof updateAccount>[0]["input"], "accountId">) => {
     setBusy(true);
-    await updateAccount({ environmentId, input: { accountId: account.id, ...patch } });
+    setError(null);
+    const result = await updateAccount({
+      environmentId,
+      input: { accountId: account.id, ...patch },
+    });
     setBusy(false);
+    if (result._tag === "Failure") {
+      setError(failureText(result, gt`The request failed.`));
+      return false;
+    }
+    return true;
   };
 
   const signOut = async () => {
@@ -1152,59 +1122,23 @@ function DeployAccountRow({
             }
           />
           {profiles.length > 0 ? (
-            <SettingsRow
-              title={gt`Profile access`}
-              description={gt`Choose which profiles can deploy with this account.`}
-              control={
-                <div className="space-y-2 py-1">
-                  <RadioGroup
-                    className="flex-row flex-wrap"
-                    aria-label={gt`Use this account in`}
-                    value={account.profileIds.length === 0 ? "all" : "selected"}
-                    disabled={!canUpdate || busy}
-                    onValueChange={(value) =>
-                      void update({
-                        profileIds:
-                          value === "all" ? [] : defaultProfile ? [defaultProfile.id] : [],
-                      })
-                    }
-                  >
-                    <label className="flex items-center gap-2 text-sm">
-                      <Radio value="all" />
-                      <T>All profiles</T>
-                    </label>
-                    <label className="flex items-center gap-2 text-sm">
-                      <Radio value="selected" />
-                      <T>Only these profiles</T>
-                    </label>
-                  </RadioGroup>
-                  {account.profileIds.length > 0 ? (
-                    <div className="flex flex-wrap gap-x-4 gap-y-2">
-                      {profiles.map((profile) => {
-                        const checked = validProfileIds.includes(profile.id);
-                        return (
-                          <label key={profile.id} className="flex items-center gap-2 text-sm">
-                            <Checkbox
-                              checked={checked}
-                              disabled={
-                                !canUpdate || busy || (checked && validProfileIds.length === 1)
-                              }
-                              onCheckedChange={(next) =>
-                                void update({
-                                  profileIds: next
-                                    ? [...validProfileIds, profile.id]
-                                    : validProfileIds.filter((id) => id !== profile.id),
-                                })
-                              }
-                            />
-                            {profile.name}
-                          </label>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                </div>
+            <DeployProfileAccess
+              key={JSON.stringify([
+                environmentId,
+                account.id,
+                account.profileIds,
+                profiles.map(({ id }) => id),
+                activeProfileId,
+                canUpdate,
+              ])}
+              profiles={profiles}
+              activeProfileId={activeProfileId}
+              initialIds={
+                account.profileIds.length === 0 ? null : assignedProfiles.map(({ id }) => id)
               }
+              disabled={!canUpdate || busy}
+              onSave={(profileIds) => update({ profileIds })}
+              onCancel={() => setError(null)}
             />
           ) : null}
           {canUnlink ? (
@@ -1228,5 +1162,112 @@ function DeployAccountRow({
         </div>
       ) : null}
     </div>
+  );
+}
+
+// The wire format uses [] for unrestricted access. Keep an empty selection distinct
+// until the user explicitly chooses to include future profiles.
+function DeployProfileAccess({
+  profiles,
+  activeProfileId,
+  initialIds,
+  disabled,
+  onSave,
+  onCancel,
+}: {
+  readonly profiles: ReadonlyArray<AccountProfile>;
+  readonly activeProfileId: AccountProfileId | null;
+  readonly initialIds: ReadonlyArray<AccountProfileId> | null;
+  readonly disabled: boolean;
+  readonly onSave: (ids: ReadonlyArray<AccountProfileId>) => Promise<boolean>;
+  readonly onCancel: () => void;
+}) {
+  const gt = useGT();
+  const [saved, setSaved] = useState(initialIds);
+  const [draft, setDraft] = useState(initialIds);
+  const selected = draft ?? profiles.map(({ id }) => id);
+  const dirty =
+    saved === null || draft === null
+      ? saved !== draft
+      : saved.length !== draft.length || draft.some((id) => !saved.includes(id));
+  const empty = selected.length === 0;
+  return (
+    <SettingsRow
+      title={gt`Profile access`}
+      description={gt`Choose which profiles can deploy with this account.`}
+    >
+      <fieldset
+        aria-label={gt`Profile access`}
+        className="mt-2 mb-3 min-w-0 divide-y divide-border/50 overflow-hidden rounded-lg border border-border/60"
+      >
+        {profiles.map((profile) => (
+          <label
+            key={profile.id}
+            className="flex min-h-9 items-center gap-2.5 px-3 py-2 text-sm has-enabled:cursor-pointer hover:bg-muted/40"
+          >
+            <Checkbox
+              checked={selected.includes(profile.id)}
+              aria-label={profile.name}
+              disabled={disabled}
+              onCheckedChange={(checked) =>
+                setDraft(
+                  checked ? [...selected, profile.id] : selected.filter((id) => id !== profile.id),
+                )
+              }
+            />
+            <span className="min-w-0 [overflow-wrap:anywhere]">{profile.name}</span>
+            {profile.id === activeProfileId ? (
+              <span className="ms-auto text-xs text-muted-foreground">{gt`Current`}</span>
+            ) : null}
+          </label>
+        ))}
+        {selected.length === profiles.length ? (
+          <label className="flex min-h-9 items-center gap-2.5 bg-muted/25 px-3 py-2 text-sm has-enabled:cursor-pointer hover:bg-muted/40">
+            <Checkbox
+              checked={draft === null}
+              disabled={disabled}
+              onCheckedChange={(checked) => setDraft(checked ? null : profiles.map(({ id }) => id))}
+            />
+            <T>Also allow future profiles</T>
+          </label>
+        ) : null}
+      </fieldset>
+      {empty ? (
+        <p
+          role="alert"
+          className="mb-2 text-xs text-destructive"
+        >{gt`Select at least one profile.`}</p>
+      ) : null}
+      {dirty ? (
+        <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
+          {activeProfileId !== null &&
+          !empty &&
+          (saved === null || saved.includes(activeProfileId)) &&
+          !selected.includes(activeProfileId) ? (
+            <p className="me-auto text-xs text-muted-foreground">{gt`After saving, choose Show all to find this account.`}</p>
+          ) : null}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={() => {
+              setDraft(saved);
+              onCancel();
+            }}
+          >
+            <T>Cancel</T>
+          </Button>
+          <Button
+            size="sm"
+            disabled={disabled || empty}
+            onClick={async () => {
+              if (!empty && (await onSave(draft ?? []))) setSaved(draft);
+            }}
+          >
+            <T>Save changes</T>
+          </Button>
+        </div>
+      ) : null}
+    </SettingsRow>
   );
 }

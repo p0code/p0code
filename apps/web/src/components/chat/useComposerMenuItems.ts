@@ -293,6 +293,13 @@ export function useComposerMenuItems({
           label: "/model",
           description: gt`Switch response model for this thread`,
         },
+        {
+          id: "slash:wrapped",
+          type: "slash-command",
+          command: "wrapped",
+          label: "/wrapped",
+          description: gt`Open your p0code Wrapped 2026`,
+        },
         ...(sideChatAvailable
           ? ([
               {

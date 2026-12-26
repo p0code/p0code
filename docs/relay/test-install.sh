@@ -2,7 +2,7 @@
 # Test install.sh across all four modes plus syntax-check all installer scripts.
 set -euo pipefail
 cd "$(dirname "$0")"
-for script in install.sh install-debian.sh proxmox.sh; do bash -n "$script"; done
+for script in install.sh install-debian.sh proxmox.sh compose-updater.sh; do bash -n "$script"; done
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

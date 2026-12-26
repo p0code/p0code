@@ -83,13 +83,18 @@ export function resolveVersionMismatch(
   };
 }
 
-/** A stock T3 Code server: neither capability exists upstream, and every p0code release sends
- * both. Its version numbers are T3's, and updating it would not turn it into p0code. */
+/** Version numbers overlap. Prefer explicit identity, then capabilities specific to older
+ * p0code hosts. Only call this with a known descriptor, never infer a host from a lost connection. */
 export function isStockT3Server(serverConfig: {
-  readonly environment: Pick<ServerConfig["environment"], "capabilities">;
+  readonly environment: Pick<ServerConfig["environment"], "capabilities" | "serverProduct">;
 }): boolean {
-  const { selfRelay, plugins } = serverConfig.environment.capabilities;
-  return selfRelay !== true && plugins !== true;
+  const { serverProduct, capabilities } = serverConfig.environment;
+  if (serverProduct !== undefined) return serverProduct === "t3code";
+  return (
+    capabilities.selfRelay !== true &&
+    capabilities.plugins !== true &&
+    capabilities.githubReleaseLookup !== true
+  );
 }
 
 export function resolveServerConfigVersionMismatch(

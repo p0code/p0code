@@ -10,6 +10,8 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { AccountProfileId } from "./accountProfile.ts";
+import { DeployEnvironment } from "./deploy.ts";
 import {
   PullRequestActor,
   PullRequestLabel,
@@ -384,6 +386,74 @@ export const IssueListResult = Schema.Struct({
   scopes: Schema.optional(Schema.Array(IssueScopeRef)),
 });
 export type IssueListResult = typeof IssueListResult.Type;
+
+export const DependencyAdvisorySeverity = Schema.Literals(["low", "medium", "high", "critical"]);
+export type DependencyAdvisorySeverity = typeof DependencyAdvisorySeverity.Type;
+
+/** Whether `a` outranks `b`; the literals run from least to most severe. */
+export const isDependencyAdvisoryMoreSevere = (
+  a: DependencyAdvisorySeverity,
+  b: DependencyAdvisorySeverity,
+): boolean =>
+  DependencyAdvisorySeverity.literals.indexOf(a) > DependencyAdvisorySeverity.literals.indexOf(b);
+
+/** One open alert as the host reported it, for the repository's default branch. */
+export const DependencyAdvisoryAlert = Schema.Struct({
+  number: Schema.Int,
+  url: TrimmedNonEmptyString,
+  manifestPath: Schema.NullOr(Schema.String),
+  vulnerableRange: Schema.NullOr(Schema.String),
+  /** The first patched version, when the advisory names one. */
+  patchedVersion: Schema.NullOr(Schema.String),
+});
+export type DependencyAdvisoryAlert = typeof DependencyAdvisoryAlert.Type;
+
+/** A successful deployment p0code recorded. It does not say which dependency versions it runs. */
+export const DeploymentAdvisoryTarget = Schema.Struct({
+  targetName: Schema.String,
+  environment: DeployEnvironment,
+  deployedAt: IsoDateTime,
+});
+export type DeploymentAdvisoryTarget = typeof DeploymentAdvisoryTarget.Type;
+
+export const DeploymentAdvisoryProject = Schema.Struct({
+  projectId: ProjectId,
+  projectTitle: TrimmedNonEmptyString,
+  host: TrimmedNonEmptyString,
+  repository: TrimmedNonEmptyString,
+  alerts: Schema.Array(DependencyAdvisoryAlert),
+  deployments: Schema.Array(DeploymentAdvisoryTarget),
+});
+export type DeploymentAdvisoryProject = typeof DeploymentAdvisoryProject.Type;
+
+/** One advisory for one package, however many alerts, repositories and projects report it. */
+export const DeploymentAdvisory = Schema.Struct({
+  ghsaId: TrimmedNonEmptyString,
+  cveId: Schema.NullOr(TrimmedNonEmptyString),
+  severity: DependencyAdvisorySeverity,
+  summary: Schema.String,
+  ecosystem: TrimmedNonEmptyString,
+  packageName: TrimmedNonEmptyString,
+  projects: Schema.Array(DeploymentAdvisoryProject),
+});
+export type DeploymentAdvisory = typeof DeploymentAdvisory.Type;
+
+export const DeploymentAdvisoriesInput = Schema.Struct({
+  /** The account profile the client shows. The server answers only while it is the active one. */
+  profileId: Schema.NullOr(AccountProfileId),
+  /** The projects the client shows; the server reads no others. */
+  projectIds: Schema.Array(ProjectId).check(Schema.isMaxLength(ISSUE_LIST_MAX_EXCLUDED_PROJECTS)),
+});
+export type DeploymentAdvisoriesInput = typeof DeploymentAdvisoriesInput.Type;
+
+export const DeploymentAdvisoriesResult = Schema.Struct({
+  advisories: Schema.Array(DeploymentAdvisory),
+  /** Repositories (`host/owner/name`) whose alerts could not be read, so none listed proves nothing. */
+  unavailable: Schema.Array(TrimmedNonEmptyString),
+  /** Repositories with more open alerts than were read. */
+  truncated: Schema.Array(TrimmedNonEmptyString),
+});
+export type DeploymentAdvisoriesResult = typeof DeploymentAdvisoriesResult.Type;
 
 const IssueTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(1024));
 // Not trimmed: a body is markdown, where leading spaces open a code block. The bound keeps

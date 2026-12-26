@@ -28,6 +28,7 @@
         // These fixture scripts are injected into a browser page by path.
         "fixtures/*/*.js",
         "knip-schemas.ts",
+        "generate-mobile-wrapped.ts",
         "linux-after-pack.ts",
         "mobile-behavior/fake-fx.ts",
         "mobile-behavior/run.ts",
@@ -44,6 +45,10 @@
         "verify-windows-desktop-artifact.ts",
       ],
       "ignoreDependencies": ["esbuild"],
+    },
+    "apps/relay": {
+      // The relay's systemd updater runs this entry directly.
+      "entry": ["src/updaterCli.ts!"],
     },
     "apps/server": {
       // Vite+ pack entries and the launcher used by installed background services.
@@ -102,6 +107,8 @@
       // fixtures run under node, and nativeMessages.ts keeps p0-gpui keys in GT catalogs.
       "entry": [
         "src/epubPreviewMain.tsx!",
+        "src/components/wrapped/mobileWrappedEntry.tsx!",
+        "src/components/wrapped/mobileWrappedUtilsShim.ts!",
         "src/i18n/nativeMessages.ts",
         "scripts/warm-dep-cache.ts",
         "test/fixtures/**/*.mjs",

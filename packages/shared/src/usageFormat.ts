@@ -390,3 +390,11 @@ export function makeWindow(
     resolution,
   };
 }
+
+export function formatUsageDay(formatter: Intl.DateTimeFormat, at: Date | number): string {
+  const parts = formatter.formatToParts(at);
+  const year = parts.find((part) => part.type === "year")!.value;
+  const month = parts.find((part) => part.type === "month")!.value;
+  const day = parts.find((part) => part.type === "day")!.value;
+  return `${year}-${month}-${day}`;
+}

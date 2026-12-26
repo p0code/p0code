@@ -78,10 +78,11 @@ const withoutPresentation = ({
   accentColor: _accentColor,
   instanceBadge: _instanceBadge,
   usageAccess: _usageAccess,
+  hideFromComposer: _hideFromComposer,
   ...runtime
 }: ProviderInstanceConfig) => runtime;
 
-// Labels (name, accent colour, badge) and the usage access grant must not stop the instance's
+// Presentation preferences and the usage access grant must not stop the instance's
 // sessions; drivers read the grant live.
 const runtimeEqual = (a: ProviderInstanceConfig, b: ProviderInstanceConfig): boolean =>
   Equal.equals(withoutPresentation(a), withoutPresentation(b));

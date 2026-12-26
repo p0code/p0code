@@ -46,6 +46,19 @@ links) is the only authority. Setup lives in the [relay runbook](../operations/0
 - A revoked slug stays reserved for its old key. Saved clients trust the hostname, and whoever
   enrolls the slug can get a valid certificate for it. The operator can release it explicitly.
 
+## Updating the relay from p0code
+
+- A relay operator can issue a one-time code with `p0relay admin` or explicitly allow an account to
+  generate update-only codes in the portal. Enrollment keys alone cannot authorize an update.
+  The environment holds the session in memory and signs out at the end.
+- The relay is exposed to the internet and stays unprivileged. It can only leave a file naming a
+  version. A root-owned systemd unit reads that file as untrusted input and runs the installer that
+  is already on disk, for an official release newer than the installed one. A compromised relay can
+  therefore trigger a genuine upgrade, but not choose code, a URL or a downgrade.
+- For pinned Compose releases on Linux, the optional [host helper](../user/relay-compose-updates.md)
+  pulls the requested release and checks health before saving the new tag. Docker control stays on the host.
+  Unmanaged installs report their version when available.
+
 ## Public origin is the routing truth
 
 - The environment derives its `publicOrigin` from the relay link it is currently serving (or an

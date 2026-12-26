@@ -162,6 +162,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverGetProjectCost]: AuthOrchestrationReadScope,
   [WS_METHODS.serverReadAgentScreen]: AuthPreviewOperateScope,
   [WS_METHODS.serverGetWrappedYear]: AuthDiagnosticsReadScope,
+  [WS_METHODS.serverGetWrappedHistory]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverSignalProcess]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverReportClientActivity]: AuthOrchestrationReadScope,
   [WS_METHODS.scheduledTasksSubscribe]: AuthOrchestrationReadScope,
@@ -170,6 +171,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.workflowsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsAbout]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsGetDefinition]: AuthFilesystemReadScope,
+  [WS_METHODS.secretsThreadKeys]: AuthProvidersManageScope,
   [WS_METHODS.secretsProjectKeys]: AuthProvidersManageScope,
   [WS_METHODS.secretsAnswerRequest]: AuthOrchestrationOperateScope,
 
@@ -182,6 +184,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.t3ConnectPair]: AuthRelayConfigureScope,
   [WS_METHODS.serverRelayLink]: AuthRelayWriteScope,
   [WS_METHODS.serverRelayUnlink]: AuthRelayWriteScope,
+  [WS_METHODS.serverRelayUpdate]: AuthRelayWriteScope,
   [WS_METHODS.serverExposePort]: AuthRelayWriteScope,
   [WS_METHODS.serverUnexposePort]: AuthRelayWriteScope,
   [WS_METHODS.serverPortLink]: AuthTerminalOperateScope,
@@ -210,6 +213,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.issuesTemplates]: AuthOrchestrationReadScope,
   [WS_METHODS.issuesCandidates]: AuthOrchestrationReadScope,
   [WS_METHODS.issuesLinkedThreads]: AuthOrchestrationReadScope,
+  [WS_METHODS.issuesDeploymentAdvisories]: AuthOrchestrationReadScope,
   [WS_METHODS.issueTrackersList]: AuthOrchestrationReadScope,
   [WS_METHODS.issueTrackersConnect]: AuthSettingsWriteScope,
   [WS_METHODS.issueTrackersBindProject]: AuthSettingsWriteScope,
@@ -397,6 +401,9 @@ export const requiredScopesForRpcCall = (
   if (method === WS_METHODS.serverReadAgentScreen) return AuthStandardClientScopes;
   if (method === WS_METHODS.serverRetryResourceTelemetry) {
     return [AuthEnvironmentMaintainScope, AuthDiagnosticsReadScope];
+  }
+  if (method === WS_METHODS.serverGetWrappedHistory) {
+    return [AuthDiagnosticsReadScope, AuthOrchestrationReadScope];
   }
   if (method === WS_METHODS.assetsCreateUrl) {
     const { resource } = decodeAssetCreateUrlInput(payload);

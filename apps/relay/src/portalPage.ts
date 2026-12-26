@@ -102,10 +102,34 @@ interface PortalMachine {
   owner: string | null;
 }
 
+export function updateCodePage(code: string): string {
+  return page(
+    "Relay update",
+    `<section class="signin"><h1>Relay update</h1>
+<p>Paste this private code in p0code’s <strong>Review updates</strong>. It works once within five minutes and can only update this relay.</p>
+<label for="update-code">Update code</label>
+<input id="update-code" readonly autocomplete="off" spellcheck="false" value="${escape(code)}">
+<p>Generating a new code cancels the unused one.</p>
+<a href="/portal">Back to machines</a></section>`,
+  );
+}
+
+function permissionForm(user: RelayUser, allowed: boolean, enabled: boolean): string {
+  if (!allowed && (!enabled || user.disabled)) return "";
+  return `<form method="post" action="/portal/update-permission">
+<input type="hidden" name="username" value="${escape(user.username)}">
+<input type="hidden" name="createdAt" value="${user.createdAt}">
+<button name="action" value="${allowed ? "revoke" : "allow"}">${allowed ? "Revoke updates" : "Allow updates"}</button>
+</form>`;
+}
+
 export function machinesPage(
   host: string,
   machines: PortalMachine[],
-  viewer: { username: string } | { users: RelayUser[] },
+  viewer:
+    | { username: string; canUpdate: boolean }
+    | { users: RelayUser[]; updateAccounts: ReadonlySet<string> },
+  updatesEnabled: boolean,
 ): string {
   const operator = "users" in viewer;
   const counts = new Map<string, number>();
@@ -130,17 +154,22 @@ ${
     })
     .join("");
   const accounts = operator
-    ? `<h2>Relay accounts</h2>${
+    ? `<h2>Relay accounts</h2>${updatesEnabled && viewer.users.length ? "<p>Allow trusted accounts to generate update codes. Updating restarts this relay and briefly disconnects every machine. These accounts get no other operator privileges.</p>" : ""}${
         viewer.users.length
           ? `<ul>${viewer.users
-              .map(({ username, disabled }) => {
+              .map((user) => {
+                const { username, disabled } = user;
                 const count = counts.get(username) ?? 0;
-                return `<li class="row account"><span>${escape(username)}${disabled ? " · Disabled" : ""}</span><small>${count} ${count === 1 ? "machine" : "machines"}</small></li>`;
+                return `<li class="row account"><span>${escape(username)}${disabled ? " · Disabled" : ""}</span><small>${count} ${count === 1 ? "machine" : "machines"}</small>${permissionForm(user, viewer.updateAccounts.has(username), updatesEnabled)}</li>`;
               })
               .join("")}</ul>`
           : "<p>No relay accounts yet. Run <code>p0relay user add name</code> on the relay host to create one.</p>"
       }`
-    : "";
+    : viewer.canUpdate && updatesEnabled
+      ? `<h2>Relay updates</h2>
+<p>Use a one-time code in p0code’s <strong>Review updates</strong>. Updating this relay briefly disconnects all linked machines.</p>
+<form method="post" action="/portal/update-code"><button>Generate update code</button></form>`
+      : "";
   return page(
     "Machines",
     `${rows ? `<p>${machines.filter((m) => m.online).length} of ${machines.length} online. Each machine checks pairing when you open p0code.</p><ul>${rows}</ul>` : '<p>No machines linked yet. <a href="/">Link a machine</a> to see it here.</p>'}${accounts}`,

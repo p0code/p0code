@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import {
   IssueTrackerError,
+  type DependencyAlert,
   type IssueInvolvementFilter,
   type IssueTrackerApi,
 } from "@t3tools/source-control-core/server/IssueTracker";
@@ -28,6 +29,8 @@ import {
   planningStatusesOf,
   toPlanningState,
   decodeCreatedIssueJson,
+  decodeDependencyAlertsJson,
+  nextAlertCursor,
   decodeIssueMetadataJson,
   toIssueCandidates,
   toIssueComments,
@@ -61,6 +64,8 @@ const statusesRefused = (error: IssueTrackerError) =>
   (error.cause.githubErrors ?? []).some((message) =>
     /planningStatus|viewerCanSetStatus|\bstatus\b/i.test(message),
   );
+
+const DEPENDENCY_ALERT_MAX_PAGES = 5;
 
 const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/;
 
@@ -607,6 +612,32 @@ export const make = Effect.gen(function* () {
             : readIssueTemplates(repository),
         ),
       ),
+
+    listDependencyAlerts: Effect.fn("GitHubIssueTracker.listDependencyAlerts")(function* (input) {
+      const operation = "listDependencyAlerts";
+      const { owner, name } = yield* repository(input.scope, operation);
+      const alerts: DependencyAlert[] = [];
+      let after: string | null = null;
+      for (let page = 0; page < DEPENDENCY_ALERT_MAX_PAGES; page++) {
+        const query = new URLSearchParams({ state: "open", per_page: "100" });
+        if (after !== null) query.set("after", after);
+        const response = yield* api
+          .rest({
+            host: input.host,
+            operation,
+            path: `repos/${owner}/${name}/dependabot/alerts?${query}`,
+          })
+          .pipe(Effect.mapError(fail(operation)));
+        const decoded = decodeDependencyAlertsJson(response.body);
+        if (Result.isFailure(decoded)) {
+          return yield* invalid(operation, "GitHub returned unreadable dependency alerts.");
+        }
+        alerts.push(...decoded.success);
+        after = nextAlertCursor(response.headers["link"]);
+        if (after === null) return { alerts, truncated: false };
+      }
+      return { alerts, truncated: true };
+    }),
 
     listCandidates: (input) =>
       repository(input.scope, "listCandidates").pipe(

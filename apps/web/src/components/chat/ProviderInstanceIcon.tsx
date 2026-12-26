@@ -1,3 +1,4 @@
+import { HERMES_ACP } from "../../hermes";
 import { type CSSProperties, memo } from "react";
 
 import {
@@ -136,7 +137,9 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       style={accentStyle}
       data-provider-accent-color={accentColor}
     >
-      {isAcpRegistry ? (
+      {isAcpRegistry && props.acpRegistryIconUrl === HERMES_ACP.logo ? (
+        <img alt="" src={HERMES_ACP.logo} className={cn("size-5 rounded-sm", iconClassName)} />
+      ) : isAcpRegistry ? (
         <AcpRegistryAgentIcon
           className={cn("size-5 rounded-none bg-transparent", iconClassName)}
           fallbackClassName="size-full"

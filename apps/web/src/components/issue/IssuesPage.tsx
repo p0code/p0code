@@ -73,7 +73,13 @@ import {
 import { m, type MessageResolver, type Unresolved } from "~/i18n/messages";
 import { resolveFilterOptions } from "../pullRequest/pullRequestListOptions";
 import { IssueFiltersMenu } from "./IssueListFilterPickers";
-import { issueFilterProjects, issueListTargets, issueProjectKeys } from "./issuesSearch.logic";
+import { DeploymentAdvisories } from "./DeploymentAdvisories";
+import {
+  deploymentAdvisoryTargets,
+  issueFilterProjects,
+  issueListTargets,
+  issueProjectKeys,
+} from "./issuesSearch.logic";
 import { ISSUE_SAVED_VIEWS } from "./issueSavedViews";
 import { SavedViewsMenu } from "~/components/SavedViewsMenu";
 import { PullRequestCompactFilterMenu } from "../pullRequest/PullRequestCompactFilterMenu";
@@ -116,7 +122,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useProfileEnvironments, useProfileProjects, useProjects } from "~/state/entities";
 import { useEnvironments, useIssuesSupported } from "~/state/environments";
-import { issueEnvironment, useIssueList } from "~/state/issues";
+import { issueEnvironment, refreshDeploymentAdvisories, useIssueList } from "~/state/issues";
 import { useDebouncedValue } from "~/state/queries";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "~/components/chat/composerFocusRedirect";
@@ -255,6 +261,14 @@ export function IssuesPage() {
         listInput,
       );
   const list = useIssueList(targets);
+  const advisoryTargets = deploymentAdvisoryTargets(
+    capableEnvironments.map(({ environmentId, serverConfig }) => ({
+      environmentId,
+      settings: serverConfig?.settings,
+    })),
+    projects,
+    search,
+  );
   // Refreshing a list still loading would cancel it and start over, losing the scopes already read.
   useLiveRefresh(
     () => {
@@ -833,12 +847,18 @@ export function IssuesPage() {
                   size="icon"
                   variant="outline"
                   aria-label={gt`Refresh issues`}
-                  onClick={list.refresh}
+                  onClick={() => {
+                    list.refresh();
+                    refreshDeploymentAdvisories(advisoryTargets);
+                  }}
                   disabled={list.isPending}
                 >
                   <RefreshIcon size="md" refreshing={list.isPending} />
                 </Button>
               </div>
+              {advisoryTargets.length > 0 ? (
+                <DeploymentAdvisories targets={advisoryTargets} host={search.host} />
+              ) : null}
               {listBody}
             </WorkspacePageContainer>
           </div>

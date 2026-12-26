@@ -56,7 +56,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [Diffs and workspace files](./diffs.md) — Turn diffs, branch comparisons, commits view, file editor, and inline review comments.
 - [Source control](./source-control.md) — GitHub, GitLab, Forgejo/Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor Origin, Linear and Jira issues, PR review guides, stacks, and PR watching.
 - [Activity log](./activity-log.md) — Inspecting tool calls, hiding work logs / Zen mode, and screen reader announcements.
-- [Bots in Labs](./bots.md) — Keep a named agent thread on a chosen machine, invite a guest and schedule recurring work.
+- [Bots](./bots.md) — Keep a named agent thread on a chosen machine, invite a guest and schedule recurring work.
 - [Subagents and delegation](./subagents.md) — Parallel T3-delegated and provider-native subagents.
 - [Context in portable handoffs](./portable-handoffs.md) — How conversation context transfers across provider switches and forks.
 - [Files in question answers](./question-attachments.md) — Attaching files and images when answering agent questions.
@@ -120,7 +120,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [Guest links](./guest-links.md) — Sharing a live thread with a teammate in their browser (no account needed).
 - [Share a computer](./computer-sharing.md) — Desktop-to-desktop WebRTC screen sharing with manual or signed-in pairing and optional, locally approved app control.
 - [Outside agents](./outside-agents.md) — Connecting Claude Code, Codex, ChatGPT, or bots to T3 Code over MCP, plus `t3 thread` host scripting.
-- [Secrets](./secrets.md) — 1Password CLI references and private in-thread agent secret cards.
+- [Secrets](./secrets.md) — 1Password and Bitwarden references and private in-thread agent secret cards.
 - [1Password service account](./secrets-1password-service-account.md) — Headless 1Password setup with a service account token.
 - [1Password Connect](./secrets-1password-connect.md) — Headless 1Password setup with a Connect server.
 

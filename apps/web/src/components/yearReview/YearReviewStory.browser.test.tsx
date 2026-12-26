@@ -4,19 +4,19 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
-import { WrappedFrame, WrappedYearStory } from "./WrappedStory";
-import { WRAPPED_FIXTURE } from "./wrappedFixture";
-import { wrappedSlides } from "./wrappedStory.logic";
+import { YearReviewFrame, YearReviewContent } from "./YearReviewStory";
+import { YEAR_REVIEW_FIXTURE } from "./yearReviewFixture";
+import { yearReviewSlides } from "./yearReviewStory.logic";
 
 it("walks the story to a share card that keeps project names out until asked", async () => {
   await using _screen = await render(
-    <WrappedFrame year={2026}>
-      <WrappedYearStory year={WRAPPED_FIXTURE} />
-    </WrappedFrame>,
+    <YearReviewFrame year={2026}>
+      <YearReviewContent year={YEAR_REVIEW_FIXTURE} />
+    </YearReviewFrame>,
   );
   await expect.element(page.getByRole("heading", { name: "Your 2026 in p0code" })).toBeVisible();
 
-  const slides = wrappedSlides(WRAPPED_FIXTURE);
+  const slides = yearReviewSlides(YEAR_REVIEW_FIXTURE);
   await userEvent.click(page.getByRole("button", { name: "Start" }));
   await userEvent.keyboard("{ArrowRight}");
   await userEvent.keyboard("{ArrowLeft}");

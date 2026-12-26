@@ -21,7 +21,22 @@ import {
   type RelayInfo,
 } from "@t3tools/relay-tunnel/client";
 import type { StreamLabel } from "@t3tools/relay-tunnel/mux";
-import type { RelayExposePort, SelfRelayLink, SelfRelayStatus } from "@t3tools/contracts";
+import {
+  closeOperatorSession,
+  openOperatorSession,
+  readRelayUpdate,
+  requestRelayUpdate,
+  RelayOperatorError,
+} from "@t3tools/relay-tunnel/operator";
+import type {
+  RelayExposePort,
+  SelfRelayLink,
+  SelfRelayStatus,
+  SelfRelayUpdate,
+  SelfRelayUpdateInput,
+} from "@t3tools/contracts";
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
+import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -33,6 +48,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { managedUpdateRefusal } from "../policy/managedUpdates.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { describeRelayCertificateError, describeRelayConnectionError } from "./errors.ts";
@@ -63,6 +79,9 @@ const StoredLinkState = Schema.Struct({
 const decodeState = Schema.decodeUnknownEffect(Schema.fromJsonString(StoredLinkState));
 const encodeStoredState = Schema.encodeSync(Schema.fromJsonString(StoredLinkState));
 const TUNNEL_KEY_SECRET = "self-relay-tunnel-key";
+/** The relay's updater gives up after 12 minutes, and its operator session lasts 15. */
+const RELAY_UPDATE_TIMEOUT = "14 minutes";
+const RELAY_UPDATE_POLL = "2 seconds";
 const certificateKeySecret = (name: string) => `self-relay-acme-${name}`;
 const Claims = Schema.Struct({
   port: Schema.Int,
@@ -73,7 +92,17 @@ const Claims = Schema.Struct({
 const encodeState = Schema.encodeSync(Schema.fromJsonString(Schema.NullOr(LinkState)));
 const decodeClaims = Schema.decodeUnknownSync(Schema.fromJsonString(Claims));
 export class SelfRelayError extends Schema.TaggedError<SelfRelayError>()("SelfRelayError", {
-  operation: Schema.Literals(["load", "link", "unlink", "expose", "unexpose", "authorize"]),
+  operation: Schema.Literals([
+    "load",
+    "link",
+    "unlink",
+    "expose",
+    "unexpose",
+    "authorize",
+    "update",
+  ]),
+  /** Shown as is. Never holds an operator code or session. */
+  detail: Schema.optionalKey(Schema.String),
   cause: Schema.Defect(),
   reason: Schema.optionalKey(
     Schema.Literals([
@@ -93,6 +122,7 @@ export class SelfRelayError extends Schema.TaggedError<SelfRelayError>()("SelfRe
   ),
 }) {
   override get message() {
+    if (this.detail !== undefined) return this.detail;
     switch (this.reason) {
       case "url":
         return "Enter an HTTPS relay URL (HTTP is allowed only on loopback).";
@@ -172,6 +202,10 @@ export class SelfRelay extends Context.Service<
     readonly publicOrigin: Effect.Effect<string | null>;
     readonly link: (input: SelfRelayLink) => Effect.Effect<SelfRelayStatus, SelfRelayError>;
     readonly unlink: () => Effect.Effect<void, SelfRelayError>;
+    /** Asks the linked relay to install a release. Only its operator's one-time code allows it. */
+    readonly updateRelay: (
+      input: SelfRelayUpdateInput,
+    ) => Effect.Effect<SelfRelayUpdate, SelfRelayError>;
     readonly exposePort: (input: RelayExposePort) => Effect.Effect<{ url: string }, SelfRelayError>;
     readonly unexposePort: (port: number) => Effect.Effect<void, SelfRelayError>;
     readonly portLink: (
@@ -210,6 +244,8 @@ const make = Effect.gen(function* () {
   const clock = yield* Clock.Clock;
   const path = yield* Path.Path;
   const lock = yield* Semaphore.make(1);
+  const relayUpdateLock = yield* Semaphore.make(1);
+  const scope = yield* Effect.scope;
   const directory = path.join(config.stateDir, "self-relay");
   const statePath = path.join(directory, "link.json");
   const manual = yield* Config.String("T3CODE_PUBLIC_ORIGIN").pipe(Config.option);
@@ -247,6 +283,7 @@ const make = Effect.gen(function* () {
       if (port === undefined || port === exposedPort) socket.destroy();
   };
   let state: LinkState | null = null;
+  let relayUpdate: (SelfRelayUpdate & { readonly relayUrl: string }) | undefined;
   let client: RelayTunnelClient | undefined;
   let certificates: AcmeCertificateManager | undefined;
   let connected = false;
@@ -612,6 +649,22 @@ const make = Effect.gen(function* () {
             deployOrigins: client.relayInfo.deployOrigins ?? [],
           }
         : {}),
+      ...(connected && client?.relayInfo?.version
+        ? {
+            relayVersion: client.relayInfo.version,
+            relayCanUpdate: client.relayInfo.canUpdate === true,
+          }
+        : {}),
+      ...(relayUpdate !== undefined && relayUpdate.relayUrl === state?.relayUrl
+        ? {
+            relayUpdate: {
+              id: relayUpdate.id,
+              state: relayUpdate.state,
+              target: relayUpdate.target,
+              ...(relayUpdate.error === undefined ? {} : { error: relayUpdate.error }),
+            },
+          }
+        : {}),
       publicHosts: publicState.publicHosts,
       publicDomain: publicState.publicDomain,
       ports:
@@ -656,6 +709,56 @@ const make = Effect.gen(function* () {
       catch: (cause) => new SelfRelayError({ operation: "authorize", cause }),
     });
   });
+  const relayRequestOptions = relayCa === undefined ? {} : { ca: Buffer.from(relayCa) };
+  /** Follows an accepted update through the relay's restart, then ends the operator session. */
+  const followRelayUpdate = (relayUrl: string, session: string, accepted: SelfRelayUpdate) => {
+    const settle = (result: Pick<SelfRelayUpdate, "state" | "error">) =>
+      Effect.sync(() => {
+        if (relayUpdate?.id === accepted.id) relayUpdate = { relayUrl, ...accepted, ...result };
+      });
+    const read = Effect.promise(() =>
+      readRelayUpdate(relayUrl, session, relayRequestOptions).then(
+        ({ version, update }): Pick<SelfRelayUpdate, "state" | "error"> => {
+          if (update?.id !== accepted.id)
+            return { state: "failed", error: "The relay lost track of the update." };
+          // The updater reports success before the new relay is the one answering.
+          if (update.state === "done" && version !== accepted.target) return { state: "running" };
+          return {
+            state: update.state,
+            ...(update.error === undefined ? {} : { error: update.error }),
+          };
+        },
+        // The relay is away while it restarts. Only its own refusal ends the wait.
+        (error): Pick<SelfRelayUpdate, "state" | "error"> =>
+          error instanceof RelayOperatorError && error.status === 401
+            ? { state: "failed", error: "The relay ended the operator session." }
+            : { state: "running" },
+      ),
+    );
+    const poll: Effect.Effect<void> = read.pipe(
+      Effect.tap(settle),
+      Effect.flatMap((result) =>
+        result.state === "done" || result.state === "failed"
+          ? Effect.void
+          : Effect.sleep(RELAY_UPDATE_POLL).pipe(Effect.andThen(Effect.suspend(() => poll))),
+      ),
+    );
+    return poll.pipe(
+      Effect.timeoutOrElse({
+        duration: RELAY_UPDATE_TIMEOUT,
+        orElse: () =>
+          settle({
+            state: "failed",
+            error: "The relay did not report back. Check it on the relay host.",
+          }),
+      }),
+      Effect.andThen(endOperatorSession(relayUrl, session)),
+    );
+  };
+  const endOperatorSession = (relayUrl: string, session: string) =>
+    Effect.promise(() =>
+      closeOperatorSession(relayUrl, session, relayRequestOptions).catch(() => undefined),
+    );
   return SelfRelay.of({
     status,
     statusFor: Effect.fn("SelfRelay.statusFor")(function* () {
@@ -746,6 +849,43 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => new SelfRelayError({ operation: "unlink", cause })),
       lock.withPermits(1),
     ),
+    updateRelay: Effect.fn("SelfRelay.updateRelay")(function* (input) {
+      const refuse = (detail: string) =>
+        new SelfRelayError({ operation: "update", cause: null, detail });
+      const refusal = managedUpdateRefusal(policy.document, cliReleaseChannelOf(input.version));
+      if (refusal !== undefined) return yield* refuse(refusal);
+      const info = connected ? client?.relayInfo : undefined;
+      if (state === null || state.relayUrl !== input.relayUrl)
+        return yield* refuse("This machine is linked to another relay now. Review updates again.");
+      if (info === undefined) return yield* refuse("The relay is not connected.");
+      if (info.canUpdate !== true || info.version === undefined)
+        return yield* refuse("This relay is not set up for updates from p0code.");
+      if (compareSemverVersions(input.version, info.version) <= 0)
+        return yield* refuse(`The relay already runs ${info.version}.`);
+      if (relayUpdate?.state === "pending" || relayUpdate?.state === "running")
+        return yield* refuse("A relay update is already running.");
+      // Causes stay out of these errors: they can quote what was sent.
+      const failed = (cause: unknown) =>
+        cause instanceof RelayOperatorError
+          ? refuse(cause.message)
+          : new SelfRelayError({
+              operation: "update",
+              cause: null,
+              reason: isRelayEnrollmentError(cause) ? cause.reason : "response",
+            });
+      const session = yield* Effect.tryPromise({
+        try: () => openOperatorSession(input.relayUrl, input.operatorCode, relayRequestOptions),
+        catch: failed,
+      });
+      const accepted = yield* Effect.tryPromise({
+        try: () => requestRelayUpdate(input.relayUrl, session, input.version, relayRequestOptions),
+        catch: failed,
+      }).pipe(Effect.tapError(() => endOperatorSession(input.relayUrl, session)));
+      relayUpdate = { relayUrl: input.relayUrl, ...accepted };
+      yield* Effect.logInfo("Relay update requested", { version: accepted.target });
+      yield* followRelayUpdate(input.relayUrl, session, accepted).pipe(Effect.forkIn(scope));
+      return accepted;
+    }, relayUpdateLock.withPermits(1)),
     exposePort: Effect.fn("SelfRelay.exposePort")(function* (input) {
       return yield* Effect.gen(function* () {
         if (!ManagedLimits.allowsConnect(policy))

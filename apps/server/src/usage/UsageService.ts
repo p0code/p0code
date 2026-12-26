@@ -17,6 +17,7 @@ import {
   type UsageTokenTotals,
   UsageReadError,
 } from "@t3tools/contracts";
+import { readOnly } from "@t3tools/shared/nodeSqliteClient";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -34,6 +35,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { HttpClient, HttpClientResponse } from "effect/http";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { ATOMIC_WRITE_TEMP_PREFIX, writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { formatMalformedUsageWarning } from "@t3tools/shared/usageFormat";
@@ -305,6 +307,8 @@ export class UsageService extends Context.Service<
   {
     readonly readSummary: (input: UsageSummaryInput) => Effect.Effect<UsageSummary, UsageReadError>;
     readonly refreshRates: Effect.Effect<UsagePricing>;
+    /** The current list prices, or null when none could be loaded. */
+    readonly readRates: Effect.Effect<RateTable | null>;
     /** API-equivalent list-price cost per entry, or null when the model has no known price. */
     readonly priceModelTotals: (
       inputs: ReadonlyArray<{ readonly model: string; readonly totals: UsageTokenTotals }>,
@@ -318,9 +322,39 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
   const settingsService = yield* ServerSettings.ServerSettingsService;
+  const sql = yield* SqlClient.SqlClient;
   const httpClient = yield* HttpClient.HttpClient;
   const hostEnvironment = yield* HostProcess.Environment;
   const hostPlatform = yield* HostProcess.Platform;
+  // Without them usage still adds up, only not how much of it p0code ran. An imported session ran
+  // elsewhere until p0code resumes it, and then a run attempt names it.
+  const readT3Sessions = sql<{ readonly sessionId: string }>`
+    SELECT json_extract(payload_json, '$.nativeThreadRef.nativeId') AS "sessionId"
+    FROM orchestration_v2_projection_provider_threads
+    WHERE json_extract(payload_json, '$.nativeThreadRef.nativeId') IS NOT NULL
+      AND COALESCE(thread_id, '') NOT LIKE 'import:%'
+      AND COALESCE(thread_id, '') NOT LIKE 'thread:import:%'
+    UNION
+    SELECT json_extract(payload_json, '$.nativeConversationHeadRef.nativeId')
+    FROM orchestration_v2_projection_provider_threads
+    WHERE json_extract(payload_json, '$.nativeConversationHeadRef.nativeId') IS NOT NULL
+      AND COALESCE(thread_id, '') NOT LIKE 'import:%'
+      AND COALESCE(thread_id, '') NOT LIKE 'thread:import:%'
+    UNION
+    -- A thread that moved on to a new session only names the last one. Its attempts keep the rest.
+    SELECT json_extract(payload_json, '$.nativeThreadId')
+    FROM orchestration_v2_projection_run_attempts
+    WHERE json_extract(payload_json, '$.nativeThreadId') IS NOT NULL
+  `.pipe(
+    readOnly,
+    Effect.map((rows): ReadonlySet<string> => new Set(rows.map(({ sessionId }) => sessionId))),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not read which sessions p0code ran", cause).pipe(
+        Effect.as<ReadonlySet<string>>(new Set()),
+      ),
+    ),
+    Effect.withSpan("UsageService.readT3Sessions"),
+  );
   const hostScope = hostEnvironment[DESKTOP_HOST_SCOPE_ENV]?.trim();
   // A mount or a directory's on-disk name does not change under a running server.
   // A miss is not cached: the directory may not exist yet.
@@ -671,6 +705,11 @@ export const make = Effect.gen(function* () {
   const refreshRates = ensureRates(true).pipe(
     Effect.map(pricing),
     Effect.withSpan("UsageService.refreshRates"),
+  );
+
+  const readRates = ensureRates(false).pipe(
+    Effect.map(() => (rates.size > 0 ? rates : null)),
+    Effect.withSpan("UsageService.readRates"),
   );
 
   const priceModelTotals = Effect.fn("UsageService.priceModelTotals")(function* (
@@ -1990,6 +2029,7 @@ export const make = Effect.gen(function* () {
     const rateModelResolver = (provider: UsageProviderKind, model: string) =>
       providerRateModels.get(provider)?.(model);
 
+    const t3Sessions = yield* readT3Sessions;
     const aggregator = new UsageAggregator({
       timeZone: input.timeZone,
       sinceDay: input.sinceDay,
@@ -2001,6 +2041,7 @@ export const make = Effect.gen(function* () {
       modelAliases,
       rateModel: rateModelResolver,
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
+      t3Sessions,
     });
 
     let resolvedAny = false;
@@ -2448,7 +2489,7 @@ export const make = Effect.gen(function* () {
     return summary;
   });
 
-  return { readSummary, refreshRates, priceModelTotals, awaitPersisted } as const;
+  return { readSummary, refreshRates, readRates, priceModelTotals, awaitPersisted } as const;
 });
 
 const encodeRevisionPayload = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));

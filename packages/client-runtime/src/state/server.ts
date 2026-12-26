@@ -12,6 +12,7 @@ import {
   type PluginShopEntryInput,
   type PluginShopListInput,
   type ProjectId,
+  type ThreadId,
   type ProviderInstanceId,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   type ServerConfig,
@@ -39,6 +40,9 @@ import {
   KEYBINDINGS_DEFAULTS_DIGEST,
   mergeWithDefaultKeybindings,
 } from "@t3tools/shared/keybindings";
+import { WrappedHistory, WrappedReadError } from "@t3tools/contracts/wrapped";
+import { isEnvironmentRpcUnavailable } from "./runtime.ts";
+import { readWrappedThreadHistory } from "./wrappedThreadHistory.ts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -622,6 +626,18 @@ function isRpcSocketError(error: unknown): boolean {
     default:
       return false;
   }
+}
+
+export function isUnknownRequestTag(cause: Cause.Cause<unknown>): boolean {
+  return cause.reasons.some((reason) => {
+    if (!Cause.isDieReason(reason)) return false;
+    const defect = reason.defect;
+    const message =
+      typeof defect === "object" && defect !== null && "message" in defect
+        ? defect.message
+        : defect;
+    return typeof message === "string" && message.startsWith("Unknown request tag");
+  });
 }
 
 export function isLegacyUpdateHandoffLoss(cause: Cause.Cause<unknown>): boolean {
@@ -1977,6 +1993,20 @@ export function createServerEnvironmentAtoms<R, E>(
       staleTimeMs: 1000,
       refreshIntervalMs: 5000,
     }),
+    /** The same status without the live refresh, for update checks that stay mounted. */
+    relayRelease: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:relay:release",
+      tag: WS_METHODS.serverRelayStatus,
+      refreshIntervalMs: 15 * 60_000,
+    }),
+    readRelayStatus: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:relay:read-status",
+      tag: WS_METHODS.serverRelayStatus,
+    }),
+    relayUpdate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:relay:update",
+      tag: WS_METHODS.serverRelayUpdate,
+    }),
     relayLink: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:relay:link",
       tag: WS_METHODS.serverRelayLink,
@@ -2449,6 +2479,41 @@ export function createServerEnvironmentAtoms<R, E>(
       idleTtlMs: 0,
     }),
     // Mounted only while the year-in-review story is open; the server caches its git walk.
+    wrappedHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:wrapped-history",
+      tag: WS_METHODS.serverGetWrappedHistory,
+      persistence: persistQuery(WrappedHistory),
+      execute: (input, _emit, saved) =>
+        Option.isSome(saved) &&
+        saved.value.fromThreads !== 1 &&
+        saved.value.spend?.byDay !== undefined &&
+        saved.value.spend.items.every(({ d }) => d !== undefined)
+          ? Effect.succeed(saved.value)
+          : request(WS_METHODS.serverGetWrappedHistory, input).pipe(
+              Effect.catchCauseIf(
+                (cause) => isUnknownRequestTag(cause),
+                (cause) =>
+                  Option.isSome(saved)
+                    ? Effect.succeed(saved.value)
+                    : readWrappedThreadHistory().pipe(
+                        Effect.mapError((error) =>
+                          isEnvironmentRpcUnavailable(error)
+                            ? error
+                            : new WrappedReadError({ reason: "readFailed", cause: error }),
+                        ),
+                        Effect.filterOrElse(
+                          (history) => history !== null,
+                          () => Effect.failCause(cause),
+                        ),
+                      ),
+              ),
+              Effect.timeoutOrElse({
+                duration: "2 minutes",
+                orElse: () =>
+                  Effect.fail(new WrappedReadError({ reason: "readFailed", cause: "Timed out." })),
+              }),
+            ),
+    }),
     wrappedYear: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:wrapped-year",
       tag: WS_METHODS.serverGetWrappedYear,
@@ -2813,6 +2878,16 @@ export function createServerEnvironmentAtoms<R, E>(
           projectId: input.projectId,
         }),
       idleTtlMs: 0,
+    }),
+    threadKeyNames: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:server:thread-key-names",
+      execute: (input: { threadId: ThreadId }) =>
+        requestGuarded(WS_METHODS.secretsThreadKeys, { action: "list", threadId: input.threadId }),
+      idleTtlMs: 0,
+    }),
+    threadKeys: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:thread-keys",
+      tag: WS_METHODS.secretsThreadKeys,
     }),
     projectKeys: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:project-keys",

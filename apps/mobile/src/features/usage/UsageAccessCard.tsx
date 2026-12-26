@@ -1,16 +1,14 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
-import { usageAccessReadsLabel } from "@t3tools/client-runtime/state/usage-access";
+import {
+  type UsageAccessPrompt,
+  usageAccessReadsLabel,
+} from "@t3tools/client-runtime/state/usage-access";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  withProviderUsageAccess,
-  type EnvironmentId,
-  type ProviderUsageAccess,
-  type UsageAccessRequest,
-} from "@t3tools/contracts";
+import { withProviderUsageAccess, type ProviderUsageAccess } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
@@ -28,11 +26,6 @@ import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSection } from "../settings/components/SettingsSection";
-
-export interface UsageAccessPrompt extends UsageAccessRequest {
-  readonly environmentId: EnvironmentId;
-  readonly environmentLabel: string;
-}
 
 const promptKey = (prompt: UsageAccessPrompt) => `${prompt.environmentId}\0${prompt.instanceId}`;
 

@@ -5,6 +5,18 @@ Track token usage, cache hit rates, estimated API-equivalent costs, pooled subsc
 - **Open Usage**: Click **Usage** in the sidebar, press `mod+u` (web/desktop outside terminals), or pick **Usage** on mobile.
 - **Quick shortcuts** (web/desktop on Usage): `C` (Cost), `T` (Tokens), `L` (Limits), `mod+f` (Search models), `mod+Shift+1/2/3/4/5` (24h / 7d / 30d / 90d / 365d), `Esc` (back). On macOS, screenshot shortcuts can intercept `Cmd+Shift+3/4/5`. Use the period selector or assign different shortcuts in **Settings → Keybindings**.
 
+## Wrapped 2026
+
+Open **Wrapped 2026** in the command palette or enter `/wrapped` in a thread. The story needs 20
+prompts. It covers January 1 through December 21, 2026 UTC. Comparisons use T3 Code's published
+30-day figures ending December 22. Those figures ship with the app. Viewing the report does not
+submit your activity to T3 Code.
+
+Connect the machines you want to include. A machine that is offline or denies history access may
+leave gaps. Usage permissions control whether other coding tools contribute to cost estimates.
+Review the card before you share it. **Year in review** still offers the previous report on web
+and desktop.
+
 ## Understand your usage
 
 Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigravity, Pi, and Muse Code from your selected environments. Estimates reflect API-equivalent rates (not your subscription bill); **Premium** shows Fast/Ultrafast surcharge, and **Other** shows unsplit provider-reported costs.

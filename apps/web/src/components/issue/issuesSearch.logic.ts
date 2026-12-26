@@ -2,11 +2,13 @@ import { pullRequestFilterProjects } from "@t3tools/client-runtime/pull-request-
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import {
   ISSUE_LIST_MAX_EXCLUDED_PROJECTS,
+  type AccountProfileId,
   type EnvironmentId,
   type IssueListInput,
   type ProjectId,
 } from "@t3tools/contracts";
 import type { IssueListTarget } from "@t3tools/client-runtime/state/issues";
+import type { DeploymentAdvisoryTarget } from "~/state/issues";
 
 import { boundIssueFilterText } from "./issueListPreferences";
 import type { IssuesSearch } from "./IssuesPage";
@@ -104,6 +106,40 @@ export function issueListTargets(
         environmentId,
         input: excludeProjectIds.length ? { ...input, excludeProjectIds } : input,
       },
+    ];
+  });
+}
+
+/**
+ * The machines that opted in to deployment alerts, each with the projects the page shows. Alerts
+ * are open by definition, so a closed-only page reads none.
+ */
+export function deploymentAdvisoryTargets(
+  environments: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly settings:
+      | {
+          readonly deploymentAdvisoriesEnabled: boolean;
+          readonly activeAccountProfileId?: AccountProfileId | null | undefined;
+        }
+      | undefined;
+  }>,
+  projects: ReadonlyArray<{ readonly id: ProjectId; readonly environmentId: EnvironmentId }>,
+  search: Pick<IssuesSearch, "hideProjects" | "status">,
+): ReadonlyArray<DeploymentAdvisoryTarget> {
+  if (search.status === "closed") return [];
+  const hidden = issueProjectKeys(search.hideProjects);
+  return environments.flatMap(({ environmentId, settings }) => {
+    if (settings?.deploymentAdvisoriesEnabled !== true) return [];
+    const projectIds = projects
+      .filter((project) => project.environmentId === environmentId)
+      .filter((project) => !hidden.has(projectKey(project)))
+      .map((project) => project.id)
+      .sort()
+      .slice(0, ISSUE_LIST_MAX_EXCLUDED_PROJECTS);
+    if (projectIds.length === 0) return [];
+    return [
+      { environmentId, input: { profileId: settings.activeAccountProfileId ?? null, projectIds } },
     ];
   });
 }

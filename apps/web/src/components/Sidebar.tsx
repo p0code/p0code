@@ -56,6 +56,7 @@ import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/stat
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 import {
   AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
   isOpenEndedSnooze,
   ProjectId,
   type ContextMenuSource,
@@ -217,6 +218,7 @@ import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orc
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { useEnvironmentsWithScope } from "../state/session";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
+import { openThreadKeysDialog } from "./chat/threadKeysDialogState";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openThreadWorkspaceDialog, readCanMoveThreadWorkspace } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
@@ -302,7 +304,6 @@ import {
   type SidebarRouteReveal,
 } from "./sidebar/routeReveal";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
-import { ThreadDeployButton } from "./chat/ThreadDeployButton";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -3345,6 +3346,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 isRegeneratingTitle,
                 isRunning: !threadRuntimeCanArchive(thread.runtime),
                 hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
+                canManageThreadKeys: readEnvironmentScope(
+                  threadRef.environmentId,
+                  AuthProvidersManageScope,
+                ),
                 canShareWithGuest: appAtomRegistry.get(
                   canShareWithGuestAtom(threadRef.environmentId),
                 ),
@@ -3537,6 +3542,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "rename":
             startThreadRename(threadRef, thread.title);
+            return;
+          case "thread-keys":
+            openThreadKeysDialog(threadRef, thread.title);
             return;
           case "share-guest":
             openGuestShareDialog(threadRef);
@@ -3770,12 +3778,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     openCommandPalette({ open: "new-thread-in" });
   };
 
-  const deployThread = newThreadContext.activeThread;
-  const deployProjectKey = deployThread
-    ? (`${deployThread.environmentId}:${deployThread.projectId}` as const)
-    : null;
-  const deployProject = deployProjectKey ? projectByKey.get(deployProjectKey) : undefined;
-
   const newThreadShortcutLabel =
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (shouldCreateNewThreadInCurrentProject(false, scopeGroups.length, projectGroups.length)
@@ -3792,23 +3794,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
-              deploy={
-                deployThread && deployProject && !deployProject.isScratch && deployProjectKey ? (
-                  <ThreadDeployButton
-                    key={JSON.stringify([
-                      deployThread.environmentId,
-                      deployProject.id,
-                      deployThread.id,
-                    ])}
-                    environmentId={deployThread.environmentId}
-                    projectId={deployProject.id}
-                    projectTitle={
-                      projectDisplayNameByKey.get(deployProjectKey) ?? deployProject.title
-                    }
-                    threadId={deployThread.id}
-                  />
-                ) : null
-              }
               projectScope={
                 <Combobox
                   items={projectScopeItems}

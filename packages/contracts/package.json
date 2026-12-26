@@ -15,7 +15,8 @@
     "./settings": {
       "types": "./src/settings.ts",
       "import": "./src/settings.ts"
-    }
+    },
+    "./wrapped": "./src/wrapped.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",

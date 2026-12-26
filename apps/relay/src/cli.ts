@@ -12,6 +12,13 @@ import {
   relayDnsProblem,
   relayHostProblem,
 } from "./startup.ts";
+import {
+  COMPOSE_PATHS,
+  ComposeRelayUpdater,
+  INSTALLED_PATHS,
+  installedRelease,
+  RelayUpdater,
+} from "./updater.ts";
 import { defaultConnectUser, generatePassword, relaySetupLink } from "./setupLink.ts";
 import { AcmeCertificateManager, HttpChallengeStore } from "@t3tools/relay-tunnel/certificates";
 
@@ -392,6 +399,19 @@ async function main(): Promise<void> {
       );
     };
 
+    const appDir = NodePath.resolve(import.meta.dirname, "../../..");
+    // The systemd updater only looks after the installer's own folders.
+    const managed =
+      appDir === INSTALLED_PATHS.appDir && NodePath.dirname(statePath) === INSTALLED_PATHS.dataDir;
+    const updater =
+      appDir === COMPOSE_PATHS.appDir
+        ? new ComposeRelayUpdater(installedRelease(appDir))
+        : new RelayUpdater(
+            installedRelease(appDir),
+            INSTALLED_PATHS,
+            managed ? undefined : async () => false,
+          );
+    await updater.refresh();
     const state = openState();
     const challenges = behindProxy ? undefined : new HttpChallengeStore();
     const certificates = behindProxy
@@ -414,6 +434,7 @@ async function main(): Promise<void> {
       relay = new RelayServer({
         relayHost,
         state,
+        updater,
         deployOrigins: parseDeployOrigins(process.env.RELAY_DEPLOY_SERVERS),
         publicHosts,
         ...(publicDomain ? { publicDomain } : {}),

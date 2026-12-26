@@ -6,6 +6,11 @@ name: Relay Image
 # sha-<short>. Path filters apply to branch pushes only: a tag always builds.
 
 on:
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
   push:
     branches:
       - main
@@ -24,7 +29,7 @@ permissions:
 # A newer commit on the same ref wins; a pending multi-arch build is not worth
 # finishing once it is superseded.
 concurrency:
-  group: relay-image-${{ github.ref }}
+  group: relay-image-${{ inputs.release_tag || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -37,6 +42,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+          persist-credentials: false
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -50,16 +58,24 @@ jobs:
 
       - name: Tags
         id: tags
+        env:
+          IMAGE_REF: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
         run: |
+          sha=$(git rev-parse HEAD)
+          echo "revision=$sha" >> "$GITHUB_OUTPUT"
+          echo "version=${IMAGE_REF#refs/*/}" >> "$GITHUB_OUTPUT"
           image=ghcr.io/p0code/p0code-relay
           {
             echo "tags<<EOF"
-            echo "$image:sha-${GITHUB_SHA:0:7}"
-            case "$GITHUB_REF" in
+            echo "$image:sha-${sha:0:7}"
+            case "$IMAGE_REF" in
               refs/heads/main) echo "$image:latest" ;;
-              refs/tags/v*) echo "$image:${GITHUB_REF#refs/tags/}" ;;
+              refs/tags/v*) echo "$image:${IMAGE_REF#refs/tags/}" ;;
             esac
             echo "EOF"
+            case "$IMAGE_REF" in
+              refs/tags/v*) echo "release=${IMAGE_REF#refs/tags/v}" ;;
+            esac
           } >> "$GITHUB_OUTPUT"
 
       - name: Build and push
@@ -70,11 +86,13 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.tags.outputs.tags }}
+          build-args: |
+            RELAY_RELEASE=${{ steps.tags.outputs.release }}
           # The source label links the GHCR package back to this repository.
           labels: |
             org.opencontainers.image.source=https://github.com/p0code/p0code
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.revision=${{ steps.tags.outputs.revision }}
+            org.opencontainers.image.version=${{ steps.tags.outputs.version }}
             org.opencontainers.image.title=p0code relay
             org.opencontainers.image.description=Self-hosted TCP relay for p0code environments
             org.opencontainers.image.licenses=MIT

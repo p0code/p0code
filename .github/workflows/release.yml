@@ -906,6 +906,17 @@ jobs:
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
         run: gh release edit "$RELEASE_TAG" --draft=false
 
+  # Tags created with GITHUB_TOKEN do not trigger another push workflow.
+  relay_image:
+    needs: [preflight, release]
+    if: ${{ !cancelled() && needs.release.result == 'success' && github.event_name != 'push' }}
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/relay-image.yml
+    with:
+      release_tag: ${{ needs.preflight.outputs.tag }}
+
   # A nightly install finds updates in releases.atom, which holds the 10 newest git tags of any
   # kind, so a burst of other tags hides every nightly. The `update-feed` release is the fixed URL
   # newer installs also read. Every nightly repairs it, then fails when

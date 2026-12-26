@@ -1,6 +1,12 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  GiftIcon,
+  SettingsIcon,
+} from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { memo } from "react";
 
@@ -18,6 +24,7 @@ import {
 } from "../../navigationHistory";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { primaryServerKeybindingsAtom } from "../../state/server";
+import { useWrappedUnopened } from "../../state/wrappedNotice";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
@@ -43,9 +50,9 @@ import { SidebarAccountProfileToggle } from "./SidebarAccountProfileMenu";
 import { DesktopUpdateBanner } from "./DesktopUpdateBanner";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
-import { SidebarWrappedNudge } from "./SidebarWrappedNudge";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
+import { SidebarYearReviewNudge } from "./SidebarYearReviewNudge";
 
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -203,6 +210,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
+  const isWrappedUnopened = useWrappedUnopened();
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
@@ -232,6 +240,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       setOpenMobile(false);
     }
     void navigate({ to: "/usage" });
+  };
+
+  const handleWrappedClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/wrapped" });
   };
 
   const handleBackClick = () => {
@@ -278,6 +291,21 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleUsageClick}
             />
           ) : null}
+          <SidebarUtilityItem
+            icon={
+              <>
+                <GiftIcon />
+                {isWrappedUnopened ? (
+                  <span
+                    aria-hidden
+                    className="absolute top-1 right-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
+                  />
+                ) : null}
+              </>
+            }
+            label={gt`Wrapped 2026`}
+            onClick={handleWrappedClick}
+          />
         </>
       )}
       <SidebarThreadUndoNotice />
@@ -299,7 +327,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         <SidebarHostPressureWarning />
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
-        <SidebarWrappedNudge />
+        <SidebarYearReviewNudge />
       </div>
       <SidebarAccountProfileToggle contentRef={contentRef} />
       <SidebarUtilityMenu />

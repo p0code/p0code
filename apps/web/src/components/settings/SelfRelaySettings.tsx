@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { useReducer, useState } from "react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { CircleCheckIcon, CircleDashedIcon, CircleXIcon } from "lucide-react";
+import { CircleCheckIcon, CircleDashedIcon, CircleXIcon, ExternalLinkIcon } from "lucide-react";
 import {
   initialRelayLinkFormState,
   parseRelaySetupInput,
@@ -124,39 +124,15 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
     >
       <div className="space-y-4 px-3 py-3 sm:px-4">
         {!status.data?.linked && (
-          <details className="space-y-2 text-sm">
-            <summary className="cursor-pointer">
-              <T>Set up a relay with Docker</T>
-            </summary>
-            <p>
-              <T>
-                Point the relay hostname and its wildcard DNS record at your public IP. Run this on
-                the Docker server. For Nginx Proxy Manager, choose mode 2 (reverse proxy).
-              </T>
-            </p>
-            <pre className="select-all whitespace-pre-wrap break-all rounded-md bg-muted p-2 text-xs">
-              curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/install.sh
-              | bash
-            </pre>
-            <p>
-              <T>
-                In Nginx Proxy Manager, add both names to one Proxy Host. Forward HTTP to the relay
-                server on port 8080, enable WebSockets and attach a certificate covering both names.
-                Keep that port private. Your proxy and relay can read traffic in this mode.
-              </T>
-            </p>
-            <p>
-              <T>
-                Press Enter at the password prompt to generate one. Save it privately. Use the setup
-                link the installer prints or run this to check routing and get a fresh link.
-              </T>
-            </p>
-            <pre className="select-all whitespace-pre-wrap break-all rounded-md bg-muted p-2 text-xs">
-              {
-                "cd ~/p0code-relay && docker compose exec relay p0relay doctor && docker compose exec relay p0relay connect"
-              }
-            </pre>
-          </details>
+          <a
+            className="inline-flex items-center gap-1.5 text-sm text-primary underline-offset-4 hover:underline"
+            href="https://github.com/p0code/p0code/blob/main/docs/operations/02_relay-setup.md#quick-start"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <T>Relay setup guide on GitHub</T>
+            <ExternalLinkIcon aria-hidden className="size-3.5" />
+          </a>
         )}
         {status.data?.caaRecords.length ? (
           <p className="text-sm text-muted-foreground">

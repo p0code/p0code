@@ -33,7 +33,7 @@ const certificateMocks = vi.hoisted(() => ({
   }>,
 }));
 type MockTunnel = {
-  relayInfo: { features: string[]; publicDomain?: string };
+  relayInfo: { features: string[]; publicDomain?: string; version?: string; canUpdate?: boolean };
   readonly options: { allowLabel: (label: { port: number } | { name: string }) => boolean };
   emit: (event: "connected") => boolean;
 };
@@ -527,4 +527,126 @@ it.effect("clears the certificate error when a background retry succeeds", () =>
     expect(recovered.problem).toBeNull();
     server.close();
   }).pipe(Effect.provide(makeLayer())),
+);
+
+/** A relay that enrolls, trades the code "good" for a session, and finishes an update when told. */
+const updatableRelay = Effect.acquireRelease(
+  Effect.promise(async () => {
+    const session = "s".repeat(43);
+    const calls: string[] = [];
+    const update = { id: "one", state: "pending", target: "1.3.0" };
+    const relay = { version: "1.2.3", update, calls, url: "" };
+    const server = NodeHttp.createServer(async (request, response) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(Buffer.from(chunk));
+      const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
+      const reply = (status: number, value?: unknown) =>
+        response
+          .writeHead(status, { "content-type": "application/json" })
+          .end(value === undefined ? undefined : JSON.stringify(value));
+      if (!request.url?.startsWith("/_hhh/operator/"))
+        return reply(200, { slug: "linked123", relayHost: "localhost" });
+      calls.push(`${request.method} ${request.url.slice("/_hhh/operator/".length)}`);
+      if (request.method === "POST" && request.url.endsWith("/session"))
+        return body.code === "good" ? reply(201, { token: session }) : reply(401);
+      if (request.headers.authorization !== `Bearer ${session}`) return reply(401);
+      if (request.method === "DELETE") return reply(204);
+      return request.method === "POST"
+        ? reply(202, relay.update)
+        : reply(200, { version: relay.version, update: relay.update });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error("Missing HTTP address");
+    relay.url = `http://localhost:${address.port}`;
+    return { relay, server };
+  }),
+  ({ server }) => Effect.promise(() => new Promise<void>((done) => server.close(() => done()))),
+).pipe(Effect.map(({ relay }) => relay));
+
+const linkUpdatable = Effect.fnUntraced(function* (info: {
+  version?: string;
+  canUpdate?: boolean;
+}) {
+  tunnelMocks.relayInfo = { features: [], ...info };
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      tunnelMocks.relayInfo = { features: [] };
+    }),
+  );
+  const http = yield* updatableRelay;
+  const relay = yield* SelfRelay.SelfRelay;
+  yield* relay.attach(NodeHttp.createServer(), () => {});
+  yield* relay.link({ relayUrl: http.url, username: "howard", password: "secret-password" });
+  const update = (input: { relayUrl?: string; version?: string; operatorCode?: string } = {}) =>
+    relay.updateRelay({ relayUrl: http.url, version: "1.3.0", operatorCode: "good", ...input });
+  return { http, relay, update };
+});
+
+it.live("updates the relay with an operator code, follows it, and signs out", () =>
+  Effect.gen(function* () {
+    const { http, relay, update } = yield* linkUpdatable({ version: "1.2.3", canUpdate: true });
+    expect(yield* relay.status).toMatchObject({ relayVersion: "1.2.3", relayCanUpdate: true });
+
+    const wrong = yield* update({ operatorCode: "secret-code" }).pipe(Effect.flip);
+    expect(wrong.message).toContain("Invalid or expired operator code");
+    expect(JSON.stringify(wrong)).not.toContain("secret-code");
+    expect((yield* relay.status).relayUpdate).toBeUndefined();
+
+    expect(yield* update()).toEqual({ id: "one", state: "pending", target: "1.3.0" });
+    expect((yield* update().pipe(Effect.flip)).message).toBe("A relay update is already running.");
+    // The updater finishes before the new relay answers.
+    http.update = { ...http.update, state: "done" };
+    const reads = () => http.calls.filter((call) => call === "GET update").length;
+    const seen = reads();
+    // The second read starts only after the first one's result was recorded.
+    yield* Effect.promise(() =>
+      vi.waitFor(() => expect(reads()).toBeGreaterThanOrEqual(seen + 2), { timeout: 10_000 }),
+    );
+    expect((yield* relay.status).relayUpdate?.state).toBe("running");
+    http.version = "1.3.0";
+    yield* Effect.promise(() =>
+      vi.waitFor(() => expect(http.calls.at(-1)).toBe("DELETE session"), { timeout: 10_000 }),
+    );
+    expect((yield* relay.status).relayUpdate?.state).toBe("done");
+  }).pipe(Effect.provide(makeLayer())),
+);
+
+it.live("refuses a relay update without spending the operator code", () =>
+  Effect.gen(function* () {
+    const { http, update } = yield* linkUpdatable({ version: "1.2.3", canUpdate: true });
+    for (const input of [
+      { relayUrl: "https://other.example.com" },
+      { version: "1.2.3" },
+      { version: "1.2.2" },
+    ]) {
+      expect((yield* update(input).pipe(Effect.result))._tag).toBe("Failure");
+    }
+    expect(http.calls).toEqual([]);
+  }).pipe(Effect.provide(makeLayer())),
+);
+
+it.live("refuses a relay its operator did not set up for updates", () =>
+  Effect.gen(function* () {
+    const { http, relay, update } = yield* linkUpdatable({ version: "1.2.3" });
+    expect((yield* relay.status).relayCanUpdate).toBe(false);
+    expect((yield* update().pipe(Effect.flip)).message).toContain("not set up for updates");
+    expect(http.calls).toEqual([]);
+  }).pipe(Effect.provide(makeLayer())),
+);
+
+it.live("refuses a relay update the managed policy turns off", () =>
+  Effect.gen(function* () {
+    const { http, update } = yield* linkUpdatable({ version: "1.2.3", canUpdate: true });
+    expect((yield* update().pipe(Effect.result))._tag).toBe("Failure");
+    expect(http.calls).toEqual([]);
+  }).pipe(
+    Effect.provide(
+      makeLayer({
+        schemaVersion: 1,
+        organization: "Example Corp",
+        limits: { updates: { mode: "off" } },
+      }),
+    ),
+  ),
 );
