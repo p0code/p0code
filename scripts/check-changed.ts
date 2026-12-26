@@ -616,7 +616,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   ].filter((dir) => files.some((file) => file.startsWith(`${dir}/`)));
   // CI's Lint job checks the GT catalogs, which gt generates from these apps and the
   // packages they depend on.
-  const runI18n = ["@t3tools/desktop", "@t3tools/mobile", "@t3tools/web"].some((app) =>
+  const catalogApps = ["@t3tools/desktop", "@t3tools/mobile", "@t3tools/web"].filter((app) =>
     affected.includes(app),
   );
   const filters = (names: ReadonlyArray<string>) => names.flatMap((name) => ["--filter", name]);
@@ -635,7 +635,19 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     ...graphql.map((dir) =>
       command(`graphql (${dir})`, ["run", "--filter", `./${dir}`, "generate", "--check"]),
     ),
-    ...(runI18n ? [command("i18n", ["run", "i18n:check"])] : []),
+    ...(catalogApps.length > 0
+      ? [
+          // Keep the three GT scans within this step's single worker slot.
+          command("i18n", [
+            "run",
+            "--concurrency-limit",
+            "1",
+            ...filters(catalogApps),
+            "i18n:generate",
+            "--check",
+          ]),
+        ]
+      : []),
     ...(affected.length > 0
       ? [
           {
