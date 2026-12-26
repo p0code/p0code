@@ -226,6 +226,11 @@ export function SidebarUpdateCapsule({
                   {machine.deployServer.targetVersion}
                 </span>
               ) : null}
+              {machine.relay ? (
+                <span className="break-all text-muted-foreground">
+                  <T>Relay</T> · {machine.relay.version} → {machine.relay.targetVersion}
+                </span>
+              ) : null}
               {machine.failure !== null ? (
                 <span className="break-words text-muted-foreground">{machine.failure}</span>
               ) : null}

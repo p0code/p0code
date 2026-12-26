@@ -12,6 +12,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
+import { serverEnvironment } from "~/state/server";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 import { useUpdateEverything } from "./useUpdateEverything";
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   updateDeploy: vi.fn(),
   providerMachines: [] as ReadonlyArray<unknown>,
   updateProviders: vi.fn(),
+  waitForConnections: vi.fn(async () => {}),
   atoms: {} as Record<string, unknown>,
 }));
 
@@ -59,6 +61,14 @@ vi.mock("~/state/deploy", () => ({
   refreshDeployServerHosts: vi.fn(),
   deployServerHostsAtom: () => mocks.atoms.deployHosts,
   deployEnvironment: { updateServerHost: "deploy-update" },
+}));
+vi.mock("./updateEverythingRun", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./updateEverythingRun")>()),
+  waitForConnections: mocks.waitForConnections,
+}));
+vi.mock("~/state/relayUpdates", () => ({
+  refreshRelayReleases: vi.fn(),
+  relayReleasesAtom: () => mocks.atoms.relays,
 }));
 vi.mock("../ProviderUpdatesAction", () => ({
   useProviderUpdates: () => ({
@@ -129,6 +139,7 @@ function setup() {
   );
   mocks.atoms.command = vi.fn(async () => ({ _tag: "Success" as const, value: {} }));
   mocks.atoms.deployHosts = Atom.make([]);
+  mocks.atoms.relays = Atom.make([]);
   mocks.updateDeploy = vi.fn();
   mocks.providerMachines = [];
   mocks.updateProviders = vi.fn(async () => []);
@@ -264,6 +275,192 @@ describe("useUpdateEverything from a browser client", () => {
       .element(screen.getByTestId("run"))
       .toMatchTextContent(/Release has no p0s assets\./);
     await expect.element(screen.getByTestId("run")).toMatchTextContent(/"result":"done"/);
+  });
+
+  it("updates a relay only when picked with an operator code, before everything else", async () => {
+    setup();
+    const environmentId = EnvironmentId.make("remoteTasker4");
+    mocks.environments = [environment(environmentId, mocks.newest)];
+    const link = { linked: true, connected: true, relayUrl: "https://relay.example.com" };
+    mocks.atoms.relays = Atom.make([
+      {
+        environmentId,
+        result: AsyncResult.success({
+          ...link,
+          relayVersion: mocks.appVersion,
+          relayCanUpdate: true,
+        }),
+      },
+    ]);
+    mocks.atoms.deployHosts = Atom.make([
+      {
+        environmentId,
+        canUpdate: true,
+        result: AsyncResult.success([
+          {
+            accountId: DeployAccountId.make("server"),
+            label: "server",
+            host: "deploy.example.com",
+            version: mocks.appVersion,
+            canUpdate: true,
+          },
+        ]),
+      },
+    ]);
+    const target = { id: "one", target: mocks.newest };
+    // One stand-in for both relay commands: the first call starts the update, the next reads it.
+    const relayCommand = vi.fn(async (request: { input: { operatorCode?: string } }) => {
+      expect(mocks.updateDeploy).not.toHaveBeenCalled();
+      return {
+        _tag: "Success" as const,
+        value:
+          request.input.operatorCode === undefined
+            ? { ...link, relayUpdate: { ...target, state: "failed", error: "No space left." } }
+            : { ...target, state: "pending" },
+      };
+    });
+    mocks.atoms.command = relayCommand;
+    mocks.updateDeploy = vi.fn(async () => ({ _tag: "Success", value: {} }));
+    const finished = Promise.withResolvers<void>();
+    function Review() {
+      const updates = useUpdateEverything(null, undefined, true);
+      const run = useUpdateEverythingRun();
+      return (
+        <>
+          <output data-testid="run">{JSON.stringify(run)}</output>
+          <UpdateEverythingDialog
+            open
+            onOpenChange={() => {}}
+            rows={updates.rows}
+            version={updates.version}
+            restarts={updates.restarts}
+            onConfirm={(selection, relayCodes) =>
+              void updates.run({ selection, relayCodes }).then(finished.resolve, finished.reject)
+            }
+          />
+        </>
+      );
+    }
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <Review />
+      </AppAtomRegistryProvider>,
+    );
+    const relay = page.getByRole("checkbox", { name: "relay.example.com", exact: true });
+    const update = page.getByRole("button", { name: "Update", exact: true });
+    await expect.element(relay).not.toBeChecked();
+    await expect.element(update).toBeEnabled();
+    await userEvent.click(relay);
+    await expect.element(update).toBeDisabled();
+    await userEvent.fill(page.getByLabelText("Operator code for relay.example.com"), " code ");
+    await userEvent.click(update);
+    await finished.promise;
+    expect(relayCommand).toHaveBeenNthCalledWith(1, {
+      environmentId,
+      input: {
+        relayUrl: "https://relay.example.com",
+        version: mocks.newest,
+        operatorCode: "code",
+      },
+    });
+    expect(mocks.waitForConnections).toHaveBeenCalledWith([environmentId]);
+    expect(mocks.updateDeploy).toHaveBeenCalledOnce();
+    const run = screen.getByTestId("run").element().textContent;
+    expect(run).toContain("No space left.");
+    expect(run).not.toContain("operatorCode");
+  });
+
+  it("leaves relays alone when a run has no reviewed selection", async () => {
+    setup();
+    mocks.atoms.relays = Atom.make([
+      {
+        environmentId: EnvironmentId.make("remoteTasker4"),
+        result: AsyncResult.success({
+          linked: true,
+          connected: true,
+          relayUrl: "https://relay.example.com",
+          relayVersion: mocks.appVersion,
+          relayCanUpdate: true,
+        }),
+      },
+    ]);
+    await using screen = await render(<Probe localUpdateVersion={null} />);
+    await userEvent.click(screen.getByRole("button", { name: "run" }));
+    await vi.waitFor(() => expect(mocks.updateServer).toHaveBeenCalledTimes(2));
+    expect(mocks.atoms.command).not.toHaveBeenCalled();
+  });
+
+  it("queries each upstream host on its own track and keeps the p0code release separate", async () => {
+    setup();
+    const stock = (id: string, version: string) => {
+      const base = environment(id, version);
+      return {
+        ...base,
+        serverConfig: {
+          ...base.serverConfig,
+          environment: {
+            ...base.serverConfig.environment,
+            capabilities: {
+              repositoryIdentity: true,
+              serverSelfUpdate: "boot-service",
+              npmReleaseLookup: true,
+            },
+          },
+        },
+      };
+    };
+    mocks.environments = [
+      environment("fork", mocks.appVersion),
+      stock("stock", "0.9.1"),
+      stock("nightly", "0.9.2-nightly.20261210.1"),
+      { ...stock("offline", "0.1.1"), connection: { phase: "disconnected", error: null } },
+    ];
+    using query = vi.spyOn(serverEnvironment, "npmRelease").mockImplementation(({ input }) =>
+      Atom.make(
+        AsyncResult.success({
+          version: input.spec === "nightly" ? "0.9.2-nightly.20261210.2" : "0.9.2",
+        }),
+      ),
+    );
+    function Review() {
+      const updates = useUpdateEverything(null, undefined, true);
+      return (
+        <UpdateEverythingDialog
+          open
+          rows={updates.rows}
+          restarts={updates.restarts}
+          version={updates.version}
+          onOpenChange={() => {}}
+          onConfirm={(selection) => void updates.run({ selection })}
+        />
+      );
+    }
+    await using _screen = await render(<Review />);
+    expect(query.mock.calls.map(([request]) => request)).toEqual([
+      { environmentId: "stock", input: { spec: "latest" } },
+      { environmentId: "nightly", input: { spec: "nightly" } },
+    ]);
+    await expect
+      .element(page.getByRole("checkbox", { name: "T3 Code · 0.9.2", exact: true }))
+      .toBeChecked();
+    await expect
+      .element(
+        page.getByRole("checkbox", { name: "T3 Code · 0.9.2-nightly.20261210.2", exact: true }),
+      )
+      .toBeChecked();
+    await userEvent.click(page.getByRole("button", { name: "Update", exact: true }));
+    await vi.waitFor(() => expect(mocks.updateServer).toHaveBeenCalledTimes(3));
+    expect(
+      mocks.updateServer.mock.calls.map(([target]) => [
+        target.environmentId,
+        target.serverProduct,
+        target.targetVersion,
+      ]),
+    ).toEqual([
+      ["fork", "p0code", mocks.newest],
+      ["stock", "t3code", "0.9.2"],
+      ["nightly", "t3code", "0.9.2-nightly.20261210.2"],
+    ]);
   });
 
   it("moves the fleet to the newest nightly while no app update is on offer", async () => {

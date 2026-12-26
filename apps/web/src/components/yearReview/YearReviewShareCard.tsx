@@ -27,18 +27,18 @@ const PALETTES = {
 const FONT = `-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "Noto Sans", sans-serif`;
 const MONO = `ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
 
-export interface WrappedCardTile {
+export interface YearReviewCardTile {
   readonly label: string;
   readonly value: string;
   readonly mono?: boolean;
 }
 
-export interface WrappedCardContent {
+export interface YearReviewCardContent {
   readonly year: number;
   readonly kicker: string;
   readonly title: string;
   readonly subtitle: string;
-  readonly tiles: ReadonlyArray<WrappedCardTile>;
+  readonly tiles: ReadonlyArray<YearReviewCardTile>;
   readonly promptsByHour: ReadonlyArray<number>;
   readonly footer: string;
   readonly topProject: string | null;
@@ -112,13 +112,13 @@ function HourRing(props: {
   );
 }
 
-export function WrappedShareCard({
+export function YearReviewShareCard({
   content,
   appearance,
   svgRef,
   className,
 }: {
-  readonly content: WrappedCardContent;
+  readonly content: YearReviewCardContent;
   readonly appearance: "light" | "dark";
   readonly svgRef?: Ref<SVGSVGElement>;
   readonly className?: string;

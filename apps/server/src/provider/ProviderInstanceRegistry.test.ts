@@ -306,7 +306,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect.each([{ displayName: "Renamed" }])(
+  it.effect.each([{ displayName: "Renamed" }, { hideFromComposer: true }])(
     "keeps the live instance when only %o changes",
     (presentation) =>
       Effect.gen(function* () {
@@ -337,7 +337,9 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         expect(closed).toBe(0);
         expect(yield* registry.getInstance(instanceId)).toBe(instance);
         yield* PubSub.take(changes);
-        expect(yield* instance!.snapshot.getSnapshot).toMatchObject(presentation);
+        if ("displayName" in presentation) {
+          expect(yield* instance!.snapshot.getSnapshot).toMatchObject(presentation);
+        }
       }).pipe(Effect.provide(layerTest)),
   );
 

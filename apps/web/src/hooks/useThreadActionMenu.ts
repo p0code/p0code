@@ -7,6 +7,7 @@ import {
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
+import { openThreadKeysDialog } from "../components/chat/threadKeysDialogState";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import { openMoveThreadToProjectDialog } from "../components/MoveThreadToProjectDialog";
 import {
@@ -18,6 +19,7 @@ import {
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
   type ScopedThreadRef,
   type ThreadId,
   type ContextMenuSource,
@@ -171,6 +173,7 @@ export function useThreadActionMenu(input: {
       hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
       supports,
       snoozePresets,
+      canManageThreadKeys: readEnvironmentScope(threadRef.environmentId, AuthProvidersManageScope),
       canShareWithGuest,
       canMoveWorkspace:
         thread.lineage.relationshipToParent !== "subagent" &&
@@ -320,6 +323,9 @@ export function useThreadActionMenu(input: {
           return;
         case "continue-elsewhere":
           openThreadHandoffDialog(threadRef);
+          return;
+        case "thread-keys":
+          openThreadKeysDialog(threadRef, thread.title);
           return;
         case "share-guest":
           openGuestShareDialog(threadRef);

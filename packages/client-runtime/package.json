@@ -741,6 +741,10 @@
       "types": "./src/issuePresentation.ts",
       "default": "./src/issuePresentation.ts"
     },
+    "./deployment-advisories": {
+      "types": "./src/deploymentAdvisories.ts",
+      "default": "./src/deploymentAdvisories.ts"
+    },
     "./issue-list": {
       "types": "./src/issueList.ts",
       "default": "./src/issueList.ts"
@@ -784,7 +788,9 @@
     "./pull-request-references": {
       "types": "./src/pullRequestReferences.ts",
       "default": "./src/pullRequestReferences.ts"
-    }
+    },
+    "./state/wrapped": "./src/state/wrapped.ts",
+    "./state/wrapped-notice": "./src/state/wrappedNotice.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",

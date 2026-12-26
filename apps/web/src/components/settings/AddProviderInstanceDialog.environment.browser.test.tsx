@@ -190,6 +190,31 @@ describe("AddProviderInstanceDialog environment routing", () => {
     expect(actions.onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("sets up Hermes on the selected environment without registry installation", async () => {
+    setup();
+    await using _screen = await render(dialog());
+    const hermes = [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((radio) =>
+      radio.textContent?.includes("Hermes Agent"),
+    );
+    expect(hermes).toBeDefined();
+    await act(async () => hermes!.click());
+    expect(document.body.textContent).toContain("hermes setup");
+    await click("Next");
+    await click("Add instance");
+    expect(settingsHooks.useMutation).toHaveBeenCalledWith(remoteEnvironmentId);
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: "acpRegistry_hermes_agent",
+      instance: {
+        driver: "acpRegistry",
+        enabled: true,
+        displayName: "Hermes Agent",
+        config: { source: "local", commandPath: "hermes", commandArgs: ["acp"] },
+      },
+    });
+    expect(signInStep()).toBeNull();
+  });
+
   it("creates a local command in the selected environment without a sign-in step", async () => {
     setup();
     await using _screen = await render(dialog());

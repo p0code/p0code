@@ -255,7 +255,8 @@ type ProjectProfileSettings = Pick<
   "accountProfiles" | "activeAccountProfileId" | "projectAccountProfileIds"
 >;
 export type ProfileFilteringSettings = ProjectProfileSettings &
-  Pick<ServerSettings, "threadAccountProfileIds">;
+  Pick<ServerSettings, "threadAccountProfileIds"> &
+  Partial<Pick<ServerSettings, "botThreads">>;
 type ThreadProfileSettings = ProfileFilteringSettings;
 interface ProfiledThread {
   readonly id: ThreadId;
@@ -279,6 +280,7 @@ export function effectiveAccountProfileSettings(
       accountProfiles: primary.accountProfiles,
       activeAccountProfileId: primary.activeAccountProfileId,
       projectAccountProfileIds: settings?.projectAccountProfileIds ?? {},
+      botThreads: settings?.botThreads ?? {},
       threadAccountProfileIds: settings?.threadAccountProfileIds ?? {},
     };
   }
@@ -325,6 +327,9 @@ export function threadAccountProfile(
   settings: ThreadProfileSettings,
   thread: ProfiledThread,
 ): AccountProfile | undefined {
+  const bot = settings.botThreads?.[thread.id];
+  if (bot)
+    return existingProfile(settings, bot.profileId ?? undefined) ?? homeAccountProfile(settings);
   if (thread.projectId !== null && thread.isScratchProject === false) {
     return projectAccountProfile(settings, thread.projectId);
   }
@@ -361,6 +366,12 @@ export function threadAccountProfileMove(
   | undefined {
   if (settings == null || settings.accountProfiles.length < 2) return undefined;
   const profiles = settings.accountProfiles;
+  if (settings.botThreads?.[thread.id])
+    return {
+      scope: "thread",
+      profiles,
+      assignedId: threadAccountProfile(settings, thread)?.id ?? null,
+    };
   if (thread.projectId !== null && thread.isScratchProject === false) {
     const assignedId = projectAccountProfile(settings, thread.projectId)?.id ?? null;
     return { scope: "project", profiles, assignedId };

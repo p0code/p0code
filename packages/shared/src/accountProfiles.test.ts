@@ -297,6 +297,19 @@ describe("project separation", () => {
     },
   });
 
+  it("moves a bot separately from its project and keeps its own profile across environments", () => {
+    const bot = { id: ThreadId.make("bot"), projectId: workProject, isScratchProject: false };
+    const filed = {
+      ...projectSettings("personal"),
+      botThreads: { [bot.id]: { profileId: personalProfile, allowMessages: false } },
+    };
+    expect(isThreadInActiveAccountProfile(filed, bot)).toBe(true);
+    expect(threadAccountProfileMove(filed, bot)?.scope).toBe("thread");
+    expect(projectAccountProfile(filed, workProject)?.id).toBe(work);
+    const remote = effectiveAccountProfileSettings(filed, projectSettings("work"));
+    expect(isThreadInActiveAccountProfile(remote, bot)).toBe(false);
+  });
+
   it("defaults to no profiles and hides nothing", () => {
     expect(DEFAULT_SERVER_SETTINGS.accountProfiles).toEqual([]);
     expect(DEFAULT_SERVER_SETTINGS.activeAccountProfileId).toBeNull();

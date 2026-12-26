@@ -1,3 +1,4 @@
+import "~/index.css";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { type ReactNode } from "react";
@@ -8,9 +9,14 @@ import { BotsSettingsRow } from "./BotsSettingsRow";
 
 const state = vi.hoisted(() => ({
   share: vi.fn(),
+  keys: vi.fn(),
   create: vi.fn(),
   settle: vi.fn(),
   draft: vi.fn(),
+  update: vi.fn(),
+  files: vi.fn(),
+  rename: vi.fn(),
+  pin: vi.fn(),
 }));
 vi.mock("./SettingsScopeContext", () => ({
   useSettingsScope() {
@@ -20,7 +26,27 @@ vi.mock("./SettingsScopeContext", () => ({
       connection: { phase: "connected" },
       serverConfig: {
         environment: { capabilities: { threadAutoSettleOptOut: true } },
-        settings: DEFAULT_SERVER_SETTINGS,
+        settings: {
+          ...DEFAULT_SERVER_SETTINGS,
+          accountProfiles: [
+            {
+              id: "home",
+              name: "Personal",
+              instanceOrder: [],
+              excludedInstanceIds: [],
+              linkedEnvironmentIds: [],
+            },
+            {
+              id: "school",
+              name: "School",
+              instanceOrder: [],
+              excludedInstanceIds: [],
+              linkedEnvironmentIds: [],
+            },
+          ],
+          activeAccountProfileId: "school",
+          botThreads: { existing: { profileId: "school", allowMessages: true } },
+        },
       },
     }));
     return {
@@ -31,6 +57,7 @@ vi.mock("./SettingsScopeContext", () => ({
   },
 }));
 vi.mock("./settingsLayout", () => ({
+  SETTINGS_PICKER_TRIGGER_CLASSNAME: "",
   SettingsRow: ({ children, control }: { children: ReactNode; control: ReactNode }) => (
     <div>
       {control}
@@ -41,13 +68,16 @@ vi.mock("./settingsLayout", () => ({
 vi.mock("../../state/entities", () => ({
   useProfileThreads: (threads: unknown) => threads,
   useSteadyThreadShells: () =>
-    ["local", "remote"].map((environmentId) => ({
-      id: "existing",
-      environmentId,
-      projectId: "project",
-      title: "🤖 Bot · Existing",
-      archivedAt: null,
-    })),
+    ["local", "remote"].flatMap((environmentId) =>
+      ["existing", "legacy"].map((id) => ({
+        id,
+        environmentId,
+        projectId: "project",
+        title: id === "existing" ? "Existing" : "🤖 Bot · Legacy",
+        modelSelection: { instanceId: "codex", model: "gpt" },
+        archivedAt: null,
+      })),
+    ),
   useProjects: () =>
     ["local", "remote"].map((environmentId) => ({
       id: "project",
@@ -60,27 +90,70 @@ vi.mock("../../state/entities", () => ({
   waitForThreadShell: async () => true,
 }));
 vi.mock("../../state/session", () => ({
+  useEnvironmentScope: (_id: string, scope: string) => scope === "providers:manage",
   useEnvironmentsWithScope: () => new Set(["local", "remote"]),
 }));
+vi.mock("../../hooks/useThreadActions", () => ({
+  useThreadActions: () => ({ pinThread: state.pin, setThreadAutoSettle: state.settle }),
+}));
 vi.mock("../../state/threads", () => ({
-  threadEnvironment: { create: state.create, setAutoSettle: state.settle },
+  threadEnvironment: {
+    create: state.create,
+
+    updateMetadata: state.rename,
+  },
 }));
 vi.mock("../../state/use-orchestration-command", () => ({
   useOrchestrationCommand: (command: unknown) => command,
 }));
 vi.mock("../../composerDraftStore", () => ({
+  readComposerDraftPrompt: () => "Current notes",
   useComposerDraftStore: { getState: () => ({ setPrompt: state.draft }) },
 }));
-vi.mock("../../providerInstances", () => ({
-  resolveProjectDefaultProviderModelSelection: () => ({ instanceId: "codex", model: "gpt" }),
+vi.mock("../../sidebarPendingFileDropStore", () => ({
+  useSidebarPendingFileDropStore: { getState: () => ({ queuePendingFileDrop: state.files }) },
 }));
-vi.mock("../../state/server", () => ({ environmentServerConfigsAtom: {} }));
-vi.mock("../../rpc/atomRegistry", () => ({ appAtomRegistry: { get: () => new Map() } }));
+vi.mock("../../providerInstances", () => ({
+  providerInstanceEntriesFor: () =>
+    ["codex", "hermes"].map((instanceId) => ({
+      instanceId,
+      enabled: true,
+      installed: true,
+      isAvailable: true,
+      snapshot: { auth: { status: "authenticated" } },
+      models: [{ slug: "gpt" }],
+    })),
+}));
+vi.mock("../chat/ProviderModelPicker", () => ({
+  ProviderModelPicker: ({
+    onInstanceModelChange,
+  }: {
+    onInstanceModelChange: (id: string, model: string) => void;
+  }) => (
+    <button type="button" onClick={() => onInstanceModelChange("hermes", "example")}>
+      Choose Hermes
+    </button>
+  ),
+}));
+vi.mock("../../hooks/useSettings", () => ({ useMergedSettings: (settings: unknown) => settings }));
+vi.mock("../../modelSelection", () => ({ getCustomModelOptionsByInstance: () => new Map() }));
+vi.mock("../../state/projects", () => ({
+  primarySeparatingAccountProfileSettingsAtom: Atom.make(null),
+}));
+vi.mock("../../state/server", () => ({
+  serverEnvironment: {
+    updateSettings: state.update,
+    providersValueAtom: Atom.family(() => Atom.make([])),
+  },
+}));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: (command: unknown) => command }));
 vi.mock("../chat/guestShareAvailability", () => ({ canShareWithGuestAtom: () => Atom.make(true) }));
+vi.mock("../chat/threadKeysDialogState", () => ({ openThreadKeysDialog: state.keys }));
 vi.mock("../chat/guestShareDialogState", () => ({ openGuestShareDialog: state.share }));
 
 async function setup() {
   vi.clearAllMocks();
+  state.pin.mockResolvedValue(AsyncResult.success({}));
   const screen = await render(<BotsSettingsRow />);
   await screen.getByRole("button", { name: "New bot" }).click();
   await screen.getByRole("textbox", { name: "Bot name" }).fill("Scout");
@@ -90,6 +163,7 @@ async function setup() {
   await screen.getByRole("combobox", { name: "Project and machine" }).click();
   await expect.element(page.getByRole("option", { name: "App · local" })).not.toBeInTheDocument();
   await page.getByRole("option", { name: "App · remote" }).click();
+  await screen.getByRole("button", { name: "Choose Hermes" }).click();
   await screen.getByRole("button", { name: "Create and open" }).click();
   return screen;
 }
@@ -97,6 +171,7 @@ async function setup() {
 it("creates a long-running thread only on the chosen host, with instructions left as a draft", async () => {
   state.create.mockResolvedValue(AsyncResult.success({}));
   state.settle.mockResolvedValue(AsyncResult.success({}));
+  state.update.mockResolvedValue(AsyncResult.success({}));
   await using screen = await setup();
   expect(state.create).toHaveBeenCalledExactlyOnceWith({
     environmentId: "remote",
@@ -104,13 +179,19 @@ it("creates a long-running thread only on the chosen host, with instructions lef
       title: "🤖 Bot · Scout",
       projectId: "project",
       runtimeMode: "approval-required",
+      modelSelection: expect.objectContaining({ instanceId: "hermes", model: "example" }),
     }),
   });
   const threadId: string = state.create.mock.calls[0]![0].input.threadId;
-  expect(state.settle).toHaveBeenCalledExactlyOnceWith({
+  expect(state.update).toHaveBeenCalledExactlyOnceWith({
     environmentId: "remote",
-    input: { threadId, enabled: false },
+    input: { patch: { botThreads: { [threadId]: { profileId: "school", allowMessages: false } } } },
   });
+  expect(state.settle).toHaveBeenCalledExactlyOnceWith(
+    { environmentId: "remote", threadId },
+    false,
+  );
+  expect(state.pin).toHaveBeenCalledExactlyOnceWith({ environmentId: "remote", threadId });
   expect(state.draft).toHaveBeenCalledExactlyOnceWith(
     { environmentId: "remote", threadId },
     "Review incoming changes.",
@@ -123,6 +204,8 @@ it("keeps the form and avoids side effects on a rejected create", async () => {
   await expect.element(screen.getByRole("alert")).toBeVisible();
   expect(state.draft).not.toHaveBeenCalled();
   expect(state.settle).not.toHaveBeenCalled();
+  expect(state.pin).not.toHaveBeenCalled();
+  expect(state.update).not.toHaveBeenCalled();
   await expect.element(screen.getByRole("textbox", { name: "Bot name" })).toHaveValue("Scout");
 });
 
@@ -130,8 +213,13 @@ it("navigates to the scoped bot before opening guest sharing", async () => {
   vi.clearAllMocks();
   await using screen = await render(<BotsSettingsRow />);
   await expect.element(screen.getByRole("link", { name: /Existing/ })).toBeVisible();
+  await screen.getByRole("button", { name: "Thread keys" }).first().click();
+  expect(state.keys).toHaveBeenCalledExactlyOnceWith(
+    { environmentId: "remote", threadId: "existing" },
+    expect.stringContaining("Existing"),
+  );
   expect(state.share).not.toHaveBeenCalled();
-  await screen.getByRole("button", { name: "Share with guest" }).click();
+  await screen.getByRole("button", { name: "Share with guest" }).first().click();
   await vi.waitFor(() =>
     expect(state.share).toHaveBeenCalledExactlyOnceWith({
       environmentId: "remote",
@@ -139,4 +227,111 @@ it("navigates to the scoped bot before opening guest sharing", async () => {
     }),
   );
   expect(screen.router?.state.location.pathname).toBe("/remote/existing");
+});
+
+it("keeps renamed bots and disables messages on profile moves", async () => {
+  vi.clearAllMocks();
+  state.update.mockResolvedValue(AsyncResult.success({}));
+  await using screen = await render(<BotsSettingsRow />);
+  await screen.getByText("Manage bot").click();
+  await screen.getByRole("combobox", { name: "Move bot to profile" }).click();
+  await page.getByRole("option", { name: "Personal" }).click();
+  expect(state.update).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "remote",
+    input: { patch: { botThreads: { existing: { profileId: "home", allowMessages: false } } } },
+  });
+});
+
+it("updates only this bot's messaging setting", async () => {
+  vi.clearAllMocks();
+  state.update.mockResolvedValue(AsyncResult.success({}));
+  await using screen = await render(<BotsSettingsRow />);
+  await screen.getByText("Manage bot").click();
+  await screen.getByRole("switch", { name: "Allow messages with other bots" }).click();
+  expect(state.update).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "remote",
+    input: { patch: { botThreads: { existing: { profileId: "school", allowMessages: false } } } },
+  });
+});
+
+it("adds dropped text to the existing draft without starting a turn", async () => {
+  vi.clearAllMocks();
+  await using screen = await render(<BotsSettingsRow />);
+  const transfer = new DataTransfer();
+  transfer.setData("text/plain", "Follow up");
+  screen
+    .getByRole("link", { name: /Existing/ })
+    .element()
+    .dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: transfer }));
+  await vi.waitFor(() =>
+    expect(state.draft).toHaveBeenCalledExactlyOnceWith(
+      { environmentId: "remote", threadId: "existing" },
+      "Current notes\nFollow up",
+    ),
+  );
+  expect(screen.router?.state.location.pathname).toBe("/remote/existing");
+  expect(state.create).not.toHaveBeenCalled();
+});
+
+it("hands files to the destination composer and ignores the file manager text payload", async () => {
+  vi.clearAllMocks();
+  await using screen = await render(<BotsSettingsRow />);
+  const transfer = new DataTransfer();
+  const file = new File(["test"], "test.txt");
+  transfer.items.add(file);
+  transfer.setData("text/plain", "private path");
+  screen
+    .getByRole("link", { name: /Existing/ })
+    .element()
+    .dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: transfer }));
+  await vi.waitFor(() =>
+    expect(state.files).toHaveBeenCalledExactlyOnceWith({
+      threadRef: { environmentId: "remote", threadId: "existing" },
+      files: [file],
+    }),
+  );
+  expect(state.draft).not.toHaveBeenCalled();
+});
+
+it("registers an earlier title-based bot with messages off and preserves its thread", async () => {
+  vi.clearAllMocks();
+  state.update.mockResolvedValue(AsyncResult.success({}));
+  await using screen = await render(<BotsSettingsRow />);
+  state.pin.mockResolvedValue(AsyncResult.success({}));
+  await screen.getByRole("button", { name: "Save bot to profile" }).click();
+  expect(state.pin).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "remote",
+    threadId: "legacy",
+  });
+  expect(state.update).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "remote",
+    input: { patch: { botThreads: { legacy: { profileId: "school", allowMessages: false } } } },
+  });
+  expect(state.create).not.toHaveBeenCalled();
+});
+
+it("removes just the registration when a bot has already been renamed", async () => {
+  vi.clearAllMocks();
+  state.update.mockResolvedValue(AsyncResult.success({}));
+  await using screen = await render(<BotsSettingsRow />);
+  await screen.getByText("Manage bot").click();
+  await screen.getByRole("button", { name: "Remove bot and keep thread" }).click();
+  expect(state.update).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "remote",
+    input: { patch: { botThreads: { existing: null } } },
+  });
+  expect(state.rename).not.toHaveBeenCalled();
+  expect(state.pin).not.toHaveBeenCalled();
+});
+
+it("keeps the draft and points to registration retry when only settings fail", async () => {
+  state.create.mockResolvedValue(AsyncResult.success({}));
+  state.settle.mockResolvedValue(AsyncResult.success({}));
+  state.update.mockResolvedValue({ _tag: "Failure" });
+  await using screen = await setup();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(screen.getByRole("alert").element().textContent).toContain("Save bot to profile");
+  expect(state.create).toHaveBeenCalledTimes(1);
+  expect(state.draft).toHaveBeenCalledTimes(1);
+  await expect.element(screen.getByRole("button", { name: "New bot" })).toBeVisible();
 });

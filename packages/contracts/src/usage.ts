@@ -83,6 +83,8 @@ export const UsageBucket = Schema.Struct({
   upstreamProviders: Schema.optionalKey(Schema.Array(UsageUpstreamProviderTotals)),
   totals: UsageTokenTotals,
   costUsd: Schema.Number,
+  /** The part of `costUsd` from sessions p0code is known to have run. Absent when there is none. */
+  t3CostUsd: Schema.optional(Schema.Number),
   cacheSavingsUsd: Schema.Number,
   categoryCostUsd: Schema.optional(UsageCategoryCost),
   fastCostUsd: Schema.optional(Schema.Number),

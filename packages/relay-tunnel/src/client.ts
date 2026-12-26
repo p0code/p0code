@@ -52,6 +52,10 @@ export interface RelayInfo {
   publicDomain?: string;
   peers?: readonly string[];
   deployOrigins?: readonly string[];
+  /** The relay's release. Missing for older relays and builds that are not a release. */
+  version?: string;
+  /** The relay's operator set it up to install releases requested from p0code. */
+  canUpdate?: boolean;
 }
 export class RelayTunnelClient extends NodeEvents.EventEmitter {
   /** Set while connected; undefined before the first authentication. */
@@ -300,8 +304,17 @@ function parseRelayInfo(value: object): RelayInfo {
               new URL(origin).origin === origin,
           )
       : [];
+  const version =
+    "version" in value &&
+    typeof value.version === "string" &&
+    /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(value.version) &&
+    value.version.length <= 128
+      ? value.version
+      : undefined;
   return {
     features,
+    ...(version ? { version } : {}),
+    ...(version && "canUpdate" in value && value.canUpdate === true ? { canUpdate: true } : {}),
     ...(publicDomain ? { publicDomain } : {}),
     ...(peers.length ? { peers } : {}),
     ...(deployOrigins.length ? { deployOrigins } : {}),

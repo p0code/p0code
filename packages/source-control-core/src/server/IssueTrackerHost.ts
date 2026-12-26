@@ -47,6 +47,7 @@ export function asIssueTrackerAccount(
     setReaction,
     listTemplates,
     listCandidates,
+    listDependencyAlerts,
   } = api;
   // Every key is required here, so a method added to IssueTrackerApi fails to compile until it
   // is wrapped instead of silently running as the first account.
@@ -65,6 +66,7 @@ export function asIssueTrackerAccount(
     setState: setState && ((input) => as(setState(input))),
     setReaction: setReaction && ((input) => as(setReaction(input))),
     listTemplates: listTemplates && ((input) => as(listTemplates(input))),
+    listDependencyAlerts: listDependencyAlerts && ((input) => as(listDependencyAlerts(input))),
     listCandidates: listCandidates && ((input) => as(listCandidates(input))),
   };
   return Object.fromEntries(

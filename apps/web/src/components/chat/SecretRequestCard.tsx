@@ -50,7 +50,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { SecretSourceSelect } from "../settings/SecretSourceInput";
+import { SecretSourceSelect, withSecretSourceKinds } from "../settings/SecretSourceInput";
 import { WorkLogRow } from "./WorkLog";
 
 export function SecretRequestCard(props: {
@@ -119,7 +119,10 @@ function useSecretRequestSources(environmentId: EnvironmentId) {
   // The server accepts a reference answer only with this scope; without it the card is typed.
   const canUseReferences = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   return canUseReferences && hasFeatureFlag(config, "secretProviders")
-    ? secretRequestSources(config, config?.settings.secretProviders ?? {}, messages)
+    ? withSecretSourceKinds(
+        secretRequestSources(config, config?.settings.secretProviders ?? {}, messages),
+        config?.settings.secretProviders,
+      )
     : NO_SOURCES;
 }
 

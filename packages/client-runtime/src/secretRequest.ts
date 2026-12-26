@@ -214,6 +214,10 @@ const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 // Secret provider packages author this text in English; the same English, translatable here.
 const INVALID_REFERENCE_MESSAGES: ReadonlyMap<string, string | Msg> = new Map([
   [
+    "Use the secret's ID from Bitwarden Secrets Manager.",
+    msg`Use the secret's ID from Bitwarden Secrets Manager.`,
+  ],
+  [
     "Use a 1Password reference like op://vault/item/field.",
     msg`Use a 1Password reference like ${{ example: "op://vault/item/field" }}.`,
   ],

@@ -3,7 +3,7 @@
 import * as NodeNet from "node:net";
 import * as NodeHttp from "node:http";
 import * as NodeTls from "node:tls";
-import { machinesPage, portalHeaders, signInPage } from "./portalPage.ts";
+import { machinesPage, portalHeaders, signInPage, updateCodePage } from "./portalPage.ts";
 import { pageHeaders, setupPage } from "./setupPage.ts";
 import { WebSocketServer, type WebSocket } from "ws";
 import { HandshakeChallenge } from "@t3tools/relay-tunnel/auth";
@@ -27,6 +27,7 @@ import {
   RelayState,
   UserExistsError,
 } from "./state.ts";
+import { RelayUpdateRefusedError, type RelayUpdater } from "./updater.ts";
 
 export interface RelayServerOptions {
   relayHost: string;
@@ -65,6 +66,8 @@ export interface RelayServerOptions {
    * used as the client address in behind-proxy mode. By default use the direct peer.
    */
   trustedProxies?: readonly string[];
+  /** The installed release and, where the operator set it up, updates requested from p0code. */
+  updater?: Pick<RelayUpdater, "version" | "canUpdate" | "refresh" | "status" | "request">;
   /** Total lifetime of one request on the relay's own host. Tunnel upgrades are exempt. */
   controlTimeoutMs?: number;
 }
@@ -586,6 +589,9 @@ export class RelayServer {
     if (path === "/portal" || path.startsWith("/portal/")) {
       return this.handlePortal(request, response, path, authConfigured);
     }
+    if (path === "/_hhh/operator/session" || path === "/_hhh/operator/update") {
+      return this.handleOperator(request, response, path);
+    }
     if (path === "/_hhh/auth/config") {
       if (request.method !== "GET" || !authConfigured) response.writeHead(404).end();
       else
@@ -677,6 +683,7 @@ export class RelayServer {
       /(?:^|;\s*)__Host-p0relay=([A-Za-z0-9_-]{43})(?:;|$)/,
     )?.[1];
     const operator = path === "/portal/operator";
+    const updatesEnabled = this.options.updater?.canUpdate === true;
     const signIn = (status: number, error?: string) => {
       response.writeHead(status, portalHeaders).end(signInPage(accounts, error, operator));
     };
@@ -702,12 +709,26 @@ export class RelayServer {
       }));
       response
         .writeHead(200, portalHeaders)
-        .end(machinesPage(relayHost, machines, admin ? { users: state.listUsers() } : viewer));
+        .end(
+          machinesPage(
+            relayHost,
+            machines,
+            admin ? { users: state.listUsers(), updateAccounts: state.updateAccounts() } : viewer,
+            updatesEnabled,
+          ),
+        );
       return;
     }
     if (
       request.method !== "POST" ||
-      !["/portal/login", "/portal/operator", "/portal/logout", "/portal/revoke"].includes(path)
+      ![
+        "/portal/login",
+        "/portal/operator",
+        "/portal/logout",
+        "/portal/revoke",
+        "/portal/update-permission",
+        "/portal/update-code",
+      ].includes(path)
     ) {
       response.writeHead(404).end();
       return;
@@ -749,12 +770,101 @@ export class RelayServer {
         throw error;
       }
     }
+    if (path === "/portal/update-code") {
+      const code = token && updatesEnabled && state.issueUpdateCode(token);
+      if (!code) response.writeHead(403).end();
+      else response.writeHead(200, portalHeaders).end(updateCodePage(code));
+      return;
+    }
     if (!token || state.portalSession(token)?.role !== "operator") {
       response.writeHead(403).end();
       return;
     }
+    if (path === "/portal/update-permission") {
+      const action = form.get("action");
+      const allow = action === "allow";
+      if (
+        (allow ? !updatesEnabled : action !== "revoke") ||
+        !state.setUpdatePermission(
+          form.get("username") ?? "",
+          Number(form.get("createdAt") ?? "NaN"),
+          allow,
+        )
+      ) {
+        response
+          .writeHead(409, { "cache-control": "no-store" })
+          .end("Account or update settings changed. Refresh the portal and try again.");
+        return;
+      }
+      return redirect();
+    }
     this.revoke(form.get("slug") ?? "");
     redirect();
+  }
+  /**
+   * The update API takes a one-time operator or update code. Only the former grants
+   * operator access. Never accept the browser's cookie in place of a bearer token.
+   */
+  private async handleOperator(
+    request: NodeHttp.IncomingMessage,
+    response: NodeHttp.ServerResponse,
+    path: string,
+  ): Promise<void> {
+    const { state, updater } = this.options;
+    const body = async (field: string): Promise<string | undefined> => {
+      try {
+        const value: unknown = await this.readJsonBody(request);
+        const text = value && typeof value === "object" ? Reflect.get(value, field) : undefined;
+        return typeof text === "string" ? text : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    if (path === "/_hhh/operator/session" && request.method === "POST") {
+      if (!this.allowAuthAttempt(this.clientAddress(request.socket))) {
+        response.writeHead(429).end();
+        return;
+      }
+      const code = (await body("code"))?.trim() ?? "";
+      const session = state.signInOperator(code) ?? state.openUpdateSession(code);
+      if (session) this.json(response, 201, { token: session });
+      else response.writeHead(401).end();
+      return;
+    }
+    const token = request.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
+    const start = path === "/_hhh/operator/update" && request.method === "POST";
+    // Recheck permission after the asynchronous read, immediately before requesting the update.
+    const version = token && start ? await body("version") : undefined;
+    if (!token || !state.authorizeUpdate(token, start)) {
+      response.writeHead(401).end();
+      return;
+    }
+    if (path === "/_hhh/operator/session" && request.method === "DELETE") {
+      state.signOut(token);
+      response.writeHead(204).end();
+      return;
+    }
+    if (path === "/_hhh/operator/update" && request.method === "GET") {
+      this.json(response, 200, {
+        version: updater?.version ?? null,
+        update: updater?.status() ?? null,
+      });
+      return;
+    }
+    if (start) {
+      try {
+        if (!updater)
+          throw new RelayUpdateRefusedError(501, "This relay cannot be updated from p0code.");
+        const update = await updater.request(version ?? "");
+        console.log(`[relay] Requested an update to ${update.target}`);
+        this.json(response, 202, update);
+      } catch (error) {
+        if (!(error instanceof RelayUpdateRefusedError)) throw error;
+        this.json(response, error.status, { error: error.message });
+      }
+      return;
+    }
+    response.writeHead(404).end();
   }
   private json(response: NodeHttp.ServerResponse, status: number, value: unknown): void {
     response
@@ -902,6 +1012,8 @@ export class RelayServer {
               ...(this.options.behindProxy ? ["behind-proxy"] : []),
             ],
             ...(this.options.publicDomain ? { publicDomain: this.options.publicDomain } : {}),
+            ...(this.options.updater?.version ? { version: this.options.updater.version } : {}),
+            ...(this.options.updater?.canUpdate ? { canUpdate: true } : {}),
           }),
         );
         const mux = new StreamMultiplexer(ws, {

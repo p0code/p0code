@@ -10,7 +10,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import { mergeUsage, type EnvironmentUsage } from "./usageMerge.ts";
+import { mergeUsage, usageByComputer, type EnvironmentUsage } from "./usageMerge.ts";
 
 const decodeSummary = Schema.decodeUnknownSync(UsageSummary);
 
@@ -121,13 +121,14 @@ describe("mergeUsage", () => {
 
   it("counts a shared transcript directory once", () => {
     const shared = { provider: "claude" as const, hostId: "mac", homePath: "/home/theo/.claude" };
-    const merged = mergeUsage(
-      [
-        environment("env-a", summary([bucket()], [shared])),
-        environment("env-b", summary([bucket()], [shared])),
-      ],
-      USAGE_CONTRACT_VERSION,
-    );
+    const scan = summary([bucket({ t3CostUsd: 3 })], [shared]);
+    const environments = [environment("env-a", scan), environment("env-b", scan)];
+    const merged = mergeUsage(environments, USAGE_CONTRACT_VERSION);
+    const computers = usageByComputer(environments, USAGE_CONTRACT_VERSION);
+
+    expect(computers).toHaveLength(1);
+    expect(computers[0]?.environmentIds).toEqual(["env-a", "env-b"]);
+    expect(computers[0]?.spend.get("claude")).toEqual({ usd: 10, t3Usd: 3 });
 
     expect(merged.costUsd).toBe(10);
     expect(merged.records).toBe(5);

@@ -381,6 +381,7 @@
   "a378af4be3c2c500": "Kept out of chat, in private files this agent's commands can read for 24 hours",
   "a5d0450a81e31cfa": "Paste the secret",
   "5b9acf8a434c232e": "Saved securely and kept private",
+  "65c0eecde8939970": "Use the secret's ID from Bitwarden Secrets Manager.",
   "383ec0d25615ca90": ["Use a 1Password reference like ", ["example"], "."],
   "6e0ac92f285866e9": ["Not available on this server: ", ["hint"]],
   "a033a865a7861bfe": ["Authenticated as ", ["account"], " · ", ["detail"]],
@@ -6307,7 +6308,8 @@
   "659dbc8d9f183984": "Use p0code in another app (MCP)",
   "c4a57796810f295b": "Open workflows",
   "cb786d50180baabf": "Open usage",
-  "e901aa279c99b1a2": "p0code Wrapped: your year in review",
+  "f870e34a14ad3a3c": "Open Wrapped 2026",
+  "219552933ceb2008": "Open Year in review",
   "43bf8f748f083289": "Focus Next Workspace Area",
   "b67bb846c01caafa": "Focus Previous Workspace Area",
   "534ca1f3a56c84db": "Open settings",
@@ -7466,6 +7468,7 @@
   "883a7a64f1a60949": "Retry secure storage",
   "bff2cac3aec08574": "Downloading…",
   "e0f68c2e11d6a0a1": "Restarting…",
+  "df0befefc0716e2f": "Server changed or disconnected. Check for updates again.",
   "b9a9dfcbe4b1749e": [["serverLabel"], " not updated"],
   "ec8df24926ead85a": [["serverLabel"], " update failed"],
   "29a18fcd5f9d57b0": [["serverLabel"], " updated"],
@@ -8288,6 +8291,7 @@
   "3c857a9759c68dc6": "Regenerating…",
   "a63790d180d14271": "Regenerate title",
   "9d28d58651b90271": "Mark unread",
+  "a7b80d3c2c9e9a7c": "Thread keys",
   "37217296b2d03faf": "Move to project…",
   "73b1134b02efda15": "Continue on another machine…",
   "c3f232dde5df8094": "Show all projects",
@@ -10711,6 +10715,48 @@
   "5c22704c8f35eb62": "Continue on another machine",
   "f174b5d3c91658f9": "The thread moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.",
   "619892264737e0aa": "Asking linked machines…",
+  "1010946cd5a4bd20": "Enable OS keychain storage on the thread’s machine to use thread keys.",
+  "30fdc6e52d92b1ad": "This name is already saved. Choose Replace to change it.",
+  "bff577853d349daf": "Could not access thread keys. Check your permissions and server version, then try again.",
+  "55f941ba6ec96e23": "Use a secret of up to 4,096 characters.",
+  "ddcc7ee6f095b1a6": [
+    "Remove ",
+    ["_gt_1"],
+    " from this thread? This does not revoke the key at its provider."
+  ],
+  "90e06ef955b39220": "OPENAI_API_KEY",
+  "a6c2b424ab8dd0c3": "Start with an uppercase letter. Use up to 64 uppercase letters, digits or underscores.",
+  "ecfde332cd778baf": "Remove key",
+  "aeb26bf6fcbadb8b": "Replace key",
+  "e3c55a589a37b325": "Add key",
+  "481103a2649f170c": "Thread keys",
+  "5efb7537b669ee86": "This thread can reuse each key until you remove it. The host stores keys in its OS keychain, separately for each profile.",
+  "cd5d310b86616ecf": [
+    "In a local thread with Full access and Default mode, ask the agent to use",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "request_secret"
+    },
+    " with ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "savedKey"
+    },
+    " set to the key name."
+  ],
+  "cbd1e85c8715fe45": "Key name",
+  "a60434fe035b9eb1": "Secret value",
+  "4714342d0897f8c8": "Allow temporary file access",
+  "8cd6906815d2aa15": "When enabled, commands can read the key from a temporary plaintext file and could print or copy it.",
+  "7ae78ef480247c1d": "File access allowed",
+  "b7088cd1c566d9c9": "Replace",
+  "111a44209dc6e701": "Remove",
+  "47b7ee7a50fd876b": "No keys saved for this thread.",
+  "fb4516dffeebe159": "Done",
+  "c18827d184b19ca5": "Add key",
   "560be3ec0622a04c": "running",
   "f854bef94bef8739": "failed",
   "5eec9a47686ed263": "stopped",
@@ -11439,6 +11485,7 @@
   "ee0fa654072fd5eb": "The draft rejected this attachment (duplicate or attachment limit reached).",
   "b3cd0fa7e6b3ed34": "Convene independent reviewers for this thread",
   "9b9e4718603d7ee4": "Switch response model for this thread",
+  "8bc82f51c4683547": "Open your p0code Wrapped 2026",
   "7622fc5f36567f48": "Ask a side question in a new side chat",
   "fc03ea4f0b8998b7": "Same as /side",
   "cdba0f49a3696806": "Start a fresh session; earlier messages stay visible",
@@ -12461,6 +12508,48 @@
   "c82c2e3732669c2f": "Attached files can total up to 10 MB per message.",
   "b8fa79bd3694a4d5": "This file cannot be attached. Images must be PNG, JPEG, GIF, or WebP.",
   "4ac4425e9c5460e8": "Could not load this item.",
+  "11a0783d87f2c099": "Critical",
+  "f0387408e9aba836": "High",
+  "92c792c04da03c84": "Medium",
+  "b9bc5fb99ee476a5": "Low",
+  "8a2b54f96efb3e46": "Your existing draft was kept",
+  "b9d9040ae930e651": "Send or clear it, then draft the update again.",
+  "d61640e3ff8357fd": [["count"], " critical"],
+  "7be14388a7c76d5a": [["target"], " production"],
+  "f1862ae874557546": [["target"], " preview"],
+  "cd3ec704a6fccdfc": ["Patched in ", ["versions"]],
+  "eb70293c47fb6b51": "No patched version reported",
+  "94369f288e88732e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Dependabot alert",
+        "other": ["First of ", ["count"], " Dependabot alerts"]
+      }
+    ]
+  ],
+  "1a4d6cceba50e18f": "Alerts for deployed projects",
+  "842ecb7f92d523fd": "Reported by GitHub Dependabot for each repository's default branch. The deployed version may differ.",
+  "58a56cb3f0905132": "Show more",
+  "53431fce76e6ef13": [
+    "More alerts are open on GitHub for ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "4f602a86e5ce32b8": [
+    "Dependency alerts couldn't be read for ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "496baee384340133": "Some deployed projects' dependency alerts couldn't be read.",
+  "a7d5750bb372303e": "Draft update",
   "bbb158c9f8808458": "The comment could not be posted",
   "c0a2d58ea50122a3": "The tracker refused it.",
   "687d9e0b04e5d23e": "Add a comment",
@@ -12649,7 +12738,6 @@
   "dc6557ee6c13281b": ["Expires ", ["time"], " · one use"],
   "a25aa3b0fd78e5ae": ["Copy ", ["label"]],
   "af036929f69c9eca": ["Linked: ", ["environments"]],
-  "fb4516dffeebe159": "Done",
   "82b53d699f86a160": "Which app?",
   "9df5ffc1581d2291": "Something else…",
   "075d29f5f2849178": "Apps that require their own client ID cannot connect.",
@@ -15535,10 +15623,32 @@
     },
     "."
   ],
+  "bbef3ab950f1e10c": [
+    "Install Hermes Agent and run ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "hermes setup"
+    },
+    " on",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Open Show more to customize",
+    " ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": "hermes acp"
+    },
+    "."
+  ],
+  "9588289bb956e0d6": "Docs",
   "ad7e13b5449c0e58": "Connect a ChatGPT account instead",
   "87885e38700e366f": "Or choose from ACP Registry",
   "2b69552f9e747c4e": "Search registry",
-  "9588289bb956e0d6": "Docs",
   "100e99f08fd3ab4b": "Shown in the provider list.",
   "e628a0c1626b11b1": "Instance ID",
   "dc87902396b8ade4": "Letters, digits, '-', or '_'.",
@@ -15872,22 +15982,34 @@
   "032d66e767d42d1f": "No enabled accounts.",
   "9adb332bc6ce753f": "Hide disabled accounts",
   "61b98b85a7be1143": "Show disabled accounts",
-  "c15547ac19cb4fad": "Choose a default model for this project first.",
+  "9c774c025c34022c": "Untitled",
+  "8a83248892704b1a": "Move bot to profile",
+  "df1fb90eb9a77fbf": "Scheduled tasks",
+  "30377b3ef61d972a": "Save bot to profile",
+  "6f3392e55b4a5d3e": "Manage bot",
+  "52d0aad8b2121b6d": "Profile",
+  "a56372d45fdde9ed": "Moving keeps the same project and history and turns off bot messages.",
+  "3821658bec8b877a": "Allow messages with other bots",
+  "984f1b731a62a829": "Both bots must opt in on the same machine and profile.",
+  "b32139769c050fb0": "Remove bot and keep thread",
+  "7f9772531ce66333": "Bot saved. Choose Pin thread in the thread menu to show it with your pinned threads.",
   "bf7290f45c87b4ab": "Could not confirm creation. Check the thread list before trying again.",
+  "7af2ca5aed9ca1ae": "Thread created. Use Save bot to profile below to retry after checking the host version and permissions.",
   "280d7bbd068cc77b": "Bot created. Choose Mark as long-running in the thread menu to prevent automatic settlement.",
   "6e68a20c181a1e0d": "Keep an agent in a long-running thread. Work continues when you close the client if the host stays online.",
   "d02a31a4a5ddeedb": "Bot avatar",
   "70c4276eea57cad1": "Bot name",
   "11d1ca4a4a6c5388": "Project and machine",
   "fe6952f50dcb7bcc": "Choose project and machine",
+  "c64ab020a8d1c210": "Model",
   "d1206685d08ffd40": "Starting instructions",
   "22a89752ffbadb37": "What should this bot help with?",
   "15803be23a4fc975": "New bot",
   "4de383c8ff9932fc": "Connect a machine with a writable project and long-running thread support.",
+  "a032e6b214a32ddf": "Choose an available model on this machine.",
   "4cb9c56cbf020512": "Uses the project folder directly. Review the instructions, model and permissions in chat before sending.",
   "c8bfedd612141fc0": "Create and open",
-  "df1fb90eb9a77fbf": "Scheduled tasks",
-  "ff41478d6cb6e8ab": "Choose the bot thread as the destination for recurring work. Remove its avatar and Bot prefix to hide it here.",
+  "6ca5f00a1ac7d9aa": "Drop text or files onto a bot to review them in its draft before sending.",
   "f9808ed6776e5b04": "Static prefix",
   "902116e86a4329e5": "Semantic prefix",
   "696d4f99ef8a6902": "Custom instructions",
@@ -16586,7 +16708,6 @@
   "5072bcbf12c66257": ["Output price for ", ["model"]],
   "77dbdb1f4b8a0e94": ["Remove ", ["model"]],
   "f5b66c481aa3e4df": "Edit",
-  "111a44209dc6e701": "Remove",
   "086f5a6d6476d383": [
     "Remove ",
     {
@@ -17975,6 +18096,8 @@
   "4461664e77ac57f6": "Agent account switching for outside clients",
   "450a2adc716f74ab": "Keep this machine's related threads together in the sidebar, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. While off, its threads keep their groups but nothing shows them.",
   "2f50aa20dc2b1bf0": "Thread groups",
+  "6ed23386edd76d2f": "Show open Dependabot alerts on the Issues page for GitHub projects this machine has deployed.",
+  "b5232e82fd015c9d": "Alerts for deployed projects",
   "d15c3375b72fa1de": "Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.",
   "6601877529f4e924": "Two-line folder rows",
   "3c308ae0ad70a2b1": "Right-click a thread to open it in its own window.",
@@ -18559,7 +18682,6 @@
   "ac497701853768ee": [["provider"], " is turned off."],
   "200ff55eaf23c2f1": [["provider"], " is unavailable."],
   "97c143e17621f8a1": "Default model not saved",
-  "c64ab020a8d1c210": "Model",
   "3ff3dc70aa94787d": "Model for new threads in this project.",
   "d7aedaf2fd73c419": "Default model for new threads, selected automatically. Projects can override it.",
   "da6b32170d640ab8": "Default model for new threads. Projects can override it.",
@@ -18653,7 +18775,6 @@
   "dde0da569cfe0210": "Test key name",
   "51187b142a370efb": "Test key value",
   "5df3ff22d75d2d30": "Secret value",
-  "e3c55a589a37b325": "Add key",
   "e901ba94d98915dc": "Use an uppercase name like STRIPE_TEST_KEY or TEST_API_TOKEN.",
   "00d6e08dd1f3649f": "Could not access project test keys. Try again.",
   "bf3283f05a785a2d": "Folder",
@@ -18858,6 +18979,8 @@
   "6b841ed86e53896b": "Driver",
   "502e1de56ce98af5": "Instance label",
   "50a9b1c6fe507fe3": "Badge",
+  "3d745f59ef05fc41": "Show in thread model picker",
+  "88a4ea0e39edf2e0": "Turn off to keep this account available for bots and existing threads without listing it in other threads.",
   "9cd256a649ccf009": "Usage access",
   "8b47a54db7cec7b7": ["Usage access for ", ["provider"]],
   "35ec87449559ba42": "Setup",
@@ -19684,7 +19807,7 @@
   "ee817488b5716bc0": "Enter the 1Password account.",
   "75302d75e5939d6a": "A secret provider with this name exists.",
   "96f46fc6fb6f61f4": ["Edit ", ["label"]],
-  "a6163bffd6001d73": "Add a 1Password provider",
+  "1530004d22f67c92": "Add secret provider",
   "bb3d45845cb2f870": "Personal",
   "bfea440b9c1f4c9d": "Save changes",
   "8fce5b783b71ed3f": [
@@ -19694,6 +19817,14 @@
       "v": "v"
     },
     " can read values from it by name. Values are read with the op CLI on that server when a provider starts."
+  ],
+  "1cdec246ded05370": [
+    "Provider variables on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " can read values from it by ID. Values are read with the bws CLI and the access token kept on that server."
   ],
   "daf8daec701f0863": "Account",
   "c3d6c8494c7d4b8f": "The account shorthand, sign-in address without https://, or ID that op account list shows.",
@@ -19710,7 +19841,7 @@
   "7b4a7b001b62dc5e": ["Check ", ["label"]],
   "5207923ffaa3ba45": ["Voice · ", ["provider"]],
   "f4c41486b4a774b1": "No secret providers configured.",
-  "64f4418aeb64d5dc": "Add a 1Password account, then pick it as the source of a provider variable.",
+  "4982c7ed7e8ef9a3": "Add one, then pick it as the source of a provider variable.",
   "89f807b5e63060fe": "Toggle account visibility",
   "c65abbd37077ac5b": ["Unsupported provider (", ["kind"], ")"],
   "9a3e6dad45c6c4fd": [
@@ -22058,6 +22189,7 @@
   "671fa3d081648757": "beta MCP provider account permission",
   "298b879cf68d9558": "beta MCP outside external client agent account switching permission",
   "cb6e8342b756a092": "beta group related threads sidebar machines",
+  "1af7370dbb6aca84": "beta Dependabot dependency security advisory CVE GHSA issues deploy",
   "43eeee8c6cc810b8": "beta boring sidebar folder rows multiline branch pull request details",
   "0419a86dcbff1088": "beta popout pop out detach floating standalone thread window",
   "87826b0c9c56666e": "hide tool calls commands edits searches work log activity quiet chat zen final answers only",
@@ -22226,9 +22358,8 @@
   "71d313d6073a3f20": "automatic machine environment resources cpu memory capacity preference weight shared projects",
   "27c0cd860622936f": "Pull request sharing",
   "f820aa6f07a35735": "Secret providers",
-  "59dec694d3e79544": "1password vault credentials api key",
-  "1530004d22f67c92": "Add secret provider",
-  "f1d6eafab620f7a8": "new 1password vault op cli account",
+  "6eb5e4254338daff": "1password bitwarden vault credentials api key",
+  "cce2f0d9fd95b4d7": "new 1password bitwarden vault op bws cli account",
   "5a63620b2d4a7bba": "deployment accounts providers hosting vercel cloudflare docker",
   "5a581f8bb51ef966": "t3 connect bridge relay push notifications extensions",
   "3ef2f40a87c9dfca": "Archived threads",
@@ -22312,6 +22443,7 @@
   "cf25ac2917f8c741": "Manage profiles",
   "2fbd421139ce3c29": "Go back",
   "c4828c33d09ed09c": "Go forward",
+  "5afc832c2b411877": "Wrapped 2026",
   "9192568540b5a6c4": [
     "Deployment on ",
     ["provider"],
@@ -22586,6 +22718,7 @@
   ],
   "bd552766bcbbe3b3": "Desktop app",
   "8d3523b4fafff051": "Deploy servers",
+  "d5ff3c859aca3865": "Relays",
   "d34613bf880c6c24": "Nothing to update",
   "e4dcbd093869fce0": "Review updates",
   "9f1635a2f4fa4dad": [
@@ -22612,6 +22745,10 @@
   "bd0bd9a0b4971c1f": "This app will stay on its current version. Updated servers may require a newer app.",
   "531d6135bd5925a8": "Checking for more…",
   "3621b68bdaed7854": "Skipped",
+  "8524fd0912c9f50b": ["Operator code for ", ["relay"]],
+  "af0dd8fb0ec99eb9": "One-time code",
+  "30e56df7f623a277": "Get an update code from the relay portal",
+  "9df4c6be928a9910": "Every machine on this relay disconnects while it restarts.",
   "5f1892b54fb11d35": [
     [
       "count",
@@ -22671,7 +22808,10 @@
   "f938bb483eb3d189": "restarts last",
   "f4baf8deafbb227d": "Skipped",
   "b9e0dc38b63f7fb2": "update p0code on that machine",
+  "0e262ebc509be7dd": "T3 Code keeps its own release track",
   "4a537961b4c9ed6d": "not connected",
+  "56ea2de4712dce28": "Update T3 Code on that machine",
+  "c11b0453fa264ff9": "Could not determine the T3 Code release",
   "b65827a0bb2842d9": "needs a manual update",
   "034c3b83bc55849a": ["on the ", ["channel"], " channel"],
   "9e1ce5b0b20181ef": "turned off",
@@ -22722,13 +22862,15 @@
   "57b3e781016d3dff": "runs a preview build",
   "c046472a4d7893f5": "change the update track on that machine",
   "a939bb5278f574b8": "switch the Mac app on that Mac",
-  "f48403772783d7d2": "Re-run the installer once to enable updates from p0code.",
   "c6d5c80075f04606": "already on a newer version",
+  "a0a3dbf6ef0e4429": "Update this relay on its host.",
+  "f48403772783d7d2": "Re-run the installer once to enable updates from p0code.",
   "b901380bbc18e512": "<1m",
   "b3ca03ce18aecae6": ["Restart in ", ["seconds"], "s"],
   "6b03a76101be7b38": [["done"], " of ", ["total"], " updated"],
   "ec53e7669c2028c5": ["Downloading ", ["percent"], "%"],
   "ad034b5017a756fd": [["machine"], " failed"],
+  "4612df76b61f7250": "updating relay",
   "ec67769eee85a073": "updating deploy server",
   "dc8379827614781d": "updating providers",
   "702991d004304b1c": "waiting",
@@ -22915,6 +23057,7 @@
       }
     ]
   ],
+  "fdf210e9a8a51b45": "Relay update available",
   "98fa843b3d894abe": ["Update ", ["items"]],
   "e419a0d544b3220c": "Could not start the update",
   "ef55990f7990c126": [["machine"], ": ", ["failure"]],
@@ -23703,6 +23846,1180 @@
     },
     "."
   ],
+  "d2917d2696aabe50": "reading…",
+  "f1a98f131e72cfba": "offline",
+  "27444177092eb8ec": "update p0code there",
+  "f9c3c5c2df1da30a": "no access to its history",
+  "376bf97e90a3413a": "could not be read",
+  "c91c0d0d26e881d1": "Not enough prompts.",
+  "64a8a87697e0cda6": "Your year in p0code.",
+  "1787dd2b8d4ac56f": "Connect devices",
+  "b1300aafd1f80e70": "Start anyway",
+  "3def0d73d1916f2b": "Reading your year…",
+  "e05cc9a80f484300": "My main model",
+  "4f6fc5a5be3a4bef": [
+    "for ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["formatted"], " day"],
+        "other": [["formatted"], " days"]
+      }
+    ]
+  ],
+  "00206b6e8a67534b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "prompt",
+        "other": "prompts"
+      }
+    ]
+  ],
+  "693c7d5e0cea7df1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "prompt in one thread",
+        "other": "prompts in one thread"
+      }
+    ]
+  ],
+  "dd58c9fe9afc2416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "thread done",
+        "other": "threads done"
+      }
+    ]
+  ],
+  "c3ad558ba1290928": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "agent at once",
+        "other": "agents at once"
+      }
+    ]
+  ],
+  "e8afdedc9dbcecf9": ["Top ", ["percent"]],
+  "91be4d526cef0c85": "of T3 Code users",
+  "4806c59a46feca45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "active day",
+        "other": "active days"
+      }
+    ]
+  ],
+  "d6fe74dcd184be57": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "agent hour in one day",
+        "other": "agent hours in one day"
+      }
+    ]
+  ],
+  "f7633a648cae18e2": "my busiest hour",
+  "7fac7f6b896f0afc": ["Wrapped ", ["year"]],
+  "91beaf29638c8c51": "See you next year.",
+  "c8f628c10dd40f1c": "Play",
+  "8dd9d6a52f3dd876": "Replay",
+  "d641174cfa3ac0ec": "The rest",
+  "da743582dbdae91f": "under an hour",
+  "03076419aa017a3f": "Tasks each model handed to another",
+  "071deebc2945bffa": "Each dot is 1% of T3 Code users. The bright ones are your group.",
+  "aafff7419638bdb2": "You",
+  "4dbec5d42198ff7f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["prompt on ", ["date"]],
+        "other": ["prompts on ", ["date"]]
+      }
+    ]
+  ],
+  "fbf57f6361748ad7": [["prompts"], " prompts this year."],
+  "a311a3450cc55f27": [
+    "You ran ",
+    ["n"],
+    " agents at once, more than ",
+    ["beat"],
+    " of T3 Code users."
+  ],
+  "02754409ffd0e3f8": [
+    "Your agents handed off ",
+    ["n"],
+    " tasks in a month, more than ",
+    ["beat"],
+    " of T3 Code users."
+  ],
+  "4c3b9cf9dc5a33b1": [
+    "Your agents worked ",
+    ["n"],
+    " minutes per prompt, more than ",
+    ["beat"],
+    " of T3 Code users."
+  ],
+  "e41bca0bea800667": [
+    "You sent ",
+    ["n"],
+    " prompts on ",
+    ["date"],
+    ", more than ",
+    ["beat"],
+    " of T3 Code users on their busiest day."
+  ],
+  "2f12ab928a1f2ada": [
+    "You sent ",
+    ["n"],
+    " prompts in one day, more than ",
+    ["beat"],
+    " of T3 Code users."
+  ],
+  "2892cec8bd89e7eb": [
+    ["share"],
+    " of your prompts came after midnight, more than ",
+    ["beat"],
+    " of T3 Code users."
+  ],
+  "09829e51ad1b5b1b": [
+    ["share"],
+    " of your prompts came from 5 to 9 AM, more than ",
+    ["beat"],
+    " of T3 Code users."
+  ],
+  "e67740751dc60640": [
+    ["share"],
+    " of your prompts came on weekends, more than ",
+    ["beat"],
+    " of T3 Code users."
+  ],
+  "b5b73353fe9a5db6": [
+    ["share"],
+    " of your prompts came from a phone, more than ",
+    ["beat"],
+    " of T3 Code users."
+  ],
+  "40843eb8b12e4efa": [
+    "Top",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "of T3 Code users."
+  ],
+  "11e403ef7282e9d9": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " ",
+        {
+          "t": "Plural",
+          "i": 3,
+          "d": {
+            "b": {
+              "one": "prompt",
+              "other": "prompts"
+            },
+            "t": "p"
+          }
+        }
+      ]
+    },
+    " ",
+    "since ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    "."
+  ],
+  "caf145fef1368e5b": [
+    "You started before",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "of T3 Code users."
+  ],
+  "1819ecd71d2df58f": [
+    "You’ve sent",
+    " ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "prompts since."
+  ],
+  "e2f5a3551c85ac34": "You",
+  "b53431028fba8227": "T3 Code users who had already started",
+  "e69a861076ada9c1": [
+    "You stuck with ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "74a4e55c667b69a5": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " or ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? You switched once."
+  ],
+  "880d12b753407ef3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " or ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? You switched twice."
+  ],
+  "96bc9bdb9dfd7fc9": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " or ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? You switched",
+    " ",
+    {
+      "t": "Plural",
+      "i": 3,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C4",
+            "i": 4,
+            "c": [
+              {
+                "i": 5,
+                "v": "n"
+              },
+              " time"
+            ]
+          },
+          "other": [
+            {
+              "i": 4,
+              "v": "n"
+            },
+            " times"
+          ]
+        },
+        "t": "p"
+      }
+    },
+    "."
+  ],
+  "7f4a7f1cd7a19fab": "Others",
+  "054926746d29dbb6": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "was your main model for",
+    " ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "n"
+              },
+              " day"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " ",
+            "days"
+          ]
+        },
+        "t": "p"
+      }
+    },
+    "."
+  ],
+  "5b86a138f04b229c": [
+    "So was",
+    " ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "2d81addbfbc35b23": [
+    "You ran at least",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "t": "Count",
+        "i": 2
+      }
+    },
+    " ",
+    "worth of agents in p0code."
+  ],
+  "8470facbfc055ea5": [
+    "You prompted ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " most, but",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " was",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " of the spend. Peak day:",
+    " ",
+    {
+      "t": "b",
+      "i": 4,
+      "c": {
+        "i": 5,
+        "v": "v"
+      }
+    },
+    " ",
+    "on ",
+    {
+      "i": 6,
+      "v": "v"
+    },
+    "."
+  ],
+  "00e95c414163ad1d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " at API prices. Peak day:",
+    " ",
+    {
+      "t": "b",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " ",
+    "on ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    "."
+  ],
+  "2a18d781d432d334": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", at API prices. Not what you paid."
+  ],
+  "1b74f05773a2b923": [
+    "All your tools came to",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        {
+          "t": "Key",
+          "i": 2,
+          "c": {
+            "t": "Count",
+            "i": 3
+          }
+        },
+        "."
+      ]
+    },
+    " ",
+    {
+      "t": "Key",
+      "i": 4,
+      "c": {
+        "i": 5,
+        "v": "v"
+      }
+    },
+    " ",
+    "was in p0code."
+  ],
+  "9d23a74df771196d": [
+    "Your tools came to at least",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "t": "Count",
+        "i": 2
+      }
+    },
+    "."
+  ],
+  "90da82f71ae2b09f": [
+    "You outspent",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "of T3 Code users."
+  ],
+  "acd2a5f89f5a7877": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "spent the most."
+  ],
+  "b9d9585ca92e05be": [
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "of your ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " in p0code."
+  ],
+  "49cf3f0c6ad22b35": [
+    "You spent",
+    " ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "in p0code in the last 30 days."
+  ],
+  "baa28638e334e276": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " more machines"
+  ],
+  "a949839d3f4e2c98": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " in p0code"
+  ],
+  "84158e26361bfca2": "p0code only",
+  "d62b2c47eea7ba1a": [
+    "At API prices since ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", not what you paid."
+  ],
+  "f60951699b4add19": "The ranking compares your p0code spend with what people spent in T3 Code.",
+  "be1562800f695b94": [
+    "You tried ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "Key",
+      "i": 2,
+      "c": "within the hour"
+    },
+    "."
+  ],
+  "427021252bdfe64e": [
+    "It took you",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "to try ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "e0e542bc687568e3": "Launch",
+  "97f731cb1058f478": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " works for",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "d42266e521717a41": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " gave ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "b",
+      "i": 3,
+      "c": {
+        "i": 4,
+        "v": "n"
+      }
+    },
+    " ",
+    {
+      "t": "Plural",
+      "i": 5,
+      "d": {
+        "b": {
+          "one": "task",
+          "other": "tasks"
+        },
+        "t": "p"
+      }
+    },
+    "."
+  ],
+  "07a3ecc193be3073": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " gave it",
+    " ",
+    {
+      "t": "b",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " ",
+    "tasks."
+  ],
+  "be16947ca0fcf60c": [
+    "You barely prompt from",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " to ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    },
+    "."
+  ],
+  "a5872d9b00c33c1a": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "is your hour."
+  ],
+  "56df2482433c5f7c": [
+    "You’re busiest at",
+    " ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "0f44ffd9f983a072": "There’s no time of day you don’t prompt.",
+  "2d3083d8f8b6f381": "Each block is one prompt on an average day.",
+  "3cd8e4232a60c0e9": [
+    "Each block is ",
+    {
+      "i": 1,
+      "v": "n"
+    },
+    " prompts on an average day."
+  ],
+  "02aec6449d65c53f": [
+    "At your peak you sent",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "n"
+        },
+        " prompts"
+      ]
+    },
+    " ",
+    "a day."
+  ],
+  "ca81e3f407c7df3a": [
+    "You went from",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "n"
+        },
+        " to",
+        " ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    },
+    " ",
+    "prompts a day."
+  ],
+  "0676e55538c9c08e": [
+    "That was",
+    " ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "86241209f44e2336": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "8fa1adfbd06a75c5": [
+    "Your agents handed off",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " ",
+        "tasks"
+      ]
+    },
+    "."
+  ],
+  "01a5ea23ccd10a01": [
+    "One prompt gets you",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " ",
+        "minutes"
+      ]
+    },
+    " ",
+    "of agent work."
+  ],
+  "9525a26fea25c515": [
+    "You sent",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " ",
+        "prompts"
+      ]
+    },
+    " ",
+    "in one day."
+  ],
+  "16f863befb5af11e": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "of your prompts come after midnight."
+  ],
+  "30fe715f91f90aba": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "of your prompts come between 5 and 9 AM."
+  ],
+  "a7ebbd3e4b1a8808": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "of your prompts come on weekends."
+  ],
+  "403b366ff4a7a51e": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "of your prompts come from your phone."
+  ],
+  "547d1e641f7936b3": [
+    "Typical is",
+    " ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "937fca5e20dad16c": "T3 Code users",
+  "330a94b4122f5787": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "44ea09150f95ebf8": [
+    "You had",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " ",
+        "agents"
+      ]
+    },
+    " ",
+    "running at once."
+  ],
+  "b4ef37cf8f170158": [
+    "Typical is",
+    " ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "n"
+      }
+    },
+    "."
+  ],
+  "dfaf2477232415ba": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ",",
+    " ",
+    {
+      "i": 3,
+      "v": "n"
+    },
+    " min"
+  ],
+  "e0931e1ac7386ffe": [
+    "Your agents did",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " hours"
+      ]
+    },
+    " ",
+    "of work without you."
+  ],
+  "a5e43d60f01965b8": [
+    "You sent no prompts for ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " hours. Up to",
+    " ",
+    {
+      "i": 2,
+      "v": "n"
+    },
+    " agents kept working."
+  ],
+  "8469f72028a7a5ec": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ",",
+    " ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "n"
+              },
+              " agent"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "n"
+            },
+            " agents"
+          ]
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "04ff343b06efd4fe": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "One thread."
+    },
+    " ",
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        {
+          "t": "Key",
+          "i": 3,
+          "c": [
+            {
+              "i": 4,
+              "v": "v"
+            },
+            " ",
+            "prompts"
+          ]
+        },
+        "."
+      ]
+    }
+  ],
+  "d0116a7819653214": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ",",
+    " ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "n"
+              },
+              " active day"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "n"
+            },
+            " active days"
+          ]
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "a624689352d18c84": [
+    "Your agents worked",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " ",
+        "hours"
+      ]
+    },
+    "in one day."
+  ],
+  "cdc5fc4d2cdf859b": "days",
+  "a68d1d5a1334ed52": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ",",
+    " ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "n"
+              },
+              " thread"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "n"
+            },
+            " threads"
+          ]
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "12442c41ff0caf09": [
+    "You’re the",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "6a46665bf291e113": "Share",
+  "d5148430be3f85e7": "Save PNG",
+  "83e7877f7d52c59f": "Save",
+  "7b82ecc522028dbb": "Copy Image",
+  "f10839f789a22ef5": "Copy",
+  "26dd8ea75515ee06": "Card frame",
+  "4bd649d50a5475c7": "Dark",
+  "a9d328cedab978fc": "Light",
+  "52b9e69b4614a964": ["p0code Wrapped ", ["year"], " share card"],
+  "8a1f9bbe21d7c3c8": "Previous",
+  "3a715cdd915d06c5": "Replay",
+  "4dcdb6a8a498b435": "Air Traffic Controller",
+  "f745ff17333b2ec0": "Middle Manager",
+  "903c28f0cd9e4252": "Absentee Boss",
+  "b396a444013448b4": "Sprinter",
+  "8eac536d49330862": "Night Shift",
+  "e339c31b07f1c40c": "Opening Shift",
+  "c26a007dc434d457": "Weekend Shift",
+  "c2a9b9e6f1c45dc1": "Remote Worker",
+  "c730667812c88598": "Free Agent",
+  "fd871c192e85974f": "Regular",
   "6040ce23a9b8e298": "Agent turns",
   "9064e4d7d19a2d66": "Active days",
   "9f53b85d5cd4d9e7": [["month"], " was your busiest month."],
@@ -23730,7 +25047,7 @@
   "fa634181f55f4f15": "Could not copy the card",
   "2fba3bfb6b52165b": "slide",
   "2d73953823ca7484": [["position"], " of ", ["total"]],
-  "4ec9afae6b1a398c": ["p0code Wrapped ", ["year"]],
+  "352afcf801b5a383": ["Year in review ", ["year"]],
   "92ae24f4b2e0f7b9": ["Project ", ["letter"]],
   "cff6118bfb82a8c5": "Prompts",
   "a6d33cb1253afcc8": "Top model",
@@ -23738,7 +25055,7 @@
   "a85b47a3f605095c": "Commits",
   "dfbf0c0b3cd22b82": "PRs merged",
   "f7f67fcd40f8fb87": "Agents at once",
-  "cdf79359fef41cd7": "p0code Wrapped",
+  "4876095ab76a1449": "Year in review",
   "c419ad72c642a73c": "Computed locally in p0code",
   "dcc6f806aa60100f": ["Most turns: ", ["project"]],
   "3d64c0d0d873ab15": "Night Owl",
@@ -23753,7 +25070,7 @@
   "9f5f0c3fad922e44": ["Pull requests merged from your threads: ", ["count"], "."],
   "2b1c2701f28207ac": "Steady Builder",
   "11393c69392761d3": "One prompt at a time, all year long.",
-  "0da3ebeed5f429fd": "p0code Wrapped",
+  "33f31746b5a429c3": "Year in review",
   "ee1cdac309949cbe": [
     "Your",
     " ",
@@ -23795,7 +25112,6 @@
   "49d29fd5095c1bc6": "Download PNG",
   "7bd0b4e85c75c8ae": "Copy image",
   "02cae85ce253a251": "No emails, paths, hostnames or keys go on the card.",
-  "8dd9d6a52f3dd876": "Replay",
   "0b75d82136d66fc5": "Nothing to look back on yet",
   "aa3549466a1b87de": [
     "Threads, agent turns and commits from ",

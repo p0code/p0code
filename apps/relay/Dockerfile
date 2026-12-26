@@ -33,6 +33,9 @@ RUN node --input-type=module -e ' \
 FROM node:26-bookworm-slim
 WORKDIR /app
 COPY --from=deps /app /app
+# The release this image was built from; empty for branch builds, which then report no version.
+ARG RELAY_RELEASE=""
+RUN printf '%s\n' "$RELAY_RELEASE" > /app/VERSION
 RUN printf '#!/bin/sh\nexec node /app/apps/relay/src/cli.ts "$@"\n' > /usr/local/bin/p0relay \
     && chmod 755 /usr/local/bin/p0relay \
     && ln -s /usr/local/bin/p0relay /usr/local/bin/hhh-relay

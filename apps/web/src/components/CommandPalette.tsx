@@ -73,6 +73,7 @@ import {
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
+  CalendarRangeIcon,
   GiftIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -320,7 +321,7 @@ import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { ProjectFilePicker } from "./files/ProjectFilePicker";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
-import { openWrapped } from "./wrapped/wrappedStore";
+import { openYearReview } from "./yearReview/yearReviewStore";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 
 import { suggestAppAccessForRemote } from "./sourceControlAppAccessToast";
@@ -2079,11 +2080,22 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push({
     kind: "action",
     value: "action:wrapped",
-    searchTerms: ["wrapped", "year in review", "recap", "stats", "year", "review"],
-    title: gt`p0code Wrapped: your year in review`,
+    searchTerms: ["wrapped", "year", "recap", "review", "2026", "stats", "share"],
+    title: gt`Open Wrapped 2026`,
     icon: <GiftIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
-      openWrapped(currentProjectEnvironmentId);
+      await navigate({ to: "/wrapped" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:year-review",
+    searchTerms: ["year in review", "recap", "stats", "year", "review"],
+    title: gt`Open Year in review`,
+    icon: <CalendarRangeIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      openYearReview(currentProjectEnvironmentId);
     },
   });
 

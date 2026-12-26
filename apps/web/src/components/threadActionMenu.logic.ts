@@ -36,6 +36,7 @@ export type ThreadActionMenuId =
   | "rename"
   | "regenerate-title"
   | "mark-unread"
+  | "thread-keys"
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
@@ -149,6 +150,7 @@ export interface ThreadActionMenuState {
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
   readonly canShareWithGuest?: boolean;
+  readonly canManageThreadKeys?: boolean;
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
   readonly canContinueElsewhere?: boolean;
   readonly canMoveWorkspace?: boolean;
@@ -171,6 +173,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "deploy",
     "mark-unread",
     "share-guest",
+    "thread-keys",
     "copy",
     "copy-path",
     "copy-branch",
@@ -349,6 +352,9 @@ export function buildThreadActionMenuItems(
       : []),
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")), icon: "mail-open" }]
+      : []),
+    ...(state.canManageThreadKeys
+      ? [{ id: "thread-keys" as const, label: resolve(msg("Thread keys")) }]
       : []),
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]
@@ -541,7 +547,7 @@ export function buildSidebarThreadMenuItems(
         "move-to-project",
       ),
     ),
-    ...pick("judges", "popout"),
+    ...pick("judges", "thread-keys", "popout"),
   ];
   const share = [
     ...section(

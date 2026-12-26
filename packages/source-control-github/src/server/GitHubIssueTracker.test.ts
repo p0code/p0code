@@ -264,6 +264,65 @@ describe("GitHubIssueTracker", () => {
     }),
   );
 
+  it.effect("follows alert pages by cursor and reports a refused read as a failure", () =>
+    Effect.gen(function* () {
+      const urls: string[] = [];
+      const alertJson = (number: number, state: string) => ({
+        number,
+        state,
+        html_url: `https://github.com/acme/web/security/dependabot/${number}`,
+        dependency: { manifest_path: "package-lock.json" },
+        security_advisory: { ghsa_id: "GHSA-fake-0000-0001", cve_id: null, summary: "Fixture" },
+        security_vulnerability: {
+          package: { ecosystem: "npm", name: "fixture-package" },
+          severity: "high",
+          vulnerable_version_range: "< 1.2.3",
+          first_patched_version: number === 1 ? { identifier: "1.2.3" } : null,
+        },
+      });
+      const github = yield* GitHubIssueTracker.make.pipe(
+        Effect.provide(
+          transport(
+            HttpClient.make((request) => {
+              expect(request.method).toBe("GET");
+              const url = new URL(request.url);
+
+              urls.push(`${url.pathname}?${url.searchParams}`);
+              const reply = (body: unknown, init?: ResponseInit) =>
+                Effect.succeed(
+                  HttpClientResponse.fromWeb(request, new Response(JSON.stringify(body), init)),
+                );
+              if (url.pathname.includes("/off/"))
+                return reply({ message: "Dependabot alerts are disabled." }, { status: 403 });
+              return url.searchParams.get("after") === null
+                ? reply([alertJson(1, "open"), alertJson(9, "dismissed")], {
+                    headers: {
+                      link: '<https://elsewhere.test/next?after=c%3D2>; rel="next", <https://x.test/>; rel="prev"',
+                    },
+                  })
+                : reply([alertJson(2, "open")]);
+            }),
+          ),
+        ),
+      );
+      const target = { cwd: "/repo", host: "github.com", scope: "acme/web" };
+      const page = yield* github.listDependencyAlerts(target);
+      expect(page.truncated).toBe(false);
+      expect(page.alerts.map((alert) => [alert.number, alert.patchedVersion])).toEqual([
+        [1, "1.2.3"],
+        [2, null],
+      ]);
+      expect(urls).toEqual([
+        "/repos/acme/web/dependabot/alerts?state=open&per_page=100",
+        "/repos/acme/web/dependabot/alerts?state=open&per_page=100&after=c%3D2",
+      ]);
+      const refused = yield* Effect.flip(
+        github.listDependencyAlerts({ ...target, scope: "acme/off" }),
+      );
+      expect(refused).toMatchObject({ _tag: "IssueTrackerError", reason: "failed" });
+    }),
+  );
+
   it.effect("writes an issue lifecycle without mutating pull requests or foreign comments", () =>
     Effect.gen(function* () {
       const writes: unknown[] = [];

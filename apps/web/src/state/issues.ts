@@ -6,10 +6,18 @@ import {
   type IssueListTarget,
   type MergedIssueList,
 } from "@t3tools/client-runtime/state/issues";
+import { mergeDeploymentAdvisories } from "@t3tools/client-runtime/deployment-advisories";
 import { useAtomValue } from "@effect/atom-react";
 import { selectEnvironmentQueryData } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, IssueState, ThreadIssueLink } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type {
+  DeploymentAdvisoriesInput,
+  DeploymentAdvisoriesResult,
+  EnvironmentId,
+  IssueState,
+  ThreadIssueLink,
+} from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -107,6 +115,42 @@ export function useIssueList(targets: ReadonlyArray<IssueListTarget>): MergedIss
 /** After a write made beside the list, such as a state change in the detail panel. */
 export function refreshIssueLists(environmentId: EnvironmentId) {
   mergedIssueLists.refreshEnvironment(appAtomRegistry, environmentId);
+}
+
+export interface DeploymentAdvisoryTarget {
+  readonly environmentId: EnvironmentId;
+  readonly input: DeploymentAdvisoriesInput;
+}
+
+const deploymentAdvisories = Atom.family((key: string) =>
+  Atom.make((get) => {
+    const { targets, host } = JSON.parse(key) as {
+      readonly targets: ReadonlyArray<DeploymentAdvisoryTarget>;
+      readonly host?: string;
+    };
+    const answers: Array<readonly [EnvironmentId, DeploymentAdvisoriesResult]> = [];
+    let failed = false;
+    for (const target of targets) {
+      const result = get(issueEnvironment.deploymentAdvisories(target));
+      const value = Option.getOrNull(AsyncResult.value(result));
+      if (value !== null) answers.push([target.environmentId, value]);
+      else if (result._tag === "Failure" && !result.waiting) failed = true;
+    }
+    return { ...mergeDeploymentAdvisories(answers, host), failed };
+  }).pipe(Atom.withLabel(`issues:deployment-advisories:${key}`)),
+);
+
+/** Alerts already reported for deployed projects, one per advisory across every target. */
+export function useDeploymentAdvisories(
+  targets: ReadonlyArray<DeploymentAdvisoryTarget>,
+  host: string | undefined,
+) {
+  return useAtomValue(deploymentAdvisories(JSON.stringify({ targets, host })));
+}
+
+export function refreshDeploymentAdvisories(targets: ReadonlyArray<DeploymentAdvisoryTarget>) {
+  for (const target of targets)
+    appAtomRegistry.refresh(issueEnvironment.deploymentAdvisories(target));
 }
 
 const mergedIssueCandidates = createMergedIssueCandidatesAtoms(

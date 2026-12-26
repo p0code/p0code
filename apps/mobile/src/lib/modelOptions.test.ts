@@ -393,6 +393,35 @@ describe("synchronized mobile model visibility", () => {
     })),
   } as unknown as ServerConfig;
 
+  it("hides bot accounts while preserving the current thread and settings choices", () => {
+    const hidden = {
+      ...config,
+      settings: {
+        ...config.settings,
+        providerInstances: {
+          ...config.settings.providerInstances,
+          [provider]: {
+            driver: ProviderDriverKind.make("acpRegistry"),
+            enabled: true,
+            hideFromComposer: true,
+          },
+        },
+      },
+      providers: config.providers.map((entry) =>
+        entry.instanceId === provider
+          ? { ...entry, driver: ProviderDriverKind.make("acpRegistry") }
+          : entry,
+      ),
+    };
+    expect(
+      buildModelOptions(hidden, null, undefined, null).map((option) => option.providerKey),
+    ).toEqual([other, other, other, other]);
+    expect(buildModelOptions(hidden, null, provider, null, true)).toHaveLength(4);
+    expect(
+      buildModelOptions(hidden, { instanceId: provider, model: "first" }, provider, null),
+    ).toHaveLength(3);
+  });
+
   it("applies server visibility and ordering independently to each provider instance", () => {
     const options = buildModelOptions(config, null, undefined, null);
     expect(

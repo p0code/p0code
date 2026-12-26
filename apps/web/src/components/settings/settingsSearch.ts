@@ -650,6 +650,13 @@ const SETTINGS_ROW_SEARCH_ITEMS = [
     searchTerms: [msg("beta group related threads sidebar machines")],
   },
   {
+    id: "deployment-advisories",
+    title: msg("Alerts for deployed projects"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("beta Dependabot dependency security advisory CVE GHSA issues deploy")],
+  },
+  {
     id: "boring-sidebar-multiline",
     title: msg("Two-line folder rows"),
     to: "/settings/labs",
@@ -1763,7 +1770,7 @@ const SETTINGS_ROW_SEARCH_ITEMS = [
     id: "secret-providers",
     title: msg("Secret providers"),
     to: "/settings/secrets",
-    searchTerms: [msg("1password vault credentials api key")],
+    searchTerms: [msg("1password bitwarden vault credentials api key")],
     secretProvidersOnly: true,
   },
   {
@@ -1771,7 +1778,7 @@ const SETTINGS_ROW_SEARCH_ITEMS = [
     title: msg("Add secret provider"),
     to: "/settings/secrets",
     targetId: "secret-providers",
-    searchTerms: [msg("new 1password vault op cli account")],
+    searchTerms: [msg("new 1password bitwarden vault op bws cli account")],
     secretProvidersOnly: true,
   },
   {

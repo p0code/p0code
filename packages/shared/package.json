@@ -760,7 +760,10 @@
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"
-    }
+    },
+    "./wrappedEveryone": "./src/wrappedEveryone.ts",
+    "./wrappedMachines": "./src/wrappedMachines.ts",
+    "./wrappedReport": "./src/wrappedReport.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",

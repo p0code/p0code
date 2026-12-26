@@ -167,7 +167,12 @@ export async function setThreadAccountProfile(
     serverEnvironment.updateSettings,
     {
       environmentId: threadRef.environmentId,
-      input: { patch: { threadAccountProfileIds: { [threadRef.threadId]: profileId } } },
+      input: {
+        patch: readEffectiveAccountProfileSettings(appAtomRegistry, threadRef.environmentId)
+          ?.botThreads?.[threadRef.threadId]
+          ? { botThreads: { [threadRef.threadId]: { profileId, allowMessages: false } } }
+          : { threadAccountProfileIds: { [threadRef.threadId]: profileId } },
+      },
     },
     { label: "move thread to account profile", reportFailure: true },
   );

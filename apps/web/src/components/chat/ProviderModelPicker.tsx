@@ -343,7 +343,18 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         : {})}
       lockedProvider={props.lockedProvider}
       lockedContinuationGroupKey={props.lockedContinuationGroupKey ?? null}
-      instanceEntries={props.instanceEntries}
+      instanceEntries={
+        props.isComposerOwned
+          ? props.instanceEntries.filter(
+              (entry) =>
+                !entry.hideFromComposer ||
+                entry.instanceId === activeInstanceId ||
+                props.selectedModels?.some(
+                  (selection) => selection.instanceId === entry.instanceId,
+                ),
+            )
+          : props.instanceEntries
+      }
       {...(props.keybindings ? { keybindings: props.keybindings } : {})}
       modelOptionsByInstance={props.modelOptionsByInstance}
       terminalOpen={props.terminalOpen ?? false}

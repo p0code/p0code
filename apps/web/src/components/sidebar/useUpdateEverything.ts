@@ -4,7 +4,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { useContext } from "react";
 import { connectionErrorText } from "@t3tools/client-runtime/connection";
-import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
+import { PROVIDER_DISPLAY_NAMES, type EnvironmentId } from "@t3tools/contracts";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Atom } from "effect/reactivity";
@@ -13,11 +13,14 @@ import { APP_VERSION } from "~/branding";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";
 import { useEnvironments } from "~/state/environments";
+import { t3StableReleases, t3NightlyReleases } from "~/state/t3Releases";
+import { isStockT3Server } from "~/versionSkew";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { deployEnvironment, deployServerHostsAtom, refreshDeployServerHosts } from "~/state/deploy";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import { npmReleaseAtom, npmReleaseFailureMessage } from "~/state/npmRelease";
+import { refreshRelayReleases, relayReleasesAtom } from "~/state/relayUpdates";
 import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -39,11 +42,16 @@ import {
   providerUpdateKey,
   describeDeployServer,
   deduplicateDeployServers,
+  describeRelay,
+  deduplicateRelays,
+  relayUpdateKey,
   resolveFleetTargetVersion,
   runUpdateEverything,
   shouldLookUpNewestRelease,
+  t3ReleaseTrack,
   type UpdateRunMachine,
   type DeployServerTarget,
+  type RelayUpdateTarget,
 } from "./updateEverything.logic";
 import {
   clearSavedUpdateEverythingResult,
@@ -51,11 +59,17 @@ import {
   setUpdateEverythingRun,
   settleUpdateRunMachine,
   showUpdateEverythingResult,
+  waitForConnections,
   waitForServerUpdateHandoff,
   waitForUpdateRestart,
 } from "./updateEverythingRun";
 
 const UPDATE_RESTART_DELAY_MS = 5_000;
+const RELAY_UPDATE_POLL_MS = 2_000;
+/** Just past the server's own limit, so its reason for giving up arrives first. */
+const RELAY_UPDATE_TIMEOUT_MS = 15 * 60_000;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Servers this desktop app runs; they update with it. */
 export function isHostedByThisApp(
@@ -72,25 +86,50 @@ export type ReportLocalUpdateError = (title: string, description: string) => voi
 
 const noRegistryLookupAtom = Atom.make(AsyncResult.initial<null>());
 
-function deployServerEnvironmentIds(
+function capableEnvironmentIds(
   environments: ReturnType<typeof useEnvironments>["environments"],
+  capability: "deployServerUpdates" | "relayUpdates",
 ) {
   return environmentIdsKey(
     environments
       .filter(
         (environment) =>
           environment.connection.phase === "connected" &&
-          environment.serverConfig?.environment.capabilities.deployServerUpdates === true,
+          environment.serverConfig?.environment.capabilities[capability] === true,
       )
       .map((environment) => environment.environmentId),
   );
 }
 
+function t3ReleaseKeys(environments: ReturnType<typeof useEnvironments>["environments"]) {
+  const stable = [];
+  const nightly = [];
+  for (const environment of environments) {
+    if (
+      !environment.entry.enabled ||
+      environment.connection.phase !== "connected" ||
+      isHostedByThisApp(environment)
+    )
+      continue;
+    const track = t3ReleaseTrack(environment.serverConfig);
+    if (track === "latest") stable.push(environment.environmentId);
+    if (track === "nightly") nightly.push(environment.environmentId);
+  }
+  return { stable: environmentIdsKey(stable), nightly: environmentIdsKey(nightly) };
+}
+
 export function useCheckDeployServerUpdates() {
   const { environments } = useEnvironments();
   const registry = useContext(RegistryContext);
-  const key = deployServerEnvironmentIds(environments);
-  return () => refreshDeployServerHosts(registry, key);
+  const t3 = t3ReleaseKeys(environments);
+  const deployKey = capableEnvironmentIds(environments, "deployServerUpdates");
+  const relayKey = capableEnvironmentIds(environments, "relayUpdates");
+  return () => {
+    refreshDeployServerHosts(registry, deployKey);
+    refreshRelayReleases(registry, relayKey);
+    t3StableReleases.refresh(registry, t3.stable);
+    t3NightlyReleases.refresh(registry, t3.nightly);
+  };
 }
 
 /**
@@ -108,7 +147,26 @@ export function useUpdateEverything(
   const environmentIds = environmentIdsKey(environments.map(({ environmentId }) => environmentId));
   const sessionStates = useAtomValue(environmentSessionStatesAtom(environmentIds));
   const updateStates = useAtomValue(environmentUpdateStatesAtom(environmentIds));
+  const t3 = t3ReleaseKeys(channelSwitch ? [] : environments);
+  const t3Releases = [
+    ...useAtomValue(t3StableReleases.states(t3.stable)),
+    ...useAtomValue(t3NightlyReleases.states(t3.nightly)),
+  ];
+  const t3Versions = new Map(
+    t3Releases.map(
+      ({ environmentId, result }) =>
+        [
+          environmentId,
+          result.waiting || AsyncResult.isInitial(result)
+            ? undefined
+            : AsyncResult.isSuccess(result)
+              ? (result.value?.version ?? null)
+              : null,
+        ] as const,
+    ),
+  );
   const machines = environments.map((environment, index) => ({
+    t3ReleaseVersion: t3Versions.get(environment.environmentId),
     environmentId: environment.environmentId,
     label: environment.label,
     serverConfig: environment.serverConfig,
@@ -124,7 +182,13 @@ export function useUpdateEverything(
   // about this app's feed.
   const managedPolicy = usePrimaryManagedPolicy();
   const looksUpNewestRelease =
-    lookUpNewest && shouldLookUpNewestRelease(APP_VERSION, managedPolicy !== undefined);
+    lookUpNewest &&
+    shouldLookUpNewestRelease(APP_VERSION, managedPolicy !== undefined) &&
+    (!machines.length ||
+      machines.some(
+        ({ connected, serverConfig }) =>
+          connected && serverConfig && !isStockT3Server(serverConfig),
+      ));
   const registry = useAtomValue(
     looksUpNewestRelease
       ? npmReleaseAtom(desktopUpdateChannelOf(APP_VERSION))
@@ -141,7 +205,11 @@ export function useUpdateEverything(
     followsNewestRelease ? registryVersion : null,
   );
   const newestOnTrack = resolveFleetTargetVersion(APP_VERSION, registryVersion);
-  const deployEnvironmentIds = deployServerEnvironmentIds(environments);
+  const deployEnvironmentIds = capableEnvironmentIds(environments, "deployServerUpdates");
+  // A track switch moves the app and its servers. A relay is only ever updated on its own.
+  const relayEnvironmentIds = channelSwitch
+    ? ""
+    : capableEnvironmentIds(environments, "relayUpdates");
   const atomRegistry = useContext(RegistryContext);
   const deployHosts = useAtomValue(deployServerHostsAtom(deployEnvironmentIds));
   const deployServers = deduplicateDeployServers(
@@ -159,15 +227,40 @@ export function useUpdateEverything(
       ),
     ),
   );
-  const checkingDeployServers = deployHosts.some(({ result }) => result.waiting);
+  const relayReleases = useAtomValue(relayReleasesAtom(relayEnvironmentIds));
+  const relays = deduplicateRelays(
+    relayReleases.flatMap(({ environmentId, result }) => {
+      const status = AsyncResult.getOrElse(result, () => null);
+      const relay =
+        status &&
+        describeRelay(
+          status,
+          environmentId,
+          targetVersion,
+          resolve,
+          machines.find((machine) => machine.environmentId === environmentId)?.serverConfig
+            ?.managedPolicy,
+        );
+      return relay ? [relay] : [];
+    }),
+  );
+  const checkingDeployServers =
+    t3Releases.some(({ result }) => result.waiting || AsyncResult.isInitial(result)) ||
+    deployHosts.some(({ result }) => result.waiting) ||
+    relayReleases.some(({ result }) => result.waiting);
+  const checkFailure = ({
+    environmentId,
+    result,
+  }: {
+    readonly environmentId: EnvironmentId;
+    readonly result: AsyncResult.AsyncResult<unknown, unknown>;
+  }) =>
+    AsyncResult.isFailure(result)
+      ? `${environments.find((environment) => environment.environmentId === environmentId)?.label ?? environmentId}: ${formatEnvironmentQueryError(result.cause, resolve)}`
+      : null;
   const notices = [
-    ...deployHosts.flatMap(({ environmentId, result }) =>
-      AsyncResult.isFailure(result)
-        ? [
-            `${environments.find((environment) => environment.environmentId === environmentId)?.label ?? environmentId}: ${formatEnvironmentQueryError(result.cause, resolve)}`,
-          ]
-        : [],
-    ),
+    ...deployHosts.map(checkFailure),
+    ...relayReleases.map(checkFailure),
     looksUpNewestRelease && AsyncResult.isFailure(registry)
       ? resolve(
           msg`Couldn't check for the newest p0code release. ${{ reason: npmReleaseFailureMessage(registry.cause, resolve) }}`,
@@ -191,6 +284,54 @@ export function useUpdateEverything(
   const updateDeployServer = useAtomCommand(deployEnvironment.updateServerHost, {
     reportFailure: false,
   });
+  const updateRelay = useAtomCommand(serverEnvironment.relayUpdate, { reportFailure: false });
+  const readRelayStatus = useAtomCommand(serverEnvironment.readRelayStatus, {
+    reportFailure: false,
+  });
+  const refresh = () => {
+    refreshDeployServerHosts(atomRegistry, deployEnvironmentIds);
+    refreshRelayReleases(atomRegistry, relayEnvironmentIds);
+    t3StableReleases.refresh(atomRegistry, t3.stable);
+    t3NightlyReleases.refresh(atomRegistry, t3.nightly);
+  };
+  /** Resolves to why it failed, or null once the relay runs the release. */
+  const runRelayUpdate = async (
+    relay: RelayUpdateTarget,
+    operatorCode: string,
+  ): Promise<string | null> => {
+    const { environmentId, relayUrl, targetVersion: version } = relay;
+    const started = await updateRelay({
+      environmentId,
+      input: { relayUrl, version, operatorCode },
+    });
+    if (started._tag === "Failure") {
+      return (
+        thrownErrorMessage(squashAtomCommandFailure(started), resolve) ??
+        resolve(msg("Update failed"))
+      );
+    }
+    const deadline = Date.now() + RELAY_UPDATE_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      await sleep(RELAY_UPDATE_POLL_MS);
+      // This connection may run through the relay, so failed and stuck reads are expected.
+      const read = await Promise.race([
+        readRelayStatus({ environmentId, input: {} }),
+        sleep(20_000).then(() => null),
+      ]);
+      if (read === null || read._tag === "Failure") continue;
+      const { relayUpdate, relayVersion } = read.value;
+      // A server that restarted meanwhile forgot the update, but still sees the relay's release.
+      if (relayUpdate?.id !== started.value.id) {
+        if (relayVersion === version) return null;
+        continue;
+      }
+      if (relayUpdate.state === "done") return null;
+      if (relayUpdate.state === "failed") {
+        return relayUpdate.error ?? resolve(msg("Update failed"));
+      }
+    }
+    return resolve(msg`Not back after ${{ minutes: RELAY_UPDATE_TIMEOUT_MS / 60_000 }} minutes`);
+  };
   const stageServerUpdate = useAtomCommand(serverEnvironment.stageServerUpdate, {
     reportFailure: false,
   });
@@ -202,6 +343,7 @@ export function useUpdateEverything(
       servers: moving,
       skipped,
       deployServers,
+      relays,
       providerMachines: providers.machines.map((machine) => ({
         environmentId: machine.environmentId,
         label: machine.label,
@@ -218,9 +360,10 @@ export function useUpdateEverything(
     hasUpdates:
       allServers.length > 0 ||
       providers.machines.length > 0 ||
-      deployServers.some((host) => host.skipped === null),
+      deployServers.some((host) => host.skipped === null) ||
+      relays.some((relay) => relay.skipped === null),
     checkingDeployServers,
-    refreshDeployServers: () => refreshDeployServerHosts(atomRegistry, deployEnvironmentIds),
+    refreshDeployServers: refresh,
     machines,
     ...view,
     notices,
@@ -229,8 +372,11 @@ export function useUpdateEverything(
       downloadLocal: download,
       installLocal: install,
       selection,
+      relayCodes = new Map(),
     }: {
       selection?: ReadonlySet<string>;
+      /** One-time operator codes by `relayUpdateKey`. A relay without one is never updated. */
+      relayCodes?: ReadonlyMap<string, string>;
       downloadLocal?: (reportError: ReportLocalUpdateError) => Promise<boolean>;
       installLocal?: (reportError: ReportLocalUpdateError) => Promise<boolean>;
     }) => {
@@ -245,6 +391,11 @@ export function useUpdateEverything(
       const deployTargets = deployServers.filter(
         (host) => host.skipped === null && selected(deployUpdateKey(host)),
       );
+      const relayTargets = relays.flatMap((relay) => {
+        const key = relayUpdateKey(relay);
+        const code = relayCodes.get(key);
+        return relay.skipped === null && selection?.has(key) && code ? [{ relay, code }] : [];
+      });
       const providerTargets = providers.machines.flatMap((machine) => {
         const candidates = machine.candidates.filter((candidate) =>
           selected(providerUpdateKey(machine.environmentId, candidate)),
@@ -257,6 +408,7 @@ export function useUpdateEverything(
         !downloadLocal &&
         !servers.length &&
         !deployTargets.length &&
+        !relayTargets.length &&
         !providerTargets.length
       )
         return;
@@ -297,10 +449,23 @@ export function useUpdateEverything(
       setUpdateEverythingRun(() => ({
         ...(channelSwitch ? { trackSwitch: true } : {}),
         localVersion,
-        phase: deployTargets.length > 0 ? "deploy" : "providers",
+        phase:
+          relayTargets.length > 0 ? "relays" : deployTargets.length > 0 ? "deploy" : "providers",
         restartAt: null,
         machines: [
           ...Array.from(machinesById.values()),
+          ...relayTargets.map(({ relay }): UpdateRunMachine => ({
+            environmentId: relay.environmentId,
+            label: relay.host,
+            updatesProviders: false,
+            server: null,
+            relay,
+            handedOffVersion: null,
+            startedAt,
+            result: null,
+            failure: null,
+            providerFailure: null,
+          })),
           ...deployTargets.map((host): UpdateRunMachine => ({
             environmentId: host.environmentId,
             label: host.host,
@@ -320,6 +485,57 @@ export function useUpdateEverything(
       try {
         const outcome = await runUpdateEverything({
           ...(downloadLocal ? { downloadLocal: () => downloadLocal(reportLocalError) } : {}),
+          ...(relayTargets.length > 0
+            ? {
+                updateRelays: async () => {
+                  const connected = machines
+                    .filter((machine) => machine.connected)
+                    .map((machine) => machine.environmentId);
+                  await Promise.all(
+                    relayTargets.map(async ({ relay, code }) => {
+                      const failure = await runRelayUpdate(relay, code);
+                      finishedServers.push({
+                        label: relay.host,
+                        outcome:
+                          failure === null
+                            ? { status: "updated" }
+                            : { status: "failed", message: failure },
+                      });
+                      setUpdateEverythingRun(
+                        (run) =>
+                          run && {
+                            ...run,
+                            machines: run.machines.map((machine) =>
+                              machine.relay?.relayUrl === relay.relayUrl
+                                ? {
+                                    ...machine,
+                                    result: failure === null ? "done" : "failed",
+                                    failure,
+                                  }
+                                : machine,
+                            ),
+                          },
+                      );
+                    }),
+                  );
+                  await waitForConnections(connected);
+                  refresh();
+                  const deployStartedAt = Date.now();
+                  setUpdateEverythingRun(
+                    (run) =>
+                      run && {
+                        ...run,
+                        phase: "deploy",
+                        machines: run.machines.map((machine) =>
+                          machine.deployServer
+                            ? { ...machine, startedAt: deployStartedAt }
+                            : machine,
+                        ),
+                      },
+                  );
+                },
+              }
+            : {}),
           updateDeployServers: async () => {
             await Promise.all(
               deployTargets.map(async (host: DeployServerTarget) => {
@@ -409,11 +625,15 @@ export function useUpdateEverything(
                 stageServers: () =>
                   new Map(
                     servers
-                      .filter(
-                        (server) =>
-                          machines.find((machine) => machine.environmentId === server.environmentId)
-                            ?.serverConfig?.environment.capabilities.serverUpdateStaging === true,
-                      )
+                      .filter((server) => {
+                        const live = atomRegistry.get(
+                          serverEnvironment.configValueAtom(server.environmentId),
+                        );
+                        return (
+                          live?.environment.capabilities.serverUpdateStaging === true &&
+                          isStockT3Server(live) === (server.serverProduct === "t3code")
+                        );
+                      })
                       .map((server) => [
                         server.environmentId,
                         stageServerUpdate({

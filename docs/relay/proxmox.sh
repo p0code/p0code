@@ -8,7 +8,7 @@
 #   CTID (next free id)   CT_HOSTNAME (p0code-relay)   CORES (1)   MEMORY (512 MB)   DISK (4 GB)
 #   STORAGE (first storage for containers)   TEMPLATE_STORAGE (first storage for templates)
 #   BRIDGE (vmbr0)   IP (dhcp, or a CIDR like 192.168.1.50/24)   GATEWAY (with a static IP)
-#   P0CODE_REF (main)
+#   P0CODE_REF (main), RELAY_APP_UPDATES (see install-debian.sh)
 # To install into a Debian VM instead, run install-debian.sh inside the VM.
 set -euo pipefail
 
@@ -189,6 +189,7 @@ printf '%s\n' "${P0_RELAY_USER_PASSWORD:-}" | pct exec "$CTID" -- env \
   RELAY_ACME_EMAIL="${RELAY_ACME_EMAIL:-}" \
   RELAY_ADMIN_USER="${RELAY_ADMIN_USER:-}" \
   P0CODE_REF="$REF" \
+  RELAY_APP_UPDATES="${RELAY_APP_UPDATES:-}" \
   bash -c 'IFS= read -r P0_RELAY_USER_PASSWORD; export P0_RELAY_USER_PASSWORD; trap "rm -f /root/install-relay.sh" EXIT; bash /root/install-relay.sh </dev/null'
 
 echo

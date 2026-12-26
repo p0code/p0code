@@ -20,6 +20,10 @@
       "types": "./src/auth.ts",
       "import": "./src/auth.ts"
     },
+    "./operator": {
+      "types": "./src/operator.ts",
+      "import": "./src/operator.ts"
+    },
     "./client": {
       "types": "./src/client.ts",
       "import": "./src/client.ts"

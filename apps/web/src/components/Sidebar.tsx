@@ -56,6 +56,7 @@ import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/stat
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 import {
   AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
   isOpenEndedSnooze,
   ProjectId,
   type ContextMenuSource,
@@ -217,6 +218,7 @@ import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orc
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { useEnvironmentsWithScope } from "../state/session";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
+import { openThreadKeysDialog } from "./chat/threadKeysDialogState";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openThreadWorkspaceDialog, readCanMoveThreadWorkspace } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
@@ -3345,6 +3347,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 isRegeneratingTitle,
                 isRunning: !threadRuntimeCanArchive(thread.runtime),
                 hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
+                canManageThreadKeys: readEnvironmentScope(
+                  threadRef.environmentId,
+                  AuthProvidersManageScope,
+                ),
                 canShareWithGuest: appAtomRegistry.get(
                   canShareWithGuestAtom(threadRef.environmentId),
                 ),
@@ -3537,6 +3543,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "rename":
             startThreadRename(threadRef, thread.title);
+            return;
+          case "thread-keys":
+            openThreadKeysDialog(threadRef, thread.title);
             return;
           case "share-guest":
             openGuestShareDialog(threadRef);

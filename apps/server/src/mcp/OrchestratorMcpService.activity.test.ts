@@ -1,4 +1,5 @@
 import {
+  AccountProfileId,
   EnvironmentId,
   NodeId,
   type OrchestratorMcpThreadReadResult,
@@ -854,7 +855,7 @@ it("readThread and sendToThread reach threads in other projects", async () => {
     }) as unknown as OrchestrationV2ThreadProjection;
 
   const layer = layerOrchestratorService.pipe(
-    Layer.provide(
+    Layer.provideMerge(
       Layer.mergeAll(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadRecords: (threadId) => {
@@ -933,6 +934,29 @@ it("readThread and sendToThread reach threads in other projects", async () => {
       message: "hi",
     });
     expect(sent.threadId).toBe(foreignThreadId);
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const profileId = AccountProfileId.make("home");
+    const enabled = { profileId, allowMessages: true };
+    for (const other of [
+      { profileId, allowMessages: false },
+      { ...enabled, profileId: AccountProfileId.make("school") },
+    ]) {
+      yield* settings.updateSettings({
+        botThreads: { [parentThreadId]: enabled, [foreignThreadId]: other },
+      });
+      const rejected = yield* service
+        .sendToThread(makeScope(), { threadId: foreignThreadId, message: "blocked" })
+        .pipe(Effect.flip);
+      expect(rejected.code).toBe("thread_not_sendable");
+    }
+    yield* settings.updateSettings({ botThreads: { [foreignThreadId]: enabled } });
+    expect(
+      (yield* service.sendToThread(makeScope(), { threadId: foreignThreadId, message: "hello" }))
+        .threadId,
+    ).toBe(foreignThreadId);
+    yield* settings.updateSettings({
+      botThreads: { [parentThreadId]: null, [foreignThreadId]: null },
+    });
 
     parentRuns = [];
     yield* service.readThread(makeScope(), { threadId: foreignThreadId });
@@ -1081,6 +1105,16 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
         } satisfies Partial<ProviderRegistry.ProviderRegistry["Service"]>),
         Layer.mock(ProjectService.ProjectService)({}),
         Layer.mock(SecretRequests.SecretRequests)({
+          useThreadKey: (input) =>
+            Effect.sync(() => {
+              expect(input).toMatchObject({
+                threadId: parentThreadId,
+                projectId,
+                name: "OPENAI_API_KEY",
+                asFile: true,
+              });
+              return { file };
+            }),
           savePasted: (input) =>
             Effect.sync(() => {
               saved.push({
@@ -1111,6 +1145,19 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
 
   await Effect.gen(function* () {
     const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+    const savedKey = {
+      label: "Key",
+      reason: "Test",
+      savedKey: "OPENAI_API_KEY",
+      delivery: "file" as const,
+    };
+    const reused = yield* service.requestSecret(makeScope(), savedKey);
+    expect(reused).toEqual({ status: "saved", file });
+    expect(
+      (yield* service
+        .requestSecret(makeScope(), { ...savedKey, value: "conflict" })
+        .pipe(Effect.flip)).code,
+    ).toBe("invalid_request");
     const before = yield* counted;
     const result = yield* service.requestSecret(makeScope(), {
       label: "Pixel PIN",

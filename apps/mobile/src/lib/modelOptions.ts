@@ -487,6 +487,9 @@ function computeModelOptions(
 
   for (const provider of config?.providers ?? []) {
     if (
+      (!includeHidden &&
+        config?.settings?.providerInstances[provider.instanceId]?.hideFromComposer &&
+        provider.instanceId !== fallbackModelSelection?.instanceId) ||
       !matchesLockedProvider(provider) ||
       isDriverDisallowed(config, provider.driver) ||
       !isProviderEnabledForProject(config, provider, projectId) ||

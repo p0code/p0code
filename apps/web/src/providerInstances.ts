@@ -1,3 +1,4 @@
+import { HERMES_ACP, isHermesCommand } from "./hermes";
 import { pipe } from "effect/Function";
 import {
   DEFAULT_MODEL_BY_PROVIDER,
@@ -38,6 +39,7 @@ export interface ProviderInstanceEntry {
   /** The badge set in settings; `badgeLabel` is what shows, set or derived. */
   readonly instanceBadge?: string | undefined;
   readonly badgeLabel: string;
+  readonly hideFromComposer?: boolean;
   readonly acpRegistryAgentId?: string | undefined;
   readonly acpRegistryIconUrl?: string | undefined;
   readonly continuationGroupKey?: string | undefined;
@@ -188,17 +190,24 @@ function applyProviderInstanceBranding(
     ? settings.providerInstances[entry.instanceId]
     : undefined;
   if (entry.driverKind !== "acpRegistry" || explicitInstance === undefined) return entry;
+  const visibility = explicitInstance.hideFromComposer ? { hideFromComposer: true } : {};
   const config =
     explicitInstance.config !== null && typeof explicitInstance.config === "object"
       ? (explicitInstance.config as Readonly<Record<string, unknown>>)
       : null;
   if (config?.source === "local") {
-    return { ...entry, acpRegistryAgentId: undefined, acpRegistryIconUrl: undefined };
+    return {
+      ...entry,
+      ...visibility,
+      acpRegistryAgentId: undefined,
+      acpRegistryIconUrl: isHermesCommand(config) ? HERMES_ACP.logo : undefined,
+    };
   }
   const agentId = config?.agentId;
   const iconUrl = config?.registryIconUrl;
   return {
     ...entry,
+    ...visibility,
     ...(typeof agentId === "string" && agentId.trim()
       ? { acpRegistryAgentId: agentId.trim() }
       : {}),

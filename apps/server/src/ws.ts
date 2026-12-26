@@ -183,6 +183,7 @@ import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
+import { manageThreadKeys, threadKeyScope } from "./secrets/ThreadKeys.ts";
 import { manageKeys, loadProjectKeys } from "./secrets/ProjectKeys.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 
@@ -325,10 +326,12 @@ import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as ProjectCostService from "./usage/ProjectCostService.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as WrappedService from "./usage/WrappedService.ts";
+import * as WrappedHistoryService from "./wrapped/WrappedService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as CloudAgentService from "./cloudAgents/CloudAgentService.ts";
+import * as DeploymentAdvisories from "./issue/DeploymentAdvisories.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
@@ -2020,6 +2023,7 @@ export const layerWsRpc = (
       const guestShares = yield* GuestShareService.GuestShareService;
       const pullRequests = yield* PullRequestService.PullRequestService;
       const issues = yield* IssueService.IssueService;
+      const deploymentAdvisories = yield* DeploymentAdvisories.DeploymentAdvisories;
       const threadIssues = yield* ThreadIssueService.ThreadIssueService;
       const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
       const cloudAgents = yield* CloudAgentService.CloudAgentService;
@@ -2087,6 +2091,7 @@ export const layerWsRpc = (
       const usage = yield* UsageService.UsageService;
       const projectCost = yield* ProjectCostService.ProjectCostService;
       const wrapped = yield* WrappedService.WrappedService;
+      const wrappedHistory = yield* WrappedHistoryService.WrappedService;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
@@ -2696,6 +2701,7 @@ export const layerWsRpc = (
         [WS_METHODS.issuesTemplates]: (input) => issues.templates(input),
         [WS_METHODS.issuesCandidates]: (input) => issues.candidates(input),
         [WS_METHODS.issuesLinkedThreads]: (input) => threadIssues.linkedThreads(input),
+        [WS_METHODS.issuesDeploymentAdvisories]: (input) => deploymentAdvisories.list(input),
         [WS_METHODS.issuesCreate]: (input) => issues.create(input),
         [WS_METHODS.issuesComment]: (input) => issues.comment(input),
         [WS_METHODS.issuesUpdate]: (input) => issues.update(input),
@@ -3242,6 +3248,23 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(guestShares.create(input)),
           ),
+        [WS_METHODS.secretsThreadKeys]: Effect.fn("ThreadKeys.manageForSession")(function* (input) {
+          if (!keyStore || keyStore.storage?.backend !== "keychain")
+            return yield* new SecretRequestError({ reason: "keychain_required" });
+          const thread = yield* threadManagement
+            .getThreadShell(input.threadId)
+            .pipe(Effect.orElseSucceed(() => null));
+          if (!thread || thread.deletedAt || thread.linkOrigin)
+            return yield* new SecretRequestError({ reason: "key_not_granted" });
+          const settings = yield* serverSettings.getSettings.pipe(
+            Effect.mapError(() => new SecretRequestError({ reason: "load_failed" })),
+          );
+          return yield* manageThreadKeys(
+            keyStore,
+            input,
+            threadKeyScope(settings, thread.id, thread.projectId),
+          );
+        }),
         [WS_METHODS.secretsProjectKeys]: Effect.fn("ProjectKeys.manage")(function* (input) {
           if (
             !keyStore ||
@@ -3880,6 +3903,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverGetProjectCost]: (input) => projectCost.readProjectCost(input),
         [WS_METHODS.serverReadAgentScreen]: (input) => readDesktop(input),
         [WS_METHODS.serverGetWrappedYear]: (input) => wrapped.readYear(input),
+        [WS_METHODS.serverGetWrappedHistory]: () => wrappedHistory.read(),
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
@@ -3897,6 +3921,8 @@ export const layerWsRpc = (
         [WS_METHODS.serverRelayLink]: (input) =>
           relay.link(input).pipe(Effect.mapError(relayError)),
         [WS_METHODS.serverRelayUnlink]: () => relay.unlink().pipe(Effect.mapError(relayError)),
+        [WS_METHODS.serverRelayUpdate]: (input) =>
+          relay.updateRelay(input).pipe(Effect.mapError(relayError)),
         [WS_METHODS.serverExposePort]: (input) =>
           relay.exposePort(input).pipe(Effect.mapError(relayError)),
         [WS_METHODS.serverUnexposePort]: (input) =>
@@ -4990,6 +5016,7 @@ export const layer = Layer.unwrap(
     const npmRelease = yield* NpmRelease.NpmRelease;
     const pullRequests = yield* PullRequestService.PullRequestService;
     const issues = yield* IssueService.IssueService;
+    const deploymentAdvisories = yield* DeploymentAdvisories.DeploymentAdvisories;
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const cloudAgents = yield* CloudAgentService.CloudAgentService;
@@ -5071,7 +5098,12 @@ export const layer = Layer.unwrap(
             Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
             // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
             Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
-            Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
+            Layer.provide(
+              Layer.merge(
+                Layer.succeed(IssueService.IssueService, issues),
+                Layer.succeed(DeploymentAdvisories.DeploymentAdvisories, deploymentAdvisories),
+              ),
+            ),
             Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
             Layer.provide(
               Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),

@@ -34,6 +34,7 @@ import { WS_METHODS } from "./rpc.ts";
 export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverRelayLink]: AuthRelayWriteScope,
   [WS_METHODS.serverRelayUnlink]: AuthRelayWriteScope,
+  [WS_METHODS.serverRelayUpdate]: AuthRelayWriteScope,
   [WS_METHODS.serverExposePort]: AuthRelayWriteScope,
   [WS_METHODS.serverUnexposePort]: AuthRelayWriteScope,
   [WS_METHODS.serverPortLink]: AuthTerminalOperateScope,
@@ -110,6 +111,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
+  [WS_METHODS.secretsThreadKeys]: AuthProvidersManageScope,
   [WS_METHODS.secretsProjectKeys]: AuthProvidersManageScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
@@ -209,7 +211,11 @@ export function clientRpcRequiredScopes(
   if (method === WS_METHODS.serverReadAgentScreen) return AuthStandardClientScopes;
   if (method === WS_METHODS.cloudAgentsLaunch || method === WS_METHODS.cloudAgentsFollowUp)
     return [AuthProvidersManageScope, AuthOrchestrationOperateScope];
-  if (method === WS_METHODS.serverRelayLink || method === WS_METHODS.serverRelayUnlink)
+  if (
+    method === WS_METHODS.serverRelayLink ||
+    method === WS_METHODS.serverRelayUnlink ||
+    method === WS_METHODS.serverRelayUpdate
+  )
     return [AuthAccessWriteScope, AuthRelayWriteScope, AuthRelayConfigureScope];
   if (method === WS_METHODS.serverExposePort)
     return [AuthAccessWriteScope, AuthRelayWriteScope, AuthTerminalOperateScope];

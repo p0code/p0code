@@ -142,7 +142,10 @@ describe("retryFailedUpdateRunServers", () => {
       .spyOn(serverEnvironment, "configValueAtom")
       .mockImplementation((environmentId) =>
         Atom.make({
-          environment: { serverVersion: serverVersions.get(environmentId!) },
+          environment: {
+            serverVersion: serverVersions.get(environmentId!),
+            serverProduct: "p0code",
+          },
         } as unknown as ServerConfig),
       );
     const rejection = "Remote updates must select a newer server version.";

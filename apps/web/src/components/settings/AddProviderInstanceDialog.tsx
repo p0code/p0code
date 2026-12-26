@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
+import { HERMES_ACP, isHermesCommand } from "../../hermes";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 
 import { ChevronDownIcon } from "lucide-react";
@@ -66,6 +67,11 @@ import { useSecretSources } from "./SecretSourceInput";
 const INSTANCE_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
 const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
+const HERMES_OPTION = {
+  id: HERMES_ACP.id,
+  label: HERMES_ACP.label,
+  icon: <img src={HERMES_ACP.logo} alt="" className="size-4 rounded-sm" />,
+};
 const DEFAULT_DRIVER_OPTION = providerClients.definitions[0]!;
 const DRIVER_OPTIONS = providerClients.definitions.filter(
   (option) => option.driverKind !== ACP_REGISTRY_DRIVER_KIND,
@@ -205,6 +211,7 @@ export function AddProviderInstanceDialog({
   const isLocalAcp = isAcpRegistry && isManualAcpConfiguration && configDraft.source === "local";
   const localCommandPath =
     typeof configDraft.commandPath === "string" ? configDraft.commandPath.trim() : "";
+  const isHermes = isLocalAcp && isHermesCommand(configDraft);
   const manualAgentId = typeof configDraft.agentId === "string" ? configDraft.agentId.trim() : "";
   const acpSelectionError = isLocalAcp
     ? localCommandPath.length > 0
@@ -215,7 +222,11 @@ export function AddProviderInstanceDialog({
       : gt`Select an ACP or configure one manually.`;
   const wizardStepSummaries = isAcpRegistry
     ? ([
-        isLocalAcp ? gt`Local ACP command` : (selectedAcp?.name ?? (manualAgentId || null)),
+        isHermes
+          ? HERMES_OPTION.label
+          : isLocalAcp
+            ? gt`Local ACP command`
+            : (selectedAcp?.name ?? (manualAgentId || null)),
         previewLabel,
         null,
       ] as const)
@@ -232,6 +243,10 @@ export function AddProviderInstanceDialog({
     });
   };
   const selectDriver = (value: string) => {
+    if (value === HERMES_OPTION.id && acpRegistryAllowed) {
+      handleLocalAcpConfiguration("hermes");
+      return;
+    }
     setDriver(ProviderDriverKind.make(value));
     setIsManualAcpConfiguration(false);
     setHasAttemptedSubmit(false);
@@ -320,17 +335,18 @@ export function AddProviderInstanceDialog({
     setHasAttemptedSubmit(false);
   };
 
-  const handleLocalAcpConfiguration = () => {
+  const handleLocalAcpConfiguration = (preset?: "hermes") => {
     setDriver(ACP_REGISTRY_DRIVER_KIND);
     setSelectedAcp(null);
     setIsManualAcpConfiguration(true);
     setConfigByDriver((existing) => ({
       ...existing,
-      [ACP_REGISTRY_DRIVER_KIND]: { source: "local", commandArgs: [] },
+      [ACP_REGISTRY_DRIVER_KIND]:
+        preset === "hermes" ? HERMES_ACP.config : { source: "local", commandArgs: [] },
     }));
     setIdentityByDriver((existing) =>
       updateProviderIdentityDraft(existing, ACP_REGISTRY_DRIVER_KIND, {
-        label: gt`Local ACP`,
+        label: preset === "hermes" ? HERMES_OPTION.label : gt`Local ACP`,
         instanceIdOverride: null,
       }),
     );
@@ -463,12 +479,32 @@ export function AddProviderInstanceDialog({
                   {gt({ context: "wizard step" })`Provider`}
                 </div>
                 <ProviderOptionGrid
-                  options={featuredDriverOptions.map(providerOption)}
-                  value={driver}
+                  options={[
+                    ...featuredDriverOptions.map(providerOption),
+                    ...(acpRegistryAllowed ? [HERMES_OPTION] : []),
+                  ]}
+                  value={isHermes ? HERMES_OPTION.id : driver}
                   disabled={isPreparingRegistryAgent}
                   onValueChange={selectDriver}
                   aria-labelledby="add-instance-driver-label"
                 />
+                {isHermes ? (
+                  <p className="text-xs text-muted-foreground">
+                    <T>
+                      Install Hermes Agent and run <code>hermes setup</code> on{" "}
+                      <Var>{environmentLabel}</Var>. Open Show more to customize{" "}
+                      <code>hermes acp</code>.
+                    </T>{" "}
+                    <a
+                      href="https://hermesagent.com/docs/getting-started/quickstart"
+                      className="underline"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <T>Docs</T>
+                    </a>
+                  </p>
+                ) : null}
                 <MultipleAccountsNote environmentId={environmentId} driver={driver} />
                 {offerChatGptAccount &&
                 driver === "codex" &&
@@ -568,7 +604,7 @@ export function AddProviderInstanceDialog({
                             providerInstances={settings.providerInstances}
                             onPrepared={handleAcpPrepared}
                             onManualConfiguration={handleManualAcpConfiguration}
-                            onLocalConfiguration={handleLocalAcpConfiguration}
+                            onLocalConfiguration={() => handleLocalAcpConfiguration()}
                           />
                           {isAcpRegistry && hasAttemptedSubmit && acpSelectionError ? (
                             <p className="mt-2 text-2xs text-destructive">{acpSelectionError}</p>

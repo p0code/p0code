@@ -6,7 +6,6 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import type { EnvironmentPresentation } from "../../state/environments";
 import { useEnvironmentSessionState } from "../../state/session";
-import { OnePasswordIcon, type Icon } from "../Icons";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -20,6 +19,7 @@ import { Button } from "../ui/button";
 import { LegacyKeychainImportRow } from "./LegacyKeychainImportRow";
 import { SecretProviderDialog } from "./SecretProviderDialog";
 import { classifySecretProvider } from "./SecretProviderDialog.logic";
+import { SECRET_PROVIDER_KINDS } from "./secretProviderKinds";
 import { secretProviderUses } from "./SecretsSettings.logic";
 import {
   classifyProviderEnvironmentAccess,
@@ -29,12 +29,6 @@ import { useSettingsScope } from "./SettingsScopeContext";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { useSearchableSetting } from "./settingsSearch";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
-
-const SECRET_PROVIDER_KINDS: Readonly<
-  Record<string, { readonly name: string; readonly icon: Icon }>
-> = {
-  one_password: { name: "1Password", icon: OnePasswordIcon },
-};
 
 export function SecretsSettingsPanel() {
   const setting = useSearchableSetting();
@@ -137,7 +131,7 @@ function EnvironmentSecretProviders({
         {entries.length === 0 ? (
           <SettingsRow
             title={gt`No secret providers configured.`}
-            description={gt`Add a 1Password account, then pick it as the source of a provider variable.`}
+            description={gt`Add one, then pick it as the source of a provider variable.`}
           />
         ) : (
           entries.map(([id, config]) => {
@@ -169,6 +163,8 @@ function EnvironmentSecretProviders({
                         className="max-w-full truncate"
                       />
                     </span>
+                  ) : kind ? (
+                    kind.name
                   ) : (
                     gt`Unsupported provider (${{ kind: config.kind }})`
                   )

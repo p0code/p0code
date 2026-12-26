@@ -23,6 +23,22 @@ provider instance's environment overrides to use ACP v1.
 - **From the ACP Registry**: Open **Settings → Providers → Add provider → Show more**, search for an agent compatible with your server, click **Add**, and complete sign-in. Registry agents are third-party code—review an agent's source and license before adding it.
 - **Local ACP command**: Under **Show more → Local ACP command**, enter the executable path/name, literal arguments (one per row—no shell expansion; e.g., `dsh` with `--profile` and `acp`), and a display name.
 
+### Hermes Agent
+
+1. [Install Hermes Agent](https://hermesagent.com/docs/getting-started/quickstart)
+   on the machine running your p0code environment. Run `hermes setup` there and choose a model.
+   If your installation is minimal, make sure it includes ACP support.
+2. In **Settings → Providers → Add provider**, choose **Hermes Agent**. This runs
+   [`hermes acp`](https://hermesagent.com/docs/user-guide/features/acp)
+   locally on that environment. If `hermes` is outside the server's PATH, open **Show more** and
+   enter the full executable path. No separate registry installation is needed.
+3. Choose **Next**, name the account, and select **Add instance**. Once the ACP check succeeds,
+   select the account in a thread or in your bot's model picker. Your chosen model provider may charge for use.
+
+To keep an ACP account for bots, turn off **Show in thread model picker** in that account's settings.
+It stays available in threads already using it. This setting changes visibility only. It does not
+disable the account or change which profiles can access it.
+
 ## Installation and updates
 
 Registry agents run on your p0code server (including when accessed remotely) and install under `<t3-home>/tools/<agent-id>/<version>/` with SHA-256 verification when provided. p0code checks for Registry updates in the background and installs them on the next provider refresh. Set **Executable override** to use your own local binary instead.

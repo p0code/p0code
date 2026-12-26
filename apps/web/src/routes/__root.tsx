@@ -31,10 +31,11 @@ import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
 import {
   CustomSnoozeDialogHost,
   UseInAnotherAppDialogHost,
-  WrappedStoryHost,
+  YearReviewStoryHost,
 } from "../components/LazyRootDialogs";
 import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
 import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
+import { ThreadKeysDialogHost } from "../components/chat/ThreadKeysDialog";
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
 import { ThreadWorkspaceDialogHost } from "../components/chat/ThreadWorkspaceDialog";
 import { MoveThreadToProjectDialogHost } from "../components/MoveThreadToProjectDialog";
@@ -242,6 +243,7 @@ function RootRouteBranch() {
       <MoveThreadToProjectDialogHost />
       <ThreadGroupDialogHost />
       <GuestShareDialogHost />
+      <ThreadKeysDialogHost />
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />
@@ -250,7 +252,7 @@ function RootRouteBranch() {
 
       <AddProjectToMachineDialogHost />
       <UseInAnotherAppDialogHost />
-      <WrappedStoryHost />
+      <YearReviewStoryHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
     </>
   );

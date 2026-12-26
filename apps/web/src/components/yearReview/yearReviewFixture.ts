@@ -1,7 +1,7 @@
 import { ProviderDriverKind, type WrappedYear } from "@t3tools/contracts";
 
 /** Made-up stats for tests and screenshots: no real projects, models in use, or people. */
-export const WRAPPED_FIXTURE: WrappedYear = {
+export const YEAR_REVIEW_FIXTURE: WrappedYear = {
   year: 2026,
   rhythm: {
     threads: 412,

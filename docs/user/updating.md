@@ -30,6 +30,13 @@ the release page and keep it in a folder you can write to.
 
 Open **Update** at the bottom of the sidebar on web or desktop. In **Review updates**, clear a machine to leave it alone for this run. Expand your selection by checking individual providers, p0code servers or deploy servers. To update just one provider without restarting p0code, leave only that provider checked.
 
+A connected T3 Code server can appear alongside your p0code machines. Its row
+says **T3 Code**. Each T3 Code server checks its own registry for a newer
+release on its current track and runs its own updater. A T3 Code desktop app
+uses its own desktop feed. Switching the p0code release track leaves these
+servers alone. Offline machines and older servers that cannot check releases
+are skipped.
+
 The desktop app and its embedded server restart together. Check the selected version and interruption warning before continuing. Machines you skip can be updated later.
 
 Selected deploy servers (**Settings → Deploy → Your server**) move to the same release first. One that is skipped or fails is reported in the confirmation and does not stop the rest.
@@ -55,6 +62,26 @@ device asks. Use the update button on that machine to retry.
 The confirmation counts the running threads that the restarts will interrupt,
 and how many can resume afterwards. See **Continue threads after restarts**
 below.
+
+## Update your relay
+
+**Review updates** also lists the self-hosted relay your machines use, with its current and new
+version. It is never selected for you, because every machine on that relay disconnects while it
+restarts.
+
+1. Select the relay.
+2. Follow **Get an update code from the relay portal**. Sign in with an account that has update
+   permission and select **Generate update code**. Paste it in Review updates within five minutes.
+   Operators can also run `p0relay admin` on the relay host. Each code works once.
+3. Choose **Update**. The relay goes first, and the other updates start once your machines are back.
+
+If the new release does not start, the relay goes back to the one it had. Each new attempt needs a
+new code.
+
+A relay marked **Update this relay on its host** needs a one-time setup. For Docker, see
+[Compose updates](./relay-compose-updates.md). For a Debian or Proxmox relay, see
+[Let p0code update the relay](./relay-portal.md#let-p0code-update-the-relay). The mobile app does
+not update relays.
 
 ## Switch between Stable and Nightly
 

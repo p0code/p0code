@@ -231,6 +231,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         { kind: "one_password", label: "Personal", config: { account: "--help" } },
         { kind: "one_password", label: "Personal" },
         { kind: "openbao", label: "Vault", config: { address: "https://x" } },
+        { kind: "bitwarden_secrets_manager", label: "Prod", config: { accessToken: "0.x" } },
       ]) {
         assert.deepInclude(yield* write(entry), { operation: "write-secret-provider" });
       }

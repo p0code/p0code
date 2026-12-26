@@ -16,7 +16,6 @@ import { AlertTriangleIcon, CheckIcon, KeyRoundIcon, RefreshCwIcon, TypeIcon } f
 import { useId, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
-import { OnePasswordIcon } from "../Icons";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
@@ -25,6 +24,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Spinner } from "../ui/spinner";
 import { SecretInput } from "./SecretInput";
 import { classifySecretProvider } from "./SecretProviderDialog.logic";
+import { SECRET_PROVIDER_KINDS } from "./secretProviderKinds";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export interface SecretSource {
@@ -50,6 +50,17 @@ export function useSecretSources(environmentId: EnvironmentId): ReadonlyArray<Se
     .map(([id, config]) => ({ id, kind: config.kind, label: config.label }));
 }
 
+/** Adds each source's kind, which picks its icon, from the settings it was configured in. */
+export const withSecretSourceKinds = <Source extends { readonly id: SecretProviderId }>(
+  sources: ReadonlyArray<Source>,
+  providers: Readonly<Record<string, SecretProviderConfig>> | undefined,
+) => sources.map((source) => ({ ...source, kind: providers?.[source.id]?.kind }));
+
+const sourceIcon = (kind: string | undefined) =>
+  kind !== undefined && Object.hasOwn(SECRET_PROVIDER_KINDS, kind)
+    ? SECRET_PROVIDER_KINDS[kind as keyof typeof SECRET_PROVIDER_KINDS].icon
+    : KeyRoundIcon;
+
 function SourceIcon(props: { readonly icon: ComponentType<{ readonly className?: string }> }) {
   return <props.icon className="size-3.5 shrink-0" />;
 }
@@ -69,18 +80,21 @@ function SourceLabel(props: {
 /** Picks Value (`null`) or one of `sources`; a `value` no longer among them stays listed. */
 export function SecretSourceSelect(props: {
   readonly value: SecretProviderId | null;
-  readonly sources: ReadonlyArray<Pick<SecretSource, "id" | "label">>;
+  readonly sources: ReadonlyArray<
+    Pick<SecretSource, "id" | "label"> & { readonly kind?: SecretProviderKind | undefined }
+  >;
   readonly label: string;
   readonly disabled?: boolean;
   readonly onValueChange: (provider: SecretProviderId | null) => void;
 }) {
   const gt = useGT();
   const { value, sources } = props;
-  const known = value === null || sources.some((source) => source.id === value);
+  const selected = sources.find((source) => source.id === value);
+  const known = value === null || selected !== undefined;
   const title =
     value === null
       ? gt({ context: "secret source: a value typed in directly" })`Value`
-      : (sources.find((source) => source.id === value)?.label ?? value);
+      : (selected?.label ?? value);
   return (
     <Select
       value={value ?? STORED_VALUE}
@@ -98,7 +112,7 @@ export function SecretSourceSelect(props: {
         title={title}
       >
         <SelectValue>
-          <SourceIcon icon={value === null ? TypeIcon : known ? OnePasswordIcon : KeyRoundIcon} />
+          <SourceIcon icon={value === null ? TypeIcon : sourceIcon(selected?.kind)} />
         </SelectValue>
       </SelectTrigger>
       <SelectPopup align="start" alignItemWithTrigger={false}>
@@ -110,7 +124,7 @@ export function SecretSourceSelect(props: {
         </SelectItem>
         {sources.map((source) => (
           <SelectItem key={source.id} value={source.id}>
-            <SourceLabel icon={OnePasswordIcon} label={source.label} />
+            <SourceLabel icon={sourceIcon(source.kind)} label={source.label} />
           </SelectItem>
         ))}
         {known ? null : (

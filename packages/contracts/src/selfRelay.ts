@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { PortSchema } from "./baseSchemas.ts";
+import { PortSchema, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const RelayPortAccess = Schema.Literals(["private", "link"]);
 export type RelayPortAccess = typeof RelayPortAccess.Type;
@@ -11,6 +11,13 @@ export const RelayPort = Schema.Struct({
   expiresAt: Schema.Number,
 });
 export type RelayPort = typeof RelayPort.Type;
+export const SelfRelayUpdate = Schema.Struct({
+  id: Schema.String,
+  state: Schema.Literals(["pending", "running", "done", "failed"]),
+  target: Schema.String,
+  error: Schema.optionalKey(Schema.String),
+});
+export type SelfRelayUpdate = typeof SelfRelayUpdate.Type;
 export const SelfRelayStatus = Schema.Struct({
   slug: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   linked: Schema.Boolean,
@@ -30,6 +37,12 @@ export const SelfRelayStatus = Schema.Struct({
   ),
   peerOrigins: Schema.optionalKey(Schema.Array(Schema.String)),
   deployOrigins: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The connected relay's release; absent for older relays and builds that are not a release. */
+  relayVersion: Schema.optionalKey(Schema.String),
+  /** The relay's operator set it up to install releases from p0code. Grants nothing by itself. */
+  relayCanUpdate: Schema.optionalKey(Schema.Boolean),
+  /** The last relay update this environment asked for since it started. */
+  relayUpdate: Schema.optionalKey(SelfRelayUpdate),
   ports: Schema.Array(RelayPort),
 });
 export type SelfRelayStatus = typeof SelfRelayStatus.Type;
@@ -44,6 +57,15 @@ export const SelfRelayLink = Schema.Union([
   }),
 ]);
 export type SelfRelayLink = typeof SelfRelayLink.Type;
+/** `operatorCode` is a one-use relay portal update code or a local operator code. */
+export const SelfRelayUpdateInput = Schema.Struct({
+  /** The relay that was reviewed; refused when the environment has moved to another one. */
+  relayUrl: Schema.String,
+  /** A p0code release version without the leading `v`. */
+  version: TrimmedNonEmptyString,
+  operatorCode: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+});
+export type SelfRelayUpdateInput = typeof SelfRelayUpdateInput.Type;
 export const RelayExposePort = Schema.Struct({
   port: PortSchema,
   access: RelayPortAccess,

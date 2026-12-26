@@ -302,6 +302,25 @@ Both take their answers from the environment too (`RELAY_HOST`, `RELAY_ACME_EMAI
 - The `p0code-relay` service, which binds 80 and 443 with only `CAP_NET_BIND_SERVICE` (or plain HTTP in behind-proxy mode). Missing DNS is re-checked every 10–60 seconds; failed ACME orders back off exponentially (5 minutes, doubling, at most hourly) to respect Let's Encrypt rate limits. Run `systemctl reload p0code-relay` (sends `SIGHUP`) after fixing DNS or port forwarding to retry certificate issuance immediately without dropping tunnels.
 - `p0relay` (and its legacy alias `hhh-relay`) wraps admin commands against the service's state (`p0relay user add alice`, `p0relay enroll`, `p0relay doctor`), and `p0code-relay-update` reinstalls the latest relay atomically, keeping settings and accounts. On Proxmox: `pct exec <ctid> -- p0code-relay-update`.
 
+If the new relay does not start listening, the installer puts the previous one back. That restores
+the program only: the state database and Node in `/opt/node` stay as the new version left them.
+
+**Updates from p0code.** Install a release tag with `RELAY_APP_UPDATES=1` to let an operator update
+the relay from [Review updates](../user/updating.md#update-your-relay):
+
+```sh
+RELAY_APP_UPDATES=1 P0CODE_REF=v1.2.3 bash -c "$(curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/install-debian.sh)"
+```
+
+- This adds the root-owned `p0code-relay-update.path` and `p0code-relay-update.service` units. The
+  relay itself stays unprivileged and can only name a newer official release.
+- Follow an update with `journalctl -u p0code-relay-update`. Its last result is in
+  `/var/lib/p0code-relay-updater/status.json`.
+- Installing a branch such as `main` later pauses this until a release tag is installed again.
+- `p0code-relay-update` reinstalls the release that is already there. To choose another by hand, run
+  `P0CODE_REF=v1.2.4 p0code-relay-update`.
+- `RELAY_APP_UPDATES=0` removes the units. Leaving it unset keeps the current choice.
+
 ## Run with Node
 
 From the repository root (Node 26 and Vite+ installed):

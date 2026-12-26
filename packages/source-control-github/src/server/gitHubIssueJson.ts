@@ -1,6 +1,6 @@
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { TrimmedNonEmptyString } from "@t3tools/contracts";
+import { DependencyAdvisorySeverity, TrimmedNonEmptyString } from "@t3tools/contracts";
 import type {
   IssueActor,
   IssueComment,
@@ -13,7 +13,10 @@ import type {
   PullRequestState,
 } from "@t3tools/contracts";
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
-import type { TrackerIssueSummary } from "@t3tools/source-control-core/server/IssueTracker";
+import type {
+  DependencyAlert,
+  TrackerIssueSummary,
+} from "@t3tools/source-control-core/server/IssueTracker";
 
 import type * as Issues from "./issues.graphql.ts";
 import { toReactions } from "./gitHubPullRequestJson.ts";
@@ -438,4 +441,58 @@ export function decodeCreatedIssueJson(raw: string) {
     number: issue.number,
     url: issue.html_url,
   }));
+}
+
+const decodeDependencyAlerts = decodeJsonResult(
+  Schema.Array(
+    Schema.Struct({
+      number: Schema.Int,
+      state: Schema.String,
+      html_url: TrimmedNonEmptyString,
+      dependency: Schema.Struct({ manifest_path: Schema.optional(Schema.NullOr(Schema.String)) }),
+      security_advisory: Schema.Struct({
+        ghsa_id: TrimmedNonEmptyString,
+        cve_id: Schema.NullOr(Schema.String),
+        summary: Schema.String,
+      }),
+      security_vulnerability: Schema.Struct({
+        package: Schema.Struct({
+          ecosystem: TrimmedNonEmptyString,
+          name: TrimmedNonEmptyString,
+        }),
+        severity: DependencyAdvisorySeverity,
+        vulnerable_version_range: Schema.NullOr(Schema.String),
+        first_patched_version: Schema.NullOr(Schema.Struct({ identifier: Schema.String })),
+      }),
+    }),
+  ),
+);
+
+export function decodeDependencyAlertsJson(raw: string) {
+  return Result.map(decodeDependencyAlerts(raw), (alerts) =>
+    alerts
+      .filter((alert) => alert.state === "open")
+      .map((alert): DependencyAlert => {
+        const { security_advisory: advisory, security_vulnerability: vulnerability } = alert;
+        return {
+          ghsaId: advisory.ghsa_id,
+          cveId: trimmed(advisory.cve_id),
+          severity: vulnerability.severity,
+          summary: advisory.summary.trim(),
+          ecosystem: vulnerability.package.ecosystem,
+          packageName: vulnerability.package.name,
+          number: alert.number,
+          url: alert.html_url,
+          manifestPath: trimmed(alert.dependency.manifest_path),
+          vulnerableRange: trimmed(vulnerability.vulnerable_version_range),
+          patchedVersion: trimmed(vulnerability.first_patched_version?.identifier),
+        };
+      }),
+  );
+}
+
+/** The `after` cursor of a Link header's next page; only the cursor is used, never the URL. */
+export function nextAlertCursor(link: string | undefined): string | null {
+  const next = /<([^>]+)>;\s*rel="next"/.exec(link ?? "")?.[1];
+  return next === undefined || !URL.canParse(next) ? null : new URL(next).searchParams.get("after");
 }

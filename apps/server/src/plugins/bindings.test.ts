@@ -162,6 +162,7 @@ const undeclaredReader = definePlugin({
 const stubUsageLayer = Layer.succeed(
   UsageService.UsageService,
   UsageService.UsageService.of({
+    readRates: Effect.die("unused"),
     readSummary: (input) =>
       Effect.acquireUseRelease(
         Effect.sync(() => {

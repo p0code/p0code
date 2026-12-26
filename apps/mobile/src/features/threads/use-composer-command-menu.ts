@@ -125,6 +125,7 @@ export function buildComposerSlashCommandItems(
     /** T3's `/clear` replaces the provider's, which would clear a session T3 still treats as live. */
     readonly offersFreshSession?: boolean;
     readonly offersSideChat?: boolean;
+    readonly offersWrapped?: boolean;
     readonly selectedProviderStatus: Pick<ServerProvider, "driver" | "slashCommands"> | null;
   },
   resolve: MessageResolver = m,
@@ -141,6 +142,16 @@ export function buildComposerSlashCommandItems(
         },
       ]
     : [];
+
+  if (input.offersWrapped && "wrapped".includes(query)) {
+    items.push({
+      id: "cmd:wrapped",
+      type: "slash-command",
+      command: "wrapped",
+      label: "/wrapped",
+      description: resolve(msg("Open your p0code Wrapped 2026")),
+    });
+  }
 
   // Providers expand commands only at the start of a message. T3 commands
   // change local state and do not have this restriction, except `/clear`.
@@ -279,6 +290,7 @@ export function useComposerCommandMenu({
   onChangeDraftMessage,
   onUsageLimits,
   onOpenModelPicker,
+  onOpenWrapped,
   modelOptions,
   modelProviders,
   onFreshSession,
@@ -306,6 +318,8 @@ export function useComposerCommandMenu({
   readonly onUsageLimits?: () => void;
   /** `/model` opens this picker instead of inserting text. */
   readonly onOpenModelPicker: () => void;
+  /** `/wrapped` opens the Wrapped story instead of inserting text. */
+  readonly onOpenWrapped?: () => void;
   readonly modelOptions?: ReadonlyArray<ModelOption>;
   readonly modelProviders?: ReadonlyArray<ServerProvider>;
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
@@ -420,6 +434,7 @@ export function useComposerCommandMenu({
           offersUsageLimits,
           offersFreshSession: onFreshSession !== undefined,
           offersSideChat,
+          offersWrapped: onOpenWrapped !== undefined,
           selectedProviderStatus: selectedProviderStatus
             ? {
                 ...selectedProviderStatus,
@@ -691,6 +706,10 @@ export function useComposerCommandMenu({
     };
     if (item.type === "slash-command" && item.command === "model") {
       clearTriggerThen(onOpenModelPicker);
+      return;
+    }
+    if (item.type === "slash-command" && item.command === "wrapped" && onOpenWrapped) {
+      clearTriggerThen(onOpenWrapped);
       return;
     }
     if (item.type === "slash-command" && item.command === "clear" && onFreshSession) {

@@ -15,6 +15,8 @@
 #   RELAY_ADMIN_USER        create this relay account after installing (optional)
 #   P0_RELAY_USER_PASSWORD  its password, for unattended installs (otherwise prompted)
 #   P0CODE_REF              branch or tag to install (default: main)
+#   RELAY_APP_UPDATES       1 to let a relay operator install releases from p0code, 0 to turn that
+#                           off again. Needs P0CODE_REF to be a release tag such as v1.2.3.
 # Setup notes: docs/operations/02_relay-setup.md
 set -euo pipefail
 export LC_ALL=C.UTF-8
@@ -29,6 +31,8 @@ DATA=/var/lib/p0code-relay
 ENV_FILE=/etc/p0code-relay.env
 SERVICE=p0code-relay
 RELAY_USER=p0relay
+UPDATER=p0code-relay-update
+UPDATER_STATUS=/var/lib/p0code-relay-updater
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 die() {
@@ -71,6 +75,17 @@ validate_deploy_servers() {
 [ -r /etc/os-release ] && . /etc/os-release
 [ "${ID:-}" = debian ] || say "This is ${PRETTY_NAME:-not Debian}; continuing, but only Debian is tested."
 command -v systemctl >/dev/null || die "systemd is required."
+
+release=""
+if [ "$REPO" = https://github.com/p0code/p0code ] &&
+  [[ "$REF" =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?)$ ]]; then
+  release="${BASH_REMATCH[1]}"
+fi
+case "${RELAY_APP_UPDATES:-}" in
+  "" | 0) ;;
+  1) [ -n "$release" ] || die "Updates from p0code need an official release. Set P0CODE_REF to a release tag such as v1.2.3." ;;
+  *) die "RELAY_APP_UPDATES must be 1 or 0." ;;
+esac
 
 if [ -n "${RELAY_ADMIN_USER:-}" ]; then
   [[ "$RELAY_ADMIN_USER" =~ ^[a-z0-9][a-z0-9_.-]{2,31}$ ]] ||
@@ -184,9 +199,26 @@ install -d -o "$RELAY_USER" -g "$RELAY_USER" -m 700 "$DATA"
 
 say "Fetching the relay from $REPO ($REF)"
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+swapped=false
+# Until the new relay is up, leaving for any reason puts the previous one back.
+finish() {
+  local status=$?
+  trap - EXIT
+  rm -rf "$work"
+  if [ "$swapped" = true ] && [ -d "${APP}.prev" ]; then
+    say "Restoring the previous relay"
+    systemctl stop "$SERVICE" 2>/dev/null || true
+    rm -rf "$APP"
+    mv "${APP}.prev" "$APP"
+    systemctl reset-failed "$SERVICE" 2>/dev/null || true
+    systemctl start "$SERVICE" || true
+  fi
+  exit "$status"
+}
+trap finish EXIT
+trap 'exit 143' TERM INT
 git clone -q --depth 1 --branch "$REF" --filter=blob:none --sparse "$REPO" "$work/src"
-git -C "$work/src" sparse-checkout set apps/relay packages/relay-tunnel
+git -C "$work/src" sparse-checkout set apps/relay packages/relay-tunnel docs/relay
 revision="$(git -C "$work/src" rev-parse --short HEAD)"
 
 # Same trimmed workspace as apps/relay/Dockerfile: only the relay and its tunnel package.
@@ -215,6 +247,11 @@ for (const file of ["packages/relay-tunnel/package.json", "apps/relay/package.js
 ' "$work/catalog.yaml")
 printf 'packages:\n  - apps/relay\n  - packages/relay-tunnel\n' >"$build/pnpm-workspace.yaml"
 echo "$revision" >"$build/REVISION"
+echo "$release" >"$build/VERSION"
+cp "$work/src/docs/relay/install-debian.sh" "$build/install-debian.sh"
+if [ "${RELAY_APP_UPDATES:-}" = 1 ] && [ ! -f "$build/apps/relay/src/updaterCli.ts" ]; then
+  die "$REF is too old for updates from p0code. Choose a newer release."
+fi
 say "Installing dependencies"
 (cd "$build" && PATH="/opt/node/bin:$PATH" NPM_CONFIG_UPDATE_NOTIFIER=false /opt/node/bin/npx -y "pnpm@$PNPM_VERSION" install --prod --ignore-scripts --no-frozen-lockfile --silent)
 chown -R root:root "$build"
@@ -271,18 +308,51 @@ exec env P0CODE_REF="\$ref" P0CODE_REPO="\$repo" P0CODE_RAW="\$raw" bash -c "\$(
 EOF
 chmod 755 /usr/local/bin/p0code-relay-update
 
+if [ "${RELAY_APP_UPDATES:-}" = 1 ]; then
+  install -d -o root -g root -m 755 "$UPDATER_STATUS"
+  cat >"/etc/systemd/system/$UPDATER.path" <<EOF
+[Unit]
+Description=Watch for a p0code relay update request
+
+[Path]
+PathExists=$DATA/update-request.json
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat >"/etc/systemd/system/$UPDATER.service" <<EOF
+[Unit]
+Description=Install an official p0code relay release
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/node $APP/apps/relay/src/updaterCli.ts apply
+ExecStopPost=/usr/local/bin/node $APP/apps/relay/src/updaterCli.ts finish
+TimeoutStartSec=10min
+TimeoutStopSec=2min
+UMask=0022
+PrivateTmp=true
+ProtectHome=true
+EOF
+elif [ "${RELAY_APP_UPDATES:-}" = 0 ]; then
+  systemctl disable --now "$UPDATER.path" 2>/dev/null || true
+  rm -f "/etc/systemd/system/$UPDATER.path" "/etc/systemd/system/$UPDATER.service"
+fi
+
 systemctl daemon-reload
+if [ "${RELAY_APP_UPDATES:-}" = 1 ]; then
+  systemctl enable --now "$UPDATER.path" >/dev/null 2>&1 || die "Could not start $UPDATER.path."
+fi
 systemctl stop "$SERVICE" 2>/dev/null || true
 rm -rf "${APP}.new" "${APP}.prev"
 mv "$build" "${APP}.new"
 if [ -d "$APP" ]; then
   mv "$APP" "${APP}.prev"
+  swapped=true
 fi
-if ! mv "${APP}.new" "$APP"; then
-  [ -d "${APP}.prev" ] && mv "${APP}.prev" "$APP"
-  die "Failed to install new relay into $APP."
-fi
-rm -rf "${APP}.prev"
+mv "${APP}.new" "$APP" || die "Failed to install new relay into $APP."
 
 systemctl enable "$SERVICE" >/dev/null 2>&1
 say "Starting the relay ($revision)"
@@ -304,6 +374,8 @@ if [ "$listening" != true ]; then
   journalctl -u "$SERVICE" --since "$since" -o cat -n 20 --no-pager >&2 || true
   die "The relay failed to start. Check journalctl -u $SERVICE."
 fi
+swapped=false
+rm -rf "${APP}.prev"
 
 if [ -n "${RELAY_ADMIN_USER:-}" ]; then
   if grep -q "\"$RELAY_ADMIN_USER\"" <<<"$(p0relay user list 2>/dev/null)"; then

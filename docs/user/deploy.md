@@ -22,6 +22,8 @@ When you're ready, use the rocket menu in the main sidebar or ask the agent to d
 
 Threads below Full access need your approval for deployments and rollbacks. Review the destination and source in **Project settings → Deploy**, or **Settings → Deploy** for No project threads. The agent can check progress and report the live URL. Reading logs requires Full access.
 
+To see open Dependabot alerts for projects you have deployed, turn on [Alerts for deployed projects](./source-control.md#alerts-for-deployed-projects-beta).
+
 ## Connect a custom domain on p0server
 
 Open the rocket in the main sidebar and choose **Domains → Manage in p0server**. The same link appears under **Project settings → Deploy → Custom domains**. For a No project thread, open **Settings → Deploy → Deployments → Domains** on its deployment. Sign in to the server panel to attach the hostname. Check the suggested CNAME against your DNS provider's records.

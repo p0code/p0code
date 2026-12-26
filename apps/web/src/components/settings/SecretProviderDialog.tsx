@@ -16,11 +16,18 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import {
   draftFromSecretProvider,
   secretProviderFromDraft,
   type SecretProviderDraft,
+  type SupportedSecretProviderKind,
 } from "./SecretProviderDialog.logic";
+import { SECRET_PROVIDER_KINDS } from "./secretProviderKinds";
+
+const KIND_LABELS = Object.fromEntries(
+  Object.entries(SECRET_PROVIDER_KINDS).map(([kind, { name }]) => [kind, name]),
+);
 
 /** Mounted per open, so each open starts from a fresh draft. */
 export function SecretProviderDialog({
@@ -40,7 +47,9 @@ export function SecretProviderDialog({
   const gt = useGT();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const [draft, setDraft] = useState<SecretProviderDraft>(
-    existing ? draftFromSecretProvider(existing.config) : { name: "", account: "" },
+    existing
+      ? draftFromSecretProvider(existing.config)
+      : { kind: "one_password", name: "", account: "" },
   );
   const [submitted, setSubmitted] = useState(false);
   const result = secretProviderFromDraft(
@@ -71,13 +80,20 @@ export function SecretProviderDialog({
       <DialogPopup className="max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {existing ? gt`Edit ${{ label: existing.config.label }}` : gt`Add a 1Password provider`}
+            {existing ? gt`Edit ${{ label: existing.config.label }}` : gt`Add secret provider`}
           </DialogTitle>
           <DialogDescription>
-            <T>
-              Provider variables on <Var>{environmentLabel}</Var> can read values from it by name.
-              Values are read with the op CLI on that server when a provider starts.
-            </T>
+            {draft.kind === "one_password" ? (
+              <T>
+                Provider variables on <Var>{environmentLabel}</Var> can read values from it by name.
+                Values are read with the op CLI on that server when a provider starts.
+              </T>
+            ) : (
+              <T>
+                Provider variables on <Var>{environmentLabel}</Var> can read values from it by ID.
+                Values are read with the bws CLI and the access token kept on that server.
+              </T>
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -89,6 +105,33 @@ export function SecretProviderDialog({
               save();
             }}
           >
+            {existing ? null : (
+              <div className="grid gap-1.5">
+                <Label htmlFor="secret-provider-kind">
+                  <T>Provider</T>
+                </Label>
+                <Select
+                  value={draft.kind}
+                  items={KIND_LABELS}
+                  onValueChange={(kind) => {
+                    if (kind !== null) update({ kind });
+                  }}
+                >
+                  <SelectTrigger id="secret-provider-kind">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {(Object.keys(SECRET_PROVIDER_KINDS) as Array<SupportedSecretProviderKind>).map(
+                      (kind) => (
+                        <SelectItem key={kind} value={kind}>
+                          {SECRET_PROVIDER_KINDS[kind].name}
+                        </SelectItem>
+                      ),
+                    )}
+                  </SelectPopup>
+                </Select>
+              </div>
+            )}
             <div className="grid gap-1.5">
               <Label htmlFor="secret-provider-name">
                 <T>Name</T>
@@ -115,38 +158,40 @@ export function SecretProviderDialog({
                 </p>
               ) : null}
             </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="secret-provider-account">
-                <T>Account</T>
-              </Label>
-              <Input
-                id="secret-provider-account"
-                placeholder="my.1password.com"
-                value={draft.account}
-                onChange={(event) => update({ account: event.target.value })}
-                maxLength={253}
-                spellCheck={false}
-                aria-invalid={accountError !== undefined}
-                aria-describedby={
-                  accountError !== undefined ? "secret-provider-account-error" : undefined
-                }
-              />
-              {accountError !== undefined ? (
-                <p
-                  id="secret-provider-account-error"
-                  role="alert"
-                  className="text-xs text-destructive"
-                >
-                  {accountError}
+            {draft.kind === "one_password" ? (
+              <div className="grid gap-1.5">
+                <Label htmlFor="secret-provider-account">
+                  <T>Account</T>
+                </Label>
+                <Input
+                  id="secret-provider-account"
+                  placeholder="my.1password.com"
+                  value={draft.account}
+                  onChange={(event) => update({ account: event.target.value })}
+                  maxLength={253}
+                  spellCheck={false}
+                  aria-invalid={accountError !== undefined}
+                  aria-describedby={
+                    accountError !== undefined ? "secret-provider-account-error" : undefined
+                  }
+                />
+                {accountError !== undefined ? (
+                  <p
+                    id="secret-provider-account-error"
+                    role="alert"
+                    className="text-xs text-destructive"
+                  >
+                    {accountError}
+                  </p>
+                ) : null}
+                <p className="text-xs text-muted-foreground">
+                  <T>
+                    The account shorthand, sign-in address without https://, or ID that op account
+                    list shows.
+                  </T>
                 </p>
-              ) : null}
-              <p className="text-xs text-muted-foreground">
-                <T>
-                  The account shorthand, sign-in address without https://, or ID that op account
-                  list shows.
-                </T>
-              </p>
-            </div>
+              </div>
+            ) : null}
           </form>
         </DialogPanel>
         <DialogFooter variant="bare">

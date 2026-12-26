@@ -38,6 +38,8 @@ import {
   SelfRelayStatus,
   SelfRelayLink,
   SelfRelayStatusInput,
+  SelfRelayUpdate,
+  SelfRelayUpdateInput,
   RelayExposePort,
   RelayPortLink,
   SelfRelayOperationError,
@@ -352,6 +354,8 @@ import {
   IssueDetailInput,
   IssueListInput,
   IssueListResult,
+  DeploymentAdvisoriesInput,
+  DeploymentAdvisoriesResult,
   IssueOperationError,
   IssueReactionInput,
   IssueScopeRef,
@@ -585,7 +589,7 @@ import {
   UsageSummary,
   UsageSummaryInput,
 } from "./usage.ts";
-import { WrappedReadError, WrappedYear, WrappedYearInput } from "./wrapped.ts";
+import { WrappedHistory, WrappedReadError, WrappedYear, WrappedYearInput } from "./wrapped.ts";
 import {
   StorageUsage,
   StorageInspectionError,
@@ -637,7 +641,13 @@ import {
   ScheduledTaskUpsertInput,
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
-import { ProjectKeyInput, SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
+import {
+  ProjectKeyInput,
+  ThreadKeyInput,
+  ThreadKeyInfo,
+  SecretRequestAnswerInput,
+  SecretRequestError,
+} from "./secretRequest.ts";
 import { T3ImportAcceptInput, T3ImportError, T3ImportStatus } from "./t3Import.ts";
 import {
   ProjectCloneActionInput,
@@ -852,6 +862,7 @@ export const WS_METHODS = {
   serverGetUsageDetails: "server.getUsageDetails",
   serverGetProjectCost: "server.getProjectCost",
   serverReadAgentScreen: "server.readAgentScreen",
+  serverGetWrappedHistory: "server.getWrappedHistory",
   serverGetWrappedYear: "server.getWrappedYear",
 
   workflowsSubscribe: "workflows.subscribe",
@@ -871,6 +882,7 @@ export const WS_METHODS = {
   scheduledTasksDelete: "scheduledTasks.delete",
   scheduledTasksRunNow: "scheduledTasks.runNow",
   scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
+  secretsThreadKeys: "secrets.threadKeys",
   secretsProjectKeys: "secrets.projectKeys",
   secretsAnswerRequest: "secrets.answerRequest",
 
@@ -881,6 +893,7 @@ export const WS_METHODS = {
   serverRelayStatus: "relay.status",
   serverRelayLink: "relay.link",
   serverRelayUnlink: "relay.unlink",
+  serverRelayUpdate: "relay.update",
   serverExposePort: "relay.exposePort",
   serverUnexposePort: "relay.unexposePort",
   serverPortLink: "relay.portLink",
@@ -996,6 +1009,7 @@ export const WS_METHODS = {
   issuesSetState: "issues.setState",
   issuesReact: "issues.react",
   issuesLinkedThreads: "issues.linkedThreads",
+  issuesDeploymentAdvisories: "issues.deploymentAdvisories",
   issueTrackersList: "issueTrackers.list",
   issueTrackersConnect: "issueTrackers.connect",
   issueTrackersBindProject: "issueTrackers.bindProject",
@@ -1703,6 +1717,12 @@ const WsServerReadAgentScreenRpc = Rpc.make(WS_METHODS.serverReadAgentScreen, {
   error: EnvironmentAuthorizationError,
 });
 
+const WsServerGetWrappedHistoryRpc = Rpc.make(WS_METHODS.serverGetWrappedHistory, {
+  payload: Schema.Struct({}),
+  success: WrappedHistory,
+  error: Schema.Union([EnvironmentAuthorizationError, WrappedReadError]),
+});
+
 const WsServerGetWrappedYearRpc = Rpc.make(WS_METHODS.serverGetWrappedYear, {
   payload: WrappedYearInput,
   success: WrappedYear,
@@ -1734,6 +1754,11 @@ const WsserverRelayLinkRpc = Rpc.make(WS_METHODS.serverRelayLink, {
 const WsserverRelayUnlinkRpc = Rpc.make(WS_METHODS.serverRelayUnlink, {
   payload: Schema.Struct({}),
   success: Schema.Void,
+  error: Schema.Union([SelfRelayOperationError, EnvironmentAuthorizationError]),
+});
+const WsserverRelayUpdateRpc = Rpc.make(WS_METHODS.serverRelayUpdate, {
+  payload: SelfRelayUpdateInput,
+  success: SelfRelayUpdate,
   error: Schema.Union([SelfRelayOperationError, EnvironmentAuthorizationError]),
 });
 const WsserverExposePortRpc = Rpc.make(WS_METHODS.serverExposePort, {
@@ -2317,6 +2342,12 @@ const IssueRpcError = Schema.Union([
 const WsIssuesListRpc = Rpc.make(WS_METHODS.issuesList, {
   payload: IssueListInput,
   success: IssueListResult,
+  error: IssueRpcError,
+});
+
+const WsIssuesDeploymentAdvisoriesRpc = Rpc.make(WS_METHODS.issuesDeploymentAdvisories, {
+  payload: DeploymentAdvisoriesInput,
+  success: DeploymentAdvisoriesResult,
   error: IssueRpcError,
 });
 
@@ -3388,6 +3419,11 @@ const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   error: Schema.Union([GuestShareCreateError, EnvironmentAuthorizationError]),
 });
 
+const WsThreadKeysRpc = Rpc.make(WS_METHODS.secretsThreadKeys, {
+  payload: ThreadKeyInput,
+  success: Schema.Array(ThreadKeyInfo),
+  error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
+});
 const WsProjectKeysRpc = Rpc.make(WS_METHODS.secretsProjectKeys, {
   payload: ProjectKeyInput,
   success: Schema.Array(Schema.String),
@@ -3437,6 +3473,7 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 
 export const WsRpcGroup = RpcGroup.make(
   WsIssuesListRpc,
+  WsIssuesDeploymentAdvisoriesRpc,
   WsIssuesDetailRpc,
   WsIssuesCommentsRpc,
   WsIssuesTemplatesRpc,
@@ -3542,6 +3579,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetUsageDetailsRpc,
   WsServerGetProjectCostRpc,
   WsServerReadAgentScreenRpc,
+  WsServerGetWrappedHistoryRpc,
   WsServerGetWrappedYearRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
@@ -3561,6 +3599,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksDeleteRpc,
   WsScheduledTasksRunNowRpc,
   WsScheduledTasksRotateWebhookTokenRpc,
+  WsThreadKeysRpc,
   WsProjectKeysRpc,
   WsSecretsAnswerRequestRpc,
 
@@ -3570,6 +3609,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsserverRelayStatusRpc,
   WsserverRelayLinkRpc,
   WsserverRelayUnlinkRpc,
+  WsserverRelayUpdateRpc,
   WsserverExposePortRpc,
   WsserverUnexposePortRpc,
   WsserverPortLinkRpc,

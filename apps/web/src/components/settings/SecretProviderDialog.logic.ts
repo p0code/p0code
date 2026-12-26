@@ -4,6 +4,7 @@ import {
   SecretProviderLabel,
   type SecretProviderConfig,
 } from "@t3tools/contracts";
+import { BitwardenSecretProviderConfig } from "@t3tools/secret-provider-bitwarden/shared/definition";
 import {
   OnePasswordSecretProviderConfig,
   type OnePasswordAccount,
@@ -14,16 +15,24 @@ import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
+import type { SECRET_PROVIDER_KINDS } from "./secretProviderKinds";
 
 const decodeSecretProviderId = Schema.decodeOption(SecretProviderId);
 const decodeOnePasswordConfig = Schema.decodeUnknownOption(OnePasswordSecretProviderConfig);
+const isBitwardenConfig = Schema.is(BitwardenSecretProviderConfig);
+
+export type SupportedSecretProviderKind = keyof typeof SECRET_PROVIDER_KINDS;
 
 export type ClassifiedSecretProvider =
   | { readonly kind: "one_password"; readonly account: OnePasswordAccount }
+  | { readonly kind: "bitwarden_secrets_manager" }
   | { readonly kind: "unsupported" };
 
 /** Unknown kinds and configs that no longer decode are shown read-only; removal stays available. */
 export function classifySecretProvider(provider: SecretProviderConfig): ClassifiedSecretProvider {
+  if (provider.kind === "bitwarden_secrets_manager" && isBitwardenConfig(provider.config)) {
+    return { kind: "bitwarden_secrets_manager" };
+  }
   if (provider.kind !== "one_password") return { kind: "unsupported" };
   const decoded = decodeOnePasswordConfig(provider.config);
   return decoded._tag === "Some"
@@ -43,21 +52,28 @@ function secretProviderIdFromName(name: string): SecretProviderId | null {
 }
 
 /** Names with no Latin letter or digit (Cyrillic, CJK) have no slug, so they take the first free generic id. */
-function fallbackSecretProviderId(existingIds: ReadonlySet<string>): SecretProviderId {
+function fallbackSecretProviderId(
+  kind: SupportedSecretProviderKind,
+  existingIds: ReadonlySet<string>,
+): SecretProviderId {
+  const base = kind === "one_password" ? "one-password" : "bitwarden";
   for (let n = 1; ; n += 1) {
-    const id = SecretProviderId.make(n === 1 ? "one-password" : `one-password-${n}`);
+    const id = SecretProviderId.make(n === 1 ? base : `${base}-${n}`);
     if (!existingIds.has(id)) return id;
   }
 }
 
 export interface SecretProviderDraft {
+  readonly kind: SupportedSecretProviderKind;
   readonly name: string;
+  /** 1Password only. */
   readonly account: string;
 }
 
 export function draftFromSecretProvider(provider: SecretProviderConfig): SecretProviderDraft {
   const classified = classifySecretProvider(provider);
   return {
+    kind: classified.kind === "unsupported" ? "one_password" : classified.kind,
     name: provider.label,
     account: classified.kind === "one_password" ? classified.account : "",
   };
@@ -68,7 +84,7 @@ export type SecretProviderTarget =
   | { readonly mode: "edit"; readonly id: SecretProviderId };
 
 export type SecretProviderDraftIssues = {
-  readonly [Field in keyof SecretProviderDraft]?: string;
+  readonly [Field in "name" | "account"]?: string;
 };
 
 function decodeField<S extends Schema.ConstraintDecoder<unknown>>(
@@ -92,11 +108,17 @@ export function secretProviderFromDraft(
   SecretProviderDraftIssues
 > {
   const label = decodeField(SecretProviderLabel, draft.name, resolve(msg("Enter a name.")));
-  const account = decodeField(
-    OnePasswordSecretProviderConfig.fields.account,
-    draft.account,
-    resolve(msg("Enter the 1Password account.")),
-  );
+  const config: Result.Result<object, string> =
+    draft.kind === "one_password"
+      ? Result.map(
+          decodeField(
+            OnePasswordSecretProviderConfig.fields.account,
+            draft.account,
+            resolve(msg("Enter the 1Password account.")),
+          ),
+          (account) => ({ account }),
+        )
+      : Result.succeed({});
 
   let id: SecretProviderId | null = null;
   let nameIssue: string | undefined;
@@ -105,7 +127,8 @@ export function secretProviderFromDraft(
   } else if (target.mode === "edit") {
     id = target.id;
   } else {
-    id = secretProviderIdFromName(label.success) ?? fallbackSecretProviderId(existingIds);
+    id =
+      secretProviderIdFromName(label.success) ?? fallbackSecretProviderId(draft.kind, existingIds);
     if (existingIds.has(id)) nameIssue = resolve(msg("A secret provider with this name exists."));
   }
 
@@ -113,19 +136,19 @@ export function secretProviderFromDraft(
     id === null ||
     nameIssue !== undefined ||
     Result.isFailure(label) ||
-    Result.isFailure(account)
+    Result.isFailure(config)
   ) {
     return Result.fail({
       ...(nameIssue === undefined ? {} : { name: nameIssue }),
-      ...(Result.isFailure(account) ? { account: account.failure } : {}),
+      ...(Result.isFailure(config) ? { account: config.failure } : {}),
     });
   }
   return Result.succeed({
     id,
     config: {
-      kind: SecretProviderKind.make("one_password"),
+      kind: SecretProviderKind.make(draft.kind),
       label: label.success,
-      config: { account: account.success },
+      config: config.success,
     },
   });
 }

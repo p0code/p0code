@@ -411,6 +411,7 @@
   "a378af4be3c2c500": "Fuera del chat, en archivos privados que los comandos de este agente pueden leer durante 24 horas",
   "a5d0450a81e31cfa": "Pega el secreto",
   "5b9acf8a434c232e": "Guardado de forma segura y privada",
+  "65c0eecde8939970": "Usa el ID del secreto de Bitwarden Secrets Manager.",
   "383ec0d25615ca90": ["Usa una referencia de 1Password como ", ["example"], "."],
   "6e0ac92f285866e9": ["No disponible en este servidor: ", ["hint"]],
   "a033a865a7861bfe": ["Autenticado como ", ["account"], " · ", ["detail"]],
@@ -6420,7 +6421,8 @@
   "659dbc8d9f183984": "Usar p0code en otra app (MCP)",
   "c4a57796810f295b": "Abrir flujos de trabajo",
   "cb786d50180baabf": "Abrir uso",
-  "e901aa279c99b1a2": "p0code Wrapped: tu año en resumen",
+  "f870e34a14ad3a3c": "Abrir Wrapped 2026",
+  "219552933ceb2008": "Abrir el resumen del año",
   "43bf8f748f083289": "Enfocar la siguiente área de trabajo",
   "b67bb846c01caafa": "Enfocar el área de trabajo anterior",
   "534ca1f3a56c84db": "Abrir ajustes",
@@ -7584,6 +7586,7 @@
   "883a7a64f1a60949": "Retry secure storage",
   "bff2cac3aec08574": "Descargando…",
   "e0f68c2e11d6a0a1": "Reiniciando…",
+  "df0befefc0716e2f": "El servidor ha cambiado o se ha desconectado. Vuelve a buscar actualizaciones.",
   "b9a9dfcbe4b1749e": [["serverLabel"], " no actualizado"],
   "ec8df24926ead85a": ["Falló la actualización de ", ["serverLabel"]],
   "29a18fcd5f9d57b0": [["serverLabel"], " actualizado"],
@@ -8417,6 +8420,7 @@
   "3c857a9759c68dc6": "Regenerando…",
   "a63790d180d14271": "Regenerar título",
   "9d28d58651b90271": "Marcar como no leído",
+  "a7b80d3c2c9e9a7c": "Claves del hilo",
   "37217296b2d03faf": "Mover a un proyecto…",
   "73b1134b02efda15": "Continuar en otra máquina…",
   "c3f232dde5df8094": "Mostrar todos los proyectos",
@@ -10847,6 +10851,47 @@
   "5c22704c8f35eb62": "Continuar en otra máquina",
   "f174b5d3c91658f9": "El hilo se mueve con su conversación y su código, incluidos los commits que no has enviado y los cambios sin confirmar. Esta copia pasa a ser de solo lectura.",
   "619892264737e0aa": "Consultando las máquinas vinculadas…",
+  "1010946cd5a4bd20": "Activa el almacenamiento en el llavero del sistema en la máquina del hilo para usar las claves del hilo.",
+  "30fdc6e52d92b1ad": "Este nombre ya está guardado. Elige Reemplazar para cambiarlo.",
+  "bff577853d349daf": "No se pudo acceder a las claves del hilo. Revisa tus permisos y la versión del servidor y vuelve a intentarlo.",
+  "55f941ba6ec96e23": "Usa un secreto de hasta 4096 caracteres.",
+  "ddcc7ee6f095b1a6": [
+    "¿Quitar ",
+    ["_gt_1"],
+    " de este hilo? Esto no revoca la clave en su proveedor."
+  ],
+  "90e06ef955b39220": "OPENAI_API_KEY",
+  "a6c2b424ab8dd0c3": "Empieza con una letra mayúscula. Usa hasta 64 letras mayúsculas, dígitos o guiones bajos.",
+  "ecfde332cd778baf": "Quitar clave",
+  "aeb26bf6fcbadb8b": "Reemplazar clave",
+  "e3c55a589a37b325": "Add key",
+  "481103a2649f170c": "Claves del hilo",
+  "5efb7537b669ee86": "Este hilo puede reutilizar cada clave hasta que la quites. El host guarda las claves en el llavero de su sistema, por separado para cada perfil.",
+  "cd5d310b86616ecf": [
+    "En un hilo local con Acceso completo y el modo Predeterminado, pide al agente que use ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "request_secret"
+    },
+    " con ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "savedKey"
+    },
+    " establecido en el nombre de la clave."
+  ],
+  "cbd1e85c8715fe45": "Nombre de la clave",
+  "a60434fe035b9eb1": "Valor secreto",
+  "4714342d0897f8c8": "Permitir acceso temporal mediante archivo",
+  "8cd6906815d2aa15": "Si se activa, los comandos pueden leer la clave desde un archivo temporal de texto sin cifrar y podrían mostrarla o copiarla.",
+  "7ae78ef480247c1d": "Acceso mediante archivo permitido",
+  "b7088cd1c566d9c9": "Reemplazar",
+  "111a44209dc6e701": "Quitar",
+  "47b7ee7a50fd876b": "No hay claves guardadas para este hilo.",
+  "fb4516dffeebe159": "Terminado",
+  "c18827d184b19ca5": "Añadir clave",
   "560be3ec0622a04c": "en curso",
   "f854bef94bef8739": "fallida",
   "5eec9a47686ed263": "detenida",
@@ -11589,6 +11634,7 @@
   "ee0fa654072fd5eb": "El borrador rechazó este adjunto (duplicado o límite de adjuntos alcanzado).",
   "b3cd0fa7e6b3ed34": "Reunir verificadores independientes para este hilo",
   "9b9e4718603d7ee4": "Cambiar el modelo de respuesta de este hilo",
+  "8bc82f51c4683547": "Abrir tu p0code Wrapped 2026",
   "7622fc5f36567f48": "Hacer una pregunta aparte en un chat lateral nuevo",
   "fc03ea4f0b8998b7": "Igual que /side",
   "cdba0f49a3696806": "Iniciar una sesión nueva; los mensajes anteriores siguen visibles",
@@ -12633,6 +12679,48 @@
   "c82c2e3732669c2f": "Los archivos adjuntos pueden sumar hasta 10 MB por mensaje.",
   "b8fa79bd3694a4d5": "Este archivo no se puede adjuntar. Las imágenes deben ser PNG, JPEG, GIF o WebP.",
   "4ac4425e9c5460e8": "No se pudo cargar este elemento.",
+  "11a0783d87f2c099": "Crítica",
+  "f0387408e9aba836": "Alto",
+  "92c792c04da03c84": "Medio",
+  "b9bc5fb99ee476a5": "Bajo",
+  "8a2b54f96efb3e46": "Se conservó tu borrador existente",
+  "b9d9040ae930e651": "Envíalo o bórralo y vuelve a preparar la actualización.",
+  "d61640e3ff8357fd": ["Críticas: ", ["count"]],
+  "7be14388a7c76d5a": [["target"], " en producción"],
+  "f1862ae874557546": [["target"], " en vista previa"],
+  "cd3ec704a6fccdfc": ["Corregido en ", ["versions"]],
+  "eb70293c47fb6b51": "No se ha informado de ninguna versión corregida",
+  "94369f288e88732e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Alerta de Dependabot",
+        "other": ["Primera de ", ["count"], " alertas de Dependabot"]
+      }
+    ]
+  ],
+  "1a4d6cceba50e18f": "Alertas de proyectos desplegados",
+  "842ecb7f92d523fd": "Notificadas por GitHub Dependabot para la rama predeterminada de cada repositorio. La versión desplegada puede ser distinta.",
+  "58a56cb3f0905132": "Mostrar más",
+  "53431fce76e6ef13": [
+    "Hay más alertas abiertas en GitHub para ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "4f602a86e5ce32b8": [
+    "No se pudieron leer las alertas de dependencias de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "496baee384340133": "No se pudieron leer las alertas de dependencias de algunos proyectos desplegados.",
+  "a7d5750bb372303e": "Preparar actualización",
   "bbb158c9f8808458": "No se pudo publicar el comentario",
   "c0a2d58ea50122a3": "El gestor de issues lo rechazó.",
   "687d9e0b04e5d23e": "Añadir un comentario",
@@ -12829,7 +12917,6 @@
   "dc6557ee6c13281b": ["Caduca ", ["time"], " · un solo uso"],
   "a25aa3b0fd78e5ae": ["Copiar ", ["label"]],
   "af036929f69c9eca": ["Vinculado: ", ["environments"]],
-  "fb4516dffeebe159": "Terminado",
   "82b53d699f86a160": "¿Qué app?",
   "9df5ffc1581d2291": "Otra…",
   "075d29f5f2849178": "Las apps que requieren su propio client ID no pueden conectarse.",
@@ -15702,10 +15789,30 @@
     },
     "."
   ],
+  "bbef3ab950f1e10c": [
+    "Instala Hermes Agent y ejecuta ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "hermes setup"
+    },
+    " en ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Abre Mostrar más para personalizar ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": "hermes acp"
+    },
+    "."
+  ],
+  "9588289bb956e0d6": "Documentación",
   "ad7e13b5449c0e58": "Conectar una cuenta de ChatGPT",
   "87885e38700e366f": "O elige del ACP Registry",
   "2b69552f9e747c4e": "Buscar en el registro",
-  "9588289bb956e0d6": "Documentación",
   "100e99f08fd3ab4b": "Se muestra en la lista de proveedores.",
   "e628a0c1626b11b1": "ID de instancia",
   "dc87902396b8ade4": "Letras, dígitos, '-' o '_'.",
@@ -16039,22 +16146,34 @@
   "032d66e767d42d1f": "No hay cuentas habilitadas.",
   "9adb332bc6ce753f": "Ocultar cuentas deshabilitadas",
   "61b98b85a7be1143": "Mostrar cuentas deshabilitadas",
-  "c15547ac19cb4fad": "Primero elige un modelo predeterminado para este proyecto.",
+  "9c774c025c34022c": "Sin título",
+  "8a83248892704b1a": "Mover bot a un perfil",
+  "df1fb90eb9a77fbf": "Tareas programadas",
+  "30377b3ef61d972a": "Guardar bot en un perfil",
+  "6f3392e55b4a5d3e": "Gestionar bot",
+  "52d0aad8b2121b6d": "Perfil",
+  "a56372d45fdde9ed": "Al moverlo se conservan el mismo proyecto e historial y se desactivan los mensajes entre bots.",
+  "3821658bec8b877a": "Permitir mensajes con otros bots",
+  "984f1b731a62a829": "Ambos bots deben activar esta opción en la misma máquina y el mismo perfil.",
+  "b32139769c050fb0": "Quitar el bot y conservar el hilo",
+  "7f9772531ce66333": "Bot guardado. Elige Fijar hilo en el menú del hilo para mostrarlo con tus hilos fijados.",
   "bf7290f45c87b4ab": "No se pudo confirmar la creación. Revisa la lista de hilos antes de volver a intentarlo.",
+  "7af2ca5aed9ca1ae": "Hilo creado. Usa Guardar bot en un perfil, más abajo, para reintentarlo tras comprobar la versión del host y los permisos.",
   "280d7bbd068cc77b": "Bot creado. Elige «Marcar como hilo de larga duración» en el menú del hilo para evitar que se resuelva automáticamente.",
   "6e68a20c181a1e0d": "Mantén un agente en un hilo de larga duración. Si el host sigue en línea, el trabajo continúa aunque cierres el cliente.",
   "d02a31a4a5ddeedb": "Avatar del bot",
   "70c4276eea57cad1": "Nombre del bot",
   "11d1ca4a4a6c5388": "Proyecto y máquina",
   "fe6952f50dcb7bcc": "Elegir proyecto y máquina",
+  "c64ab020a8d1c210": "Modelo",
   "d1206685d08ffd40": "Instrucciones iniciales",
   "22a89752ffbadb37": "¿En qué debería ayudarte este bot?",
   "15803be23a4fc975": "Nuevo bot",
   "4de383c8ff9932fc": "Conecta una máquina que tenga un proyecto con permisos de escritura y admita hilos de larga duración.",
+  "a032e6b214a32ddf": "Elige un modelo disponible en esta máquina.",
   "4cb9c56cbf020512": "Usa directamente la carpeta del proyecto. Revisa las instrucciones, el modelo y los permisos en el chat antes de enviar el mensaje.",
   "c8bfedd612141fc0": "Crear y abrir",
-  "df1fb90eb9a77fbf": "Tareas programadas",
-  "ff41478d6cb6e8ab": "Elige el hilo del bot como destino de las tareas recurrentes. Para ocultarlo aquí, quita el avatar y el prefijo «Bot» del título.",
+  "6ca5f00a1ac7d9aa": "Suelta texto o archivos sobre un bot para revisarlos en su borrador antes de enviarlos.",
   "f9808ed6776e5b04": "Prefijo fijo",
   "902116e86a4329e5": "Prefijo semántico",
   "696d4f99ef8a6902": "Instrucciones personalizadas",
@@ -16757,7 +16876,6 @@
   "5072bcbf12c66257": ["Precio de salida de ", ["model"]],
   "77dbdb1f4b8a0e94": ["Quitar ", ["model"]],
   "f5b66c481aa3e4df": "Editar",
-  "111a44209dc6e701": "Quitar",
   "086f5a6d6476d383": [
     "¿Quitar ",
     {
@@ -18151,6 +18269,8 @@
   "4461664e77ac57f6": "Agent account switching for outside clients",
   "450a2adc716f74ab": "Mantén juntos en la barra lateral los hilos relacionados de esta máquina, con hilos de otros proyectos y máquinas. Sus agentes pueden leer y cambiar los grupos. Actívalo en cada máquina. Mientras está desactivado, sus hilos conservan sus grupos, pero nada los muestra.",
   "2f50aa20dc2b1bf0": "Grupos de hilos",
+  "6ed23386edd76d2f": "Muestra las alertas abiertas de Dependabot en la página Incidencias para los proyectos de GitHub que esta máquina ha desplegado.",
+  "b5232e82fd015c9d": "Alertas de proyectos desplegados",
   "d15c3375b72fa1de": "Muestra los hilos de las carpetas en dos líneas: el título y, debajo, los elementos que colocas en la tarjeta de hilo de la barra lateral en Apariencia.",
   "6601877529f4e924": "Filas de carpeta en dos líneas",
   "3c308ae0ad70a2b1": "Haz clic derecho en un hilo para abrirlo en su propia ventana.",
@@ -18751,7 +18871,6 @@
   "ac497701853768ee": [["provider"], " está desactivado."],
   "200ff55eaf23c2f1": [["provider"], " no está disponible."],
   "97c143e17621f8a1": "No se guardó el modelo predeterminado",
-  "c64ab020a8d1c210": "Modelo",
   "3ff3dc70aa94787d": "Modelo para los nuevos hilos de este proyecto.",
   "d7aedaf2fd73c419": "Modelo predeterminado para los nuevos hilos, seleccionado automáticamente. Los proyectos pueden anularlo.",
   "da6b32170d640ab8": "Modelo predeterminado para los nuevos hilos. Los proyectos pueden anularlo.",
@@ -18845,7 +18964,6 @@
   "dde0da569cfe0210": "Test key name",
   "51187b142a370efb": "Test key value",
   "5df3ff22d75d2d30": "Secret value",
-  "e3c55a589a37b325": "Add key",
   "e901ba94d98915dc": "Use an uppercase name like STRIPE_TEST_KEY or TEST_API_TOKEN.",
   "00d6e08dd1f3649f": "Could not access project test keys. Try again.",
   "bf3283f05a785a2d": "Carpeta",
@@ -19051,6 +19169,8 @@
   "6b841ed86e53896b": "Controlador",
   "502e1de56ce98af5": "Etiqueta de la instancia",
   "50a9b1c6fe507fe3": "Insignia",
+  "3d745f59ef05fc41": "Mostrar en el selector de modelos de los hilos",
+  "88a4ea0e39edf2e0": "Desactívalo para mantener esta cuenta disponible para los bots y los hilos existentes sin mostrarla en otros hilos.",
   "9cd256a649ccf009": "Acceso al uso",
   "8b47a54db7cec7b7": ["Acceso al uso de ", ["provider"]],
   "35ec87449559ba42": "Configuración",
@@ -19885,7 +20005,7 @@
   "ee817488b5716bc0": "Introduce la cuenta de 1Password.",
   "75302d75e5939d6a": "Ya existe un proveedor de secretos con este nombre.",
   "96f46fc6fb6f61f4": ["Editar ", ["label"]],
-  "a6163bffd6001d73": "Añadir un proveedor de 1Password",
+  "1530004d22f67c92": "Añadir proveedor de secretos",
   "bb3d45845cb2f870": "Personal",
   "bfea440b9c1f4c9d": "Guardar cambios",
   "8fce5b783b71ed3f": [
@@ -19895,6 +20015,14 @@
       "v": "v"
     },
     " pueden leer valores de él por nombre. Los valores se leen con la CLI op en ese servidor cuando se inicia un proveedor."
+  ],
+  "1cdec246ded05370": [
+    "Las variables de proveedor en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pueden leer valores de ahí por ID. Los valores se leen con la CLI bws y el token de acceso guardado en ese servidor."
   ],
   "daf8daec701f0863": "Cuenta",
   "c3d6c8494c7d4b8f": "La abreviatura de la cuenta, la dirección de inicio de sesión sin https:// o el ID que muestra op account list.",
@@ -19911,7 +20039,7 @@
   "7b4a7b001b62dc5e": ["Comprobar ", ["label"]],
   "5207923ffaa3ba45": ["Voz · ", ["provider"]],
   "f4c41486b4a774b1": "No hay proveedores de secretos configurados.",
-  "64f4418aeb64d5dc": "Añade una cuenta de 1Password y elígela como origen de una variable de proveedor.",
+  "4982c7ed7e8ef9a3": "Añade uno y luego elígelo como origen de una variable de proveedor.",
   "89f807b5e63060fe": "Alternar visibilidad de la cuenta",
   "c65abbd37077ac5b": ["Proveedor no compatible (", ["kind"], ")"],
   "9a3e6dad45c6c4fd": [
@@ -22285,6 +22413,7 @@
   "671fa3d081648757": "beta MCP proveedor cuenta permiso",
   "298b879cf68d9558": "beta MCP outside external client agent account switching permission",
   "cb6e8342b756a092": "beta grupo hilos relacionados barra lateral máquinas",
+  "1af7370dbb6aca84": "beta Dependabot dependencia seguridad aviso alerta CVE GHSA issues despliegue",
   "43eeee8c6cc810b8": "beta barra lateral simple boring sidebar filas de carpetas multilínea rama pull request detalles",
   "0419a86dcbff1088": "beta popout emergente separar flotante independiente hilo ventana",
   "87826b0c9c56666e": "ocultar llamadas a herramientas comandos ediciones búsquedas registro de trabajo actividad chat silencioso zen solo respuestas finales",
@@ -22453,9 +22582,8 @@
   "71d313d6073a3f20": "automático máquina entorno recursos cpu memoria capacidad preferencia peso proyectos compartidos",
   "27c0cd860622936f": "Compartir pull requests",
   "f820aa6f07a35735": "Proveedores de secretos",
-  "59dec694d3e79544": "1password bóveda credenciales clave de api",
-  "1530004d22f67c92": "Añadir proveedor de secretos",
-  "f1d6eafab620f7a8": "nueva bóveda de 1password op cli cuenta",
+  "6eb5e4254338daff": "1password bitwarden arcón bóveda credenciales clave api",
+  "cce2f0d9fd95b4d7": "nuevo 1password bitwarden arcón bóveda op bws cli cuenta",
   "5a63620b2d4a7bba": "despliegue cuentas proveedores alojamiento vercel cloudflare docker",
   "5a581f8bb51ef966": "t3 connect puente relay notificaciones push extensiones complementos",
   "3ef2f40a87c9dfca": "Hilos archivados",
@@ -22553,6 +22681,7 @@
   "cf25ac2917f8c741": "Manage profiles",
   "2fbd421139ce3c29": "Atrás",
   "c4828c33d09ed09c": "Adelante",
+  "5afc832c2b411877": "Wrapped 2026",
   "9192568540b5a6c4": [
     "Despliegue en ",
     ["provider"],
@@ -22828,6 +22957,7 @@
   ],
   "bd552766bcbbe3b3": "App de escritorio",
   "8d3523b4fafff051": "Servidores de despliegue",
+  "d5ff3c859aca3865": "Relays",
   "d34613bf880c6c24": "Nada que actualizar",
   "e4dcbd093869fce0": "Revisar actualizaciones",
   "9f1635a2f4fa4dad": [
@@ -22854,6 +22984,10 @@
   "bd0bd9a0b4971c1f": "Esta aplicación se quedará en la versión actual. Es posible que los servidores actualizados requieran una versión más reciente de la aplicación.",
   "531d6135bd5925a8": "Buscando más…",
   "3621b68bdaed7854": "Omitido",
+  "8524fd0912c9f50b": ["Código de operador para ", ["relay"]],
+  "af0dd8fb0ec99eb9": "Código de un solo uso",
+  "30e56df7f623a277": "Obtener un código de actualización en el portal del relay",
+  "9df4c6be928a9910": "Todas las máquinas de este relay se desconectan mientras se reinicia.",
   "5f1892b54fb11d35": [
     [
       "count",
@@ -22918,7 +23052,10 @@
   "f938bb483eb3d189": "se reinicia el último",
   "f4baf8deafbb227d": "Omitido",
   "b9e0dc38b63f7fb2": "actualiza p0code en ese equipo",
+  "0e262ebc509be7dd": "T3 Code mantiene su propio canal de versiones",
   "4a537961b4c9ed6d": "sin conexión",
+  "56ea2de4712dce28": "Actualiza T3 Code en esa máquina",
+  "c11b0453fa264ff9": "No se pudo determinar la versión de T3 Code",
   "b65827a0bb2842d9": "requiere una actualización manual",
   "034c3b83bc55849a": ["en el canal ", ["channel"]],
   "9e1ce5b0b20181ef": "desactivado",
@@ -22972,13 +23109,15 @@
   "57b3e781016d3dff": "ejecuta una compilación preliminar",
   "c046472a4d7893f5": "cambia el canal de actualizaciones en ese equipo",
   "a939bb5278f574b8": "cambia la app de Mac en ese Mac",
-  "f48403772783d7d2": "Vuelve a ejecutar el instalador una vez para habilitar las actualizaciones desde p0code.",
   "c6d5c80075f04606": "ya tiene una versión más reciente",
+  "a0a3dbf6ef0e4429": "Actualiza este relay en su host.",
+  "f48403772783d7d2": "Vuelve a ejecutar el instalador una vez para habilitar las actualizaciones desde p0code.",
   "b901380bbc18e512": "<1 min",
   "b3ca03ce18aecae6": ["Reiniciar en ", ["seconds"], " s"],
   "6b03a76101be7b38": [["done"], " de ", ["total"], " actualizados"],
   "ec53e7669c2028c5": ["Descargando ", ["percent"], "%"],
   "ad034b5017a756fd": [["machine"], " falló"],
+  "4612df76b61f7250": "actualizando relay",
   "ec67769eee85a073": "actualizando el servidor de despliegue",
   "dc8379827614781d": "actualizando proveedores",
   "702991d004304b1c": "esperando",
@@ -23163,6 +23302,7 @@
       }
     ]
   ],
+  "fdf210e9a8a51b45": "Actualización del relay disponible",
   "98fa843b3d894abe": ["Actualizar ", ["items"]],
   "e419a0d544b3220c": "No se pudo iniciar la actualización",
   "ef55990f7990c126": [["machine"], ": ", ["failure"]],
@@ -23967,6 +24107,1125 @@
     },
     "."
   ],
+  "d2917d2696aabe50": "leyendo…",
+  "f1a98f131e72cfba": "sin conexión",
+  "27444177092eb8ec": "actualiza p0code allí",
+  "f9c3c5c2df1da30a": "sin acceso a su historial",
+  "376bf97e90a3413a": "no se pudo leer",
+  "c91c0d0d26e881d1": "Muy pocos prompts.",
+  "64a8a87697e0cda6": "Tu año en p0code.",
+  "1787dd2b8d4ac56f": "Conectar dispositivos",
+  "b1300aafd1f80e70": "Empezar de todos modos",
+  "3def0d73d1916f2b": "Leyendo tu año…",
+  "e05cc9a80f484300": "Mi modelo principal",
+  "4f6fc5a5be3a4bef": [
+    "durante ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["formatted"], " día"],
+        "other": [["formatted"], " días"]
+      }
+    ]
+  ],
+  "00206b6e8a67534b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "prompt",
+        "other": "prompts"
+      }
+    ]
+  ],
+  "693c7d5e0cea7df1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "prompt en un hilo",
+        "other": "prompts en un hilo"
+      }
+    ]
+  ],
+  "dd58c9fe9afc2416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "hilo terminado",
+        "other": "hilos terminados"
+      }
+    ]
+  ],
+  "c3ad558ba1290928": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "agente a la vez",
+        "other": "agentes a la vez"
+      }
+    ]
+  ],
+  "e8afdedc9dbcecf9": ["Top ", ["percent"]],
+  "91be4d526cef0c85": "de los usuarios de T3 Code",
+  "4806c59a46feca45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "día activo",
+        "other": "días activos"
+      }
+    ]
+  ],
+  "d6fe74dcd184be57": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "hora de agente en un día",
+        "other": "horas de agente en un día"
+      }
+    ]
+  ],
+  "f7633a648cae18e2": "mi hora más activa",
+  "7fac7f6b896f0afc": ["Wrapped ", ["year"]],
+  "91beaf29638c8c51": "Nos vemos el año que viene.",
+  "c8f628c10dd40f1c": "Reproducir",
+  "8dd9d6a52f3dd876": "Repetir",
+  "d641174cfa3ac0ec": "El resto",
+  "da743582dbdae91f": "menos de una hora",
+  "03076419aa017a3f": "Tareas que cada modelo pasó a otro",
+  "071deebc2945bffa": "Cada punto es el 1 % de los usuarios de T3 Code. Los brillantes son tu grupo.",
+  "aafff7419638bdb2": "Tú",
+  "4dbec5d42198ff7f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["prompt el ", ["date"]],
+        "other": ["prompts el ", ["date"]]
+      }
+    ]
+  ],
+  "fbf57f6361748ad7": [["prompts"], " prompts este año."],
+  "a311a3450cc55f27": [
+    "Ejecutaste ",
+    ["n"],
+    " agentes a la vez, más que el ",
+    ["beat"],
+    " de los usuarios de T3 Code."
+  ],
+  "02754409ffd0e3f8": [
+    "Tus agentes delegaron ",
+    ["n"],
+    " tareas en un mes, más que el ",
+    ["beat"],
+    " de los usuarios de T3 Code."
+  ],
+  "4c3b9cf9dc5a33b1": [
+    "Tus agentes trabajaron ",
+    ["n"],
+    " minutos por prompt, más que el ",
+    ["beat"],
+    " de los usuarios de T3 Code."
+  ],
+  "e41bca0bea800667": [
+    "Enviaste ",
+    ["n"],
+    " prompts el ",
+    ["date"],
+    ", más que el ",
+    ["beat"],
+    " de los usuarios de T3 Code en su día más activo."
+  ],
+  "2f12ab928a1f2ada": [
+    "Enviaste ",
+    ["n"],
+    " prompts en un día, más que el ",
+    ["beat"],
+    " de los usuarios de T3 Code."
+  ],
+  "2892cec8bd89e7eb": [
+    "El ",
+    ["share"],
+    " de tus prompts llegó después de medianoche, más que el ",
+    ["beat"],
+    " de los usuarios de T3 Code."
+  ],
+  "09829e51ad1b5b1b": [
+    "El ",
+    ["share"],
+    " de tus prompts llegó entre las 5 y las 9 a. m., más que el ",
+    ["beat"],
+    " de los usuarios de T3 Code."
+  ],
+  "e67740751dc60640": [
+    "El ",
+    ["share"],
+    " de tus prompts llegó en fin de semana, más que el ",
+    ["beat"],
+    " de los usuarios de T3 Code."
+  ],
+  "b5b73353fe9a5db6": [
+    "El ",
+    ["share"],
+    " de tus prompts llegó desde un teléfono, más que el ",
+    ["beat"],
+    " de los usuarios de T3 Code."
+  ],
+  "40843eb8b12e4efa": [
+    "Top ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de los usuarios de T3 Code."
+  ],
+  "11e403ef7282e9d9": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " ",
+        {
+          "t": "Plural",
+          "i": 3,
+          "d": {
+            "b": {
+              "one": "prompt",
+              "other": "prompts"
+            },
+            "t": "p"
+          }
+        }
+      ]
+    },
+    " desde el ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    "."
+  ],
+  "caf145fef1368e5b": [
+    "Empezaste antes que el ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " de los usuarios de T3 Code."
+  ],
+  "1819ecd71d2df58f": [
+    "Desde entonces has enviado ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " prompts."
+  ],
+  "e2f5a3551c85ac34": "Tú",
+  "b53431028fba8227": "Usuarios de T3 Code que ya habían empezado",
+  "e69a861076ada9c1": [
+    "Te quedaste con ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "74a4e55c667b69a5": [
+    "¿",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " o ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Cambiaste una vez."
+  ],
+  "880d12b753407ef3": [
+    "¿",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " o ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Cambiaste dos veces."
+  ],
+  "96bc9bdb9dfd7fc9": [
+    "¿",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " o ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Cambiaste ",
+    {
+      "t": "Plural",
+      "i": 3,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C4",
+            "i": 4,
+            "c": [
+              {
+                "i": 5,
+                "v": "n"
+              },
+              " vez"
+            ]
+          },
+          "other": [
+            {
+              "i": 4,
+              "v": "n"
+            },
+            " veces"
+          ]
+        },
+        "t": "p"
+      }
+    },
+    "."
+  ],
+  "7f4a7f1cd7a19fab": "Otros",
+  "054926746d29dbb6": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " fue tu modelo principal durante ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "n"
+              },
+              " día"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " días"
+          ]
+        },
+        "t": "p"
+      }
+    },
+    "."
+  ],
+  "5b86a138f04b229c": [
+    "Igual que ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "2d81addbfbc35b23": [
+    "Ejecutaste agentes por valor de al menos ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "t": "Count",
+        "i": 2
+      }
+    },
+    " en p0code."
+  ],
+  "8470facbfc055ea5": [
+    "Usaste más ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", pero ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " fue el ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " del gasto. Día pico:",
+    " ",
+    {
+      "t": "b",
+      "i": 4,
+      "c": {
+        "i": 5,
+        "v": "v"
+      }
+    },
+    " ",
+    "el ",
+    {
+      "i": 6,
+      "v": "v"
+    },
+    "."
+  ],
+  "00e95c414163ad1d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " a precios de API. Día pico:",
+    " ",
+    {
+      "t": "b",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " ",
+    "el ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    "."
+  ],
+  "2a18d781d432d334": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", a precios de API. No lo que pagaste."
+  ],
+  "1b74f05773a2b923": [
+    "Todas tus herramientas sumaron ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        {
+          "t": "Key",
+          "i": 2,
+          "c": {
+            "t": "Count",
+            "i": 3
+          }
+        },
+        "."
+      ]
+    },
+    " El ",
+    {
+      "t": "Key",
+      "i": 4,
+      "c": {
+        "i": 5,
+        "v": "v"
+      }
+    },
+    " fue en p0code."
+  ],
+  "9d23a74df771196d": [
+    "Tus herramientas sumaron al menos",
+    " ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "t": "Count",
+        "i": 2
+      }
+    },
+    "."
+  ],
+  "90da82f71ae2b09f": [
+    "Gastaste más que el ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " de los usuarios de T3 Code."
+  ],
+  "acd2a5f89f5a7877": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "fue donde más gastaste."
+  ],
+  "b9d9585ca92e05be": [
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " de tus ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " en p0code."
+  ],
+  "49cf3f0c6ad22b35": [
+    "Gastaste ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " en p0code en los últimos 30 días."
+  ],
+  "baa28638e334e276": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " equipos más"
+  ],
+  "a949839d3f4e2c98": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " en p0code"
+  ],
+  "84158e26361bfca2": "solo p0code",
+  "d62b2c47eea7ba1a": [
+    "A precios de API desde el ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", no lo que pagaste."
+  ],
+  "f60951699b4add19": "La clasificación compara tu gasto en p0code con lo que otras personas gastaron en T3 Code.",
+  "be1562800f695b94": [
+    "Probaste ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "Key",
+      "i": 2,
+      "c": "en menos de una hora"
+    },
+    "."
+  ],
+  "427021252bdfe64e": [
+    "Tardaste ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " en probar ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "e0e542bc687568e3": "Lanzamiento",
+  "97f731cb1058f478": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " trabaja para ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "d42266e521717a41": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dio a ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "b",
+      "i": 3,
+      "c": {
+        "i": 4,
+        "v": "n"
+      }
+    },
+    " ",
+    {
+      "t": "Plural",
+      "i": 5,
+      "d": {
+        "b": {
+          "one": "tarea",
+          "other": "tareas"
+        },
+        "t": "p"
+      }
+    },
+    "."
+  ],
+  "07a3ecc193be3073": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " le dio ",
+    {
+      "t": "b",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " tareas."
+  ],
+  "be16947ca0fcf60c": [
+    "Casi no escribes prompts de ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " a ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    },
+    "."
+  ],
+  "a5872d9b00c33c1a": [
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " es tu hora."
+  ],
+  "56df2482433c5f7c": [
+    "Tu hora más activa: ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "0f44ffd9f983a072": "Escribes prompts a cualquier hora.",
+  "2d3083d8f8b6f381": "Cada bloque es un prompt en un día normal.",
+  "3cd8e4232a60c0e9": [
+    "Cada bloque son ",
+    {
+      "i": 1,
+      "v": "n"
+    },
+    " prompts en un día normal."
+  ],
+  "02aec6449d65c53f": [
+    "En tu mejor momento enviaste ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "n"
+        },
+        " prompts"
+      ]
+    },
+    " al día."
+  ],
+  "ca81e3f407c7df3a": [
+    "Pasaste de ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "n"
+        },
+        " a ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    },
+    " prompts al día."
+  ],
+  "0676e55538c9c08e": [
+    "Fue en ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "86241209f44e2336": [
+    "De ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " a ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "8fa1adfbd06a75c5": [
+    "Tus agentes delegaron ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " tareas"
+      ]
+    },
+    "."
+  ],
+  "01a5ea23ccd10a01": [
+    "Un prompt te da ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " minutos"
+      ]
+    },
+    " de trabajo de agentes."
+  ],
+  "9525a26fea25c515": [
+    "Enviaste ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " prompts"
+      ]
+    },
+    " en un solo día."
+  ],
+  "16f863befb5af11e": [
+    "El ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " de tus prompts llega después de medianoche."
+  ],
+  "30fe715f91f90aba": [
+    "El ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " de tus prompts llega entre las 5 y las 9."
+  ],
+  "a7ebbd3e4b1a8808": [
+    "El ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " de tus prompts llega en fin de semana."
+  ],
+  "403b366ff4a7a51e": [
+    "El ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " de tus prompts llega desde el móvil."
+  ],
+  "547d1e641f7936b3": [
+    "Lo normal es ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "937fca5e20dad16c": "Usuarios de T3 Code",
+  "330a94b4122f5787": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " – ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "44ea09150f95ebf8": [
+    "Tuviste ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " agentes"
+      ]
+    },
+    " a la vez."
+  ],
+  "b4ef37cf8f170158": [
+    "Lo normal es ",
+    {
+      "t": "b",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "n"
+      }
+    },
+    "."
+  ],
+  "dfaf2477232415ba": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " – ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 3,
+      "v": "n"
+    },
+    " min"
+  ],
+  "e0931e1ac7386ffe": [
+    "Tus agentes hicieron ",
+    {
+      "t": "Key",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " horas"
+      ]
+    },
+    " de trabajo sin ti."
+  ],
+  "a5e43d60f01965b8": [
+    "No enviaste ningún prompt en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " horas. Hasta ",
+    {
+      "i": 2,
+      "v": "n"
+    },
+    " agentes siguieron trabajando."
+  ],
+  "8469f72028a7a5ec": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "n"
+              },
+              " agente"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "n"
+            },
+            " agentes"
+          ]
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "04ff343b06efd4fe": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "Un hilo."
+    },
+    " ",
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        {
+          "t": "Key",
+          "i": 3,
+          "c": [
+            {
+              "i": 4,
+              "v": "v"
+            },
+            " prompts"
+          ]
+        },
+        "."
+      ]
+    }
+  ],
+  "d0116a7819653214": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "n"
+              },
+              " día activo"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "n"
+            },
+            " días activos"
+          ]
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "a624689352d18c84": [
+    "Tus agentes trabajaron ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " horas"
+      ]
+    },
+    "en un solo día."
+  ],
+  "cdc5fc4d2cdf859b": "días",
+  "a68d1d5a1334ed52": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", ",
+    {
+      "t": "Plural",
+      "i": 2,
+      "d": {
+        "b": {
+          "one": {
+            "t": "C3",
+            "i": 3,
+            "c": [
+              {
+                "i": 4,
+                "v": "n"
+              },
+              " hilo"
+            ]
+          },
+          "other": [
+            {
+              "i": 3,
+              "v": "n"
+            },
+            " hilos"
+          ]
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "12442c41ff0caf09": [
+    "Tu papel: ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "6a46665bf291e113": "Compartir",
+  "d5148430be3f85e7": "Guardar PNG",
+  "83e7877f7d52c59f": "Guardar",
+  "7b82ecc522028dbb": "Copiar imagen",
+  "f10839f789a22ef5": "Copiar",
+  "26dd8ea75515ee06": "Marco de la tarjeta",
+  "4bd649d50a5475c7": "Oscuro",
+  "a9d328cedab978fc": "Claro",
+  "52b9e69b4614a964": ["Tarjeta para compartir de p0code Wrapped ", ["year"]],
+  "8a1f9bbe21d7c3c8": "Anterior",
+  "3a715cdd915d06c5": "Repetir",
+  "4dcdb6a8a498b435": "Torre de control",
+  "f745ff17333b2ec0": "Mando intermedio",
+  "903c28f0cd9e4252": "Jefe ausente",
+  "b396a444013448b4": "Velocista",
+  "8eac536d49330862": "Turno de noche",
+  "e339c31b07f1c40c": "Turno de apertura",
+  "c26a007dc434d457": "Turno de finde",
+  "c2a9b9e6f1c45dc1": "En remoto",
+  "c730667812c88598": "Agente libre",
+  "fd871c192e85974f": "Habitual",
   "6040ce23a9b8e298": "Turnos de agentes",
   "9064e4d7d19a2d66": "Días activos",
   "9f53b85d5cd4d9e7": [["month"], " fue tu mes más activo."],
@@ -23994,7 +25253,7 @@
   "fa634181f55f4f15": "No se pudo copiar la tarjeta",
   "2fba3bfb6b52165b": "diapositiva",
   "2d73953823ca7484": [["position"], " de ", ["total"]],
-  "4ec9afae6b1a398c": ["p0code Wrapped ", ["year"]],
+  "352afcf801b5a383": ["Resumen del año ", ["year"]],
   "92ae24f4b2e0f7b9": ["Proyecto ", ["letter"]],
   "cff6118bfb82a8c5": "Prompts",
   "a6d33cb1253afcc8": "Modelo principal",
@@ -24002,7 +25261,7 @@
   "a85b47a3f605095c": "Commits",
   "dfbf0c0b3cd22b82": "PR fusionados",
   "f7f67fcd40f8fb87": "Agentes a la vez",
-  "cdf79359fef41cd7": "p0code Wrapped",
+  "4876095ab76a1449": "Resumen del año",
   "c419ad72c642a73c": "Calculado localmente en p0code",
   "dcc6f806aa60100f": ["Más turnos: ", ["project"]],
   "3d64c0d0d873ab15": "Ave nocturna",
@@ -24017,7 +25276,7 @@
   "9f5f0c3fad922e44": ["Pull requests fusionados desde tus hilos: ", ["count"], "."],
   "2b1c2701f28207ac": "Constructor constante",
   "11393c69392761d3": "Un prompt a la vez, todo el año.",
-  "0da3ebeed5f429fd": "p0code Wrapped",
+  "33f31746b5a429c3": "Resumen del año",
   "ee1cdac309949cbe": [
     "Tu",
     " ",
@@ -24059,7 +25318,6 @@
   "49d29fd5095c1bc6": "Descargar PNG",
   "7bd0b4e85c75c8ae": "Copiar imagen",
   "02cae85ce253a251": "La tarjeta no incluye correos, rutas, nombres de host ni claves.",
-  "8dd9d6a52f3dd876": "Repetir",
   "0b75d82136d66fc5": "Aún no hay nada que repasar",
   "aa3549466a1b87de": [
     "Los hilos, turnos de agentes y commits de ",

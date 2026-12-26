@@ -4,6 +4,7 @@ import { Atom } from "effect/reactivity";
 import {
   ChevronRightIcon,
   MonitorIcon,
+  RouterIcon,
   ServerIcon,
   TriangleAlertIcon,
   LoaderCircleIcon,
@@ -24,12 +25,14 @@ import {
 import { SkillManager } from "../settings/SkillManager";
 import { Checkbox } from "../ui/checkbox";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { ScrollArea } from "../ui/scroll-area";
 import {
   deployServerKey,
   deployUpdateKey,
   localAppKey,
+  relayUpdateKey,
   serverUpdateKey,
   isSkippedUpdateRow,
   type RestartingMachine,
@@ -61,7 +64,11 @@ interface UpdateEverythingDialogProps {
   readonly version: string | null;
   readonly rows: ReadonlyArray<UpdateEverythingRow>;
   readonly restarts: ReadonlyArray<RestartingMachine>;
-  readonly onConfirm: (selection: ReadonlySet<string>) => void;
+  /** `relayCodes` holds the operator code typed for each selected relay, by its key. */
+  readonly onConfirm: (
+    selection: ReadonlySet<string>,
+    relayCodes: ReadonlyMap<string, string>,
+  ) => void;
   /** Overrides the "Update N machines?" title, for an update-track switch. */
   readonly title?: string;
   readonly confirmLabel?: string;
@@ -138,8 +145,12 @@ function UpdateEverythingDialogContent({
     new Map(),
   );
   const [localChoice, setLocalChoice] = useState<boolean>();
+  // A relay serves other people's machines too, so it starts unselected. A key here is a selected
+  // relay; its value is the operator code typed so far.
+  const [relayChoices, setRelayChoices] = useState<ReadonlyMap<string, string>>(new Map());
   const updating = rows.filter((row) => row.app !== null || row.providers.length > 0);
   const deployServers = rows.flatMap((row) => (row.deployServer ? [row.deployServer] : []));
+  const relays = rows.flatMap((row) => (row.relay ? [row.relay] : []));
   const ownerLabels = new Map(updating.map((row) => [row.environmentId, row.label]));
   const availableHosts = deployServers.filter((host) => host.skipped === null);
   const defaultOn = (id: EnvironmentId | null) => choices.get(id)?.defaultOn ?? true;
@@ -165,6 +176,16 @@ function UpdateEverythingDialogContent({
     }
   }
   for (const host of availableHosts) include(host.environmentId, deployUpdateKey(host));
+  const availableRelays = relays.filter((relay) => relay.skipped === null);
+  const selectedRelays = availableRelays.filter((relay) => relayChoices.has(relayUpdateKey(relay)));
+  const relayCodes = new Map(
+    selectedRelays.map((relay) => {
+      const key = relayUpdateKey(relay);
+      return [key, relayChoices.get(key)?.trim() ?? ""] as const;
+    }),
+  );
+  for (const key of relayCodes.keys()) selected.add(key);
+  const needsRelayCode = Array.from(relayCodes.values()).includes("");
   const checkbox = (id: EnvironmentId | null, key: string, label: string) =>
     selectable ? (
       <Checkbox
@@ -187,11 +208,16 @@ function UpdateEverythingDialogContent({
   );
   const serversOnly = selectable && !selected.has(localAppKey);
   const selectedHosts = availableHosts.filter((host) => selected.has(deployUpdateKey(host)));
-  const selectedServer = updating.find((row) => row.app === "server" && appSelected(row));
+  const selectedServer = updating.find(
+    (row) => row.app === "server" && !row.serverProduct && appSelected(row),
+  );
   const version =
     !selectable || !serversOnly
       ? offeredVersion
-      : (selectedServer?.targetVersion ?? selectedHosts[0]?.targetVersion ?? null);
+      : (selectedServer?.targetVersion ??
+        selectedHosts[0]?.targetVersion ??
+        selectedRelays[0]?.targetVersion ??
+        null);
   const selectedMachineCount = updating.filter((row) =>
     machineItems.get(row.environmentId)?.some((key) => selected.has(key)),
   ).length;
@@ -214,9 +240,14 @@ function UpdateEverythingDialogContent({
   const running = stopped + continuing;
   const restarting = new Set(restarts.map((machine) => machine.environmentId));
   const deployServersLabel = gt`Deploy servers`;
+  const relaysLabel = gt`Relays`;
   const updateCount = selectedMachineCount + selectedHosts.length;
-  const skipped = rows.filter((row) => row.skipped !== null && row.deployServer === undefined);
-  const hasNothingToUpdate = selectable && updating.length === 0 && availableHosts.length === 0;
+  const skipped = rows.filter((row) => row.skipped !== null && !row.deployServer && !row.relay);
+  const hasNothingToUpdate =
+    selectable &&
+    updating.length === 0 &&
+    availableHosts.length === 0 &&
+    availableRelays.length === 0;
   const hasBody = notes.length > 0 || rows.length > 0;
 
   return (
@@ -230,7 +261,7 @@ function UpdateEverythingDialogContent({
                 : rows.some(isSkippedUpdateRow)
                   ? gt`Nothing to update`
                   : gt`Up to date`
-              : availableHosts.length > 0 || updateCount === 0
+              : availableHosts.length > 0 || availableRelays.length > 0 || updateCount === 0
                 ? gt`Review updates`
                 : gt`${plural(
                     { count: updateCount },
@@ -243,7 +274,8 @@ function UpdateEverythingDialogContent({
         {!hasNothingToUpdate ? (
           <AlertDialogDescription>
             {selectable && !selected.size ? gt`Select updates to install.` : null}
-            {version === null ? null : serversOnly ? (
+            {version === null ? null : serversOnly &&
+              !updating.some((row) => row.serverProduct === "t3code" && appSelected(row)) ? (
               // The release servers move to; this app is not updating in this run, and a desktop
               // host installs its own track's newest, so it is left out of this version.
               <T>
@@ -303,7 +335,14 @@ function UpdateEverythingDialogContent({
                     const keys = machineItems.get(row.environmentId) ?? [];
                     const count = keys.filter((key) => selected.has(key)).length;
                     const appName = row.app ? m(APP_LABELS[row.app]) : null;
-                    const appLabel = row.label === appName ? "p0code" : appName;
+                    const appLabel =
+                      row.serverProduct === "t3code"
+                        ? row.app === "desktop-app"
+                          ? `T3 Code · ${appName}`
+                          : `T3 Code · ${row.targetVersion}`
+                        : row.label === appName
+                          ? "p0code"
+                          : appName;
                     const Icon = row.app === "server" ? ServerIcon : MonitorIcon;
                     return (
                       <li
@@ -424,8 +463,82 @@ function UpdateEverythingDialogContent({
                 </ul>
               </section>
             ) : null}
+            {relays.length > 0 ? (
+              <section aria-label={relaysLabel}>
+                <p className="mb-1 text-xs font-medium text-muted-foreground">{relaysLabel}</p>
+                <ul>
+                  {relays.map((relay) => {
+                    const key = relayUpdateKey(relay);
+                    const code = relayChoices.get(key);
+                    return (
+                      <li
+                        key={key}
+                        className="relative border-b border-border/60 py-3 pl-7 last:border-b-0"
+                      >
+                        <RouterIcon
+                          aria-hidden
+                          className="absolute left-0 top-3.5 size-4 text-muted-foreground"
+                        />
+                        <label className="flex items-center gap-2 wrap-anywhere text-sm font-medium">
+                          {relay.skipped === null ? (
+                            <Checkbox
+                              aria-label={relay.host}
+                              checked={code !== undefined}
+                              disabled={busy}
+                              onCheckedChange={(checked) => {
+                                const next = new Map(relayChoices);
+                                if (checked) next.set(key, "");
+                                else next.delete(key);
+                                setRelayChoices(next);
+                              }}
+                            />
+                          ) : null}
+                          {relay.host}
+                        </label>
+                        <p className="mt-1 flex flex-wrap items-baseline gap-x-2 wrap-anywhere font-mono text-xs text-muted-foreground">
+                          <span>{relay.version ?? gt`Unknown`}</span>
+                          <span>→</span>
+                          <span className="text-foreground">{relay.targetVersion}</span>
+                        </p>
+                        {relay.skipped !== null ? (
+                          <p className="mt-0.5 wrap-anywhere text-muted-foreground text-xs">
+                            {gt`Skipped`}: {relay.skipped}
+                          </p>
+                        ) : code !== undefined ? (
+                          <div className="mt-2 flex flex-col gap-1.5">
+                            <Input
+                              type="password"
+                              size="sm"
+                              autoComplete="off"
+                              aria-label={gt`Operator code for ${{ relay: relay.host }}`}
+                              placeholder={gt`One-time code`}
+                              value={code}
+                              disabled={busy}
+                              onChange={(event) =>
+                                setRelayChoices(
+                                  new Map(relayChoices).set(key, event.currentTarget.value),
+                                )
+                              }
+                            />
+                            <a
+                              className="w-fit text-xs text-primary underline underline-offset-2"
+                              href={`https://${relay.host}/portal`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >{gt`Get an update code from the relay portal`}</a>
+                            <p className="text-xs text-warning">
+                              {gt`Every machine on this relay disconnects while it restarts.`}
+                            </p>
+                          </div>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ) : null}
             {rows.map((row) =>
-              row.environmentId && !row.deployServer ? (
+              row.environmentId && !row.deployServer && !row.relay ? (
                 <SkillManager
                   key={row.environmentId}
                   environmentId={row.environmentId}
@@ -507,9 +620,13 @@ function UpdateEverythingDialogContent({
         </AlertDialogClose>
         <Button
           disabled={
-            disabledReason !== null || busy || confirmDisabled || (selectable && !selected.size)
+            disabledReason !== null ||
+            busy ||
+            confirmDisabled ||
+            needsRelayCode ||
+            (selectable && !selected.size)
           }
-          onClick={() => onConfirm(selected)}
+          onClick={() => onConfirm(selected, relayCodes)}
         >
           {confirmLabel ?? gt({ context: "verb, confirms the update" })`Update`}
         </Button>

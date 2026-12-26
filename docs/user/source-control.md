@@ -453,6 +453,37 @@ work on with the `link_issue` tool.
 
 Writing to a tracker over a remote connection requires the `source-control:write` scope.
 
+### Alerts for deployed projects (beta)
+
+Turn on **Settings → Labs → Alerts for deployed projects** to see open GitHub Dependabot alerts at the
+top of the Issues page on web and desktop. It is off by default, set per machine, and shows only
+alerts GitHub has already reported. p0code does not scan your code or contact your deployments.
+
+A project appears once p0code has completed a deployment of it. Linking an existing app without
+deploying does not count. The list follows your active account profile and the page's project and
+tracker filters. It is hidden when you filter to closed issues.
+
+Each notice shows the severity, the CVE or GHSA id, the first patched version when GitHub gives one,
+and the projects and deployment targets affected. An alert reported in several places appears once.
+
+> [!IMPORTANT]
+> Dependabot checks the repository's default branch. The deployment shown beside an alert is the last
+> successful one p0code recorded, and it may run a different version. An alert does not prove that
+> the live app is affected, and a merged fix does not reach it until you deploy.
+
+**Draft update** opens an unsent draft in that project, asking an agent to update the package and run
+the tests. Review it and send it yourself. An unsent draft you already have there is kept. Nothing is
+deployed and no issue is created for you.
+
+If p0code can't read some alerts, the page says so in one line, and the list may be incomplete.
+Whoever runs the server should check that:
+
+- Dependabot alerts are turned on for the repository, and the GitHub account may view them.
+- The server's [GitHub credential](#connect-an-account) can read them: **Dependabot alerts: Read** on a
+  fine-grained token, or the `security_events` or `repo` scope on a classic token.
+
+Alerts are kept for five minutes after a read. Press **Refresh** to read them again sooner.
+
 ## GitHub stacks
 
 The Pull requests page displays stack layer positions and navigation:

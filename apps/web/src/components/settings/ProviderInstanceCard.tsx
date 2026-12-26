@@ -46,6 +46,7 @@ import {
   normalizeProviderInstanceBadge,
   providerCredentialStatus,
 } from "@t3tools/client-runtime/state/provider-instance-display";
+import { HERMES_ACP, isHermesCommand } from "../../hermes";
 import { normalizeProviderAccentColor } from "../../providerInstances";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -1113,7 +1114,9 @@ export function ProviderInstanceCard({
       }
       acpRegistryIconUrl={
         readConfigString(instance.config, "source") === "local"
-          ? undefined
+          ? isHermesCommand(instance.config)
+            ? HERMES_ACP.logo
+            : undefined
           : (readConfigString(instance.config, "registryIconUrl") ?? undefined)
       }
       showBadge={Boolean(accentColor || instanceBadge)}
@@ -1530,6 +1533,20 @@ export function ProviderInstanceCard({
             />
           }
         />
+        {instance.driver === "acpRegistry" ? (
+          <SettingsRow
+            title={gt`Show in thread model picker`}
+            description={gt`Turn off to keep this account available for bots and existing threads without listing it in other threads.`}
+            control={
+              <Switch
+                checked={!instance.hideFromComposer}
+                disabled={readOnly}
+                onCheckedChange={(checked) => onUpdate({ ...instance, hideFromComposer: !checked })}
+                aria-label={gt`Show in thread model picker`}
+              />
+            }
+          />
+        ) : null}
         {readsUsage ? (
           <SettingsRow
             title={gt`Usage access`}

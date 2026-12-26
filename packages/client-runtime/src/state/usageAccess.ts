@@ -1,4 +1,7 @@
 import {
+  type EnvironmentId,
+  type ProviderInstanceId,
+  type ProviderDriverKind,
   AuthDiagnosticsReadScope,
   sessionGrantsScope,
   type ServerConfig,
@@ -86,4 +89,11 @@ export function usageAccessReadsLabel(driver: string, resolve: M = mFallback): s
     default:
       return resolve(msg("Session history"));
   }
+}
+
+export interface UsageAccessPrompt {
+  readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
+  readonly instanceId: ProviderInstanceId;
+  readonly driver: ProviderDriverKind;
 }

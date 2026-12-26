@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect } from "react";
 
 import { finishCustomSnooze, useCustomSnoozeRequest } from "./customSnoozeDialogStore";
 import { mcpAppDialogRequestAtom } from "./mcp/useInAnotherAppDialogStore";
-import { wrappedRequestAtom } from "./wrapped/wrappedStore";
+import { yearReviewRequestAtom } from "./yearReview/yearReviewStore";
 
 const LazyCustomSnoozeDialog = lazy(() =>
   import("./CustomSnoozeDialog").then((module) => ({ default: module.CustomSnoozeDialog })),
@@ -14,8 +14,8 @@ const LazyUseInAnotherAppDialog = lazy(() =>
   })),
 );
 
-const LazyWrappedStory = lazy(() =>
-  import("./wrapped/WrappedStory").then((module) => ({ default: module.WrappedStory })),
+const LazyYearReviewStory = lazy(() =>
+  import("./yearReview/YearReviewStory").then((module) => ({ default: module.YearReviewStory })),
 );
 
 export function CustomSnoozeDialogHost() {
@@ -42,12 +42,12 @@ export function UseInAnotherAppDialogHost() {
 }
 
 /** The year-in-review story; loaded only when someone opens it. */
-export function WrappedStoryHost() {
-  const request = useAtomValue(wrappedRequestAtom);
+export function YearReviewStoryHost() {
+  const request = useAtomValue(yearReviewRequestAtom);
   if (request === null) return null;
   return (
     <Suspense fallback={null}>
-      <LazyWrappedStory fallbackEnvironmentId={request.fallbackEnvironmentId} />
+      <LazyYearReviewStory fallbackEnvironmentId={request.fallbackEnvironmentId} />
     </Suspense>
   );
 }

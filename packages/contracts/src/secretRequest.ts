@@ -18,6 +18,24 @@ export function secretRequestPageUrl(value: string): URL | null {
 export const isProjectTestKey = (name: string) =>
   name.length <= 80 &&
   /^(?:[A-Z][A-Z0-9]*_)*TEST_(?:[A-Z0-9]+_)*(?:KEY|SECRET|TOKEN|PASSWORD)$/.test(name);
+export const isThreadKeyName = (name: string) => /^[A-Z][A-Z0-9_]{0,63}$/.test(name);
+const ThreadKeyName = Schema.String.check(
+  Schema.makeFilter(isThreadKeyName, { expected: "an uppercase key name" }),
+);
+export const ThreadKeyInfo = Schema.Struct({ name: ThreadKeyName, allowFile: Schema.Boolean });
+export const ThreadKeyInput = Schema.Union([
+  Schema.Struct({ threadId: ThreadId, action: Schema.Literal("list") }),
+  Schema.Struct({ threadId: ThreadId, action: Schema.Literal("remove"), name: ThreadKeyName }),
+  Schema.Struct({
+    threadId: ThreadId,
+    action: Schema.Literals(["add", "replace"]),
+    name: ThreadKeyName,
+    secret: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+    allowFile: Schema.Boolean,
+  }),
+]);
+export type ThreadKeyInput = typeof ThreadKeyInput.Type;
+
 export const ProjectKeyInput = Schema.Union([
   Schema.Struct({ projectId: ProjectId, action: Schema.Literal("list") }),
   Schema.Struct({
@@ -67,6 +85,10 @@ export const SECRET_REQUEST_UNSAVED_NOTE = {
 } as const;
 
 const SECRET_REQUEST_FAILURE_MESSAGES = {
+  keychain_required: "Enable OS keychain storage on this machine before saving thread credentials.",
+  key_not_granted:
+    "No matching credential is available to this thread in its current profile and delivery mode.",
+  key_exists: "This name is already saved. Choose Replace to change it.",
   invalid_project_key: "Choose a named project and a test key such as STRIPE_TEST_KEY.",
   load_failed: "Could not load the secret request.",
   not_found: "This secret request no longer exists.",

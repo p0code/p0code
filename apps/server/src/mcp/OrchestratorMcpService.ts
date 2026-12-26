@@ -155,6 +155,7 @@ import {
   threadNotFound,
 } from "./threadAccess.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
+import { threadKeyScope } from "../secrets/ThreadKeys.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
@@ -2877,6 +2878,37 @@ const make = Effect.gen(function* () {
           '`fields` values are saved as files. Leave out `value` and `delivery: "secretRef"`.',
         );
       }
+      if (input.savedKey !== undefined) {
+        if (
+          input.fields ||
+          input.value !== undefined ||
+          input.url ||
+          parent.thread.linkOrigin ||
+          parent.thread.archivedAt ||
+          parent.thread.deletedAt ||
+          parent.thread.runtimeMode !== "full-access" ||
+          parent.thread.interactionMode !== "default"
+        ) {
+          return yield* failure(
+            "invalid_request",
+            "Saved credentials require a local Full access thread in Default mode and a single key name.",
+          );
+        }
+        const settings = yield* serverSettings.getSettings.pipe(
+          Effect.mapError(() => failure("orchestration_error", "Could not load credential scope.")),
+        );
+        const delivery = yield* secretRequests
+          .useThreadKey({
+            threadId,
+            projectId: parent.thread.projectId,
+            name: input.savedKey,
+            scope: threadKeyScope(settings, threadId, parent.thread.projectId),
+            asFile: input.delivery === "file",
+            nonce: yield* random.uuidV4(),
+          })
+          .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
+        return { status: "saved" as const, ...delivery };
+      }
       const delivery = input.fields === undefined ? input.delivery : "file";
       // A secret the user already pasted needs no card: it goes straight to a file.
       if (input.value !== undefined) {
@@ -4083,6 +4115,30 @@ const make = Effect.gen(function* () {
       yield* assertLiveCallerForOtherThread(scope, parent, target);
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
 
+      if (parent?.thread.id !== target.thread.id) {
+        const { botThreads, accountProfiles } = yield* serverSettings.getSettings.pipe(
+          Effect.mapError(() =>
+            failure("orchestration_error", "Unable to check bot message settings."),
+          ),
+        );
+        const sender = parent && botThreads[parent.thread.id];
+        const recipient = botThreads[target.thread.id];
+        // Linked senders have no registration on this machine.
+        if (
+          recipient &&
+          ((!parent && scope.client?.senderThread) ||
+            (sender &&
+              (!sender.allowMessages ||
+                !recipient.allowMessages ||
+                (sender.profileId ?? accountProfiles[0]?.id) !==
+                  (recipient.profileId ?? accountProfiles[0]?.id))))
+        ) {
+          return yield* failure(
+            "thread_not_sendable",
+            "Both bots must allow messages on the same machine and profile.",
+          );
+        }
+      }
       const mode = input.mode ?? "auto";
       const key = yield* requestKey(input.clientRequestId);
       const messageId = stableOperationMessageId({

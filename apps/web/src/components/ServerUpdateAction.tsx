@@ -38,7 +38,7 @@ import { useServerConfigs } from "~/state/entities";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { environmentPresentations } from "~/state/presentation";
 import { ManagedControl } from "./ManagedPolicy";
-import { manualServerUpdateCommand } from "~/versionSkew";
+import { isStockT3Server, manualServerUpdateCommand } from "~/versionSkew";
 import { crossesReleaseTrack } from "@t3tools/shared/cliRelease";
 import { Button } from "./ui/button";
 import { toastManager } from "./ui/toast";
@@ -97,6 +97,8 @@ function updateFailureMessage(error: unknown): string {
 }
 
 export interface ServerUpdateTarget {
+  /** Omitted by existing callers targeting a p0code release. */
+  readonly serverProduct?: "p0code" | "t3code";
   readonly environmentId: EnvironmentId;
   readonly serverLabel: string;
   readonly selfUpdate: ServerSelfUpdateCapability | null;
@@ -128,7 +130,17 @@ export function useServerUpdate() {
     { quiet = false }: { readonly quiet?: boolean } = {},
   ): Promise<ServerUpdateOutcome> => {
     const { environmentId, serverLabel, selfUpdate, targetVersion } = target;
-    const denial = readUpdatesDenial(environmentId);
+    const config = appAtomRegistry
+      .get(environmentPresentations.serverConfigsAtom)
+      .get(environmentId);
+    // A provider or relay update can reconnect the machine after the user reviewed its target.
+    const denial = (
+      config
+        ? isStockT3Server(config) !== (target.serverProduct === "t3code")
+        : target.serverProduct !== undefined
+    )
+      ? m(msg("Server changed or disconnected. Check for updates again."))
+      : readUpdatesDenial(environmentId);
     if (denial !== undefined) {
       if (!quiet) {
         toastManager.add({

@@ -120,7 +120,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [Guest links](./guest-links.md) — Sharing a live thread with a teammate in their browser (no account needed).
 - [Share a computer](./computer-sharing.md) — Desktop-to-desktop WebRTC screen sharing with manual or signed-in pairing and optional, locally approved app control.
 - [Outside agents](./outside-agents.md) — Connecting Claude Code, Codex, ChatGPT, or bots to T3 Code over MCP, plus `t3 thread` host scripting.
-- [Secrets](./secrets.md) — 1Password CLI references and private in-thread agent secret cards.
+- [Secrets](./secrets.md) — 1Password and Bitwarden references and private in-thread agent secret cards.
 - [1Password service account](./secrets-1password-service-account.md) — Headless 1Password setup with a service account token.
 - [1Password Connect](./secrets-1password-connect.md) — Headless 1Password setup with a Connect server.
 

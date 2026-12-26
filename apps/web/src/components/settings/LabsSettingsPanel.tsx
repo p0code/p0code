@@ -42,6 +42,7 @@ export function LabsSettingsPanel() {
         <AgentAccountSwitchingRow />
         <AgentAccountSwitchingForOutsideClientsRow />
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
+        <DeploymentAdvisoriesRow />
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
         <PromptSuggestionsRow />
@@ -176,6 +177,31 @@ function ThreadGroupsRow() {
           checked={settings.threadGroupsEnabled}
           onCheckedChange={(checked) => updateSettings({ threadGroupsEnabled: Boolean(checked) })}
           aria-label={gt`Thread groups`}
+        />
+      }
+    />
+  );
+}
+
+function DeploymentAdvisoriesRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("deployment-advisories")}
+      settingKeys={["deploymentAdvisoriesEnabled"]}
+      description={gt`Show open Dependabot alerts on the Issues page for GitHub projects this machine has deployed.`}
+      control={
+        <ScopedSwitch
+          settingKeys={["deploymentAdvisoriesEnabled"]}
+          checked={settings.deploymentAdvisoriesEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ deploymentAdvisoriesEnabled: Boolean(checked) })
+          }
+          aria-label={gt`Alerts for deployed projects`}
         />
       }
     />

@@ -38,6 +38,11 @@ services:
       RELAY_KEY: ${RELAY_KEY:-}
     volumes:
       - relay-data:/data
+      # Empty unless compose-updater.sh turned on updates from p0code. The relay can only leave a
+      # request naming a release; it never gets the Docker socket.
+      # Guide: https://github.com/p0code/p0code/blob/main/docs/user/relay-compose-updates.md
+      - ${RELAY_UPDATER_DIR:-relay-updater}${RELAY_UPDATER_DIR:+/requests}:/updater/requests
+      - ${RELAY_UPDATER_DIR:-relay-updater}${RELAY_UPDATER_DIR:+/status}:/updater/status:ro
 
   router:
     profiles: [shared-ip]
@@ -112,4 +117,5 @@ configs:
         server proxy ${PROXY_IP:-}:${PROXY_TLS_PORT:-443} resolvers docker init-addr last,libc,none
 
 volumes:
+  relay-updater:
   relay-data:
