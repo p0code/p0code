@@ -56,7 +56,7 @@ jobs:
             /*/package.json
             /*/*/package.json
             /apps/p0server/web/package.json
-            /apps/mobile-nitro/Modules/*/package.json
+            /plugins/
             !/.repos/
           sparse-checkout-cone-mode: false
 
