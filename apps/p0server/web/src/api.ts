@@ -40,6 +40,7 @@ export interface AppStatus {
 }
 export interface AppDetail {
   env: Record<string, string>;
+  storage: { path: string; volume: string }[];
   history: { action: string; image: string; at: string }[];
 }
 export interface Logs {
