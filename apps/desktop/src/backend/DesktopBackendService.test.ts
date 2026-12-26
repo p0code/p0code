@@ -335,6 +335,8 @@ describe("DesktopBackendService helpers", () => {
 describe("makeP0dServiceDriver", () => {
   it.effect("attaches to an already-running p0d without invoking install or start", () =>
     Effect.gen(function* () {
+      const mac = yield* Mac.Mac;
+      const { servers, httpClient } = makeLoopbackWorld(mac);
       const invokedCommands: string[] = [];
       const spawner = ChildProcessSpawner.make((command) => {
         if (command._tag !== "StandardCommand") {
@@ -360,15 +362,6 @@ describe("makeP0dServiceDriver", () => {
         return Effect.die(`unexpected command: ${key}`);
       });
 
-      const httpClient = HttpClient.make((request) =>
-        Effect.succeed(
-          HttpClientResponse.fromWeb(
-            request,
-            new Response("ok", { status: request.url.endsWith("/healthz") ? 200 : 404 }),
-          ),
-        ),
-      );
-
       const fileSystem = FileSystem.makeNoop({
         readFileString: () =>
           Effect.succeed(JSON.stringify({ pid: 8080, port: 3773, url: "http://127.0.0.1:3773" })),
@@ -380,16 +373,22 @@ describe("makeP0dServiceDriver", () => {
         readyFilePath: "/tmp/p0code/userdata/p0d-ready.json",
         legacyServerCommand: null,
         desktopSecretFilePath: "/tmp/p0code/userdata/secrets/desktop-bootstrap-secret",
-        desktopBootstrapSecret: "ab".repeat(32),
+        desktopBootstrapSecret: P0D_SECRET,
         host: "127.0.0.1",
         defaultPort: 3773,
         fileSystem,
         spawner,
         httpClient,
+        mac,
+        random: yield* SecureRandom.SecureRandom,
         waitTimeout: Duration.seconds(2),
         pollInterval: Duration.millis(10),
       });
 
+      const foreign = yield* driver.status;
+      assert.isFalse(foreign.running);
+      assert.isNull(foreign.url);
+      servers.set(3773, { readinessSecret: P0D_SECRET });
       const info = yield* driver.ensureRunning;
       assert.equal(info.running, true);
       assert.equal(info.pid, 8080);
@@ -397,11 +396,13 @@ describe("makeP0dServiceDriver", () => {
       assert.equal(info.url?.href, "http://127.0.0.1:3773/");
       assert.notInclude(invokedCommands, "service start");
       assert.isFalse(invokedCommands.some((cmd) => cmd.startsWith("service install")));
-    }),
+    }).pipe(Effect.provide(NodeCrypto.layer)),
   );
 
   it.effect("installs and starts p0d service when stopped, then waits for /healthz", () =>
     Effect.gen(function* () {
+      const mac = yield* Mac.Mac;
+      const { servers, httpClient } = makeLoopbackWorld(mac);
       const invokedCommands: string[] = [];
       const runningRef = yield* Ref.make(false);
       const installedRef = yield* Ref.make(false);
@@ -433,26 +434,17 @@ describe("makeP0dServiceDriver", () => {
             return makeProcessHandle({ exitCode: 0 });
           }
           if (key === "service start") {
+            servers.set(3773, { readinessSecret: P0D_SECRET });
             yield* Ref.set(runningRef, true);
             return makeProcessHandle({ exitCode: 0 });
           }
           if (key === "service stop") {
+            servers.delete(3773);
             yield* Ref.set(runningRef, false);
             return makeProcessHandle({ exitCode: 0 });
           }
           return yield* Effect.die(`unexpected command: ${key}`);
         }),
-      );
-
-      const httpClient = HttpClient.make((request) =>
-        Ref.get(runningRef).pipe(
-          Effect.map((running) =>
-            HttpClientResponse.fromWeb(
-              request,
-              new Response(running ? "ok" : "down", { status: running ? 200 : 503 }),
-            ),
-          ),
-        ),
       );
 
       const fileSystem = FileSystem.makeNoop({});
@@ -463,12 +455,14 @@ describe("makeP0dServiceDriver", () => {
         readyFilePath: "/tmp/p0code/userdata/p0d-ready.json",
         legacyServerCommand: "/electron /server/bin.mjs",
         desktopSecretFilePath: "/tmp/p0code/userdata/secrets/desktop-bootstrap-secret",
-        desktopBootstrapSecret: "ab".repeat(32),
+        desktopBootstrapSecret: P0D_SECRET,
         host: "127.0.0.1",
         defaultPort: 3773,
         fileSystem,
         spawner,
         httpClient,
+        mac,
+        random: yield* SecureRandom.SecureRandom,
         waitTimeout: Duration.seconds(2),
         pollInterval: Duration.millis(10),
       });
@@ -494,7 +488,7 @@ describe("makeP0dServiceDriver", () => {
       assert.include(invokedCommands, "service stop");
       const afterStop = yield* driver.status;
       assert.equal(afterStop.running, false);
-    }),
+    }).pipe(Effect.provide(NodeCrypto.layer)),
   );
 });
 

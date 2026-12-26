@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use hmac::{Hmac, Mac as _};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use tokio::process::{Child, Command};
@@ -134,10 +135,13 @@ impl P0dProcess {
     /// started), otherwise starts one as a child that stops when this handle shuts down.
     pub async fn attach_or_spawn(cfg: P0dLaunchConfig) -> Result<Self, ClientError> {
         let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
             .timeout(Duration::from_secs(2))
             .build()?;
 
-        if let Some((existing, address)) = read_healthy(&cfg, &http).await {
+        let secret = read_desktop_secret_file(&cfg.secret_file);
+        if let Some((existing, address)) = read_healthy(&cfg, &http, secret.as_deref()).await {
             info!(server = %address, pid = existing.pid, "attached to existing p0d");
             let mut mismatch = attach_mismatch(&cfg, existing.pid);
             if cfg.socket.is_some() && address.socket().is_none() {
@@ -152,7 +156,7 @@ impl P0dProcess {
             }
             // The running p0d only knows the secret it read at start; never rotate it here.
             let bootstrap_secret = match address {
-                ServerAddress::Url(_) => read_desktop_secret_file(&cfg.secret_file),
+                ServerAddress::Url(_) => secret,
                 ServerAddress::Socket(_) => None,
             };
             return Ok(Self {
@@ -268,7 +272,8 @@ impl P0dProcess {
                 )));
             }
             // A p0d asked for a socket answers on one.
-            if let Some((_, address)) = read_healthy(&cfg, http).await
+            if let Some((_, address)) =
+                read_healthy(&cfg, http, handle.bootstrap_secret.as_deref()).await
                 && address.socket() == cfg.socket.as_deref()
             {
                 info!(server = %address, pid, "p0d is ready");
@@ -279,7 +284,7 @@ impl P0dProcess {
             if Instant::now() >= deadline {
                 handle.shutdown().await;
                 return Err(ClientError::Process(format!(
-                    "p0d did not answer /healthz within {}s; see {}",
+                    "p0d did not pass the desktop readiness checks within {}s; see {}",
                     cfg.startup_timeout.as_secs(),
                     cfg.log_file.display()
                 )));
@@ -406,6 +411,7 @@ fn open_log(path: &Path) -> Result<std::fs::File, ClientError> {
 async fn read_healthy(
     cfg: &P0dLaunchConfig,
     http: &reqwest::Client,
+    secret: Option<&str>,
 ) -> Option<(ReadyFilePayload, ServerAddress)> {
     let payload = read_ready_file(&cfg.ready_file)?;
     let address = match &payload.socket {
@@ -416,7 +422,12 @@ async fn read_healthy(
         _ => return None,
     };
     let healthy = match address.socket() {
-        None => probe_healthz(http, address.http_base()).await,
+        None => {
+            probe_healthz(http, address.http_base()).await
+                && prove_desktop_identity(http, address.http_base(), secret?)
+                    .await
+                    .is_some()
+        }
         Some(_) => {
             let client = address
                 .client_builder()
@@ -427,6 +438,38 @@ async fn read_healthy(
         }
     };
     healthy.then_some((payload, address))
+}
+
+// Match desktopReadinessProof.ts before attaching to a TCP listener. A private
+// socket instead relies on the directory ownership check above.
+async fn prove_desktop_identity(
+    http: &reqwest::Client,
+    base_url: &str,
+    secret: &str,
+) -> Option<()> {
+    let challenge = hex::encode(rand::random::<[u8; 16]>());
+    let url = format!(
+        "{}/.well-known/t3/desktop-readiness?challenge={challenge}",
+        base_url.trim_end_matches('/')
+    );
+    let mut response = http.get(url).send().await.ok()?;
+    if response.status() != reqwest::StatusCode::OK {
+        return None;
+    }
+    let mut proof = Vec::with_capacity(64);
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if proof.len() + chunk.len() > 64 {
+            return None;
+        }
+        proof.extend_from_slice(&chunk);
+    }
+    verify_readiness_proof(secret, &challenge, &proof)
+}
+
+fn verify_readiness_proof(secret: &str, challenge: &str, proof: &[u8]) -> Option<()> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).ok()?;
+    mac.update(format!("t3-desktop-readiness:{challenge}").as_bytes());
+    mac.verify_slice(&hex::decode(proof).ok()?).ok()
 }
 
 /// Where `p0d` listens for a home: inside it, unless that is too long for a socket address.
@@ -766,6 +809,16 @@ pub fn default_legacy_server_command() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn readiness_matches_p0d_for_this_home_and_challenge_only() {
+        let secret = "ab".repeat(32);
+        let proof = b"d01bad9746459a35702fc4545498e88447b9552874be776354a90cd41a22b89d";
+        assert!(verify_readiness_proof(&secret, "example", proof).is_some());
+        assert!(verify_readiness_proof("another home", "example", proof).is_none());
+        assert!(verify_readiness_proof(&secret, "other", proof).is_none());
+        assert!(verify_readiness_proof(&secret, "example", b"ok").is_none());
+    }
 
     #[test]
     fn dist_target_uses_go_platform_names() {

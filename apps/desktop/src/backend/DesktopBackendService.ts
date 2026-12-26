@@ -509,18 +509,39 @@ const parseUrlOrNull = (value: string | null): URL | null => {
   }
 };
 
-export interface MakeP0dServiceDriverInput {
+interface P0dIdentity {
+  readonly httpClient: HttpClient.HttpClient;
+  readonly mac: Mac.Mac["Service"];
+  readonly random: SecureRandom.SecureRandom["Service"];
+  readonly desktopBootstrapSecret: string;
+}
+
+const probeP0d = Effect.fn("desktop.backendService.probeP0d")(function* (
+  input: P0dIdentity,
+  url: URL,
+) {
+  if (!(yield* probeBackendHealth(input.httpClient, url))) return false;
+  return yield* proveLocalServiceIdentity(
+    {
+      httpClient: input.httpClient,
+      mac: input.mac,
+      random: input.random,
+      readinessSecret: input.desktopBootstrapSecret,
+    },
+    url,
+  );
+});
+
+export interface MakeP0dServiceDriverInput extends P0dIdentity {
   readonly binaryPath: string;
   readonly stateDir: string;
   readonly readyFilePath: string;
   readonly legacyServerCommand: string | null;
   readonly desktopSecretFilePath: string;
-  readonly desktopBootstrapSecret: string;
   readonly host: string;
   readonly defaultPort: number;
   readonly fileSystem: FileSystem.FileSystem;
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
-  readonly httpClient: HttpClient.HttpClient;
   readonly waitTimeout?: Duration.Duration;
   readonly pollInterval?: Duration.Duration;
 }
@@ -572,13 +593,13 @@ export function makeP0dServiceDriver(input: MakeP0dServiceDriverInput): BackendS
     );
     const candidateUrl =
       parseUrlOrNull(serviceStatus.url) ?? parseUrlOrNull(readyFile?.url ?? null) ?? defaultUrl;
-    const healthy = yield* probeBackendHealth(input.httpClient, candidateUrl);
+    const healthy = yield* probeP0d(input, candidateUrl);
     return {
       running: healthy,
       installed: serviceStatus.installed,
       pid: serviceStatus.pid ?? readyFile?.pid ?? null,
       version: serviceStatus.version ?? readyFile?.version ?? (yield* readVersion),
-      url: healthy ? candidateUrl : parseUrlOrNull(serviceStatus.url ?? readyFile?.url ?? null),
+      url: healthy ? candidateUrl : null,
       binaryPath: input.binaryPath,
       managedByService: true,
       driverKind: "p0d",
@@ -591,7 +612,7 @@ export function makeP0dServiceDriver(input: MakeP0dServiceDriverInput): BackendS
       const serviceStatus = yield* readServiceStatus;
       const candidateUrl =
         parseUrlOrNull(readyFile?.url ?? null) ?? parseUrlOrNull(serviceStatus.url) ?? defaultUrl;
-      const healthy = yield* probeBackendHealth(input.httpClient, candidateUrl);
+      const healthy = yield* probeP0d(input, candidateUrl);
       if (!healthy) {
         return Option.none<BackendServiceInfo>();
       }
@@ -776,13 +797,12 @@ export const makeP0dChildState = (parentScope: Scope.Scope) =>
     Effect.map((current): P0dChildState => ({ parentScope, current })),
   );
 
-export interface MakeP0dChildDriverInput {
+export interface MakeP0dChildDriverInput extends P0dIdentity {
   readonly binaryPath: string;
   /** p0d's --home; the Node sidecar keeps its data in the same folder. */
   readonly home: string;
   readonly readyFilePath: string;
   readonly desktopSecretFilePath: string;
-  readonly desktopBootstrapSecret: string;
   readonly legacyServerCommand: string | null;
   readonly host: string;
   readonly port: number;
@@ -793,9 +813,6 @@ export interface MakeP0dChildDriverInput {
   readonly path: Pick<Path.Path, "basename" | "dirname">;
   readonly fileSystem: FileSystem.FileSystem;
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
-  readonly httpClient: HttpClient.HttpClient;
-  readonly mac: Mac.Mac["Service"];
-  readonly random: SecureRandom.SecureRandom["Service"];
   readonly child: P0dChildState;
   /** Runs before a new p0d starts, e.g. to stop an older backend holding this home. */
   readonly beforeStart?: Effect.Effect<void>;
@@ -842,19 +859,7 @@ export function makeP0dChildDriver(input: MakeP0dChildDriverInput): BackendServi
   const readHealthy = Effect.gen(function* () {
     const readyFile = yield* readReadyFileFromDisk(input.fileSystem, input.readyFilePath);
     const url = parseUrlOrNull(readyFile?.url ?? null);
-    if (
-      url === null ||
-      !(yield* probeBackendHealth(input.httpClient, url)) ||
-      !(yield* proveLocalServiceIdentity(
-        {
-          httpClient: input.httpClient,
-          mac: input.mac,
-          random: input.random,
-          readinessSecret: input.desktopBootstrapSecret,
-        },
-        url,
-      ))
-    ) {
+    if (url === null || !(yield* probeP0d(input, url))) {
       return Option.none<{
         readonly url: URL;
         readonly pid: number | null;
@@ -1797,6 +1802,8 @@ export const make = Effect.gen(function* () {
         fileSystem,
         spawner,
         httpClient,
+        mac,
+        random,
       });
     }
     const listen = yield* p0dListenAddress;

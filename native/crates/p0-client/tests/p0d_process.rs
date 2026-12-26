@@ -6,23 +6,39 @@ use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use hmac::{Hmac, Mac as _};
 use p0_client::{P0dLaunchConfig, P0dProcess};
+use sha2::Sha256;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 
-/// Answers every request like p0d's `/healthz`, so a script can stand in for the daemon.
-async fn healthz() -> u16 {
+/// Answer the two probes the desktop client sends before it attaches over TCP.
+async fn healthz(secret: String) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-            tokio::spawn(async move {
-                let mut request = [0u8; 1024];
-                let _ = socket.read(&mut request).await;
-                let _ = socket
-                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
-                    .await;
-            });
+            let mut request = [0u8; 1024];
+            let Ok(n) = socket.read(&mut request).await else {
+                continue;
+            };
+            let request = String::from_utf8_lossy(&request[..n]);
+            let body =
+                match request.split_whitespace().nth(1).and_then(|path| {
+                    path.strip_prefix("/.well-known/t3/desktop-readiness?challenge=")
+                }) {
+                    Some(challenge) => {
+                        let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
+                        mac.update(format!("t3-desktop-readiness:{challenge}").as_bytes());
+                        hex::encode(mac.finalize().into_bytes())
+                    }
+                    None => "ok".to_owned(),
+                };
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
         }
     });
     port
@@ -106,7 +122,16 @@ async fn wait_until_stopped(pid: u32) {
 #[tokio::test]
 async fn shutdown_stops_a_spawned_p0d_and_leaves_an_attached_one() {
     let dir = temp_dir("shutdown");
-    let (cfg, _) = fake_p0d(&dir, Some(healthz().await));
+    let home = P0dLaunchConfig::for_home(dir.join("userdata"));
+    let secret = p0_client::ensure_desktop_secret_file(&home.secret_file).unwrap();
+    let (cfg, _) = fake_p0d(&dir, Some(healthz(secret).await));
+    // A healthy listener for another home must not be adopted.
+    let foreign = healthz("other home".to_owned()).await;
+    std::fs::write(
+        &cfg.ready_file,
+        format!(r#"{{"pid":777,"port":{foreign},"url":"http://127.0.0.1:{foreign}"}}"#),
+    )
+    .unwrap();
     let mut spawned = P0dProcess::attach_or_spawn(cfg.clone()).await.unwrap();
     assert!(spawned.spawned());
     let pid = spawned.pid();
