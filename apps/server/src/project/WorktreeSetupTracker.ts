@@ -99,6 +99,12 @@ const MAX_GRAPHEME_UNITS = 32;
 // lands before a mark. A cluster longer than MAX_GRAPHEME_UNITS falls back to a surrogate-safe cut.
 export function cutGraphemes(value: string, maxLength: number): string {
   if (value.length <= maxLength) return value;
+  // CRLF is the only pair of adjacent ASCII characters in the same grapheme.
+  const before = value.charCodeAt(maxLength - 1);
+  const after = value.charCodeAt(maxLength);
+  if (before < 128 && after < 128 && !(before === 13 && after === 10)) {
+    return value.slice(0, maxLength);
+  }
   const probe = value.slice(0, maxLength + MAX_GRAPHEME_UNITS);
   let cut = 0;
   for (const { index, segment } of textGraphemes.segment(probe)) {
