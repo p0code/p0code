@@ -280,6 +280,7 @@ export function QueuedRunsControl({
       // Keep the chord whenever a queued head exists, even if blocked or being edited,
       // so it cannot fall through to submit the composer draft or insert a line break.
       if (
+        next.run.editHeld === true ||
         next.run.id === props.editingRunId ||
         !canSendRun(next.startsOwnTurn, next.stopBlocksPromotion)
       ) {
@@ -428,7 +429,9 @@ export function QueuedRunsControl({
                       onOpenThread={props.onOpenThread}
                       onImageExpand={props.onImageExpand}
                     >
-                      {canSendRun(item.startsOwnTurn, item.stopBlocksPromotion) && !isEditing ? (
+                      {!item.editHeld &&
+                      canSendRun(item.startsOwnTurn, item.stopBlocksPromotion) &&
+                      !isEditing ? (
                         <>
                           <SharedTooltipTrigger
                             render={<span className="flex shrink-0" />}

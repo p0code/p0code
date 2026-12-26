@@ -13554,7 +13554,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Queued run ${command.queuedRunId} is not queued.`,
       });
     }
-    // Send now releases a hold for editing, so the run never stays held after it.
+    yield* refuseEndingForeignEdit(command, storedQueuedRun);
+    // Sending ends the caller’s own edit.
     const { editHeld: _editHeld, ...queuedRun } = storedQueuedRun;
     const queuedRootNode =
       queuedRun.rootNodeId === null
@@ -14035,7 +14036,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const refuseEndingForeignEdit = Effect.fnUntraced(function* (
     command: Extract<
       OrchestrationV2Command,
-      { readonly type: "queued-run.edit-hold" | "queued-run.edit" }
+      {
+        readonly type:
+          | "queued-run.edit-hold"
+          | "queued-run.edit"
+          | "queued-run.start"
+          | "queued-message.promote-to-steer";
+      }
     >,
     run: OrchestrationV2Run,
   ) {
@@ -18414,6 +18421,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const selectedRunId = command.type === "queued-run.start" ? command.runId : undefined;
         const selectedRun = queued.find((run) => run.id === selectedRunId);
         if (selectedRunId !== undefined) {
+          if (selectedRun && command.type === "queued-run.start")
+            yield* refuseEndingForeignEdit(command, selectedRun);
           const selectedMessage = projection.messages.find(
             (message) => message.id === selectedRun?.userMessageId,
           );

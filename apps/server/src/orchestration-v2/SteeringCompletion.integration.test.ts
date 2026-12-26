@@ -1406,6 +1406,16 @@ it.effect.each(["save", "cancel", "restart"] as const)(
             .dispatch({ ...hold, held: false, commandId: CommandId.make(`${id}-release`) })
             .pipe(Effect.provideService(QueuedRunEditor, by), Effect.flip);
           assert.equal(refused._tag, "OrchestratorDispatchError");
+          const promotion = yield* orchestrator
+            .dispatch({
+              type: "queued-message.promote-to-steer",
+              commandId: CommandId.make(`${id}-promote`),
+              threadId,
+              queuedRunId: queued.id,
+              targetRunId: started[0]!.runId,
+            })
+            .pipe(Effect.provideService(QueuedRunEditor, by), Effect.flip);
+          assert.equal(promotion._tag, "OrchestratorDispatchError");
           yield* orchestrator
             .dispatch({ ...save, commandId: CommandId.make(`${id}-save`) })
             .pipe(Effect.provideService(QueuedRunEditor, by), Effect.flip);
@@ -1417,6 +1427,17 @@ it.effect.each(["save", "cancel", "restart"] as const)(
         yield* Fiber.join(done);
         yield* worker.drain();
         yield* orchestrator.resumeQueuedRuns;
+        for (const by of [other, undefined]) {
+          const refused = yield* orchestrator
+            .dispatch({
+              type: "queued-run.start",
+              commandId: CommandId.make(by ? "foreign-start" : "agent-start"),
+              threadId,
+              runId: queued.id,
+            })
+            .pipe(Effect.provideService(QueuedRunEditor, by), Effect.flip);
+          assert.equal(refused._tag, "OrchestratorDispatchError");
+        }
         // An accepted start that is sent again must not take the message from its editor.
         yield* sql`
           INSERT INTO orchestration_command_receipts (command_id, aggregate_kind, aggregate_id,

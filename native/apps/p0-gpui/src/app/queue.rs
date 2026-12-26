@@ -819,7 +819,7 @@ impl P0App {
                         .child(SharedString::from(self.tr("Cancel"))),
                 );
         } else {
-            if message.can_send {
+            if message.can_send && !message.edit_held {
                 let hint = self.tr(if queue.can_send_now {
                     "Start a turn with this message"
                 } else if queue.skips_compaction {
