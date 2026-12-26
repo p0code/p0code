@@ -116,10 +116,12 @@ export const declarationsFor = <R>(
       .join(" ")
       .toLowerCase()
       .split(/[^a-z0-9_]+/u);
-    // Whole-word prefixes of 3+ letters, so "me" in "remind me tomorrow" matches nothing.
+    // Allow the VM acronym, but keep short common words like "me" out of prefix matches.
     return terms.some((term) => {
       const stem = term.replace(/s$/, "");
-      return stem.length >= 3 && words.some((word) => word.startsWith(stem));
+      return stem === "vm"
+        ? words.includes("vm") || words.includes("vms")
+        : stem.length >= 3 && words.some((word) => word.startsWith(stem));
     });
   });
   return matching.length === 0 ? undefined : matching.map(declareNamespace).join("\n\n");

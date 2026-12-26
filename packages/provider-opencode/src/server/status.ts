@@ -1060,7 +1060,7 @@ export function openCode2CommandsToServerProviderSlashCommands(
   return slashCommands;
 }
 
-// OpenCode has no reviewer; Auto asks like Supervised.
+// OpenCode asks like Supervised in Auto. p0code can review eligible requests once.
 const OPENCODE_2_PRESENTATION = {
   ...OPENCODE_PRESENTATION,
   showInteractionModeToggle: true,

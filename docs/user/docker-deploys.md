@@ -7,7 +7,7 @@ API, over a linked environment or relay connection, and from agents.
 ## Choose a server
 
 For a new container deploy, open **Settings → Deploy**, choose **Add deploy provider**, then
-**Your server (p0server)**. Paste the connection line from `p0s connect`. For servers you manage
+**Your server (p0server)**. Paste a [pairing link](./p0server.md#deploy-from-p0code) or the connection line from `p0s connect`. For servers you manage
 through SSH, choose **Remote server (SSH)** instead.
 
 **Docker on this machine** is the bundled **Docker** plugin. Find it in **Settings → Plugins →
@@ -81,8 +81,8 @@ Dockerfile when you deploy it, like any other deploy provider.
 
 ## Deploy a project in one click
 
-A thread's header shows a rocket button once its project has a deploy target: it shows the newest
-deployment's state and URL, and offers **Deploy again**, **Logs** and **Roll back** without leaving
+With a project thread open, choose the rocket in the main sidebar to see the latest
+deployment's state and URL. Choose **Deploy again**, **Logs** or **Roll back** without leaving
 the thread. Projects with no target yet can deploy to a linked p0server. Environments with an
 existing local Docker account also offer **Deploy with Docker**, which maps the project to an app
 named after it and deploys the working tree. The same Docker shortcut is on the project's page

@@ -184,6 +184,26 @@ p0 thread list
 - `p0 thread config "$id"` shows the saved provider, model and options. Add `--json` for the model selection. Change the selection in the app. The CLI connects as an outside client and cannot replace it.
 - `p0 thread show --json` includes who created each message (`createdBy`), how it arrived (`creationSource`), and the sending thread on this machine (`senderThreadId`). Unknown values are `null`.
 
+## View agent desktops
+
+If the optional `agent-screens` adapter is running on the environment host,
+open **Desktops** from the right panel’s **+** menu in p0code web or desktop.
+The viewer opens the first available desktop. It pauses when hidden, requires
+full access to the environment and sends no keyboard or mouse input.
+
+If the adapter reports no desktops on Linux, opening the panel asks the local
+agent-screens daemon to start one. Run the adapter, daemon and p0code as the
+same user. The desktop stays open when you close the tab or disconnect.
+**Stop desktop** closes the desktop p0code started and all its applications.
+Save your work first. Stopping the p0code server also closes that desktop.
+Desktops started by other applications remain under their control.
+
+A running agent in Full access and Default mode with orchestration tools,
+or a directly connected full-access MCP client, can call `agent_screens`
+with no arguments to list desktops. Pass a listed ID such as
+`{"screenId":"1"}` to get one JPEG. The agent can see everything in the
+frame, even if the viewer is closed. Keep sensitive windows off those desktops.
+
 ## Computer use on the desktop
 
 Open the target app first. In a p0code thread with MCP tools, try “Use
@@ -191,6 +211,11 @@ Open the target app first. In a p0code thread with MCP tools, try “Use
 exact name of the running application. The desktop asks before sharing
 control labels and visible text from that app's windows with the agent.
 These can contain private information. Close sensitive windows first.
+
+On macOS, enable **p0code** in **System Settings → Privacy & Security →
+Accessibility** on the Mac hosting the thread. If p0code is missing from
+the list, use **+** to add the running app. Start a new computer-use session
+after granting permission. Turning permission off blocks further actions.
 
 The floating bar shows the provider, app and current or last action.
 Drag it out of the way or click **Stop** to revoke access. You can also
@@ -202,9 +227,15 @@ field replacement or scroll needs local confirmation. Stopping prevents
 further actions. An action already sent to the app may still complete.
 Access ends when the thread's turn ends or after 90 seconds of inactivity.
 
-Every provider that runs with p0code's MCP tools can use it, including
-Claude, OpenCode models such as DeepSeek, and ACP agents. Agents that load
-tools on demand find it with `tool_search`. The work log shows each call as
+Every provider with p0code's MCP tools can request access, including
+Claude, locally managed OpenCode 1.x and 2.x, and ACP agents. Delegated
+threads request their own approval. Only one session can control the
+desktop at a time. Agents that load tools on demand can search for
+`computer_use`. If it's missing, connect to the environment hosted by
+p0code Desktop. A standalone server has no desktop connection, and p0code
+doesn't pass the thread's MCP credential to an external OpenCode server.
+
+The work log shows each call as
 **Use a desktop app**. A thread in Plan mode may start a session, take
 snapshots and stop, but cannot press, fill or scroll until you switch it
 back to Default mode.

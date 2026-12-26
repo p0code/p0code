@@ -96,6 +96,11 @@ export function useAvailableSettingsSearchItems() {
     hasFastWorktreeCheckoutEnvironment,
     hasTextGeneratorsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,
+    hasPrimarySelfRelay: environments.some(
+      (environment) =>
+        environment.environmentId === primaryEnvironmentId &&
+        environment.serverConfig?.environment.capabilities.selfRelay === true,
+    ),
     hasSecretProvidersEnvironment,
     hasPluginsEnvironment,
     catalogUnavailable,

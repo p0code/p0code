@@ -31,7 +31,8 @@ Linking needs a client with `access:write`, `relay:write`, and `relay:configure`
 unlink` disconnects the environment and revokes the guest links and port links minted for it. A
 running server applies the change immediately; a stopped server keeps the link in its state and
 serves the relay when it starts. On web and desktop the same controls live in **Settings → Sharing
-& access → Self-hosted relay**, and the mobile app has a relay section under **Connections**.
+& access → Self-hosted relay**, and on mobile under **Settings → Environments → your connected environment → Self-hosted relay**.
+See [Android hosting](./android-local-agents.md#control-a-spare-android-phone) to use a phone as the host.
 MCP tools can read the link state with `t3_environment_relay_status`.
 
 To serve a public origin you manage yourself instead of a relay, set `T3CODE_PUBLIC_ORIGIN` on
@@ -659,7 +660,7 @@ credentials. With `deploy:operate`, a client can run
 capabilities.
 
 To disconnect a relay, unlink it on the host in **Settings → Sharing & access** (web and desktop)
-or **Connections** (mobile). Remove saved connections separately on each device.
+or **Settings → Environments → your connected environment → Self-hosted relay** (mobile). Remove saved connections separately on each device.
 
 ## Using the Desktop App as a Remote Only
 

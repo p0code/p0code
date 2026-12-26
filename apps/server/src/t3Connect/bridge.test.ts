@@ -14,8 +14,11 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { vi } from "vite-plus/test";
 
-import { makeBridge, makeReplayGuard } from "./bridge.ts";
+import { guestTunnelHostname, makeBridge, makeReplayGuard } from "./bridge.ts";
+import * as Cloudflared from "./cloudflared.ts";
+import * as RouteIngress from "./routeIngress.ts";
 import { classifyConnectorLine } from "./cloudflared.ts";
 import { generateKeyPair, hasBoundedLifetime, signJwt, verifyJwt } from "./jwt.ts";
 import { clerkFrontendApiUrl, identityFromIdToken } from "./oauth.ts";
@@ -63,6 +66,39 @@ describe("public config", () => {
 });
 
 describe("cloudflared output", () => {
+  it("only offers the linked HTTPS host routed to this environment for guest links", () => {
+    const hostname = "prod-this.t3coderelay.com";
+    const endpoint = `https://${hostname}`;
+    const ingress = "http://127.0.0.1:41000";
+    const rules = [
+      { hostname: "prod-other.t3coderelay.com", service: "http://127.0.0.1:41001" },
+      { hostname, service: ingress },
+      { service: "http_status:404" },
+    ];
+    assert.equal(guestTunnelHostname(endpoint, ingress, rules), hostname);
+    assert.isNull(
+      guestTunnelHostname(endpoint, ingress, [
+        { hostname: "*.t3coderelay.com", service: "http_status:404" },
+        ...rules,
+      ]),
+    );
+    assert.isNull(guestTunnelHostname("https://prod-other.t3coderelay.com", ingress, rules));
+    assert.isNull(
+      guestTunnelHostname(endpoint, ingress, [{ hostname, service: ingress, path: "/api" }]),
+    );
+    for (const url of [
+      `http://${hostname}`,
+      `${endpoint}/other`,
+      `https://user@${hostname}`,
+      "https://localhost",
+      "https://*.t3coderelay.com",
+    ]) {
+      assert.isNull(
+        guestTunnelHostname(url, ingress, [{ hostname: new URL(url).hostname, service: ingress }]),
+      );
+    }
+  });
+
   it("classifies registration, rejection and metrics lines", () => {
     assert.strictEqual(
       classifyConnectorLine(
@@ -381,6 +417,82 @@ describe("link retries", () => {
           ]),
       ),
     );
+
+  it.effect("publishes the local guest host only for the lifetime of the matching connector", () =>
+    Effect.gen(function* () {
+      const ingress = "http://127.0.0.1:43210";
+      const hostname = "prod-current.t3coderelay.com";
+      const keys = yield* generateKeyPair;
+      let environmentId = "other";
+      let registered = false;
+      const http = HttpClient.make((request) =>
+        Effect.sync(() => {
+          const path = new URL(request.url).pathname;
+          const response =
+            path === "/config"
+              ? { config: { ingress: registered ? [{ hostname, service: ingress }] : [] } }
+              : path.endsWith("link-challenges")
+                ? { challenge: "challenge", expiresAt: "2030-01-01T00:00:00Z" }
+                : {
+                    ok: true,
+                    environmentId,
+                    cloudUserId: "test",
+                    relayIssuer: RELAY_ISSUER,
+                    endpoint: {
+                      providerKind: "cloudflare_tunnel",
+                      httpBaseUrl: `https://${hostname}`,
+                      wsBaseUrl: `wss://${hostname}`,
+                    },
+                    endpointRuntime: { providerKind: "cloudflare_tunnel", connectorToken: "fake" },
+                    cloudMintPublicKey: keys.publicKey,
+                    environmentCredential: "fake",
+                  };
+          return HttpClientResponse.fromWeb(request, Response.json(response));
+        }),
+      );
+      using _ingress = vi
+        .spyOn(RouteIngress, "makeRouteIngress")
+        .mockReturnValue(Effect.succeed(ingress));
+      using _binary = vi
+        .spyOn(Cloudflared, "ensureCloudflared")
+        .mockReturnValue(Effect.succeed("fake"));
+      using _connector = vi.spyOn(Cloudflared, "spawnConnector").mockImplementation(({ onLine }) =>
+        Effect.gen(function* () {
+          yield* onLine("Starting metrics server on 127.0.0.1:4567/metrics");
+          yield* onLine("Registered tunnel connection");
+          return yield* Effect.never;
+        }),
+      );
+      const context = makeTestContext(yield* signedIn());
+      const bridge = yield* makeBridge(Effect.void).pipe(
+        Effect.provideService(BridgeContext, {
+          ...context,
+          environment: {
+            ...context.environment,
+            descriptor: Effect.succeed({
+              environmentId: ENVIRONMENT_ID,
+              label: "This machine",
+              platform: { os: "linux", arch: "x64" },
+              serverVersion: "0.0.0-test",
+              capabilities: { repositoryIdentity: true },
+            }),
+          },
+        }),
+        Effect.provideService(HttpClient.HttpClient, http),
+      );
+      yield* Effect.flip(bridge.actions.link());
+      assert.isNull(yield* bridge.guestHostname);
+      environmentId = ENVIRONMENT_ID;
+      yield* bridge.actions.link();
+      yield* TestClock.adjust("1 second");
+      assert.isNull(yield* bridge.guestHostname);
+      registered = true;
+      yield* TestClock.adjust("1 second");
+      assert.equal(yield* bridge.guestHostname, hostname);
+      yield* bridge.actions.unlink();
+      assert.isNull(yield* bridge.guestHostname);
+    }).pipe(Effect.scoped, Effect.provide(layerPlatform)),
+  );
 
   it.effect("keeps the saved sign-in when refresh times out during restart", () => {
     const paths: string[] = [];

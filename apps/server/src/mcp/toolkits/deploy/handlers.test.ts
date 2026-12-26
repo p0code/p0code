@@ -1,4 +1,5 @@
 import {
+  type DeployLinkExistingInput,
   type DeployMapProjectInput,
   type DeployOverview,
   type DeployRecord,
@@ -30,6 +31,7 @@ let runtimeMode: RuntimeMode = "full-access";
 let threadTitle: string | null = null;
 let scratchProjectId: ProjectId | null = null;
 let activeOverview: DeployOverview;
+const linked: Array<DeployLinkExistingInput> = [];
 const mapped: Array<DeployMapProjectInput> = [];
 const started: Array<DeployStartInput> = [];
 const rolledBack: Array<{ readonly threadId?: string; readonly projectId: string }> = [];
@@ -92,6 +94,19 @@ activeOverview = overview;
 
 const deployLayer = Layer.mock(DeployService.DeployService)({
   overview: Effect.suspend(() => Effect.succeed(activeOverview)),
+  domains: (project, thread) =>
+    Effect.sync(() => {
+      expect(project).toBe(SCRATCH_PROJECT);
+      expect(thread).toBe(threadId);
+      return [
+        {
+          name: "mine.example.org",
+          kind: "generated" as const,
+          settingsUrl: "https://p0s.example.com/#/apps/my-thread-a1b2c3d4/settings",
+          cnameTarget: "cname.example.org",
+        },
+      ];
+    }),
   getThreadTarget: () =>
     Effect.succeed(
       activeOverview.deployments.find((record) => record.threadId === threadId)?.targetName ?? null,
@@ -106,6 +121,23 @@ const deployLayer = Layer.mock(DeployService.DeployService)({
           : null,
     ),
   listProjects: () => Effect.succeed([]),
+  discover: () =>
+    Effect.succeed({
+      targets: [
+        {
+          accountId,
+          pluginId: "vercel",
+          match: "vercel-link" as const,
+          project: { id: "prj_1", kind: "vercel-project" as const, name: "acme" },
+        },
+      ],
+      failures: [],
+    }),
+  linkExisting: (input) =>
+    Effect.sync(() => {
+      linked.push(input);
+      return overview.mappings[PROJECT]!;
+    }),
   mapProject: (input) =>
     Effect.sync(() => {
       mapped.push(input);
@@ -176,15 +208,17 @@ const invocation = (capabilities: ReadonlyArray<McpInvocationContext.McpCapabili
   issuedAt: 1,
 });
 
+const clientCapabilities = new McpSchema.ClientCapabilities({});
+const clientInfo = McpSchema.Implementation.make({ name: "mcp-test", version: "1.0.0" });
 const client = McpSchema.McpServerClient.of({
   clientId: 1,
-  clientCapabilities: {},
-  clientInfo: { name: "mcp-test", version: "1.0.0" },
+  clientCapabilities,
+  clientInfo,
   protocolVersion: "2025-06-18",
   initializePayload: {
     protocolVersion: "2025-06-18",
-    capabilities: {},
-    clientInfo: { name: "mcp-test", version: "1.0.0" },
+    capabilities: clientCapabilities,
+    clientInfo,
   },
   getClient: Effect.die("unused"),
 });
@@ -367,6 +401,7 @@ const resetScratch = Effect.sync(() => {
   scratchProjectId = null;
   activeOverview = overview;
   threadTitle = null;
+  linked.length = 0;
   mapped.length = 0;
   started.length = 0;
   rolledBack.length = 0;
@@ -385,6 +420,76 @@ const callTool = (name: string, arguments_: Record<string, unknown>) =>
         Effect.provideService(McpSchema.McpServerClient, client),
       );
   });
+
+it.effect(
+  "limits discovery and linking to current matches in the full-access caller’s project without deploying",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        activeOverview = { ...overview, mappings: {}, deployments: [] };
+        const match = { accountId, targetId: "prj_1" };
+        runtimeMode = "auto-accept-edits";
+        expect((yield* callTool("deploy_discover", {})).isError).toBe(true);
+        expect((yield* callTool("deploy_link_existing", match)).isError).toBe(true);
+
+        runtimeMode = "full-access";
+        const before = yield* callTool("deploy_status", {});
+        expect(before.structuredContent).toMatchObject({
+          target: null,
+          next: expect.stringContaining("deploy_discover"),
+        });
+        const found = yield* callTool("deploy_discover", {});
+        expect(found.structuredContent).toMatchObject({
+          targets: [{ accountId, project: { id: match.targetId } }],
+        });
+        expect(
+          (yield* callTool("deploy_link_existing", { ...match, projectId: "project:other" }))
+            .isError,
+        ).toBe(true);
+        expect(
+          (yield* callTool("deploy_link_existing", { ...match, accountId: "other" })).isError,
+        ).toBe(true);
+        expect(
+          (yield* callTool("deploy_link_existing", { ...match, targetId: "stale" })).isError,
+        ).toBe(true);
+        expect(linked).toHaveLength(0);
+        expect((yield* callTool("deploy_link_existing", match)).isError).toBe(false);
+        expect(linked).toEqual([{ projectId: PROJECT, ...match }]);
+        scratchState();
+        expect((yield* callTool("deploy_discover", {})).isError).toBe(true);
+        expect((yield* callTool("deploy_link_existing", match)).isError).toBe(true);
+        expect(linked).toHaveLength(1);
+        expect(started).toHaveLength(0);
+        expect(mapped).toHaveLength(0);
+      }).pipe(Effect.ensuring(resetScratch)),
+    ).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("uses an explicit Git branch instead of silently deploying local files", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      runtimeMode = "full-access";
+      activeOverview = {
+        ...overview,
+        providers: [{ ...overview.providers[0]!, supportedSourceKinds: ["git", "local-build"] }],
+      };
+      const result = yield* callTool("deploy_project", { branch: "feature" });
+      expect(result.isError).toBe(false);
+      expect(started).toMatchObject([
+        { projectId: PROJECT, threadId, sourceKind: "git", branch: "feature" },
+      ]);
+      activeOverview = {
+        ...overview,
+        providers: [{ ...overview.providers[0]!, supportedSourceKinds: ["local-build"] }],
+      };
+      expect((yield* callTool("deploy_project", { branch: "feature" })).isError).toBe(true);
+      scratchState();
+      expect((yield* callTool("deploy_project", { branch: "feature" })).isError).toBe(true);
+      expect(mapped).toHaveLength(0);
+      expect(started).toHaveLength(1);
+    }).pipe(Effect.ensuring(resetScratch)),
+  ).pipe(Effect.provide(layerTest)),
+);
 
 it.effect("auto-maps a No project thread to its own app named from the thread title and id", () =>
   Effect.scoped(
@@ -456,7 +561,7 @@ it.effect("does not reuse or overwrite an old shared scratch mapping", () =>
   ).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("scopes deploy status, logs and rollback to the calling No project thread", () =>
+it.effect("scopes deploy status, domains, logs and rollback to the calling No project thread", () =>
   Effect.scoped(
     Effect.gen(function* () {
       runtimeMode = "full-access";
@@ -496,6 +601,13 @@ it.effect("scopes deploy status, logs and rollback to the calling No project thr
         (status.structuredContent as { deployments: ReadonlyArray<DeployRecord> }).deployments,
       ).toHaveLength(1);
 
+      const domains = yield* callTool("deploy_domains", {});
+      expect(domains.isError).toBe(false);
+      expect(domains.structuredContent).toMatchObject({
+        domains: [{ settingsUrl: "https://p0s.example.com/#/apps/my-thread-a1b2c3d4/settings" }],
+        next: expect.stringMatching(/Custom domains.*request_user_input.*cname\.example\.org/),
+      });
+      expect((yield* callTool("deploy_domains", { projectId: PROJECT })).isError).toBe(true);
       const ownLogs = yield* callTool("deploy_logs", { projectId: SCRATCH_PROJECT });
       expect(ownLogs.isError).toBe(false);
       expect(ownLogs.structuredContent).toMatchObject({ deploymentId: "dpl_mine" });

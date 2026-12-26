@@ -452,7 +452,7 @@ export const VoiceTranscriptionDestination = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("cloud"),
     environmentId: EnvironmentId,
-    provider: Schema.Literals(["openai", "xai", "elevenlabs"]),
+    provider: Schema.Literals(["openai", "xai", "elevenlabs", "mistral"]),
   }),
   Schema.Struct({
     kind: Schema.Literal("cloud"),
@@ -1566,6 +1566,7 @@ export const CloudSpeechCredentials = Schema.Struct({
   xai: CloudSpeechCredential,
   openrouter: CloudSpeechCredential,
   elevenlabs: CloudSpeechCredential,
+  mistral: CloudSpeechCredential,
 });
 
 export const TeamAgent = Schema.Struct({
@@ -1732,7 +1733,7 @@ export const ServerSettings = Schema.Struct({
   ),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
     Schema.withDecodingDefault(
-      Effect.succeed({ openai: "", xai: "", openrouter: "", elevenlabs: "" }),
+      Effect.succeed({ openai: "", xai: "", openrouter: "", elevenlabs: "", mistral: "" }),
     ),
   ),
   speechModelId: Schema.String.pipe(
@@ -1849,6 +1850,8 @@ export const ServerSettings = Schema.Struct({
    * groups and refuses agent edits; threads keep their group.
    */
   threadGroupsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Spend pinned reset credits during their final five minutes on this server. */
+  autoResetApplierEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   agentAccountSwitchingEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -2529,6 +2532,7 @@ export const ServerSettingsPatch = Schema.Struct({
       xai: Schema.optionalKey(SettingsSecretValue),
       openrouter: Schema.optionalKey(SettingsSecretValue),
       elevenlabs: Schema.optionalKey(SettingsSecretValue),
+      mistral: Schema.optionalKey(SettingsSecretValue),
     }),
   ),
   speechModelId: Schema.optionalKey(Schema.String),
@@ -2595,6 +2599,7 @@ export const ServerSettingsPatch = Schema.Struct({
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
   threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
+  autoResetApplierEnabled: Schema.optionalKey(Schema.Boolean),
   agentAccountSwitchingEnabled: Schema.optionalKey(Schema.Boolean),
   agentAccountSwitchingForOutsideClientsEnabled: Schema.optionalKey(Schema.Boolean),
   permissionReviewerEnabled: Schema.optionalKey(Schema.Boolean),
@@ -2754,6 +2759,7 @@ export function requiredScopesForServerSettingsPatch(
       key === "providers" ||
       key === "providerInstances" ||
       key === "usageLimitSources" ||
+      key === "autoResetApplierEnabled" ||
       key === "textGenerators" ||
       key === "secretProviders" ||
       // A server is a command T3 runs for every agent, like a provider binary.

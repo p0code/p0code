@@ -405,13 +405,14 @@ function SidebarUpdateControl() {
     void Promise.allSettled([appCheck, providersChecked]).then(() => setIsActionPending(false));
   };
 
-  const runEverything = async () => {
+  const runEverything = async (selection: ReadonlySet<string>) => {
     if (!everything.hasUpdates && localUpdateVersion === null) return;
     const bridge = window.desktopBridge;
     setIsConfirmingEverything(false);
     setIsActionPending(true);
     const result = await settlePromise(() =>
       everything.run({
+        selection,
         ...(bridge && action === "download"
           ? {
               downloadLocal: (reportError) =>
@@ -450,14 +451,12 @@ function SidebarUpdateControl() {
       open={isConfirmingEverything}
       onOpenChange={setIsConfirmingEverything}
       version={everything.version}
-      serversOnly={localUpdateVersion === null}
-      providerCount={everything.providerCount}
       rows={everything.rows}
       notes={everything.notices}
       restarts={everything.restarts}
       checking={providerCheck === "dialog" || everything.checkingDeployServers}
       confirmDisabled={everything.checkingDeployServers}
-      onConfirm={() => void runEverything()}
+      onConfirm={(selection) => void runEverything(selection)}
     />
   );
 

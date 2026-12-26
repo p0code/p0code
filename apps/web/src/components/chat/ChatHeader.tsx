@@ -4,6 +4,7 @@ import {
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -93,6 +94,7 @@ export const ChatHeader = memo(function ChatHeader({
   onFindInThread,
 }: ChatHeaderProps) {
   const gt = useGT();
+  const isPopout = useOwnerWindow() !== window;
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const activeProjectName = activeProject
@@ -429,7 +431,8 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
-      {isServerThread && activeProject !== null && !activeProject.isScratch ? (
+      {/* Detached windows have no main sidebar. */}
+      {isPopout && isServerThread && activeProject !== null && !activeProject.isScratch ? (
         <ThreadDeployButton
           environmentId={activeThreadEnvironmentId}
           projectId={activeProject.id}

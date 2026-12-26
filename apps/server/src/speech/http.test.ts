@@ -145,6 +145,17 @@ effectIt.effect.each([false, true])(
           state: "downloadable",
           size: 205,
         });
+      // A compressed-only stream cannot feed the local word timer.
+      if (allowed) {
+        synthesisModels.mockReturnValueOnce(
+          Effect.succeed({ ...EMPTY_SPEECH_SYNTHESIS_CATALOG, apiKeyProvider: "mistral" }),
+        );
+        const voxtral = yield* Effect.promise(() =>
+          handler(new Request("http://localhost/api/voice/synthesis/mistral/models"), context),
+        );
+        expect(voxtral.status).toBe(200);
+        expect(yield* Effect.promise(() => voxtral.json())).not.toHaveProperty("wordTimingModel");
+      }
       // Installing a local model downloads hundreds of megabytes, so it needs settings access.
       const install = yield* Effect.promise(() =>
         handler(

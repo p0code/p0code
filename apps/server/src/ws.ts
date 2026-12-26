@@ -1,4 +1,4 @@
-import { readAgentScreen } from "./agentScreens.ts";
+import { makeDesktopViewer, readAgentScreen } from "./agentScreens.ts";
 import { BridgeService } from "./t3Connect/BridgeService.ts";
 import * as PluginInstaller from "./plugins/installer.ts";
 import * as PluginShopService from "./plugins/shop.ts";
@@ -13,6 +13,8 @@ import { type DeployRef, DeployService } from "./deploy/DeployService.ts";
 import { DockerDeploy } from "./deploy/docker/DockerDeploy.ts";
 import { SelfRelayOperationError } from "@t3tools/contracts";
 import {
+  type AgentDesktopInput,
+  type AgentScreenResult,
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
@@ -1952,6 +1954,7 @@ export const layerWsRpc = (
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
+  readDesktop: (input: AgentDesktopInput) => Effect.Effect<AgentScreenResult> = readAgentScreen,
 ) =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -3875,7 +3878,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
         [WS_METHODS.serverGetUsageDetails]: (input) => projectCost.readDetails(input),
         [WS_METHODS.serverGetProjectCost]: (input) => projectCost.readProjectCost(input),
-        [WS_METHODS.serverReadAgentScreen]: (input) => readAgentScreen(input),
+        [WS_METHODS.serverReadAgentScreen]: (input) => readDesktop(input),
         [WS_METHODS.serverGetWrappedYear]: (input) => wrapped.readYear(input),
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
@@ -3992,8 +3995,8 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.deployRollback]: (input) =>
           authorizeDeploy([{ projectId: input.projectId }], deploy.rollback(input)),
-        [WS_METHODS.deployDomains]: ({ projectId }) =>
-          authorizeDeploy([{ projectId }], deploy.domains(projectId)),
+        [WS_METHODS.deployDomains]: ({ projectId, threadId }) =>
+          authorizeDeploy([{ projectId }], deploy.domains(projectId, threadId)),
         [WS_METHODS.deploySetEnv]: (input) =>
           authorizeDeploy([{ projectId: input.projectId }], deploy.setEnv(input)),
         [WS_METHODS.deployServerHosts]: () => deploy.serverHosts,
@@ -4979,6 +4982,8 @@ export const WS_RPC_SERVER_OPTIONS = {
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
+    // Keep the desktop alive across client disconnects and share one launch across viewers.
+    const readDesktop = yield* makeDesktopViewer;
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
@@ -5048,6 +5053,7 @@ export const layer = Layer.unwrap(
             serverBrowser,
             reportProfiles,
             readSettingsClient(url.value),
+            readDesktop,
           ).pipe(
             Layer.provideMerge(RpcSerialization.layerJson),
             // Handler-context reporters see only request defects, not server-wide defects.

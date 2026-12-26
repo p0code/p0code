@@ -133,7 +133,7 @@ it("skips private and explicitly selected model catalogs and applies speed once"
     paths.push(new URL(String(url)).pathname);
     return Response.json({ token: "stream" });
   });
-  for (const provider of ["xai", "elevenlabs", "openrouter"] as const) {
+  for (const provider of ["xai", "elevenlabs", "openrouter", "mistral"] as const) {
     const settings = {
       ...hosted,
       provider,
@@ -148,6 +148,7 @@ it("skips private and explicitly selected model catalogs and applies speed once"
     "/api/voice/synthesis/xai/stream",
     "/api/voice/synthesis/elevenlabs/stream",
     "/api/voice/synthesis/openrouter/stream",
+    "/api/voice/synthesis/mistral/stream",
   ]);
 });
 

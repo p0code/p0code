@@ -1673,18 +1673,32 @@ const WsServerGetProjectCostRpc = Rpc.make(WS_METHODS.serverGetProjectCost, {
 export const AgentScreenId = Schema.String.check(Schema.isPattern(/^[0-9]{1,8}$/));
 export const AgentScreenInput = Schema.Struct({ screenId: Schema.optionalKey(AgentScreenId) });
 export type AgentScreenInput = typeof AgentScreenInput.Type;
+export const AgentScreenList = Schema.Struct({
+  status: Schema.Literal("ready"),
+  screens: Schema.Array(Schema.Struct({ id: AgentScreenId, label: Schema.String })),
+});
+// Only authenticated desktop viewers can manage the host's virtual desktop.
+// The MCP read tool keeps the smaller read-only input and response schemas.
+export const AgentDesktopInput = Schema.Struct({
+  ...AgentScreenInput.fields,
+  launchIfEmpty: Schema.optionalKey(Schema.Boolean),
+  stopId: Schema.optionalKey(AgentScreenId),
+  leaseId: Schema.optionalKey(Schema.String.check(Schema.isUUID(4))),
+});
+export type AgentDesktopInput = typeof AgentDesktopInput.Type;
 export const AgentScreenResult = Schema.Union([
   Schema.Struct({
-    status: Schema.Literal("ready"),
-    screens: Schema.Array(Schema.Struct({ id: AgentScreenId, label: Schema.String })),
+    ...AgentScreenList.fields,
+    ownedScreenId: Schema.optionalKey(AgentScreenId),
+    leaseId: Schema.optionalKey(Schema.String.check(Schema.isUUID(4))),
   }),
   Schema.Struct({ status: Schema.Literal("frame"), jpeg: Schema.String }),
-  Schema.Struct({ status: Schema.Literals(["unavailable", "missing"]) }),
+  Schema.Struct({ status: Schema.Literals(["unavailable", "missing", "launchFailed"]) }),
 ]);
 export type AgentScreenResult = typeof AgentScreenResult.Type;
 
 const WsServerReadAgentScreenRpc = Rpc.make(WS_METHODS.serverReadAgentScreen, {
-  payload: AgentScreenInput,
+  payload: AgentDesktopInput,
   success: AgentScreenResult,
   error: EnvironmentAuthorizationError,
 });
@@ -2000,7 +2014,7 @@ const WsDeployRollbackRpc = Rpc.make(WS_METHODS.deployRollback, {
   error: DeployRpcError,
 });
 const WsDeployDomainsRpc = Rpc.make(WS_METHODS.deployDomains, {
-  payload: DeployProjectInput,
+  payload: Schema.Struct({ projectId: ProjectId, threadId: Schema.optionalKey(ThreadId) }),
   success: Schema.Array(DeployDomain),
   error: DeployRpcError,
 });

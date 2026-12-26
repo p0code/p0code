@@ -26,7 +26,7 @@ p0code is a fork of [T3 Code](https://github.com/pingdotgg/t3code), so most of w
 
 **Privacy**
 
-- All telemetry and analytics are gone. p0code also has no Clerk sign-in and no T3 Connect cloud.
+- No telemetry or analytics by default. An optional plugin, off until you turn it on, can send [basic usage events to T3](./docs/user/analytics.md). p0code also has no Clerk sign-in and no T3 Connect cloud.
 
 **Remote access**
 

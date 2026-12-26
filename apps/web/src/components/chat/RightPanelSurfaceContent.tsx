@@ -113,8 +113,8 @@ export function RightPanelSurfaceContent(props: {
     case "desktops":
       return (
         <AgentDesktops
-          key={threadRef.environmentId}
-          environmentId={threadRef.environmentId}
+          key={scopedThreadKey(threadRef)}
+          threadRef={threadRef}
           visible={visible && props.activeSurfaceId === surface.id}
         />
       );

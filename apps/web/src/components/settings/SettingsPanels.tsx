@@ -2198,8 +2198,8 @@ export function ThreadsSettingsPanel() {
             settingKeys={["permissionReviewerEnabled"]}
             description={
               reviewerReady
-                ? gt`In Auto mode, send approval prompts to the server’s reviewer. It can approve once or leave the decision to you.`
-                : gt`Set P0CODE_PERMISSION_REVIEWER to a trusted executable on the server and restart it.`
+                ? gt`In Auto mode, share eligible prompts with the server’s reviewer, which may use an external model. It can approve once or leave the decision to you.`
+                : gt`Configure a trusted executable or an OpenCode review model with P0CODE_PERMISSION_REVIEWER on the server, then restart it.`
             }
             control={
               <ScopedSwitch

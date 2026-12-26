@@ -110,6 +110,7 @@ import { DockerToolkit } from "./toolkits/docker/tools.ts";
 import * as DeployHandlers from "./toolkits/deploy/handlers.ts";
 import { DeployToolkit } from "./toolkits/deploy/tools.ts";
 import { IssuesToolkit } from "./toolkits/issues/tools.ts";
+import * as AgentScreens from "./toolkits/agentScreens.ts";
 import * as ComputerUse from "./toolkits/computerUse.ts";
 import { DesktopBrowserChannel } from "../preview/DesktopBrowserChannel.ts";
 import * as DeviceHandlers from "./toolkits/device/handlers.ts";
@@ -904,11 +905,11 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
 });
 
 interface ImageToolResult {
-  readonly screenshot: {
-    readonly mimeType: "image/png";
+  readonly screenshot?: {
+    readonly mimeType: "image/png" | "image/jpeg";
     readonly data: string;
-    readonly width: number;
-    readonly height: number;
+    readonly width?: number;
+    readonly height?: number;
   };
   readonly [key: string]: unknown;
 }
@@ -1009,14 +1010,17 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
             onFailure: imageToolFailure(tool.name, operation, failureText),
             onSuccess: ({ encodedResult }) => {
               const { screenshot, ...rest } = encodedResult as ImageToolResult;
-              const metadata = {
-                ...rest,
-                screenshot: {
-                  mimeType: screenshot.mimeType,
-                  width: screenshot.width,
-                  height: screenshot.height,
-                },
-              };
+              if (!screenshot) {
+                return Effect.succeed(
+                  new McpSchema.CallToolResult({
+                    isError: false,
+                    structuredContent: rest,
+                    content: [{ type: "text", text: JSON.stringify(rest) }],
+                  }),
+                );
+              }
+              const { data, ...details } = screenshot;
+              const metadata = { ...rest, screenshot: details };
               return Effect.succeed(
                 new McpSchema.CallToolResult({
                   isError: false,
@@ -1025,7 +1029,7 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
                     { type: "text", text: JSON.stringify(metadata) },
                     {
                       type: "image" as const,
-                      data: new Uint8Array(Buffer.from(screenshot.data, "base64")),
+                      data: new Uint8Array(Buffer.from(data, "base64")),
                       mimeType: screenshot.mimeType,
                     },
                   ],
@@ -1036,6 +1040,25 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
         );
       }),
   });
+});
+
+const registerAgentScreens = Effect.fn("McpHttpServer.registerAgentScreens")(function* () {
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const built = yield* decodeAsAdvertised(AgentScreens.toolkit);
+  yield* registerImageTool(
+    AgentScreens.tool,
+    (payload) =>
+      built
+        .handle("agent_screens", payload)
+        .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+    (effect) =>
+      effect.pipe(Effect.provideService(ThreadManagementService.ThreadManagementService, threads)),
+    "view",
+    (error) =>
+      isOrchestratorMcpFailure(error)
+        ? error.message
+        : (parameterValidationMessage(error) ?? "Could not read agent desktops."),
+  );
 });
 
 const registerDeviceScreenshot = Effect.fn("McpHttpServer.registerDeviceScreenshot")(function* () {
@@ -1095,6 +1118,7 @@ const registerHtmlPreview = Effect.fn("McpHttpServer.registerHtmlPreview")(funct
 });
 
 const SCREENSHOT_TOOLS: ReadonlySet<string> = new Set([
+  "agent_screens",
   "preview_snapshot",
   "device_screenshot",
   "html_preview",
@@ -1360,6 +1384,11 @@ export const layerThreadToolkit = toolkitRegistration(ThreadToolkit, ThreadHandl
 const layerP0CodeToolkit = toolkitRegistration(P0CodeToolkit, P0CodeHandlers.layer);
 const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
 
+export const layerAgentScreensToolkit = imageToolRegistration(
+  registerAgentScreens(),
+  AgentScreens.layer,
+);
+
 export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
 
 const layerWorktreeToolkitRegistration = toolkitRegistration(
@@ -1443,17 +1472,17 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
     registrations,
   }).pipe(Layer.provide(layerMcpAuthMiddleware));
 
-/** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
-export const layerTools = Layer.mergeAll(
-  Layer.unwrap(
-    DesktopBrowserChannel.pipe(
-      Effect.map((channel) =>
-        channel.available
-          ? toolkitRegistration(ComputerUse.toolkit, ComputerUse.layer)
-          : Layer.empty,
-      ),
+export const layerComputerUseToolkit = Layer.unwrap(
+  DesktopBrowserChannel.pipe(
+    Effect.map((channel) =>
+      channel.available ? toolkitRegistration(ComputerUse.toolkit, ComputerUse.layer) : Layer.empty,
     ),
   ),
+);
+
+/** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
+export const layerTools = Layer.mergeAll(
+  layerComputerUseToolkit,
   layerPreviewToolkit,
   layerOrchestratorToolkit,
   layerThreadToolkit,
@@ -1473,6 +1502,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerAgentScreensToolkit,
 );
 
 const enabledWhenFallbackClient = {

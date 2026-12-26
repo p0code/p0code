@@ -2,6 +2,8 @@
 
 // @effect-diagnostics nodeBuiltinImport:off
 import {
+  agentAudioPromptError,
+  isAgentAudioAttachment,
   type ChatAttachment,
   type MessageId,
   type ModelSelection,
@@ -1229,6 +1231,7 @@ function negotiatedCapabilities(
     turns: {
       ...base.turns,
       supportsActiveSteering: base.turns.supportsActiveSteering || steersWithPrompt,
+      supportsAudioPrompts: agent.promptCapabilities?.audio === true,
     },
     tools: {
       ...base.tools,
@@ -3095,6 +3098,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             }),
           );
         });
+        let refreshAudioCapability: (supported: boolean) => Effect.Effect<void> = () => Effect.void;
         const setActiveSessionSetup = Effect.fnUntraced(function* (
           setup: AcpSessionRuntime.AcpSessionRuntimeStartResult,
         ) {
@@ -3115,6 +3119,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           agentRequests.clear();
           nativeChildren.clear();
           yield* Ref.set(activeSessionSetup, setup);
+          yield* refreshAudioCapability(
+            setup.initializeResult.agentCapabilities?.promptCapabilities?.audio === true,
+          );
           yield* resetPublishedCatalogKey;
         });
         const activeSelection = yield* Ref.make<ModelSelection | null>(null);
@@ -10781,6 +10788,21 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           updatedAt: createdAt,
           lastError: null,
         };
+        refreshAudioCapability = Effect.fnUntraced(function* (supportsAudioPrompts: boolean) {
+          if (providerSession.capabilities.turns.supportsAudioPrompts === supportsAudioPrompts)
+            return;
+          const updatedAt = yield* DateTime.now;
+          const { capabilities } = providerSession;
+          providerSession = {
+            ...providerSession,
+            capabilities: {
+              ...capabilities,
+              turns: { ...capabilities.turns, supportsAudioPrompts },
+            },
+            updatedAt,
+          };
+          yield* emitProviderEvent({ type: "provider_session.updated", driver, providerSession });
+        });
         // Config options can first offer a model after setup, e.g. when a
         // session/load response arrives after replay idle. Upgrade-only: a
         // later partial config update must not revoke the switch mid-session.
@@ -11699,7 +11721,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           return blocks;
         });
 
-        const promptAttachmentBlocks = Effect.fnUntraced(function* (
+        const ordinaryAttachmentBlocks = Effect.fnUntraced(function* (
           messageText: string,
           attachments: ReadonlyArray<ChatAttachment>,
         ) {
@@ -11726,6 +11748,48 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   }),
               ),
             );
+        });
+
+        const promptAttachmentBlocks = Effect.fnUntraced(function* (
+          text: string,
+          turn:
+            | ProviderAdapter.ProviderAdapterV2TurnInput
+            | ProviderAdapter.ProviderAdapterV2SteerInput,
+        ) {
+          const { attachments } = turn.message;
+          const clips = attachments.filter(isAgentAudioAttachment);
+          if (!clips.length) return yield* ordinaryAttachmentBlocks(text, attachments);
+          const setup = yield* Ref.get(activeSessionSetup);
+          const detail = agentAudioPromptError(
+            clips,
+            { threadId: turn.threadId, providerInstanceId: options.instanceId },
+            turn.message.createdBy === "user" &&
+              setup?.initializeResult.agentCapabilities?.promptCapabilities?.audio === true,
+          );
+          if (detail)
+            return yield* new ProviderAdapter.ProviderAdapterProtocolError({ driver, detail });
+          const blocks = yield* ordinaryAttachmentBlocks(
+            text,
+            attachments.filter((file) => !isAgentAudioAttachment(file)),
+          );
+          const audio: Array<EffectAcpSchema.ContentBlock> = [];
+          for (const clip of clips) {
+            const path = host.resolveAttachmentPath(clip);
+            const unreadable = new ProviderAdapter.ProviderAdapterProtocolError({
+              driver,
+              detail: "Could not read the audio prompt. Attach the clip again",
+              reason: "attachment_unreadable",
+            });
+            if (path === null) return yield* unreadable;
+            const bytes = yield* fileSystem.stream(path, { bytesToRead: clip.sizeBytes + 1 }).pipe(
+              Stream.runCollect,
+              Effect.map((chunks) => Buffer.concat(chunks)),
+              Effect.mapError(() => unreadable),
+            );
+            if (bytes.length !== clip.sizeBytes) return yield* unreadable;
+            audio.push({ type: "audio", mimeType: clip.mimeType, data: bytes.toString("base64") });
+          }
+          return [...blocks, ...audio];
         });
 
         const resolvePromptParts = Effect.fnUntraced(function* (
@@ -11759,10 +11823,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             resolveExtractedTextPath: host.resolveExtractedTextPath,
           });
           const isNativeSlashCommand = userText.trimStart().startsWith("/");
-          const attachmentBlocks = yield* promptAttachmentBlocks(
-            messageText,
-            turnInput.message.attachments,
-          );
+          const attachmentBlocks = yield* promptAttachmentBlocks(messageText, turnInput);
           // Read delivery state after the awaits above, so a compaction that lands
           // while the prompt is prepared still resends the notes in this prompt.
           const previousInstructionState = (yield* Ref.get(promptInstructionStates)).get(sessionId);
@@ -12735,10 +12796,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             resolveAttachmentPath: host.resolveAttachmentPath,
             resolveExtractedTextPath: host.resolveExtractedTextPath,
           });
-          const attachmentBlocks = yield* promptAttachmentBlocks(
-            text,
-            turnInput.message.attachments,
-          );
+          const attachmentBlocks = yield* promptAttachmentBlocks(text, turnInput);
           const dispatch = yield* runtimeTransitionPermit.withPermit(
             Effect.gen(function* () {
               const context = yield* Ref.get(activeTurn);
@@ -13341,6 +13399,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               // A text-only steer leaves attachments to the orchestrator's restart.
               if (
                 steering === undefined ||
+                turnInput.message.attachments.some(isAgentAudioAttachment) ||
                 (turnInput.message.attachments.length > 0 &&
                   flavor.capabilities.turns.activeSteeringAcceptsAttachments === false)
               ) {

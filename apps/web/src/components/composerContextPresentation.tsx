@@ -286,7 +286,9 @@ function FileContextChip(props: {
   const { resolvedTheme } = useTheme();
   const needsReattach = composerFileNeedsReattach(props.record);
   const uploadSuffix = useUploadStatusSuffix(props.record.id, props.upload);
-  const suffix = needsReattach ? gt`attach again` : uploadSuffix;
+  const suffix = needsReattach
+    ? gt`attach again`
+    : (uploadSuffix ?? (props.record.audioPrompt ? gt`Audio prompt` : null));
   const size = formatAttachmentSize(props.record.sizeBytes, messages, locale);
   const isVideo = videoMimeType(props.record) !== null;
   return (

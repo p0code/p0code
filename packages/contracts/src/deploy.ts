@@ -240,6 +240,9 @@ export const DeployProviderSetEnvInput = Schema.Struct({
 export type DeployProviderSetEnvInput = typeof DeployProviderSetEnvInput.Type;
 
 export const DeployDomain = Schema.Struct({
+  kind: Schema.optionalKey(Schema.Literals(["generated", "custom"])),
+  settingsUrl: Schema.optionalKey(Schema.String),
+  cnameTarget: Schema.optionalKey(Schema.String),
   name: TrimmedNonEmptyString,
   url: Schema.optionalKey(Schema.String),
   verified: Schema.optionalKey(Schema.Boolean),

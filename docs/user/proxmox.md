@@ -1,6 +1,6 @@
 # Proxmox LXC
 
-Enable **Proxmox LXC** in Settings → Plugins on the p0code machine that can reach Proxmox VE. Set up the file below first. The plugin provisions unprivileged Linux containers, not full virtual machines. It has no delete, overwrite, shell or arbitrary template tool.
+Enable **Proxmox LXC** in Settings → Plugins on the p0code machine that can reach Proxmox VE. Set up the file below first. The plugin provisions unprivileged Debian and Alpine containers. Deployments stay in Proxmox until you remove them. You can also opt in to disposable test boxes that the plugin cleans up automatically.
 
 ## Operator setup
 
@@ -26,7 +26,7 @@ Enable **Proxmox LXC** in Settings → Plugins on the p0code machine that can re
 }
 ```
 
-Disable and re-enable the plugin after editing. Disabling leaves existing containers running. Manage their lifecycle and free slots in Proxmox.
+Disable and re-enable the plugin after editing. Disabling leaves containers running and pauses automatic cleanup. Finish test leases before changing slots or disabling the plugin. Manage deployment containers and free their slots directly in Proxmox.
 
 ## Ask an agent
 
@@ -43,3 +43,46 @@ return await p0.proxmox.create({ vmid: 301, os: "alpine", hostname: "web" });
 Pass the returned task ID to `p0.proxmox.progress({task})`. Wait for `status` to be `stopped` and `exit` to be `OK`. Check `p0.proxmox.status({vmid: 301})` for the DHCP address. Check Proxmox task history before retrying a timed-out request.
 
 For application deployment, verify the SSH host key and ensure the template runs SSH. Use the matching private key with your existing SSH deployment workflow. The plugin does not install Docker or p0server inside the guest.
+
+## Disposable test boxes
+
+To let agents run tests in temporary containers, add the following top-level field to the same configuration file. Leave it out to keep test boxes disabled. Set the deployment `ids` array to `[]` if you only want test boxes.
+
+```json
+{
+  "testBoxes": {
+    "pool": "agent-tests",
+    "bridge": "vmbr2",
+    "publicKey": "ssh-ed25519 REPLACE",
+    "ttlMinutes": 30,
+    "slots": [
+      { "vmid": 401, "ipv4": "10.80.0.20" },
+      { "vmid": 402, "ipv4": "10.80.0.21" }
+    ]
+  }
+}
+```
+
+- Reserve 1–16 unused IDs and private IPv4 addresses exclusively for this p0code server. Use a separate pool and isolated bridge. The plugin uses static /24 addresses with no default gateway. Give the server direct access to port 22. Configure the Proxmox firewall to isolate guests from each other, management services and production networks. The plugin enables the interface firewall flag. The owner supplies the rules.
+- Allow the token to check ID availability, read task and guest state, and create, stop and delete containers in the test pool. Keep other users and automation from reassigning these IDs. Proxmox checks and mutations are separate requests.
+- Use templates that start SSH, generate fresh host keys and allow root login with the test public key. Make the matching private key available through your normal SSH setup. Never put it in the plugin file or chat. Test boxes use the same template and resource limits as deployments, with boot at host startup disabled. LXC shares the host kernel. Use a stronger isolation boundary for untrusted workloads.
+
+Ask a local Full access agent in Default mode to “Run my tests in a temporary Debian Proxmox box, copy back the results and remove it.” Each thread can lease one box. The owner sets a fixed lifetime of 5–120 minutes starting at reservation. Work does not extend it.
+
+The agent calls these methods in separate `p0_code` snippets.
+
+```js
+return await p0.proxmox.createBox({ os: "debian" });
+```
+
+```js
+return await p0.proxmox.boxStatus();
+```
+
+After a timeout, check status before trying to create again. When the result says `ready`, the plugin has checked the guest configuration, the assigned address on eth0 and the SSH banner. Verify the fresh host key through a trusted channel such as the Proxmox console before connecting with the returned SSH host, user and port. The plugin does not sign in. Copy in the files you need and save results elsewhere before expiry.
+
+```js
+return await p0.proxmox.destroyBox({ leaseId: "LEASE_ID_FROM_STATUS" });
+```
+
+Check `boxStatus()` until it returns `absent`. Cleanup also runs at plugin startup and about every 15 seconds while enabled. It continues across restarts from saved leases. Stopping and deleting are asynchronous, so a box may outlive its lease during an outage or while Proxmox finishes tasks. If cleanup fails, check Settings → Plugins and the node's tasks. A changed hostname, ownership marker or network configuration blocks deletion. Review the guest manually before freeing its slot. Never copy a leased guest's identity onto another guest.

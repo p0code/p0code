@@ -2,7 +2,11 @@ import { createContext, useContext, useLayoutEffect } from "react";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 
 export const FabScrollContext = createContext<
-  ((event: NativeSyntheticEvent<NativeScrollEvent>) => void) | undefined
+  | {
+      readonly onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+      readonly reset: () => void;
+    }
+  | undefined
 >(undefined);
 
 export function useFabScroll() {

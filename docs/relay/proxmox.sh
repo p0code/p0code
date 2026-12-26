@@ -134,8 +134,13 @@ done <<<"$candidates"
 
 if [ -n "$RELAY_ADMIN_USER" ] && [ -z "${P0_RELAY_USER_PASSWORD:-}" ]; then
   while :; do
-    read -r -s -p "Password for $RELAY_ADMIN_USER (12+ characters): " P0_RELAY_USER_PASSWORD
+    read -r -s -p "Password for $RELAY_ADMIN_USER (12+ characters, Enter to generate): " P0_RELAY_USER_PASSWORD
     echo
+    if [ -z "$P0_RELAY_USER_PASSWORD" ] && [ -t 0 ]; then
+      P0_RELAY_USER_PASSWORD="$(openssl rand -hex 18)"
+      printf 'Generated password for %s: %s\nSave it in a password manager.\n' "$RELAY_ADMIN_USER" "$P0_RELAY_USER_PASSWORD" >/dev/tty
+      break
+    fi
     read -r -s -p "Confirm password: " confirm
     echo
     [ "$P0_RELAY_USER_PASSWORD" = "$confirm" ] && [ ${#P0_RELAY_USER_PASSWORD} -ge 12 ] && break
@@ -188,3 +193,4 @@ printf '%s\n' "${P0_RELAY_USER_PASSWORD:-}" | pct exec "$CTID" -- env \
 
 echo
 say "Container $CTID created. Shell: pct enter $CTID   ·   Update: pct exec $CTID -- p0code-relay-update"
+say "Check routing: pct exec $CTID -- p0relay doctor   ·   Private setup link: pct exec $CTID -- p0relay connect"

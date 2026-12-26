@@ -4,26 +4,40 @@
 
 ## Quick start
 
-1. Use a Proxmox VE host or a server with Docker Compose. The relay needs public TCP ports **80 and 443**. Docker can [share a public IP with Nginx Proxy Manager](#sharing-an-ip-with-nginx-proxy-manager).
-2. Point two DNS records at that IP, e.g. `relay.yourdomain.com` and `*.relay.yourdomain.com`. Use DNS only, with proxying off.
-3. Run this on the server. On Proxmox, run it as root in the host shell.
+Use a server with Docker Compose or a Proxmox VE host. Point your relay name and wildcard record (for example, `relay.yourdomain.com` and `*.relay.yourdomain.com`) at the public IP that serves HTTPS. If you already use **Nginx Proxy Manager**, keep ports 80 and 443 pointed at it.
+
+Run this on the Docker server or as root on the Proxmox host.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/p0code/p0code/main/docs/relay/install.sh | bash
 ```
 
-Enter the hostname, optionally the p0server panel URL, and a new password for **admin**. Never paste a p0server access token into the installer. Every enrolled machine can see the advertised panel URL.
+- **Nginx Proxy Manager** — choose **2 (reverse-proxy)** on Docker or answer **yes** to the proxy prompt on Proxmox. [Set up one Proxy Host for both names](#sharing-an-ip-with-nginx-proxy-manager--npmplus). Use a proxy and relay you control. Both can read traffic in this mode.
+- **Direct** — choose **1 (direct)** and forward TCP 80 and 443 to the relay. Disable DNS provider proxying. TLS terminates inside each environment.
+- At the **admin** password prompt, press **Enter** to generate a password and save it in a password manager. You can also type and confirm a password of at least 12 characters. Skip the optional p0server panel URL unless you want all enrolled machines to see it. Never paste a p0server token here.
 
-**Proxmox** automatically creates an unprivileged Debian container on `vmbr0`. No Docker is needed. Press Enter for DHCP, then reserve the container address on your router. Forward ports 80 and 443 to the container. If DNS was missing during setup, run `pct exec ID -- systemctl restart p0code-relay` after configuring it, replacing ID with the container number.
+Docker installs in `~/p0code-relay`. Rerunning the installer preserves the Compose file and routing settings from `.env`. Proxmox creates an unprivileged Debian container on `vmbr0`. If using DHCP, reserve its IP on your router.
 
-**Docker** creates `~/p0code-relay`, starts Compose, and checks HTTPS. If the image is unavailable it builds locally. Running the installer again keeps your existing Compose file and uses the port and proxy settings saved in `.env`. To change modes, edit `.env` first. For reverse-proxy mode use a current image with the `p0relay healthcheck` command.
+### Check the relay and link a machine
 
-Once the relay is running, open **Settings → Sharing & access → Self-hosted relay** on each machine. Enter the HTTPS relay URL, **admin**, and your password. Pair a machine under **Settings → Environments → Add**. On Docker, run `docker compose up -d` from `~/p0code-relay` to start it again.
+1. Open the **relay URL** (for example, `https://relay.yourdomain.com`) from another network. **Relay reachable** confirms the browser can reach the relay. Check the wildcard route separately with `doctor`.
+2. If the installer already printed a setup link after its checks, use it. Otherwise run these commands on the Docker host.
+
+   ```sh
+   cd ~/p0code-relay
+   docker compose exec relay p0relay doctor
+   docker compose exec relay p0relay connect
+   ```
+
+   On Debian run `p0relay doctor` and `p0relay connect`. On Proxmox prefix each command with `pct exec ID --`, replacing ID with the container number. If multiple accounts exist, add `--user admin` to `connect` or choose another account.
+
+3. On the machine running your agents, open **Settings → Sharing & access → Self-hosted relay**. Paste the complete setup link into **Relay URL or setup link**, confirm the displayed hostname and choose **Link relay**. The link is private, works once and expires after one hour. Create a fresh one per machine. You can still use the relay URL, username and password.
+4. Wait for **Relay tunnel working**. Open the displayed **machine URL** from another network to verify its wildcard DNS and HTTPS route. Use **Create pairing link** to connect a phone or another computer. A setup link enrolls the machine at the relay. A pairing link grants access to that machine.
 
 ## Advanced setup
 
 Run and operate the self-hosted relay ([`apps/relay`](../../apps/relay)) that makes environments
-behind NAT reachable at public HTTPS origins. The relay routes raw TCP by TLS SNI: TLS for
+behind NAT reachable at public HTTPS origins. In end-to-end mode the relay routes raw TCP by TLS SNI. TLS for
 `<slug>.<relay-host>` terminates inside the environment, so the relay never holds an environment
 key. Confidentiality against a hostile relay without DNS control requires CAA account pinning.
 A DNS operator can remove the pin and obtain another certificate (visible in Certificate
@@ -34,7 +48,7 @@ the environment's own pairing and session auth are the only authority.
 
 ## DNS and ports
 
-Point two DNS A records at the relay host:
+Point two DNS A records at the relay host or your reverse proxy:
 
 - `relay.example.com`
 - `*.relay.example.com`
@@ -42,7 +56,7 @@ Point two DNS A records at the relay host:
 For public tunnels on a separate domain (see [Public hosts](#public-hosts)), also point
 `*.usercontent.example` at it.
 
-Forward TCP ports **80 and 443** directly or use TLS passthrough as described below.
+For end-to-end TLS, forward TCP ports **80 and 443** directly or use TLS passthrough as described below.
 Preserve the HTTP Host header and forward HTTP-01 requests without an HTTPS redirect.
 The relay and each environment handle their own TLS.
 
@@ -88,12 +102,10 @@ before rebuilding. Test from outside the LAN after forwarding ports.
 
 ### Option 1: Normal Proxy Host with TLS termination (recommended, no router changes)
 
-Run the relay with `RELAY_BEHIND_PROXY=1` (type `reverse-proxy` in `install.sh`). Your router keeps pointing ports 80 and 443 at NPM/NPMplus, IPv6 and real client IPs on your other sites stay untouched, and no HAProxy container is needed:
-
-1. Run `install.sh` and choose mode `2` (`reverse-proxy`, or set `RELAY_BEHIND_PROXY=1`, `RELAY_HTTP_BIND=8080`, `RELAY_TLS_BIND=127.0.0.1:0` in `.env` and run `docker compose up -d`).
-2. In NPM / NPMplus, request or attach a wildcard SSL certificate covering `relay.yourdomain.tld` and `*.relay.yourdomain.tld` (e.g. via Let's Encrypt DNS-01).
-3. Create **one Proxy Host** for both `relay.yourdomain.tld` and `*.relay.yourdomain.tld` forwarding to `http://<relay-host-ip>:8080`, with **WebSockets Support** enabled.
-4. Run `docker compose exec relay p0relay doctor` to verify HTTPS, wildcard TLS, and routing.
+1. Choose mode **2** in the Docker installer. For manual Compose installs set `RELAY_BEHIND_PROXY=1`, `RELAY_HTTP_BIND=8080` and `RELAY_TLS_BIND=127.0.0.1:0` in `.env`, then run `docker compose up -d`.
+2. In Nginx Proxy Manager, request a certificate using a DNS challenge or import one covering **both** `relay.yourdomain.com` and `*.relay.yourdomain.com`. A wildcard alone does not cover the base name.
+3. Create **one Proxy Host** with both names. Set **Scheme** to `http`, **Forward Hostname / IP** to the relay server’s private IP, and **Forward Port** to `8080` (or the port printed by the installer). In a proxy container, `localhost` points to the proxy itself. Enable **WebSockets Support**. In **SSL**, select the certificate and enable **Force SSL**.
+4. [Check the relay and link a machine](#check-the-relay-and-link-a-machine). Expect `DNS, wildcard TLS, and reverse proxy routing look ready.` from `doctor`. A local health check alone only confirms the container is listening.
 
 Restrict access to the relay HTTP port to your proxy. By default the relay sees the proxy address, so clients share its rate limit. For per-client limits, set `RELAY_TRUSTED_PROXIES` in `.env` to the proxy IP as seen by the relay and run `docker compose up -d`.
 
@@ -302,16 +314,17 @@ RELAY_HOST=relay.example.com RELAY_ACME_EMAIL=you@example.com \
 
 ## Admin commands
 
-`p0relay [serve|healthcheck|doctor|enroll|ls|revoke|release|block|unblock|blocked|user] [options]` (legacy alias: `hhh-relay`) is installed in both the Docker image (`docker compose exec relay p0relay <command>`) and Debian/Proxmox installs (`p0relay <command>`). From a checkout, run `node apps/relay/src/cli.ts <command>`. Commands that read or write state open the SQLite file at `--state` / `RELAY_STATE` (default `./relay-data/state.sqlite`); `doctor`, `healthcheck`, and `--help` never create or modify state. Run only one `serve` per state file. A running server observes revocations from another process within about one second and closes the live tunnel; a newer authenticated tunnel for a slug replaces the old one.
+`p0relay [serve|healthcheck|doctor|connect|enroll|ls|revoke|release|block|unblock|blocked|user] [options]` (legacy alias: `hhh-relay`) is installed in both the Docker image (`docker compose exec relay p0relay <command>`) and Debian/Proxmox installs (`p0relay <command>`). From a checkout, run `node apps/relay/src/cli.ts <command>`. Commands that read or write state open the SQLite file at `--state` / `RELAY_STATE` (default `./relay-data/state.sqlite`); `doctor`, `healthcheck`, and `--help` never create or modify state. Run only one `serve` per state file. A running server observes revocations from another process within about one second and closes the live tunnel; a newer authenticated tunnel for a slug replaces the old one.
 
 - `serve` — run the relay. Requires `--host` / `RELAY_HOST`. It refuses the documentation
   placeholder `relay.example.com`, checks that the host resolves before ordering a certificate, and
   keeps retrying a failed order with backoff instead of exiting.
 - `doctor` — check DNS, ports 80/443 and the stored certificate, and print what to fix. It never
   changes state.
-- `user add <username>` — create a password account (hidden prompt twice, 12 characters minimum).
+- `connect [--user <name>]` — print a private setup link for one machine. Requires `RELAY_HOST` or `--host`. With one active account the link belongs to it. With several, specify the owner. With none, the machine links without account discovery. The fragment contains a random single-use token, hashed at rest and valid for one hour. Keep the output out of logs.
+- `user add <username>` — create an account. Press Enter to generate a password, or type and confirm at least 12 characters.
 - `user passwd <username>` — change the account's password. `user list` lists accounts as JSON;
-  `user rm <username>` deletes the account and revokes every environment it owns.
+  `user rm <username>` deletes the account, invalidates unused setup links and revokes its environments.
 - `enroll` — print a one-time enrollment token valid for one hour. Pass it privately to the
   environment owner, who links with
   `p0 relay link https://relay.example.com --token-stdin` and pipes the token in. Tokens are SHA-256
@@ -334,12 +347,9 @@ logged.
 
 ## Accounts
 
-An environment can link with a username and password instead of a pasted token. This is
-authentication only: the relay still routes raw TCP by TLS SNI and never inspects traffic.
+Account-owned setup links and password sign-in both let machines on the same account discover each other. Pairing is still required to access another machine.
 
-1. Create the account on the relay host: `hhh-relay user add alice`. The prompt is hidden, asks
-   twice, and needs at least 12 characters. For scripts, set `P0_RELAY_USER_PASSWORD` instead of
-   answering the prompt.
+1. Run `p0relay user add alice` on the relay. Press Enter to generate a password or type and confirm your own. For scripts, set `P0_RELAY_USER_PASSWORD`.
 2. In the app's relay settings, choose account sign-in, enter the relay URL, username and password.
    The app sends the password once to `POST /_hhh/auth/enroll` and stores only the returned slug; the
    password is never stored client-side.
@@ -358,7 +368,7 @@ share a /64) and bodies are capped at 8 KiB.
 
 **Removing an account** with `user rm` deletes the account and revokes every environment it owns:
 their live tunnels close within about a second and they can no longer authenticate. Environments
-enrolled with a token have no owner account and are untouched. Use `revoke <slug>` to remove one
+enrolled with `p0relay enroll` or an accountless link are untouched. Use `revoke <slug>` to remove one
 environment without touching the account.
 
 The token path is unchanged: `enroll` plus `POST /_hhh/enroll` remains the advanced/automation
@@ -472,6 +482,9 @@ Environment variables on the environment side:
 
 ## Troubleshooting
 
+- **Relay reachable but machine URL fails** — check that the Proxy Host and certificate each include both names, and that WebSockets Support is on. Run `p0relay doctor`. If your router lacks NAT loopback, verify both URLs from mobile data.
+- **Unknown command: connect** — update the relay image with `docker compose pull relay && docker compose up -d` in the install directory, or run `p0code-relay-update` on Debian. Password sign-in still works with older releases.
+- **Setup link expired or already used** — run `p0relay connect` again. Paste the entire link, including the fragment, directly into settings.
 - **`RELAY_HOST or --host is required`** — `serve` needs the relay's own hostname.
 - **`RELAY_HOST is still the documentation placeholder`** — set your real hostname instead of
   `relay.example.com`; the relay refuses to order a certificate for a domain it cannot own.

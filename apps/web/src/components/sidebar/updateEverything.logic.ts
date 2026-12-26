@@ -882,6 +882,21 @@ export function getUpdateEverythingToastView(
   };
 }
 
+// Identify the exact executable target, independent of display names and discovery order.
+export const localAppKey = "local-app";
+export const serverUpdateKey = (id: EnvironmentId | null) => JSON.stringify(["server", id]);
+export const providerUpdateKey = (
+  id: EnvironmentId,
+  candidate: { readonly driver: string; readonly instanceId: string },
+) => JSON.stringify(["provider", id, candidate.driver, candidate.instanceId]);
+export const deployUpdateKey = (host: DeployServerTarget) =>
+  JSON.stringify(["deploy", host.environmentId, host.accountId, host.host]);
+
+interface ProviderChoice {
+  readonly key: string;
+  readonly label: string;
+}
+
 export interface UpdateEverythingPlan {
   readonly localVersion: string | null;
   /** Machines whose servers this app hosts; this app's update restarts them. */
@@ -895,7 +910,7 @@ export interface UpdateEverythingPlan {
   readonly providerMachines: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly label: string;
-    readonly providers: ReadonlyArray<string>;
+    readonly providers: ReadonlyArray<ProviderChoice>;
   }>;
   readonly skipped: ReadonlyArray<SkippedMachine>;
   readonly deployServers?: ReadonlyArray<DeployServerTarget>;
@@ -905,8 +920,9 @@ export interface UpdateEverythingRow {
   readonly environmentId: EnvironmentId | null;
   readonly label: string;
   readonly app: "this-app" | "server" | "desktop-app" | null;
+  readonly targetVersion?: string;
   readonly skipped: string | null;
-  readonly providers: ReadonlyArray<string>;
+  readonly providers: ReadonlyArray<ProviderChoice>;
   readonly deployServer?: DeployServerTarget;
 }
 
@@ -1133,6 +1149,7 @@ export function describeUpdateEverything(
   for (const server of plan.servers) {
     update(server.environmentId, server.serverLabel, {
       app: server.selfUpdate === "desktop-managed" ? "desktop-app" : "server",
+      targetVersion: server.targetVersion,
     });
   }
   for (const machine of plan.providerMachines) {

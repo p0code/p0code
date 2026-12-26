@@ -12,6 +12,7 @@ import {
   relayDnsProblem,
   relayHostProblem,
 } from "./startup.ts";
+import { defaultConnectUser, generatePassword, relaySetupLink } from "./setupLink.ts";
 import { AcmeCertificateManager, HttpChallengeStore } from "@t3tools/relay-tunnel/certificates";
 
 const USAGE = `Usage: p0relay <command> [options]
@@ -21,6 +22,8 @@ Commands:
   healthcheck                  Verify the local listener (for Docker healthchecks)
   doctor                       Check local health, DNS, routing, and HTTPS
   user add|passwd|list|rm      Manage password accounts
+  connect [--user <name>]      Print a one-time setup link to paste into p0code (valid 1 hour)
+  admin                        Print a one-time operator code for /portal (valid 5 minutes)
   enroll                       Mint a one-time enrollment token (valid 1 hour)
   ls                           List enrolled environments as JSON
   revoke <slug>                Revoke an environment and reserve its slug for its key
@@ -95,13 +98,17 @@ function readPassword(prompt: string): Promise<string> {
   });
 }
 
-async function passwordFor(username: string): Promise<string> {
+async function passwordFor(username: string) {
   const fromEnv = process.env.P0_RELAY_USER_PASSWORD;
-  if (fromEnv !== undefined) return fromEnv;
-  const first = await readPassword(`Password for ${username}: `);
+  if (fromEnv !== undefined) return { password: fromEnv, generated: false };
+  const first = await readPassword(`Password for ${username} (Enter to generate one): `);
+  if (first === "") {
+    if (!process.stdout.isTTY) throw new Error("Generating a password requires a terminal");
+    return { password: generatePassword(), generated: true };
+  }
   const second = await readPassword("Confirm password: ");
   if (first !== second) throw new Error("Passwords do not match");
-  return first;
+  return { password: first, generated: false };
 }
 
 async function main(): Promise<void> {
@@ -127,6 +134,7 @@ async function main(): Promise<void> {
       "proxy-protocol-from": { type: "string" },
       "behind-proxy": { type: "boolean" },
       "trusted-proxies": { type: "string" },
+      user: { type: "string" },
     },
   });
 
@@ -193,6 +201,45 @@ async function main(): Promise<void> {
       ...(behindProxy ? { behindProxy: true } : {}),
     });
     if (!ok) process.exitCode = 1;
+    return;
+  }
+
+  if (command === "connect") {
+    if (positionals.length !== 1) throw new Error("Usage: p0relay connect [--user <name>]");
+    const configuredHost = values.host ?? process.env.RELAY_HOST;
+    if (!configuredHost) throw new Error("RELAY_HOST or --host is required");
+    const relayHost = normalizeRelayHost(configuredHost);
+    const hostProblem = relayHostProblem(relayHost);
+    if (hostProblem) throw new Error(hostProblem);
+    const state = openState();
+    try {
+      const owner = values.user ?? defaultConnectUser(state.listUsers());
+      console.log(relaySetupLink(relayHost, state.issueToken(undefined, owner)));
+      console.error(
+        `Paste this link into p0code: Settings → Sharing & access → Self-hosted relay. ` +
+          `It works once, expires in 1 hour, ` +
+          (owner
+            ? `and links the machine to the "${owner}" account.`
+            : `and links without an account, so machines will not find each other.`) +
+          ` Treat it like a password.`,
+      );
+    } finally {
+      state.close();
+    }
+    return;
+  }
+
+  if (command === "admin") {
+    if (positionals.length !== 1 || values.user) throw new Error("Usage: p0relay admin");
+    const state = openState();
+    try {
+      console.log(state.issueOperatorCode());
+      console.error(
+        "Enter this private code under Operator sign-in at /portal on your relay’s HTTPS address. It works once within 5 minutes and grants control of all relay enrollments.",
+      );
+    } finally {
+      state.close();
+    }
     return;
   }
 
@@ -275,17 +322,22 @@ async function main(): Promise<void> {
     try {
       if (action === "list") {
         console.log(JSON.stringify(state.listUsers(), null, 2));
-      } else if (action === "add") {
-        if (!username) throw new Error("Usage: p0relay user add <username>");
-        const user = await state.addUser(username, await passwordFor(username));
-        console.log(`Added ${user.username}`);
-      } else if (action === "passwd") {
-        if (!username) throw new Error("Usage: p0relay user passwd <username>");
-        console.log(
-          (await state.setPassword(username, await passwordFor(username)))
-            ? `Password updated for ${username.toLowerCase()}`
-            : `Unknown user: ${username}`,
-        );
+      } else if (action === "add" || action === "passwd") {
+        if (!username) throw new Error(`Usage: p0relay user ${action} <username>`);
+        const { password, generated } = await passwordFor(username);
+        if (action === "add") {
+          const user = await state.addUser(username, password);
+          console.log(`Added ${user.username}`);
+        } else {
+          if (!(await state.setPassword(username, password)))
+            throw new Error(`Unknown user: ${username}`);
+          console.log(`Password updated for ${username.toLowerCase()}`);
+        }
+        if (generated) {
+          console.log(
+            `Generated password for ${username}: ${password}\nSave it in a password manager. To link a machine, run "p0relay connect".`,
+          );
+        }
       } else if (action === "rm") {
         if (!username) throw new Error("Usage: p0relay user rm <username>");
         const result = state.removeUser(username);

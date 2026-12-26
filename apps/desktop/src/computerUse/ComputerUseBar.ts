@@ -25,6 +25,8 @@ export function desktopComputerUse(
 ) {
   const wayland = isWaylandSession(platform, process.env);
   return makeComputerUse({
+    accessibilityGranted: () =>
+      platform !== "darwin" || Electron.systemPreferences.isTrustedAccessibilityClient(false),
     async find(name) {
       const { App } = await import("@crowecawcaw/xa11y");
       const matches = (await App.list()).filter((app) => app.name === name);

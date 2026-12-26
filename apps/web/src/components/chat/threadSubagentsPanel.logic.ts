@@ -1,11 +1,16 @@
 import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
-import type { RuntimeSubagent } from "@t3tools/client-runtime/state/subagentRuntime";
+import {
+  formatSubagentDisplayTitle,
+  subagentDetailPreview,
+} from "@t3tools/client-runtime/state/subagent-display";
+import { promptTitle, type RuntimeSubagent } from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   isSubagentShellActive,
   resolveOverviewSubagentStopTarget,
   resolveShellReconciledSubagentTiming,
   type OverviewSubagentStopTarget,
   type SubagentShellTimingSource,
+  type ThreadSubagentOverviewRow,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import { resolveActiveThreadRun } from "@t3tools/client-runtime/state/thread-workflows";
 import {
@@ -201,4 +206,213 @@ function subagentChildKey(
   if (subagent.childThreadId !== null) return `thread:${subagent.childThreadId}`;
   const remote = subagent.remoteChild;
   return remote === undefined ? null : `remote:${remote.environmentId}:${remote.threadId}`;
+}
+
+export type SubagentStatusBucket = "working" | "done" | "failed" | "stopped" | "idle";
+export type SubagentStatusFilter = "all" | SubagentStatusBucket;
+
+/** The groups the panel footer counts, so a filter shows what its count promised. */
+function subagentStatusBucket(status: OrchestrationV2TurnItemStatus): SubagentStatusBucket {
+  if (isOrchestrationV2WorkActive(status)) return "working";
+  if (status === "completed") return "done";
+  if (status === "failed" || status === "idle") return status;
+  return "stopped";
+}
+
+export function subagentRowTitle(row: ThreadSubagentOverviewRow): string | null {
+  const { subagent } = row;
+  const title =
+    row.workflowGroup?.workflow.workflowName?.trim() ||
+    row.childShell?.title.trim() ||
+    subagent?.title?.trim() ||
+    (subagent?.prompt.trim() ? promptTitle(subagent.prompt) : null);
+  return title ? formatSubagentDisplayTitle(title) : null;
+}
+
+/**
+ * When each agent was first created. A follow-up or retry adds a record with a later start, and a
+ * live child shell replaces the row's start with its latest run's, so neither is read from the row:
+ * the child thread's own creation wins, then the earliest start among the agent's records. Null
+ * when no record ever started.
+ */
+export function createSubagentCreationLookup(
+  subagents: ReadonlyArray<OrchestrationV2Subagent>,
+): (row: Pick<ThreadSubagentOverviewRow, "childShell" | "rawSubagent">) => DateTime.Utc | null {
+  const earliest = new Map<string, DateTime.Utc>();
+  for (const subagent of subagents) {
+    if (subagent.startedAt === null) continue;
+    const key = subagentChildKey(subagent) ?? subagent.id;
+    const known = earliest.get(key);
+    if (known === undefined || DateTime.isLessThan(subagent.startedAt, known)) {
+      earliest.set(key, subagent.startedAt);
+    }
+  }
+  return ({ childShell, rawSubagent }) =>
+    childShell?.createdAt ??
+    (rawSubagent === null
+      ? null
+      : (earliest.get(subagentChildKey(rawSubagent) ?? rawSubagent.id) ?? null));
+}
+
+/** Local calendar day as whole days since the epoch, so differences hold across DST shifts. */
+export function localDayIndex(epochMs: number): number {
+  const date = new Date(epochMs);
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
+}
+
+/** "Today", "Yesterday", then the date, with its year once that differs from today's. */
+export function formatSubagentDay(day: number, today: number, locale: string): string {
+  const daysAgo = today - day;
+  if (daysAgo === 0 || daysAgo === 1) {
+    const label = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-daysAgo, "day");
+    return label.charAt(0).toLocaleUpperCase(locale) + label.slice(1);
+  }
+  const date = new Date(day * 86_400_000);
+  const sameYear = date.getUTCFullYear() === new Date(today * 86_400_000).getUTCFullYear();
+  return new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+    timeZone: "UTC",
+  }).format(date);
+}
+
+export type SubagentPanelLine =
+  | {
+      readonly kind: "header";
+      readonly key: string;
+      readonly section: "working" | "history";
+      /** Null for history whose creation time is unknown. */
+      readonly day: number | null;
+      readonly count: number;
+    }
+  | {
+      readonly kind: "row";
+      readonly key: string;
+      readonly row: ThreadSubagentOverviewRow;
+      /** The day the row's section already names. */
+      readonly day: number | null;
+    };
+
+function rowMatches(
+  row: ThreadSubagentOverviewRow,
+  descendants: ReadonlyMap<ThreadId, ReadonlyArray<ThreadSubagentOverviewRow>>,
+  query: string,
+  filter: SubagentStatusFilter,
+): boolean {
+  const { subagent, workflowGroup } = row;
+  const members =
+    workflowGroup === null
+      ? []
+      : [
+          ...workflowGroup.phases.flatMap((phase) => phase.members),
+          ...workflowGroup.unphasedMembers,
+        ];
+  const nested = members.flatMap((member) =>
+    member.childThreadId === null ? [] : (descendants.get(member.childThreadId as ThreadId) ?? []),
+  );
+  if (nested.some((child) => rowMatches(child, descendants, query, filter))) return true;
+  const includes = (...values: ReadonlyArray<string | null | undefined>) =>
+    query === "" || values.some((value) => value?.toLowerCase().includes(query));
+  const inBucket = (status: OrchestrationV2TurnItemStatus) =>
+    filter === "all" || subagentStatusBucket(status) === filter;
+  return (
+    (inBucket(row.status) &&
+      includes(
+        subagentRowTitle(row),
+        subagent?.model,
+        row.childShell?.modelSelection.model,
+        row.childShell?.branch,
+        subagent?.remoteChild?.label,
+        query !== "" && subagent !== null ? subagentDetailPreview(subagent) : null,
+      )) ||
+    members.some((member) => inBucket(member.status) && includes(member.title, member.model))
+  );
+}
+
+/**
+ * The panel's lines: working agents first, then the rest under the day each was created, newest
+ * first. A nested agent stays under its launcher, whose creation places the whole family. A match
+ * keeps its launchers so it never loses its place.
+ */
+export function buildSubagentPanelLines(input: {
+  readonly rows: ReadonlyArray<ThreadSubagentOverviewRow>;
+  readonly workflowMemberDescendants: ReadonlyMap<
+    ThreadId,
+    ReadonlyArray<ThreadSubagentOverviewRow>
+  >;
+  readonly createdAtOf: (row: ThreadSubagentOverviewRow) => DateTime.Utc | null;
+  readonly today: number;
+  readonly query: string;
+  readonly filter: SubagentStatusFilter;
+}): ReadonlyArray<SubagentPanelLine> {
+  const query = input.query.trim().toLowerCase();
+  const families: Array<{
+    readonly root: ThreadSubagentOverviewRow;
+    readonly createdMs: number | null;
+    readonly rows: ThreadSubagentOverviewRow[];
+  }> = [];
+  for (const row of input.rows) {
+    const family = families.at(-1);
+    if (row.depth > 0 && family !== undefined) {
+      family.rows.push(row);
+      continue;
+    }
+    const createdAt = input.createdAtOf(row);
+    families.push({
+      root: row,
+      createdMs: createdAt === null ? null : DateTime.toEpochMillis(createdAt),
+      rows: [row],
+    });
+  }
+  families.sort(
+    (left, right) =>
+      Number(right.root.subtreeActive) - Number(left.root.subtreeActive) ||
+      (right.createdMs ?? -Infinity) - (left.createdMs ?? -Infinity) ||
+      left.root.key.localeCompare(right.root.key),
+  );
+
+  const lines: SubagentPanelLine[] = [];
+  let headerKey: string | null = null;
+  let headerIndex = 0;
+  let count = 0;
+  for (const family of families) {
+    const kept: ThreadSubagentOverviewRow[] = [];
+    let launcherDepth = -1;
+    for (const row of family.rows.toReversed()) {
+      if (
+        row.depth === launcherDepth ||
+        rowMatches(row, input.workflowMemberDescendants, query, input.filter)
+      ) {
+        kept.push(row);
+        launcherDepth = row.depth - 1;
+      }
+    }
+    if (kept.length === 0) continue;
+    const working = family.root.subtreeActive;
+    const day = working
+      ? input.today
+      : family.createdMs === null
+        ? null
+        : localDayIndex(family.createdMs);
+    const key = working ? "section:working" : `section:${day ?? "unknown"}`;
+    if (headerKey !== key) {
+      headerKey = key;
+      headerIndex = lines.length;
+      count = 0;
+    }
+    count += working
+      ? kept.filter((row) => row.active || (row.workflowGroup !== null && row.subtreeActive)).length
+      : kept.length;
+    lines[headerIndex] = {
+      kind: "header",
+      key,
+      section: working ? "working" : "history",
+      day,
+      count,
+    };
+    for (const row of kept.toReversed()) lines.push({ kind: "row", key: row.key, row, day });
+  }
+  return lines;
 }

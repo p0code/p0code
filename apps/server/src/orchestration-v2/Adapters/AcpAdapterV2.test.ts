@@ -10427,6 +10427,144 @@ describe("AcpAdapterV2", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
+  it.live.each([true, false, undefined])(
+    "requires explicit selection and negotiated support for an audio prompt (audio=%s)",
+    (audio) =>
+      Effect.gen(function* () {
+        const host = yield* ProviderHost.ProviderHost;
+        const fs = yield* FileSystem.FileSystem;
+        const sent: Array<EffectAcpSchema.PromptRequest["prompt"]> = [];
+        const instanceId = ProviderInstanceId.make("acp-audio");
+        const threadId = ThreadId.make("thread-acp-audio");
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          selfInvocation: yield* resolveSelfInvocation(),
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            makeRuntime: makeMockRuntime({
+              childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+              mockAgentPath: yield* bundledMockAgentPath,
+              wrapRuntime: (runtime) => ({
+                ...runtime,
+                start: () =>
+                  runtime.start().pipe(
+                    Effect.map((setup) => ({
+                      ...setup,
+                      initializeResult: {
+                        ...setup.initializeResult,
+                        agentCapabilities: {
+                          ...setup.initializeResult.agentCapabilities,
+                          ...(audio === undefined
+                            ? {}
+                            : {
+                                promptCapabilities: { audio, image: false, embeddedContext: false },
+                              }),
+                        },
+                      },
+                    })),
+                  ),
+                prompt: (payload, options) =>
+                  Effect.sync(() => void sent.push(payload.prompt)).pipe(
+                    Effect.andThen(runtime.prompt(payload, options)),
+                  ),
+              }),
+            }),
+          },
+        });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" };
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("session-acp-audio"),
+          modelSelection,
+          runtimePolicy,
+        });
+        assert.equal(
+          runtime.providerSession.capabilities.turns.supportsAudioPrompts === true,
+          audio === true,
+        );
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const base = makeTurnInput({
+          threadId,
+          providerThread,
+          instanceId,
+          runtimePolicy,
+          now: yield* DateTime.now,
+        });
+        const clip = {
+          type: "file",
+          id: "audio-1",
+          name: "clip.wav",
+          mimeType: "audio/wav",
+          sizeBytes: 4,
+          audioPrompt: { threadId, providerInstanceId: instanceId },
+        } as const;
+        const path = host.resolveAttachmentPath(clip);
+        if (!path) return assert.fail("expected a clip path");
+        const rejected = yield* runtime
+          .startTurn({
+            ...base,
+            message: {
+              ...base.message,
+              attachments: [
+                audio
+                  ? {
+                      ...clip,
+                      audioPrompt: {
+                        threadId,
+                        providerInstanceId: ProviderInstanceId.make("other"),
+                      },
+                    }
+                  : clip,
+              ],
+            },
+          })
+          .pipe(Effect.flip);
+        assert.isTrue(
+          isProviderAdapterProtocolError(rejected.cause) &&
+            rejected.cause.detail.includes("Audio prompts are unavailable"),
+        );
+        assert.deepEqual(sent, []);
+        if (!audio) return;
+        yield* fs.writeFile(path, Uint8Array.of(1, 2, 3, 4));
+        const ordinary = {
+          type: "file",
+          id: "audio-2",
+          name: "ordinary.wav",
+          mimeType: "audio/wav",
+          sizeBytes: 4,
+        } as const;
+        yield* runtime.startTurn({
+          ...base,
+          message: { ...base.message, attachments: [clip, ordinary] },
+        });
+        const terminal = yield* runtime.events.pipe(
+          Stream.filter((event) => event.type === "turn.terminal"),
+          Stream.runHead,
+        );
+        assert.equal(Option.getOrThrow(terminal).status, "completed");
+        const blocks = sent[0] ?? [];
+        assert.deepEqual(
+          blocks.filter((block) => block.type !== "text"),
+          [{ type: "audio", mimeType: "audio/wav", data: "AQIDBA==" }],
+        );
+        const text = blocks
+          .flatMap((block) => (block.type === "text" ? [block.text] : []))
+          .join("\n");
+        assert.notInclude(text, path);
+        assert.include(text, "ordinary.wav");
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.live("sends an image to an agent without image prompts as a file path", () =>
     Effect.gen(function* () {
       const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;

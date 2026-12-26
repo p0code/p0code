@@ -1,5 +1,7 @@
 # Run a project in a remote sandbox
 
+For a short-lived Linux VM controlled by an agent in your existing thread, see [Disposable cloud test VMs](./test-vms.md).
+
 Use a remote Linux Docker engine to keep agents working after you close your laptop.
 The sandbox runs its own p0code server. Your self-hosted relay carries its connection
 to the phone or desktop. The relay needs no Docker permissions or project files.

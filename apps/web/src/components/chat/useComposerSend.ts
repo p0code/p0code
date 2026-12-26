@@ -833,6 +833,22 @@ export function useComposerSend(input: ComposerSendInput) {
       selectedPromptEffort: ctxSelectedPromptEffort,
       selectedModelSelection: ctxSelectedModelSelection,
     } = sendCtx;
+    if (
+      composerFiles.some(
+        ({ audioPrompt }) =>
+          audioPrompt &&
+          (multipleModelSelections !== null ||
+            audioPrompt.threadId !== activeThread?.id ||
+            audioPrompt.providerInstanceId !== ctxSelectedModelSelection.instanceId ||
+            parseSideChatCommand(promptAtSend)),
+      )
+    ) {
+      toastManager.add({
+        type: "warning",
+        title: m(msg("Remove the audio prompt before sending to another agent.")),
+      });
+      return;
+    }
     const { images: composerImages, previewAnnotations: composerPreviewAnnotations } =
       mergeDirectPreviewAnnotation({
         images: sendContextImages,

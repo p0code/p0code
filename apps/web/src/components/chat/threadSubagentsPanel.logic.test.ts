@@ -1,0 +1,186 @@
+import { arrangeJudges } from "./judgePanelRows";
+import { deriveThreadSubagentsOverview } from "@t3tools/client-runtime/state/thread-subagents";
+import {
+  NodeId,
+  ThreadId,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { expect, it } from "vite-plus/test";
+
+import { makeThreadProjectionFixture } from "../../test-fixtures";
+import {
+  buildSubagentPanelLines,
+  createSubagentCreationLookup,
+  formatSubagentDay,
+  localDayIndex,
+  type SubagentStatusFilter,
+} from "./threadSubagentsPanel.logic";
+
+const projection = makeThreadProjectionFixture();
+const local = (day: number, hour: number) =>
+  DateTime.makeUnsafe(new Date(2026, 2, day, hour).getTime());
+const today = localDayIndex(new Date(2026, 2, 17, 12).getTime());
+
+function agent(
+  id: string,
+  startedAt: DateTime.Utc | null,
+  overrides: Partial<OrchestrationV2Subagent> = {},
+): OrchestrationV2Subagent {
+  return {
+    id: NodeId.make(id),
+    threadId: projection.thread.id,
+    runId: null,
+    parentNodeId: NodeId.make("root"),
+    origin: "app_owned",
+    createdBy: "agent",
+    driver: "codex" as OrchestrationV2Subagent["driver"],
+    providerInstanceId: projection.thread.providerInstanceId,
+    providerThreadId: null,
+    childThreadId: ThreadId.make(id),
+    nativeTaskRef: null,
+    prompt: id,
+    title: id,
+    model: null,
+    status: "completed",
+    result: null,
+    startedAt,
+    completedAt: startedAt,
+    updatedAt: startedAt ?? local(17, 11),
+    ...overrides,
+  };
+}
+
+function outline(
+  subagents: ReadonlyArray<OrchestrationV2Subagent>,
+  options: {
+    readonly query?: string;
+    readonly filter?: SubagentStatusFilter;
+    readonly shells?: ReadonlyArray<OrchestrationV2ThreadShell>;
+  } = {},
+) {
+  const overview = deriveThreadSubagentsOverview({
+    currentThreadId: projection.thread.id,
+    projection: { runs: [], subagents },
+    shells: options.shells ?? [],
+  });
+  return buildSubagentPanelLines({
+    ...overview,
+    createdAtOf: createSubagentCreationLookup(subagents),
+    today,
+    query: options.query ?? "",
+    filter: options.filter ?? "all",
+  }).map((line) =>
+    line.kind === "header"
+      ? `# ${
+          line.section === "working"
+            ? "Working"
+            : line.day === null
+              ? "Unknown"
+              : formatSubagentDay(line.day, today, "en")
+        } (${line.count})`
+      : `${"  ".repeat(line.row.depth)}${line.row.subagent?.title ?? line.key}`,
+  );
+}
+
+it("separates working agents and files the rest under the day each was created", () => {
+  expect(
+    outline([
+      agent("last-year", DateTime.makeUnsafe(new Date(2025, 11, 31, 9).getTime())),
+      agent("yesterday-late", local(16, 23)),
+      agent("today-early", local(17, 0)),
+      agent("today-late", local(17, 9)),
+      agent("never-started", null),
+      agent("live", local(10, 9), { status: "running", completedAt: null }),
+    ]),
+  ).toEqual([
+    "# Working (1)",
+    "live",
+    "# Today (2)",
+    "today-late",
+    "today-early",
+    "# Yesterday (1)",
+    "yesterday-late",
+    "# Wed, Dec 31, 2025 (1)",
+    "last-year",
+    "# Unknown (1)",
+    "never-started",
+  ]);
+});
+
+it("keeps an agent on its creation day after a retry", () => {
+  const child = ThreadId.make("child");
+  const records = [
+    agent("first", local(15, 9), { childThreadId: child }),
+    agent("retry", local(17, 9), { childThreadId: child }),
+  ];
+  expect(outline(records)).toEqual(["# Sun, Mar 15 (1)", "retry"]);
+
+  // The child thread knows its creation even when only the retry's record is left.
+  const shell = {
+    ...projection.thread,
+    id: child,
+    createdAt: local(14, 9),
+    lineage: {
+      rootThreadId: projection.thread.id,
+      parentThreadId: projection.thread.id,
+      relationshipToParent: "subagent",
+    },
+    status: "completed",
+    activityRunStatus: null,
+    latestRunStartedAt: local(17, 10),
+  } as unknown as OrchestrationV2ThreadShell;
+  expect(outline(records.slice(1), { shells: [shell] })).toEqual(["# Sat, Mar 14 (1)", "retry"]);
+});
+
+it("keeps the launcher of a nested match, and drops everything else", () => {
+  const agents = [
+    agent("launcher", local(17, 8), { origin: "provider_native" }),
+    agent("nested-broken", local(17, 9), {
+      origin: "provider_native",
+      parentNodeId: NodeId.make("launcher"),
+      status: "failed",
+    }),
+    agent("nested-fine", local(17, 9), {
+      origin: "provider_native",
+      parentNodeId: NodeId.make("launcher"),
+    }),
+    agent("other", local(16, 9)),
+  ];
+  const expected = ["# Today (2)", "launcher", "  nested-broken"];
+  expect(outline(agents, { filter: "failed" })).toEqual(expected);
+  expect(outline(agents, { query: " BROKEN " })).toEqual(expected);
+  expect(outline(agents, { query: "broken", filter: "done" })).toEqual([]);
+});
+
+it("folds a finished judge panel and keeps slot order when expanded or searched", () => {
+  const agents = ["Judges panel", "Judge 3: third", "Judge 1: first", "Judge 2: second"].map(
+    (title, index) => agent("row-" + index, local(17, 10), { title }),
+  );
+  const overview = deriveThreadSubagentsOverview({
+    currentThreadId: projection.thread.id,
+    projection: { runs: [], subagents: agents },
+    shells: [],
+  });
+  const [base, ...rest] = overview.rows;
+  const parent = { ...base!, childCount: 3 };
+  const members = rest.map((r) => ({ ...r, depth: 1, parentThreadId: parent.childThreadId! }));
+  const rows = [parent, ...members];
+  const folded = arrangeJudges(rows, new Map(), false);
+  expect(folded.visible).toEqual([parent]);
+  expect(folded.panels.get(parent.key)).toEqual({ completed: 3, total: 3, expanded: false });
+  for (const open of [
+    arrangeJudges(rows, new Map([[parent.key, true]]), false),
+    arrangeJudges(rows, new Map(), true),
+  ]) {
+    expect(open.visible.slice(1).map((r) => open.members.get(r.key)?.slot)).toEqual([1, 2, 3]);
+  }
+  const failed = arrangeJudges(
+    [parent, { ...members[0]!, status: "failed" }, ...members.slice(1)],
+    new Map(),
+    false,
+  );
+  expect(failed.panels.get(parent.key)).toEqual({ completed: 2, total: 3, expanded: true });
+  expect(arrangeJudges([parent, ...members.slice(1)], new Map(), false).panels.size).toBe(0);
+});

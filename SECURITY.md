@@ -37,6 +37,13 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 | Managed policy                                                                | Admin-deployed file, read at startup                                     | Ceilings and locks the server enforces for every client.                                                                                                                                                                 |
 | Preview pages, HTML renders, file previews, agent output                      | Rendered by clients                                                      | Untrusted content. It must never run script in the app's origin or reach Electron IPC or Node.                                                                                                                           |
 
+## Guest link origins
+
+Guest links prefer the configured public origin or self-hosted relay. If neither exists, an
+enabled [T3 Connect bridge](docs/user/t3-connect-bridge.md) can serve them through Cloudflare,
+which terminates TLS and can read the traffic. The server checks the linked environment and the
+connector's route to its own ingress. A browser address or request header cannot select the host.
+
 ## Self-hosted relay
 
 The relay is a blind pipe. TLS terminates on the environment: the relay reads the

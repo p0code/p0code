@@ -44,7 +44,10 @@ import {
   threadHtmlRenderAttachmentIds,
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ManagedLimits from "../policy/managedLimits.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { PublicOrigin } from "../selfRelay/PublicOrigin.ts";
+import * as T3Connect from "../t3Connect/BridgeService.ts";
 import { GUEST_FAILURE } from "../orchestration-v2/GuestShareDecider.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { buildBoundedThreadProjection } from "../orchestration-v2/threadHistoryPaging.ts";
@@ -218,6 +221,8 @@ const make = Effect.gen(function* () {
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const readPublicOrigin = yield* PublicOrigin;
+  const bridge = yield* T3Connect.BridgeService;
+  const allowBridge = ManagedLimits.allowsConnect(yield* ManagedPolicy.ManagedPolicy);
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const random = yield* SecureRandom.SecureRandom;
@@ -275,9 +280,11 @@ const make = Effect.gen(function* () {
     return decodeSessionClaims(base64UrlDecodeUtf8(parts.payload));
   });
 
-  const servedHostname = readPublicOrigin.pipe(
-    Effect.map((origin) => (origin === null ? null : new URL(origin).host)),
-  );
+  const servedHostname = Effect.gen(function* () {
+    const origin = yield* readPublicOrigin;
+    if (origin !== null) return new URL(origin).host;
+    return allowBridge ? yield* bridge.guestHostname : null;
+  });
   // While guest links are off, no link opens and every guest request is refused.
   const sharingEnabled = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.guestSharingEnabled),
@@ -359,6 +366,9 @@ const make = Effect.gen(function* () {
       return yield* new GuestShareCreateError({ reason: "changed" });
     }
     const credential = yield* signInvite(shareId);
+    if ((yield* servedHostname) !== host || !(yield* sharingEnabled)) {
+      return yield* new GuestShareCreateError({ reason: "changed" });
+    }
     return { url: `https://${host}/guest#${credential}`, share: thread.guestShare };
   });
 
@@ -598,7 +608,7 @@ const make = Effect.gen(function* () {
         }),
       ),
       Stream.takeUntil((event) => event.type === "ended"),
-      // Unlinking self-hosted relay closes it quietly, so a tunnel that comes back on the same host
+      // Losing the relay closes it quietly, so a tunnel that comes back on the same host
       // keeps the guest in. Turning the guest links setting off closes it the same way. Closing and expiry end
       // it above, with `ended`.
       Stream.interruptWhen(

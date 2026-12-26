@@ -117,11 +117,14 @@ Enter an app name and an image such as `traefik/whoami` in the dashboard. If the
 
 ### Use your own domain
 
-Point a CNAME at `cname.<base domain>`, for example `cname.apps.example.com`, or an A or AAAA record at the server. The wildcard DNS record already covers the `cname` name, and no app can take it. With TLS enabled, open the app’s settings in the p0server portal and enter the hostname under **Custom domains**. Choose **Add domain**. Caddy provisions HTTPS once DNS resolves and the server is reachable on ports 80 and 443.
+1. At your DNS provider, check the existing records for the exact hostname. For example, to serve `shop.example.org` on a server with base domain `apps.example.com`, point a CNAME for `shop.example.org` at `cname.apps.example.com`. The wildcard DNS record covers this reserved target. Alternatively, use an A or AAAA record pointing at the server.
+2. With TLS enabled, sign in to the **p0server portal**, open the app, and choose **Settings → Custom domains**. Enter the hostname and choose **Add domain**. Caddy provisions HTTPS once DNS resolves and the server is reachable on ports 80 and 443.
+
+In p0code, **Settings → Deploy** manages the connection. Ask the agent to use `deploy_domains` to read the mapped app’s generated address, attached hostnames and portal link. In **No project**, this uses the current thread’s app. The agent can prompt you with a suggested CNAME when it can determine the base domain. This lookup leaves DNS and app settings unchanged. An attached hostname alone does not confirm working DNS or TLS.
 
 The generated address stays active. All domains use the same app and sign-in policy. Only a signed-in portal user can change these routes. Removing a domain leaves DNS unchanged and signs visitors out of the protected app on all its addresses. Remove custom domains before disabling TLS.
 
-If a domain uses Cloudflare’s proxy (orange cloud), set Cloudflare’s SSL/TLS mode to **Full (strict)**. Error 525 means the server has no certificate for the domain yet: check that you added it to the app. If it persists, switch the record to **DNS only** until HTTPS works, then turn the proxy back on.
+If you use Cloudflare’s proxy, keep **Full (strict)** enabled. [Cloudflare error 525](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-525/) means the TLS handshake between Cloudflare and the origin failed. A missing certificate is one possible cause. Check that the exact hostname is attached to the intended app, that DNS and Cloudflare’s origin rules point to the correct server and TLS port, and that the origin receives the expected hostname via SNI. Check Caddy’s logs and certificate chain for that hostname. Keep proxy and access protections enabled while troubleshooting.
 
 To block visitors who connect straight to your server, choose **Require Cloudflare** under **Custom domains**. The app then answers 403 on all its custom domains when a connection comes from outside Cloudflare’s published IP ranges. Plain HTTP still redirects to HTTPS.
 
@@ -162,8 +165,8 @@ HEALTHCHECK --interval=5s CMD pg_isready -h localhost -U postgres
 p0code can send a project folder to p0server, which builds it on the server and runs it at `https://<app>.<base domain>`. You don't need Docker or a registry on your own machine.
 
 1. Sign in to the p0server panel and open **Settings → Connect p0code**. Click **Create pairing link** and copy the link. You can also run `sudo -u p0server p0s connect` over SSH to get a connection line for older versions.
-2. In p0code, open **Settings → Deploy → Add**, choose **Your server (p0server)** and paste the link or connection line. Verify the hostname and click **Link**.
-3. In a thread, open the rocket menu and choose **Deploy to <your server>**. The app is named after the project. Agents can deploy with `deploy_project` too. A project without a deploy target goes to your server when it is the only one linked.
+2. In p0code, open **Settings → Deploy → Add deploy provider**, choose **Your server (p0server)** and paste the link or connection line. Verify the hostname and click **Link**.
+3. With a project thread open, select the rocket in the main sidebar and choose **Deploy to <your server>**. The app is named after the project. Agents can deploy with `deploy_project` too. A project without a deploy target goes to your server when it is the only one linked.
 
 Keep the link private. Whoever redeems it receives ongoing deploy access on this server. A pairing link works once for up to ten minutes. Signing out or creating another link from that session cancels an unused link. If the exchange fails, create a fresh link. The SSH command prints a reusable API token. To revoke access, use `p0s token list` and `p0s token revoke ID` on the server.
 
@@ -251,6 +254,50 @@ Both features use the peer that connects to Caddy. Behind a CDN or proxy, the re
 Caddy sends filtered events over loopback UDP on the panel’s port (default 3780). p0server keeps only the hostname, IP, status and arrival time in a bounded memory buffer. Samples may be lost under load or injected by local processes. Use the counts as estimates. Enable collection only where appropriate for your visitors. Anyone with MCP access can see the IPs and change these settings.
 
 Agents can read `app_traffic` with `{"name":"demo"}`. Use `configure_app_traffic` with `{"name":"demo","analytics":true,"waf":true}` to enable both, or `{"name":"demo","waf":false}` to turn off only the firewall. Omitted settings stay unchanged. Supplying `blockedIps` replaces the entire list, and `[]` clears it.
+
+### Optional CrowdSec protection
+
+CrowdSec is off by default. The server operator can enable it for every proxied app, including attached domains, and the public admin hostname, including API and MCP requests. The per-app WAF still runs first. CrowdSec runs before sign-in and proxying. HTTP redirects, unavailable-app responses and direct connections to the loopback panel stay unchanged.
+
+- `ip` enforces IP decisions from the CrowdSec Local API (LAPI).
+- `appsec` adds request inspection by the CrowdSec AppSec component. It sends request headers, URLs and up to the configured number of body bytes to that service. These can include session cookies, tokens and uploaded source. Secure the service and its logs accordingly. The [bouncer](https://github.com/hslatman/caddy-crowdsec-bouncer/blob/main/internal/core/appsec.go) skips bodies for HTTP/2 and later requests without a known length. Larger uploads continue to the app after inspection of the initial bytes.
+
+Behind a CDN or load balancer, [configure trusted proxies](https://github.com/hslatman/caddy-crowdsec-bouncer#client-ip) in Caddy for the bouncer. Trust only your proxy’s actual addresses to avoid blocking shared proxy IPs or accepting spoofed client addresses.
+
+Install the [CrowdSec Security Engine](https://docs.crowdsec.net/docs/getting_started/install_crowdsec/) on the same host. For request inspection, follow the [AppSec setup](https://docs.crowdsec.net/docs/appsec/quickstart/general_setup/) to install the virtual patching and generic rules collections, configure the AppSec listener and restart CrowdSec. Keep LAPI and AppSec on loopback.
+
+Use a Caddy build with the [community CrowdSec bouncer](https://github.com/hslatman/caddy-crowdsec-bouncer#configuration). With [xcaddy](https://github.com/caddyserver/xcaddy), build both modules and register a dedicated key on the server.
+
+```sh
+xcaddy build --with github.com/hslatman/caddy-crowdsec-bouncer/http --with github.com/hslatman/caddy-crowdsec-bouncer/appsec
+sudo cscli bouncers add p0server-caddy
+```
+
+Install the resulting binary for both the Caddy service and the `caddy` command used by p0server. Keep it updated when upgrading Caddy. In a root-owned file at `/etc/caddy/p0server-crowdsec-key`, write a single line `api_key KEY` with the printed key. Allow read access only to root and the Caddy and p0server service users. Protect Caddy’s admin API, saved configuration and `caddy adapt` output because they can expose the key.
+
+Merge the following into the global options block at the top of `/etc/caddy/Caddyfile`. Keep the existing p0server snippet import. Adjust the ports for your installation. Both addresses must use HTTP with an explicit numeric loopback address and port. For IP decisions alone, omit the two `appsec_` lines.
+
+```caddyfile
+{
+    crowdsec {
+        api_url http://127.0.0.1:8080/
+        import /etc/caddy/p0server-crowdsec-key
+        appsec_url http://127.0.0.1:7422
+        appsec_max_body_bytes 65536
+    }
+}
+```
+
+Validate the Caddyfile, restart Caddy to load the new binary and check the bouncer before enabling protection. Keep shell access available. Under the module defaults an AppSec outage can block public access, including the panel. A successful Caddy reload alone does not confirm LAPI connectivity.
+
+```sh
+sudo -u p0server caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo systemctl restart caddy
+sudo caddy crowdsec health
+sudo -u p0server p0s config set crowdsec appsec
+```
+
+Use `sudo -u p0server p0s config set crowdsec ip` for IP decisions alone. Run `sudo -u p0server p0s config set crowdsec off` **before** removing the global block, key or modules. Changes reload routes immediately. The `app_traffic` response includes the active `crowdsec` mode when enabled. MCP cannot change this server-wide setting.
 
 ## Publish from an AI agent over MCP
 

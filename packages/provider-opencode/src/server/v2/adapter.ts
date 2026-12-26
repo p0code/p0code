@@ -109,6 +109,7 @@ import {
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+import { exactAutoShellCommand } from "../autoReview.ts";
 import { OPENCODE_PROVIDER, openCodePermissionRequestKind } from "../adapter.ts";
 import { resolveContextWindow } from "./contextWindow.ts";
 import {
@@ -179,7 +180,7 @@ const OpenCode2ProviderCapabilities = {
     emitsToolStarted: true,
     emitsToolCompleted: true,
     emitsToolOutput: true,
-    supportsMcpTools: false,
+    supportsMcpTools: true,
     supportsDynamicToolCallbacks: false,
     supportsBackgroundWait: true,
   },
@@ -243,7 +244,7 @@ interface TurnOwner {
   readonly runOrdinal: number;
   readonly rootNodeId: ProviderAdapter.ProviderAdapterV2TurnInput["rootNodeId"];
   readonly modelSelection: ModelSelection;
-  readonly runtimePolicy: Pick<ProviderAdapter.ProviderAdapterV2RuntimePolicy, "cwd">;
+  readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
 }
 
 interface ActiveTurn {
@@ -2751,6 +2752,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       body:
         | {
             readonly type: "approval_request";
+            readonly exactAutoShellCommand?: true;
             readonly requestKind: Extract<
               OrchestrationV2TurnItem,
               { type: "approval_request" }
@@ -2829,6 +2831,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               requestId,
               requestKind: body.requestKind,
               prompt: body.prompt,
+              ...(body.exactAutoShellCommand ? { exactAutoShellCommand: true as const } : {}),
               ...(body.options === undefined ? {} : { options: body.options }),
             }
           : {
@@ -2862,15 +2865,17 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
 
     const onPermissionAsked = Effect.fnUntraced(function* (data: Permission.Request) {
       const turn = threads.get(data.sessionID)?.active;
-      const toolName =
-        data.source === undefined ? undefined : turn?.tools.get(data.source.id)?.name;
+      const tool = data.source === undefined ? undefined : turn?.tools.get(data.source.id);
       const save = data.save ?? [];
       yield* showRequest(
         data.sessionID,
         { type: "permission", id: data.id, action: data.action, resources: data.resources, save },
         {
           type: "approval_request",
-          requestKind: openCodePermissionRequestKind(data.action, toolName),
+          requestKind: openCodePermissionRequestKind(data.action, tool?.name),
+          ...(exactAutoShellCommand(turn?.input.runtimePolicy, data.action, data.resources, tool)
+            ? { exactAutoShellCommand: true as const }
+            : {}),
           prompt: data.resources.length === 0 ? data.action : data.resources.join("\n"),
           options: [
             { decision: "cancel", label: "Cancel" },

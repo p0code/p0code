@@ -27,6 +27,7 @@ import {
   ProviderOptionSelections,
   PreviewAnnotationPayloadSchema,
   PastedTextAttachmentSource,
+  AgentAudioPrompt,
   type PreviewAnnotationPayload,
   RuntimeMode,
   ThreadContextRecord,
@@ -342,6 +343,7 @@ export const PersistedComposerFileAttachment = Schema.Struct({
   attachmentId: Schema.String,
   environmentId: EnvironmentId,
   source: Schema.optional(PastedTextAttachmentSource),
+  audioPrompt: Schema.optionalKey(AgentAudioPrompt),
 });
 export type PersistedComposerFileAttachment = typeof PersistedComposerFileAttachment.Type;
 
@@ -354,6 +356,7 @@ export const PersistedComposerDraftFileAttachment = Schema.Struct({
   attachmentId: Schema.optionalKey(Schema.String),
   environmentId: Schema.optionalKey(EnvironmentId),
   source: Schema.optional(PastedTextAttachmentSource),
+  audioPrompt: Schema.optionalKey(AgentAudioPrompt),
 });
 export type PersistedComposerDraftFileAttachment = typeof PersistedComposerDraftFileAttachment.Type;
 const isPersistedComposerDraftFileAttachment = Schema.is(PersistedComposerDraftFileAttachment);
@@ -1004,9 +1007,9 @@ function composerDraftContent({
 }
 
 export function composerFileDedupKey(
-  file: Pick<ComposerFileAttachment, "mimeType" | "sizeBytes" | "name">,
+  file: Pick<ComposerFileAttachment, "mimeType" | "sizeBytes" | "name" | "audioPrompt">,
 ): string {
-  return `${file.mimeType}\u0000${file.sizeBytes}\u0000${file.name}`;
+  return `${file.audioPrompt ? "prompt:" : ""}${file.mimeType}\u0000${file.sizeBytes}\u0000${file.name}`;
 }
 
 export function composerFileMatchesReattachMarker(
@@ -2585,6 +2588,7 @@ export function partializeComposerDraftStoreState(
               mimeType: file.mimeType,
               sizeBytes: file.sizeBytes,
               ...(file.source ? { source: file.source } : {}),
+              ...(file.audioPrompt ? { audioPrompt: file.audioPrompt } : {}),
               ...(file.uploadedAttachmentId && file.uploadEnvironmentId
                 ? {
                     attachmentId: file.uploadedAttachmentId,
@@ -2883,6 +2887,7 @@ function toHydratedThreadDraft(
       sizeBytes: file.sizeBytes,
       file: null,
       ...(file.source ? { source: file.source } : {}),
+      ...(file.audioPrompt ? { audioPrompt: file.audioPrompt } : {}),
       ...(file.attachmentId !== undefined && file.environmentId !== undefined
         ? { uploadedAttachmentId: file.attachmentId, uploadEnvironmentId: file.environmentId }
         : {}),

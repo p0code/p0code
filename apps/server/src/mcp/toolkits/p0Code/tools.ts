@@ -43,9 +43,9 @@ const P0CodeTool = Tool.make(P0_CODE_TOOL, {
     PluginHost,
   ],
 })
-  // p0.tunnels and p0.plugins can change things; their write methods check the caller per call.
+  // p0.testVm.destroy permanently deletes a disposable server. Write methods check the caller per call.
   .annotate(Tool.Readonly, false)
-  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const P0CodeToolkit = Toolkit.make(P0CodeTool);

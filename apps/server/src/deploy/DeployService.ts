@@ -143,6 +143,7 @@ export class DeployService extends Context.Service<
     ) => Effect.Effect<DeployResult, DeployError>;
     readonly domains: (
       projectId: ProjectId,
+      threadId?: ThreadId,
     ) => Effect.Effect<ReadonlyArray<DeployDomain>, DeployError>;
     readonly setEnv: (input: DeploySetEnvInput) => Effect.Effect<void, DeployError>;
     /** Enabled deploy servers in the active profile that can follow p0code's release. */
@@ -1488,19 +1489,23 @@ const make = Effect.gen(function* () {
       }
       return yield* runRollback(input);
     }),
-    domains: Effect.fn("DeployService.domains")(function* (projectId) {
-      const resolved = yield* requireMapping(projectId, false);
-      yield* requireThreadScopedAllowed(
-        projectId,
-        resolved.mapping,
-        resolved.account,
-        "listing its domains",
-      );
-      const { mapping, ref, provider } = resolved;
+    domains: Effect.fn("DeployService.domains")(function* (projectId, threadId) {
+      const { mapping, account, ref, provider } = yield* requireMapping(projectId, false);
+      let targetId = mapping.targetId;
+      if (yield* isThreadScopedScratchMapping(projectId, mapping, account)) {
+        if (threadId === undefined)
+          return yield* fail("not-mapped", "Open the thread that owns the app to see its domains.");
+        const thread = yield* workspace.thread(threadId);
+        if (thread === null || thread.projectId !== projectId)
+          return yield* fail("unknown-project", "This thread does not belong to this workspace.");
+        const app = yield* store.getThreadTarget(mapping.accountId, threadId);
+        if (app === null) return yield* fail("not-mapped", "This thread has no deploy target yet.");
+        targetId = app;
+      }
       return yield* provider
         .listDomains({
           account: ref,
-          target: { kind: mapping.targetKind, id: mapping.targetId },
+          target: { kind: mapping.targetKind, id: targetId },
           projectId,
           environment: mapping.defaultEnvironment,
         })

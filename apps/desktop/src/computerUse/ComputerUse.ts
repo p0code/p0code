@@ -18,6 +18,7 @@ type Control = Pick<
 type Target = { name: string; pid: number | null; children(): Promise<Control[]> };
 type Bar = { show: (action: string) => Promise<void>; close: () => void };
 interface Host {
+  accessibilityGranted(): boolean;
   find(name: string): Promise<Target | undefined>;
   confirm(title: string, detail: string, signal: AbortSignal): Promise<boolean>;
   bar(title: string, stop: () => void, threadId: string): Bar;
@@ -75,6 +76,12 @@ class Refused {
 }
 
 export function makeComputerUse(host: Host) {
+  function checkAccessibility() {
+    if (!host.accessibilityGranted())
+      throw new Refused(
+        "Ask the user to enable p0code in macOS System Settings → Privacy & Security → Accessibility. Wait for the user before starting a new session.",
+      );
+  }
   let grant: Grant | undefined;
   let pending:
     | {
@@ -145,6 +152,7 @@ export function makeComputerUse(host: Host) {
     ready: (requestId: string) => void,
   ) {
     const { input, provider, threadId } = request;
+    checkAccessibility();
     if (input.action === "start") {
       if (grant) throw new Refused("Stop the current session before starting another.");
       if (!input.app) throw new Refused("Specify the exact name of a running app.");
@@ -180,6 +188,7 @@ export function makeComputerUse(host: Host) {
       }
       await active.bar.show("Reading controls");
       signal.throwIfAborted();
+      checkAccessibility();
       return snapshot(active, signal);
     }
     const target = active.refs.get(input.ref ?? "");
@@ -216,6 +225,7 @@ export function makeComputerUse(host: Host) {
       ready(request.requestId);
     });
     signal.throwIfAborted();
+    checkAccessibility();
     if (
       !control.visible ||
       !control.enabled ||

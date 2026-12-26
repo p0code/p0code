@@ -1,0 +1,160 @@
+import "~/index.css";
+import {
+  EnvironmentId,
+  NodeId,
+  ThreadId,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+const state = vi.hoisted(() => ({
+  projection: null as unknown,
+  noon: new Date(2026, 2, 17, 12).getTime(),
+}));
+
+vi.mock(import("@effect/atom-react"), async (original) => ({
+  ...(await original()),
+  useAtomValue: (() => false) as never,
+}));
+vi.mock(import("../../hooks/useNowMinute"), () => ({
+  useNowMinute: () => new Date(state.noon).toISOString().slice(0, 16),
+}));
+vi.mock(import("../../state/entities"), async (original) => ({
+  ...(await original()),
+  useServerConfigs: (() => new Map([["environment", {}]])) as never,
+  useQuietThreadProjection: (() => ({ projection: state.projection })) as never,
+  useQuietThreadShell: () => null,
+  useDescendantSubagentShells: () => [],
+  useHiddenThreadKeys: () => new Set<string>(),
+  useProjects: () => [],
+  useReopenedRemoteTasks: () => new Set<NodeId>(),
+}));
+vi.mock(import("../../state/environments"), async (original) => ({
+  ...(await original()),
+  useEnvironments: (() => []) as never,
+  usePrimaryEnvironment: (() => null) as never,
+  useEnvironment: (() => null) as never,
+  useEnvironmentProviders: () => new Map(),
+}));
+vi.mock(import("../../state/session"), async (original) => ({
+  ...(await original()),
+  useEnvironmentScope: () => false,
+}));
+vi.mock(import("../../state/use-atom-command"), () => ({
+  useAtomCommand: (() => vi.fn()) as never,
+}));
+vi.mock(import("../../state/threads"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    threadFamilies: { ...actual.threadFamilies, familyAtom: (() => ({})) as never },
+  };
+});
+vi.mock(import("../ThreadRouteView"), () => ({ useOpenThreadFamily: () => {} }) as never);
+
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+
+import { render } from "../../../test/render";
+import { makeThreadProjectionFixture } from "../../test-fixtures";
+import { formatDateTimeTimestamp } from "../../timestampFormat";
+import { ThreadSubagentsPanel } from "./ThreadSubagentsPanel";
+
+const HOUR = 3_600_000;
+const NOON = state.noon;
+
+/** 5 working agents, then one finished agent an hour back to back, 900 in all. */
+function projectionWithHistory(): OrchestrationV2ThreadProjection {
+  const projection = makeThreadProjectionFixture();
+  const subagents = Array.from({ length: 900 }, (_, index): OrchestrationV2Subagent => {
+    const working = index < 5;
+    const startedAt = DateTime.makeUnsafe(NOON - (index + 1) * HOUR);
+    const completedAt = DateTime.makeUnsafe(NOON - (index + 1) * HOUR + 125_000);
+    return {
+      id: NodeId.make(`agent-${index}`),
+      threadId: projection.thread.id,
+      runId: null,
+      parentNodeId: NodeId.make("root"),
+      origin: "app_owned",
+      createdBy: "agent",
+      driver: "codex" as OrchestrationV2Subagent["driver"],
+      providerInstanceId: projection.thread.providerInstanceId,
+      providerThreadId: null,
+      childThreadId: ThreadId.make(`agent-${index}`),
+      nativeTaskRef: null,
+      prompt: "Check it",
+      title: `Agent ${index}`,
+      model: "gpt-5.4",
+      status: working ? "running" : index === 700 ? "failed" : "completed",
+      result: working ? null : "Checked every file and found nothing worth changing in this pass.",
+      startedAt,
+      completedAt: working ? null : completedAt,
+      updatedAt: completedAt,
+    };
+  });
+  return { ...projection, subagents };
+}
+
+async function renderPanel(width: number) {
+  state.projection = projectionWithHistory();
+  const container = document.createElement("div");
+  container.style.cssText = `width:${width}px;height:640px`;
+  document.body.append(container);
+  const { thread } = state.projection as OrchestrationV2ThreadProjection;
+  return render(
+    <ThreadSubagentsPanel
+      threadRef={scopeThreadRef(EnvironmentId.make("environment"), thread.id)}
+    />,
+    { container },
+  );
+}
+
+it("finds one agent among hundreds by day, keyboard, search and status", async () => {
+  using _now = vi.spyOn(Date, "now").mockReturnValue(NOON);
+  await using screen = await renderPanel(280);
+  const row = (index: number) =>
+    screen.getByRole("button", { name: new RegExp(`^Agent ${index}\\b`) });
+
+  await expect.element(screen.getByRole("heading", { name: "Working 5" })).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Today 7" })).toBeVisible();
+  const created = formatDateTimeTimestamp(new Date(NOON - 6 * HOUR).toISOString(), "locale");
+  await expect.element(row(5)).toHaveAccessibleName(expect.stringContaining(`Created ${created}`));
+  await expect.element(row(5)).toHaveAccessibleName(expect.stringContaining("2m"));
+
+  const panel = screen.getByTestId("thread-subagents-panel").element();
+  expect(panel.querySelectorAll("[data-subagent-panel-row]").length).toBeLessThan(60);
+  expect(
+    [...panel.querySelectorAll("[data-subagent-panel-row]")].filter(
+      (element) => element.scrollWidth > element.clientWidth,
+    ),
+  ).toEqual([]);
+
+  await screen.getByRole("searchbox").click();
+  await userEvent.keyboard("{Tab}{Tab}");
+  await expect.element(row(0)).toHaveFocus();
+  // The next press crosses from the working agents, over the heading, into today's.
+  await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}");
+  await expect.element(row(4)).toHaveFocus();
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(row(5)).toHaveFocus();
+  await userEvent.keyboard("{End}");
+  await expect.element(row(899)).toHaveFocus();
+  await expect.element(row(899)).toBeInViewport();
+  await userEvent.keyboard("{Home}");
+  await expect.element(row(0)).toHaveFocus();
+
+  await screen.getByRole("searchbox").fill("agent 42");
+  await expect.element(row(420)).toBeVisible();
+  await expect.element(row(5)).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Clear search" }).click();
+
+  await screen.getByRole("combobox", { name: "Filter by status" }).click();
+  await page.getByRole("option", { name: "Failed" }).click();
+  await expect.element(row(700)).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Working" })).not.toBeInTheDocument();
+  await screen.getByRole("searchbox").fill("nothing here");
+  await screen.getByRole("button", { name: "Clear filters" }).click();
+  await expect.element(row(0)).toBeVisible();
+});

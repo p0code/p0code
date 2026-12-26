@@ -15,6 +15,14 @@ In [multi-repo projects](./multi-repo-projects.md), use the repository picker be
 
 - **Find in diff**: Click into a diff and press `mod+f` to search across all loaded files (automatically unfolds matching files; `Enter` / `Shift+Enter` navigates matches).
 
+## Ask an agent to review files
+
+On web and desktop, open **Changes**, **Uncommitted**, or a commit in the Diff pane. Select **Ask agent to review** in the toolbar. Choose files and what to check, then select **Add to draft**.
+
+The list starts with the files shown in the pane, including collapsed files. Hidden test files stay out of the request. The request includes the selected repository, comparison, and file paths. It asks for findings in chat with severity, file and line, impact, and a suggested fix.
+
+The request appears after your existing draft. You can edit it before sending. Nothing is sent or posted automatically. For a working tree review, the agent reads the files as they exist when it runs.
+
 ## Workspace files
 
 Open files from agent file links, the file picker, or the Diff pane to read or edit them (editing over a remote connection requires `filesystem:write`).

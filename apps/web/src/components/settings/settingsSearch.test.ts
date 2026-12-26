@@ -74,6 +74,13 @@ describe("searchSettings", () => {
         ).toEqual(["commit-style"]);
       }
     }
+    expect(searchSettings("project settings")[0]).toMatchObject({
+      id: "project-overview",
+      to: "/settings/projects",
+    });
+    expect(searchSettings("accounts")[0]?.to).toBe("/settings/providers");
+    expect(searchSettings("relay")[0]?.id).toBe("self-relay");
+    expect(getSettingsSearchTargetScope("")).toBeNull();
     for (const query of ["fallback", "fallback agent", "fallback model"]) {
       expect(searchSettings(query)[0]).toMatchObject({
         id: "fallback-model",
@@ -146,7 +153,11 @@ describe("searchSettings", () => {
       hasThreadAutoSettlement: false,
     });
 
+    for (const to of ["/settings/plugins", "/settings/deploy", "/settings/secrets"]) {
+      expect(available.some((item) => item.to === to)).toBe(false);
+    }
     const gatedIds = new Set<string>([
+      "self-relay",
       "follow-change-request-templates",
       "git-fetch-interval",
       "network-access",

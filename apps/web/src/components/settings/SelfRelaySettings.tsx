@@ -7,10 +7,15 @@ import {
 } from "@t3tools/contracts";
 import { useReducer, useState } from "react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { CircleCheckIcon, CircleDashedIcon, CircleXIcon } from "lucide-react";
 import {
   initialRelayLinkFormState,
+  parseRelaySetupInput,
+  relayChecks,
   relayLinkFormReducer,
   relayLinkErrorMessage,
+  relayWorking,
+  type RelayCheck,
 } from "./SelfRelaySettings.logic";
 import { T, useGT, msg, useMessages } from "gt-react";
 import { serverEnvironment } from "~/state/server";
@@ -24,6 +29,12 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { QRCodeSvg } from "../ui/qr-code";
 
 const RELAY_URL_PLACEHOLDER = "https://relay.yourdomain.com";
+
+function RelayCheckIcon({ state }: { state: RelayCheck["state"] }) {
+  if (state === "ok") return <CircleCheckIcon aria-hidden className="size-4 text-success" />;
+  if (state === "failed") return <CircleXIcon aria-hidden className="size-4 text-destructive" />;
+  return <CircleDashedIcon aria-hidden className="size-4 text-muted-foreground" />;
+}
 
 export function SelfRelaySettings({ environmentId }: { environmentId: EnvironmentId }) {
   const gt = useGT();
@@ -52,6 +63,14 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
   const [sharedUrl, setSharedUrl] = useState<string | null>(null);
   const busy = form.pending;
   const origin = status.data?.publicOrigin;
+  const setup = parseRelaySetupInput(relayUrl);
+  const canSubmit =
+    canLink &&
+    !busy &&
+    Boolean(setup.relayUrl) &&
+    Boolean(setup.token || (form.advanced ? token.trim() : username.trim() && password));
+  const working = status.data && !status.error && relayWorking(status.data);
+  const statusLabel = working ? gt`Relay tunnel working` : gt`Relay not ready`;
   const scopes = AuthStandardClientScopes.filter(
     (scope) =>
       access === "full" ||
@@ -76,9 +95,14 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
     }
   };
   const linkRelay = async () => {
-    if (busy) return;
+    if (!canSubmit) return;
     dispatch({ type: "start" });
-    const input = form.advanced ? { relayUrl, token } : { relayUrl, username, password };
+    const input = setup.token
+      ? { relayUrl: setup.relayUrl, token: setup.token }
+      : form.advanced
+        ? { relayUrl: setup.relayUrl, token: token.trim() }
+        : { relayUrl: setup.relayUrl, username, password };
+    setRelayUrl(setup.relayUrl);
     setPassword("");
     setToken("");
     const result = await link({ environmentId, input });
@@ -96,7 +120,7 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
     <FoldedSettingsSection
       id="self-relay"
       title={gt`Self-hosted relay`}
-      summary={status.data?.linked ? status.data.slug : null}
+      summary={status.data?.linked ? statusLabel : null}
     >
       <div className="space-y-4 px-3 py-3 sm:px-4">
         {!status.data?.linked && (
@@ -106,9 +130,8 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
             </summary>
             <p>
               <T>
-                Direct pairing and deployments work without a relay. For remote access, point your
-                relay hostname and its wildcard DNS record at a Docker server with ports 80 and 443
-                free. Run this on that server.
+                Point the relay hostname and its wildcard DNS record at your public IP. Run this on
+                the Docker server. For Nginx Proxy Manager, choose mode 2 (reverse proxy).
               </T>
             </p>
             <pre className="select-all whitespace-pre-wrap break-all rounded-md bg-muted p-2 text-xs">
@@ -116,17 +139,33 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
               | bash
             </pre>
             <p>
-              <T>When the installer says Ready, enter the relay URL and admin login below.</T>
+              <T>
+                In Nginx Proxy Manager, add both names to one Proxy Host. Forward HTTP to the relay
+                server on port 8080, enable WebSockets and attach a certificate covering both names.
+                Keep that port private. Your proxy and relay can read traffic in this mode.
+              </T>
             </p>
+            <p>
+              <T>
+                Press Enter at the password prompt to generate one. Save it privately. Use the setup
+                link the installer prints or run this to check routing and get a fresh link.
+              </T>
+            </p>
+            <pre className="select-all whitespace-pre-wrap break-all rounded-md bg-muted p-2 text-xs">
+              {
+                "cd ~/p0code-relay && docker compose exec relay p0relay doctor && docker compose exec relay p0relay connect"
+              }
+            </pre>
           </details>
         )}
-        <p className="text-sm text-muted-foreground">
-          <T>
-            Pin the ACME account with CAA to protect traffic from a relay without DNS control. A DNS
-            operator can remove the pin; Certificate Transparency reveals issuance. Run your own
-            relay to avoid a third party.
-          </T>
-        </p>
+        {status.data?.caaRecords.length ? (
+          <p className="text-sm text-muted-foreground">
+            <T>
+              Pin certificate issuance to this machine’s ACME account by adding these CAA records to
+              your DNS. A DNS operator can remove the pin.
+            </T>
+          </p>
+        ) : null}
         {status.data?.caaRecords.map((record) => (
           <pre key={record} className="overflow-x-auto whitespace-pre-wrap text-xs">
             {record}
@@ -135,36 +174,54 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
         {status.error ? <p role="alert">{status.error}</p> : null}
         {status.data?.linked ? (
           <div className="space-y-2 text-sm">
-            <p>
-              {status.data.slug} · {status.data.relayUrl}
+            <p role="status" className="font-medium">
+              {statusLabel}
             </p>
-            <p>{origin}</p>
-            <p>
-              {status.data.connected ? gt`Connected` : gt`Reconnecting`} · {gt`Certificate`}:{" "}
-              {status.data.certificate}
-            </p>
+            <ul className="space-y-1">
+              {relayChecks(status.data, m).map((check) => (
+                <li key={check.id} className="flex items-center gap-2">
+                  <RelayCheckIcon state={check.state} />
+                  <span className="break-all">{check.label}</span>
+                </li>
+              ))}
+            </ul>
+            {origin ? <p className="select-all break-all text-muted-foreground">{origin}</p> : null}
+            {working && origin ? (
+              <p className="text-muted-foreground">
+                <T>Open this address from another network to verify public access.</T>
+              </p>
+            ) : null}
             {status.data.problem ? (
-              <p role="status" className="text-sm text-destructive">
+              <p role="alert" className="text-sm text-destructive">
                 {status.data.problem}
               </p>
             ) : null}
-            <Button
-              disabled={!canUnlink || busy}
-              onClick={async () => {
-                await unlink({ environmentId, input: {} });
-                status.refresh();
-                setSharedUrl(null);
-              }}
-            >
-              <T>Unlink relay</T>
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                disabled={status.isPending}
+                onClick={() => status.refresh()}
+              >
+                <T>Check again</T>
+              </Button>
+              <Button
+                disabled={!canUnlink || busy}
+                onClick={async () => {
+                  await unlink({ environmentId, input: {} });
+                  status.refresh();
+                  setSharedUrl(null);
+                }}
+              >
+                <T>Unlink relay</T>
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
               {m(
                 msg(
-                  "The relay only forwards encrypted traffic. Your password is sent to your relay once to link this environment and is never saved.",
+                  "Paste the one-time link from p0relay connect, or enter a relay address and sign in. Only use a relay you trust. Your password or setup token is used once and never saved.",
                 ),
               )}
             </p>
@@ -176,16 +233,32 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
               }}
             >
               <label className="block space-y-1 text-sm">
-                <span>{m(msg("Relay URL"))}</span>
+                <span>{m(msg("Relay URL or setup link"))}</span>
                 <Input
-                  type="url"
+                  type={relayUrl.includes("#") || relayUrl.includes("?") ? "password" : "text"}
+                  inputMode="url"
+                  autoComplete="off"
+                  spellCheck={false}
                   placeholder={RELAY_URL_PLACEHOLDER}
                   value={relayUrl}
                   disabled={busy}
-                  onChange={(event) => setRelayUrl(event.target.value)}
+                  onChange={(event) => {
+                    setRelayUrl(event.target.value);
+                    setPassword("");
+                    setToken("");
+                  }}
                 />
               </label>
-              {!form.advanced ? (
+              {relayUrl.trim() && !setup.relayUrl ? (
+                <p role="alert" className="text-xs text-destructive">
+                  <T>Enter a relay hostname, HTTPS address or complete setup link.</T>
+                </p>
+              ) : null}
+              {setup.token ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {gt`Setup link for ${{ origin: setup.relayUrl }}. It works once, so no password is needed.`}
+                </p>
+              ) : !form.advanced ? (
                 <>
                   <label className="block space-y-1 text-sm">
                     <span>{m(msg("Username"))}</span>
@@ -229,35 +302,29 @@ export function SelfRelaySettings({ environmentId }: { environmentId: Environmen
                   {form.error}
                 </p>
               ) : null}
-              <Button
-                type="submit"
-                disabled={
-                  !canLink ||
-                  busy ||
-                  !relayUrl.trim() ||
-                  (form.advanced ? !token : !username.trim() || !password)
-                }
-              >
+              <Button type="submit" disabled={!canSubmit}>
                 {busy
                   ? m(msg("Linking…"))
-                  : form.advanced
+                  : setup.token || form.advanced
                     ? m(msg("Link relay"))
                     : m(msg("Sign in and link"))}
               </Button>
             </form>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-expanded={form.advanced}
-              disabled={busy}
-              onClick={() => {
-                setPassword("");
-                setToken("");
-                dispatch({ type: "toggle" });
-              }}
-            >
-              {m(msg("Advanced"))}
-            </Button>
+            {!setup.token && (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-expanded={form.advanced}
+                disabled={busy}
+                onClick={() => {
+                  setPassword("");
+                  setToken("");
+                  dispatch({ type: "toggle" });
+                }}
+              >
+                {m(msg("Advanced"))}
+              </Button>
+            )}
           </div>
         )}
         {origin ? (

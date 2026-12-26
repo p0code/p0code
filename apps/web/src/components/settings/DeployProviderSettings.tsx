@@ -1,6 +1,5 @@
 import { RelayOriginPicker } from "./RelayOriginPicker";
 import { useAtomValue } from "@effect/atom-react";
-import { deployAccountDisplayName } from "@t3tools/client-runtime/state/deploy";
 import {
   resolveProviderInstanceBadges,
   resolveProviderInstanceDisplayName,
@@ -19,18 +18,17 @@ import type {
 import { DOCKER_DEPLOY_PROVIDER_ID, isProviderAvailable } from "@t3tools/contracts";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { Link } from "@tanstack/react-router";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT } from "gt-react";
 import {
   AlertTriangleIcon,
   ContainerIcon,
-  EllipsisIcon,
+  ChevronDownIcon,
   LogOutIcon,
   PlusIcon,
   RocketIcon,
   ServerIcon,
 } from "lucide-react";
 import { useRef, useState } from "react";
-import { ProviderInstancesLayout, type ProviderInstanceListRow } from "./ProviderInstancesLayout";
 
 import { isWebUrl } from "../../browser/webUrl";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
@@ -48,19 +46,14 @@ import { useEnvironmentProviders } from "../../state/environments";
 import { Dialog } from "../ui/dialog";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Switch } from "../ui/switch";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 import { DeployCliSignIn } from "./DeployCliSignIn";
 import { DockerAppsSettings } from "./DockerAppsSettings";
 import { ProviderOptionGrid } from "./ProviderOptionGrid";
-import {
-  AddProviderButton,
-  ProviderAccountRow,
-  ProviderInstanceSettingsCard,
-} from "./ProviderSettingsControls";
+import { ProviderAccountRow } from "./ProviderSettingsControls";
 import { SettingsGroup } from "./SettingsGroup";
-import { SettingsRow } from "./settingsLayout";
+import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 function DeployProviderIcon({ id, icon }: { readonly id: string; readonly icon?: string | null }) {
   switch (id) {
@@ -129,112 +122,90 @@ export function DeployProviderSettings({
     showAll && allQuery.data !== null
       ? [...allQuery.data.accounts, ...(allQuery.data.otherProfileAccounts ?? [])]
       : overview.accounts;
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = shownAccounts.find((account) => account.id === selectedId) ?? shownAccounts[0];
-  const rows: ProviderInstanceListRow[] = shownAccounts.map((account) => {
-    const provider = overview.providers.find(
-      (candidate) => candidate.pluginId === account.pluginId,
-    );
-    const enabled = account.enabled !== false;
-    return {
-      id: account.id,
-      icon: <DeployProviderIcon id={account.pluginId} icon={provider?.icon ?? null} />,
-      name: deployAccountDisplayName(account),
-      status: deployAccountStatusText(gt, account, provider),
-      statusTone: !enabled
-        ? "disabled"
-        : account.status.state === "linked"
-          ? "ready"
-          : account.status.state === "error"
-            ? "error"
-            : "warning",
-      dimmed: !enabled,
-      trailing: (
-        <DeployAccountToggle environmentId={environmentId} account={account} enabled={enabled} />
-      ),
-      testId: `deploy-account-${account.id}`,
-    };
+  const groups = deployGroups(gt);
+  const accounts = shownAccounts.map((account) => {
+    const provider = overview.providers.find((entry) => entry.pluginId === account.pluginId);
+    return { account, provider, group: deployGroup(account.pluginId, provider) };
   });
 
   return (
     <>
-      <ProviderInstancesLayout
-        title={gt`Deploy providers`}
-        titleAction={
+      <SettingsSection
+        title={gt`Deploy accounts`}
+        variant="plain"
+        headerAction={
           canLink ? (
-            <AddProviderButton label={gt`Add deploy provider`} onClick={() => setAdding(true)} />
-          ) : null
-        }
-        listFooter={
-          canLink ? (
-            <button
-              type="button"
-              className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/25 hover:text-foreground focus-visible:bg-muted/25 focus-visible:text-foreground sm:px-4"
-              onClick={() => setAdding(true)}
-            >
-              <PlusIcon className="size-4 shrink-0" />
+            <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+              <PlusIcon />
               <T>Add deploy provider</T>
-            </button>
+            </Button>
           ) : null
         }
-        toolbar={
-          <div className="flex flex-wrap items-center gap-2 px-3 text-xs text-muted-foreground sm:px-4">
-            <span>
-              {(showAll && allQuery.data !== null) || !profile
-                ? gt`Showing all accounts.`
-                : gt`Current profile: ${{ profile: profile.name }}. Includes accounts used in all profiles.`}
-            </span>
+      >
+        {profile || showAll || otherAccountCount > 0 ? (
+          <div className="flex flex-wrap items-center gap-2 px-3 pb-2 text-xs text-muted-foreground sm:px-4">
+            {showAll && allQuery.data !== null ? (
+              <span>{gt`All profiles`}</span>
+            ) : profile ? (
+              <span>{gt`Current profile: ${{ profile: profile.name }}`}</span>
+            ) : null}
             {showAll && allQuery.isPending ? <span role="status">{gt`Loading…`}</span> : null}
             {showAll && allQuery.error ? <span role="alert">{allQuery.error}</span> : null}
-            {showAll || otherAccountCount > 0 ? (
-              <>
-                {!showAll ? (
-                  <span>{gt`Accounts in other profiles: ${{ count: otherAccountCount }}.`}</span>
-                ) : null}
-                {canLink ? (
-                  <Button size="xs" variant="outline" onClick={() => setShowAll(!showAll)}>
-                    {showAll ? gt`Show current profile` : gt`Show all`}
-                  </Button>
-                ) : null}
-              </>
+            {!showAll && otherAccountCount > 0 ? (
+              <span>{gt`Accounts in other profiles: ${{ count: otherAccountCount }}.`}</span>
+            ) : null}
+            {canLink && (showAll || otherAccountCount > 0) ? (
+              <Button size="xs" variant="outline" onClick={() => setShowAll(!showAll)}>
+                {showAll ? gt`Show current profile` : gt`Show all`}
+              </Button>
             ) : null}
           </div>
-        }
-        groups={[{ id: "accounts", rows }]}
-        selectedId={selected?.id ?? null}
-        onSelect={setSelectedId}
-        listLabel={gt`Deploy accounts`}
-        detailLabel={gt`Deploy account settings`}
-        detail={
-          selected ? (
-            <>
-              <DeployAccountCard
-                key={selected.id}
-                environmentId={environmentId}
-                account={selected}
-                profiles={profiles}
-                activeProfileId={overview.activeProfileId}
-                provider={overview.providers.find(
-                  (provider) => provider.pluginId === selected.pluginId,
-                )}
-                extraWarnings={linkWarnings[selected.id] ?? []}
+        ) : null}
+        <div className="space-y-4">
+          {groups.map(({ key, label }) => {
+            const rows = accounts.filter((entry) => entry.group === key);
+            if (!rows.length) return null;
+            return (
+              <div key={key} className="space-y-1.5">
+                <div className="flex flex-wrap items-baseline gap-x-2 px-3 text-xs sm:px-4">
+                  <h3 className="font-medium">{label}</h3>
+                  {key === "publishing" ? (
+                    <span className="text-muted-foreground">
+                      <T>A full-access agent publishes static pages only.</T>
+                    </span>
+                  ) : null}
+                </div>
+                <SettingsGroup>
+                  {rows.map(({ account, provider }) => (
+                    <DeployAccountRow
+                      key={account.id}
+                      environmentId={environmentId}
+                      account={account}
+                      profiles={profiles}
+                      activeProfileId={overview.activeProfileId}
+                      showScope={showAll}
+                      provider={provider}
+                      extraWarnings={linkWarnings[account.id] ?? []}
+                    />
+                  ))}
+                </SettingsGroup>
+              </div>
+            );
+          })}
+          {accounts.length === 0 ? (
+            <SettingsGroup>
+              <SettingsRow
+                title={gt`Not set up`}
+                description={
+                  otherAccountCount > 0
+                    ? gt`No accounts in this profile.`
+                    : gt`Connect a hosting service, server or AI publishing account.`
+                }
               />
-              {selected.pluginId === "docker" && selected.enabled !== false ? (
-                <DockerAppsSettings environmentId={environmentId} />
-              ) : null}
-            </>
-          ) : (
-            <SettingsRow
-              title={gt`Not set up`}
-              description={
-                otherAccountCount > 0
-                  ? gt`No accounts in this profile.`
-                  : gt`No accounts linked yet.`
-              }
-            />
-          )
-        }
-      />
+            </SettingsGroup>
+          ) : null}
+        </div>
+      </SettingsSection>
       {adding ? (
         <AddDeployProviderDialog
           environmentId={environmentId}
@@ -243,10 +214,7 @@ export function DeployProviderSettings({
           accounts={shownAccounts}
           onClose={() => setAdding(false)}
           onLinked={(id, _label, warnings) => {
-            if (warnings?.length) {
-              setLinkWarnings((previous) => ({ ...previous, [id]: warnings }));
-            }
-            setSelectedId(id);
+            setLinkWarnings((previous) => ({ ...previous, [id]: warnings ?? [] }));
           }}
         />
       ) : null}
@@ -254,52 +222,18 @@ export function DeployProviderSettings({
   );
 }
 
-function deployAccountStatusText(
-  gt: ReturnType<typeof useGT>,
-  account: DeployAccountSummary,
-  provider: DeployProviderSummary | undefined,
-): string {
-  if (account.enabled === false) return gt({ context: "provider status" })`Disabled`;
-  if (provider?.running !== true) return gt`Not available yet`;
-  switch (account.status.state) {
-    case "linked":
-      return account.status.accountLabel
-        ? gt`Linked · ${{ account: account.status.accountLabel }}`
-        : gt`Linked`;
-    case "expired":
-      return gt`Sign-in expired`;
-    case "error":
-      return gt({ context: "deploy provider status" })`Error`;
-    default:
-      return gt`Not linked`;
-  }
+function deployGroups(gt: ReturnType<typeof useGT>) {
+  return [
+    { key: "hosting", label: gt`Hosting services` },
+    { key: "servers", label: gt`Servers and containers` },
+    { key: "publishing", label: gt`AI publishing` },
+  ] as const;
 }
 
-function DeployAccountToggle({
-  environmentId,
-  account,
-  enabled,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly account: DeployAccountSummary;
-  readonly enabled: boolean;
-}) {
-  const gt = useGT();
-  const canUpdate = useAtomValue(deployEnvironment.updateAccount.permissionAtom(environmentId));
-  const updateAccount = useAtomCommand(deployEnvironment.updateAccount);
-  const [busy, setBusy] = useState(false);
-  return (
-    <Switch
-      checked={enabled}
-      disabled={!canUpdate || busy}
-      onCheckedChange={async (next) => {
-        setBusy(true);
-        await updateAccount({ environmentId, input: { accountId: account.id, enabled: next } });
-        setBusy(false);
-      }}
-      aria-label={gt`Enable ${{ provider: deployAccountDisplayName(account) }}`}
-    />
-  );
+function deployGroup(id: string, provider: DeployProviderSummary | undefined) {
+  if (provider?.agentDriver || id === "claude-artifacts" || id === "chatgpt-sites")
+    return "publishing";
+  return ["p0deploy", "p0server", "docker", "dokploy"].includes(id) ? "servers" : "hosting";
 }
 
 function AddDeployProviderDialog({
@@ -381,12 +315,13 @@ function AddDeployProviderDialog({
     "claude-artifacts": gt`Publish an artifact with Claude`,
     "chatgpt-sites": gt`Publish a site with ChatGPT`,
   };
-  const sections = [gt`Hosting services`, gt`Servers and containers`, gt`Already linked`] as const;
+  const sections = [...deployGroups(gt), { key: "linked", label: gt`Already linked` }];
   const option = (id: string, label: string, icon?: string | null) => {
     const candidate = providers.find((entry) => entry.pluginId === id);
     const linked = accounts.some((account) => account.pluginId === id);
     const off = offPlugin(candidate);
-    const group = linked ? 2 : ["p0deploy", "p0server", "docker", "dokploy"].includes(id) ? 1 : 0;
+    const key = linked ? "linked" : deployGroup(id, candidate);
+    const group = sections.findIndex((section) => section.key === key);
     return {
       id,
       label,
@@ -396,7 +331,7 @@ function AddDeployProviderDialog({
         (candidate?.running !== true && off?.canTurnOn !== true) ||
         (candidate?.singleAccount === true && linked),
       group,
-      section: sections[group],
+      section: sections[group]!.label,
       hint:
         candidate?.unavailableReason ??
         off?.reason ??
@@ -533,7 +468,9 @@ function AddDeployProviderDialog({
                   />
                 )}
               </SettingsGroup>
-              {!provider.agentDriver && provider.pluginId !== DOCKER_DEPLOY_PROVIDER_ID ? (
+              {!provider.agentDriver &&
+              !provider.link &&
+              !["p0server", "p0deploy", DOCKER_DEPLOY_PROVIDER_ID].includes(provider.pluginId) ? (
                 <Button
                   size="xs"
                   variant="ghost-muted"
@@ -744,7 +681,7 @@ function DeployAgentSignIn({
   };
   return (
     <ProviderAccountRow
-      description={gt`Choose the account that publishes. Supports plain web pages, such as a built React or Vite site, without server code or a database.`}
+      description={gt`Choose the account for a full-access agent to publish static pages. Server code and databases aren’t supported.`}
     >
       <div className="space-y-3 py-3">
         <ProviderOptionGrid
@@ -1001,11 +938,12 @@ function DeployCredentialSignIn({
   );
 }
 
-function DeployAccountCard({
+function DeployAccountRow({
   environmentId,
   account,
   profiles,
   activeProfileId,
+  showScope,
   provider,
   extraWarnings,
 }: {
@@ -1013,6 +951,7 @@ function DeployAccountCard({
   readonly account: DeployAccountSummary;
   readonly profiles: ReadonlyArray<AccountProfile>;
   readonly activeProfileId: AccountProfileId | null;
+  readonly showScope: boolean;
   readonly provider: DeployProviderSummary | undefined;
   readonly extraWarnings: ReadonlyArray<DeployWarning>;
 }) {
@@ -1022,9 +961,10 @@ function DeployAccountCard({
   const updateAccount = useAtomCommand(deployEnvironment.updateAccount);
   const unlink = useAtomCommand(deployEnvironment.unlink);
   const [busy, setBusy] = useState(false);
-  const [relinking, setRelinking] = useState(false);
+  const [panel, setPanel] = useState<"manage" | "reconnect" | null>(null);
+  const canLink = useAtomValue(deployEnvironment.link.permissionAtom(environmentId));
   const [error, setError] = useState<string | null>(null);
-  const name = deployAccountDisplayName(account);
+  const name = account.label ?? account.status.accountLabel ?? provider?.label ?? account.pluginId;
   const validProfileIds = account.profileIds.filter((id) =>
     profiles.some((profile) => profile.id === id),
   );
@@ -1033,17 +973,21 @@ function DeployAccountCard({
   const enabled = account.enabled !== false;
   const linked = account.status.state === "linked";
   const running = provider?.running === true;
-  const status = !enabled
-    ? gt({ context: "provider status" })`Disabled`
-    : !running
-      ? gt`Not available yet`
-      : linked
-        ? gt`Linked`
-        : account.status.state === "expired"
-          ? gt`Sign-in expired`
-          : account.status.state === "error"
-            ? gt({ context: "deploy provider status" })`Error`
-            : gt`Not linked`;
+  const identity = account.status.accountLabel;
+  const scope =
+    account.profileIds.length === 0
+      ? gt`All profiles`
+      : profiles
+          .filter((profile) => validProfileIds.includes(profile.id))
+          .map((profile) => profile.name)
+          .join(", ") || gt`No matching profile`;
+  const problem = !running
+    ? (provider?.unavailableReason ?? gt`Provider unavailable`)
+    : linked
+      ? null
+      : account.status.state === "expired"
+        ? gt`Sign-in expired`
+        : (account.status.message ?? gt`Not linked`);
   const warnings = [
     ...new Map(
       [...(account.status.warnings ?? []), ...extraWarnings].map((warning) => [
@@ -1077,201 +1021,212 @@ function DeployAccountCard({
   };
 
   return (
-    <ProviderInstanceSettingsCard
-      title={name}
-      icon={<DeployProviderIcon id={account.pluginId} icon={provider?.icon ?? null} />}
-      status={
-        error ? (
-          <span role="alert">{error}</span>
-        ) : running && enabled && account.auth === "cli" && account.status.state === "error" ? (
-          (account.status.message ?? status)
+    <div data-testid={`deploy-account-${account.id}`}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4">
+        <div className="flex min-w-0 flex-1 basis-40 items-center gap-3">
+          <span className="shrink-0">
+            <DeployProviderIcon id={account.pluginId} icon={provider?.icon ?? null} />
+          </span>
+          <div className="min-w-0 [overflow-wrap:anywhere]">
+            <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+              <span className="font-medium">{providerName}</span>
+              {name !== providerName ? <span className="text-muted-foreground">{name}</span> : null}
+            </div>
+            {linked && identity && identity !== name && identity !== providerName ? (
+              <p className="text-xs text-muted-foreground">{gt`Signed in as ${{ account: identity }}`}</p>
+            ) : null}
+            {showScope ? <p className="text-xs text-muted-foreground">{scope}</p> : null}
+            {problem ? <p className="text-xs text-warning-foreground">{problem}</p> : null}
+          </div>
+        </div>
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
+          {!running ? (
+            <Button
+              size="xs"
+              variant="outline"
+              render={<Link to="/settings/plugins" search={{ machine: environmentId }} />}
+            >
+              <T>Open Plugins</T>
+            </Button>
+          ) : !linked && canLink ? (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={busy}
+              aria-expanded={panel === "reconnect"}
+              onClick={() => setPanel(panel === "reconnect" ? null : "reconnect")}
+            >
+              <T>Reconnect</T>
+            </Button>
+          ) : null}
+          {canUpdate || canUnlink ? (
+            <Button
+              variant="ghost-muted"
+              size="xs"
+              disabled={busy}
+              aria-label={gt`Manage ${{ provider: name }}`}
+              aria-expanded={panel === "manage"}
+              onClick={() => setPanel(panel === "manage" ? null : "manage")}
+            >
+              <T>Manage</T>
+              <ChevronDownIcon className={panel === "manage" ? "rotate-180" : undefined} />
+            </Button>
+          ) : null}
+          <Switch
+            checked={enabled}
+            disabled={!canUpdate || busy}
+            onCheckedChange={(next) => void update({ enabled: next })}
+            aria-label={gt`Enable ${{ provider: name }}`}
+          />
+        </div>
+      </div>
+      {error ? (
+        <p role="alert" className="px-4 pb-2 text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+      {warnings.length > 0 ? (
+        <ul className="space-y-1 px-3 pb-2 sm:px-4" data-testid="deploy-account-warnings">
+          {warnings.map((warning) => (
+            <li
+              key={`${warning.code}:${warning.message}`}
+              className="flex items-start gap-1.5 text-xs text-warning-foreground"
+            >
+              <AlertTriangleIcon className="size-3.5 shrink-0" aria-hidden />
+              {account.pluginId === "vercel" && warning.code === "team-scope"
+                ? gt`The access token must allow deployments to this Vercel team.`
+                : warning.message}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {running && !linked && provider && canLink && panel === "reconnect" ? (
+        account.auth === "cli" ? (
+          <DeployCliSignIn
+            accountId={account.id}
+            environmentId={environmentId}
+            provider={provider}
+            onLinked={() => setPanel(null)}
+            onActiveChange={setBusy}
+          />
+        ) : provider.agentDriver ? (
+          <DeployAgentSignIn
+            accountId={account.id}
+            currentInstanceId={account.teamId ?? null}
+            environmentId={environmentId}
+            provider={provider}
+            onLinked={() => setPanel(null)}
+            onBusyChange={setBusy}
+          />
         ) : (
-          status
+          <DeployCredentialSignIn
+            account={account}
+            environmentId={environmentId}
+            provider={provider}
+            advanced={
+              provider.pluginId !== "p0deploy" && provider.pluginId !== DOCKER_DEPLOY_PROVIDER_ID
+            }
+            onLinked={() => setPanel(null)}
+            onBusyChange={setBusy}
+          />
         )
-      }
-      headerAction={
-        <div className="flex items-center gap-2">
-          {canUnlink ? (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    variant="ghost-muted"
-                    size="icon-xs"
-                    disabled={busy}
-                    aria-label={gt`Manage ${{ provider: name }}`}
-                  >
-                    <EllipsisIcon />
-                  </Button>
-                }
+      ) : null}
+      {panel === "manage" ? (
+        <div className="border-t border-border/50 bg-muted/15">
+          <SettingsRow
+            title={gt`Display name`}
+            control={
+              <DraftInput
+                size="sm"
+                className="w-full max-w-64"
+                value={account.label ?? ""}
+                disabled={!canUpdate || busy}
+                placeholder={account.status.accountLabel ?? providerName}
+                aria-label={gt`Display name for ${{ account: name }}`}
+                spellCheck={false}
+                onCommit={(value) => {
+                  const label = value.trim() || null;
+                  if (label !== account.label) void update({ label });
+                }}
               />
-              <MenuPopup align="end">
-                <MenuItem variant="destructive" onClick={() => void signOut()}>
-                  <LogOutIcon />
-                  <T>Sign out</T>
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
+            }
+          />
+          {profiles.length > 0 ? (
+            <SettingsRow
+              title={gt`Profile access`}
+              description={gt`Choose which profiles can deploy with this account.`}
+              control={
+                <div className="space-y-2 py-1">
+                  <RadioGroup
+                    className="flex-row flex-wrap"
+                    aria-label={gt`Use this account in`}
+                    value={account.profileIds.length === 0 ? "all" : "selected"}
+                    disabled={!canUpdate || busy}
+                    onValueChange={(value) =>
+                      void update({
+                        profileIds:
+                          value === "all" ? [] : defaultProfile ? [defaultProfile.id] : [],
+                      })
+                    }
+                  >
+                    <label className="flex items-center gap-2 text-sm">
+                      <Radio value="all" />
+                      <T>All profiles</T>
+                    </label>
+                    <label className="flex items-center gap-2 text-sm">
+                      <Radio value="selected" />
+                      <T>Only these profiles</T>
+                    </label>
+                  </RadioGroup>
+                  {account.profileIds.length > 0 ? (
+                    <div className="flex flex-wrap gap-x-4 gap-y-2">
+                      {profiles.map((profile) => {
+                        const checked = validProfileIds.includes(profile.id);
+                        return (
+                          <label key={profile.id} className="flex items-center gap-2 text-sm">
+                            <Checkbox
+                              checked={checked}
+                              disabled={
+                                !canUpdate || busy || (checked && validProfileIds.length === 1)
+                              }
+                              onCheckedChange={(next) =>
+                                void update({
+                                  profileIds: next
+                                    ? [...validProfileIds, profile.id]
+                                    : validProfileIds.filter((id) => id !== profile.id),
+                                })
+                              }
+                            />
+                            {profile.name}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              }
+            />
+          ) : null}
+          {canUnlink ? (
+            <div className="flex justify-end px-3 pb-3 sm:px-4">
+              <Button
+                size="sm"
+                variant="ghost-destructive"
+                disabled={busy}
+                onClick={() => void signOut()}
+              >
+                <LogOutIcon />
+                <T>Sign out</T>
+              </Button>
+            </div>
           ) : null}
         </div>
-      }
-    >
-      {running && !linked && provider && account.auth === "cli" ? (
-        <DeployCliSignIn accountId={account.id} environmentId={environmentId} provider={provider} />
-      ) : (
-        <ProviderAccountRow
-          description={
-            linked
-              ? gt`Signed in as ${{ account: account.status.accountLabel ?? name }}`
-              : (account.status.message ?? gt`Not linked`)
-          }
-          control={
-            !running ? (
-              <Button size="sm" variant="outline" render={<Link to="/settings/plugins" />}>
-                <T>Open Plugins</T>
-              </Button>
-            ) : !linked && provider?.agentDriver ? (
-              <Button
-                size="sm"
-                variant="outline"
-                aria-expanded={relinking}
-                onClick={() => setRelinking(!relinking)}
-              >
-                <T>Reconnect</T>
-              </Button>
-            ) : !linked ? (
-              <Button
-                size="sm"
-                variant="outline"
-                aria-expanded={relinking}
-                onClick={() => setRelinking(!relinking)}
-              >
-                <T>Advanced</T>
-              </Button>
-            ) : undefined
-          }
-        >
-          {account.teamId && !provider?.link && !provider?.agentDriver ? (
-            <p className="py-1 font-mono text-xs text-muted-foreground">
-              {gt`Team: ${{ team: account.teamId }}`}
-            </p>
-          ) : null}
-          {warnings.length > 0 ? (
-            <ul className="space-y-1 py-1" data-testid="deploy-account-warnings">
-              {warnings.map((warning) => (
-                <li
-                  key={`${warning.code}:${warning.message}`}
-                  className="flex items-start gap-1.5 text-xs text-warning-foreground"
-                >
-                  <AlertTriangleIcon className="size-3.5 shrink-0" aria-hidden />
-                  {warning.message}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </ProviderAccountRow>
-      )}
-      {running &&
-      !linked &&
-      provider &&
-      !provider.agentDriver &&
-      account.auth !== "cli" &&
-      relinking ? (
-        <DeployCredentialSignIn
-          account={account}
-          environmentId={environmentId}
-          provider={provider}
-          advanced
-          onLinked={() => setRelinking(false)}
-        />
       ) : null}
-      {running && !linked && provider?.agentDriver && relinking ? (
-        <DeployAgentSignIn
-          accountId={account.id}
-          currentInstanceId={account.teamId ?? null}
-          environmentId={environmentId}
-          provider={provider}
-          onLinked={() => setRelinking(false)}
-          onBusyChange={setBusy}
-        />
+      {account.pluginId === DOCKER_DEPLOY_PROVIDER_ID && enabled ? (
+        <div className="px-3 pb-3 sm:px-4">
+          <DockerAppsSettings environmentId={environmentId} />
+        </div>
       ) : null}
-      <SettingsRow
-        title={gt`Display name`}
-        description={
-          <T>
-            Provider <Var>{providerName}</Var>
-          </T>
-        }
-        control={
-          <DraftInput
-            size="sm"
-            className="w-56"
-            value={account.label ?? ""}
-            disabled={!canUpdate || busy}
-            placeholder={account.status.accountLabel ?? providerName}
-            aria-label={gt`Display name for ${{ account: name }}`}
-            spellCheck={false}
-            onCommit={(value) => {
-              const label = value.trim() || null;
-              if (label !== account.label) void update({ label });
-            }}
-          />
-        }
-      />
-      {profiles.length > 0 ? (
-        <SettingsRow
-          title={gt`Use this account in`}
-          control={
-            <div className="space-y-3 py-2">
-              <RadioGroup
-                aria-label={gt`Use this account in`}
-                value={account.profileIds.length === 0 ? "all" : "selected"}
-                disabled={!canUpdate || busy}
-                onValueChange={(value) =>
-                  void update({
-                    profileIds: value === "all" ? [] : defaultProfile ? [defaultProfile.id] : [],
-                  })
-                }
-              >
-                <label className="flex items-center gap-2 text-sm">
-                  <Radio value="all" />
-                  <T>All profiles</T>
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <Radio value="selected" />
-                  <T>Only these profiles</T>
-                </label>
-              </RadioGroup>
-              {account.profileIds.length > 0 ? (
-                <div className="space-y-2 pl-6">
-                  {profiles.map((profile) => {
-                    const checked = validProfileIds.includes(profile.id);
-                    return (
-                      <label key={profile.id} className="flex items-center gap-2 text-sm">
-                        <Checkbox
-                          checked={checked}
-                          disabled={!canUpdate || busy || (checked && validProfileIds.length === 1)}
-                          onCheckedChange={(next) =>
-                            void update({
-                              profileIds: next
-                                ? [...validProfileIds, profile.id]
-                                : validProfileIds.filter((id) => id !== profile.id),
-                            })
-                          }
-                        />
-                        {profile.name}
-                      </label>
-                    );
-                  })}
-                  <p className="max-w-64 text-xs text-muted-foreground">
-                    <T>Keep at least one profile selected, or choose All profiles.</T>
-                  </p>
-                </div>
-              ) : null}
-            </div>
-          }
-        />
-      ) : null}
-    </ProviderInstanceSettingsCard>
+    </div>
   );
 }

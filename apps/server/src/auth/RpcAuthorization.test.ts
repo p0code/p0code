@@ -61,7 +61,7 @@ it("requires operate permission for tool updates even alongside a read-only chec
   expect(requiredScopeForDeviceList({ updateTool: "hub" })).toBe(AuthOrchestrationOperateScope);
 });
 
-it.effect("only full sessions can list desktops and read frames", () =>
+it.effect("only full sessions can list, launch, view or stop agent desktops", () =>
   Effect.gen(function* () {
     const method = WS_METHODS.serverReadAgentScreen;
     const group = WsRpcGroup.omit(
@@ -83,7 +83,12 @@ it.effect("only full sessions can list desktops and read frames", () =>
     const limited = yield* client(
       AuthStandardClientScopes.filter((scope) => scope !== AuthAccessWriteScope),
     );
-    for (const input of [{}, { screenId: "1" }]) {
+    for (const input of [
+      {},
+      { screenId: "1" },
+      { launchIfEmpty: true },
+      { stopId: "1", leaseId: "92ca4516-d8d1-4025-9448-cad79e40432a" },
+    ]) {
       expect(clientRpcRequiredScopes(method, input)).toEqual(AuthStandardClientScopes);
       expect(yield* limited[method](input).pipe(Effect.flip)).toMatchObject({
         _tag: "EnvironmentAuthorizationError",

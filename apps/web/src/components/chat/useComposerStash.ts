@@ -388,6 +388,7 @@ export function useComposerStash(input: {
           sizeBytes: file.sizeBytes,
           file: null,
           ...(file.source ? { source: file.source } : {}),
+          ...(file.audioPrompt ? { audioPrompt: file.audioPrompt } : {}),
           ...(expired
             ? {}
             : { uploadedAttachmentId: file.attachmentId, uploadEnvironmentId: environmentId }),
@@ -709,6 +710,7 @@ export function useComposerStash(input: {
         attachmentId: upload.attachmentId,
         environmentId,
         ...(file.source ? { source: file.source } : {}),
+        ...(file.audioPrompt ? { audioPrompt: file.audioPrompt } : {}),
       });
     }
     // Deduplicate the snapshot while encoding, not all stashes: new drafts or

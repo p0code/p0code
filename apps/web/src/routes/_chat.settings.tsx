@@ -41,7 +41,7 @@ function RestoreDeviceDefaultsButton({ onRestored }: { onRestored: () => void })
       onClick={() => void restoreDefaults()}
     >
       <RotateCcwIcon className="size-3.5" />
-      <span className="max-sm:sr-only">
+      <span className="max-md:sr-only">
         <T>Restore device defaults</T>
       </span>
     </Button>
@@ -146,7 +146,7 @@ function SettingsContentLayout() {
       <div className="relative flex min-h-0 flex-1 [--settings-header-height:3rem]">
         <SettingsSidebarNav pathname={navPathname} />
         <div {...contentArea} className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <header className="flex h-(--settings-header-height) shrink-0 items-center gap-3 border-b ps-5 pe-2">
+          <header className="flex h-(--settings-header-height) shrink-0 items-center gap-2 border-b ps-24 pe-2 md:gap-3 md:ps-5">
             <SettingsBreadcrumb pathname={pathname} />
             <div className="ms-auto flex shrink-0 items-center gap-1">
               {pathname === "/settings/general" ? (

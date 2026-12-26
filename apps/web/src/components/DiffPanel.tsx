@@ -36,7 +36,7 @@ import { useCodeViewScrollRestore } from "./diffs/useCodeViewScrollRestore";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { useOpenInPreferredEditor } from "../editorPreferences";
 import { useFileContextMenuHandler } from "../fileContextMenu";
-import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
+import { composerTargetKey, type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import {
   joinDiffFilePath,
   openDiffFilePrimaryAction,
@@ -98,6 +98,7 @@ import { DiffPanelLoadingState, DiffPanelShell, type DiffPanelMode } from "./Dif
 import { useDiffWorkerPool, useDiffWorkerPoolReady } from "./DiffWorkerPoolProvider";
 import { DiffStatLabel } from "./chat/DiffStatLabel";
 import { AnnotatableCodeView, type AnnotatableCodeViewHandle } from "./diffs/AnnotatableCodeView";
+import { AgentReviewDialog } from "./diffs/AgentReviewDialog";
 import { DiffFileTree } from "./diffs/DiffFileTree";
 import { FileExplorerPane } from "./files/FileExplorerPane";
 import { diffFileTreeEntries } from "./diffs/diffFileTree.logic";
@@ -1302,6 +1303,10 @@ export default function DiffPanel({
   // Two pickers leave no room for these in a phone-width panel, where a split view cannot fit anyway.
   const narrowHeaderHidden =
     repositorySections.length > 0 ? "@max-[30rem]/diff-header:hidden" : undefined;
+  const reviewSource =
+    visible && isGitSelection && canReadFiles && codeViewFiles.length > 0
+      ? selectedGitSource
+      : null;
   const headerRow = (
     <>
       <div className="@container/diff-refs flex min-w-0 flex-1 items-center gap-3 [-webkit-app-region:no-drag]">
@@ -1734,7 +1739,13 @@ export default function DiffPanel({
         )}
       >
         {codeViewFiles.length > 0 || (isGitSelection && selectedGitSource?.files?.length) ? (
-          <span className={cn("contents", narrowHeaderHidden)}>
+          <span
+            className={cn(
+              "contents",
+              narrowHeaderHidden,
+              reviewSource && "@max-[28rem]/diff-header:hidden",
+            )}
+          >
             <DiffStatLabel
               additions={diffLineStat.additions}
               deletions={diffLineStat.deletions}
@@ -1743,6 +1754,22 @@ export default function DiffPanel({
             />
           </span>
         ) : null}
+        {reviewSource && preview && (
+          <AgentReviewDialog
+            key={JSON.stringify([
+              composerTargetKey(composerDraftTarget),
+              branchDiffPreviewScopeKey,
+              reviewSource.headRef,
+              reviewSource.baseRef,
+              reviewSource.mergeBase,
+            ])}
+            target={composerDraftTarget}
+            cwd={preview.cwd}
+            source={reviewSource}
+            files={codeViewFiles}
+            ignoreWhitespace={diffIgnoreWhitespace}
+          />
+        )}
         {canRefreshGitDiff && (
           <SharedTooltipTrigger
             render={
@@ -1779,7 +1806,13 @@ export default function DiffPanel({
             )}
           </SharedTooltipTrigger>
         )}
-        <span className={cn("contents", narrowHeaderHidden)}>
+        <span
+          className={cn(
+            "contents",
+            narrowHeaderHidden,
+            reviewSource && "@max-[24rem]/diff-header:hidden",
+          )}
+        >
           <ToggleGroup
             aria-label={gt`Diff layout`}
             className="shrink-0"

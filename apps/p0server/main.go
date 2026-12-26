@@ -28,7 +28,7 @@ const cliHelp = `Usage: p0s [--data-dir PATH] COMMAND
   pair        Print a one-time admin sign-in code (valid for 10 minutes)
   connect     Print a secret connection line to paste into p0code
   token       Create, list or revoke API tokens
-  config      Get configuration or set base-domain, tls, admin-subdomain
+  config      Get configuration or set base-domain, tls, admin-subdomain, crowdsec
   --version   Show the installed version
 
 Run p0s COMMAND --help for options. Run commands as the service user:
@@ -360,7 +360,16 @@ func (s service) tokenCLI(args []string) error {
 
 func (s service) configCLI(args []string) error {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Println("Usage: p0s config get | set KEY VALUE\nKeys: base-domain (e.g. apps.example.com), tls (on/off), admin-subdomain (e.g. deploy).\nSet the domain, then tls on, then the admin subdomain. Use an empty admin-subdomain to remove the panel hostname.\nChanges take effect immediately and end existing browser sessions.")
+		fmt.Println(`Usage: p0s config get | set KEY VALUE
+
+  base-domain       e.g. apps.example.com
+  tls               on or off
+  admin-subdomain   e.g. deploy
+  crowdsec          off, ip (IP decisions), or appsec (IP decisions and request inspection)
+
+Set the domain, then tls on, then the admin subdomain. Use an empty admin-subdomain to remove the panel hostname.
+Changing hostname or TLS settings ends browser sessions.
+CrowdSec requires the Caddy bouncer and applies to every public app and the panel.`)
 		return nil
 	}
 	return s.store.access(func(st *state) error {
@@ -391,6 +400,15 @@ func (s service) configCLI(args []string) error {
 				return errors.New("clear admin-subdomain before disabling TLS")
 			}
 			st.Config.TLS = value == "on"
+		case "crowdsec":
+			switch value {
+			case "off":
+				st.Config.CrowdSec = ""
+			case "ip", "appsec":
+				st.Config.CrowdSec = value
+			default:
+				return errors.New("crowdsec must be off, ip or appsec")
+			}
 		case "admin-subdomain":
 			if value != "" {
 				if !st.Config.TLS || st.Config.BaseDomain == "" {
@@ -404,9 +422,9 @@ func (s service) configCLI(args []string) error {
 			}
 			st.Config.Admin = value
 		default:
-			return fmt.Errorf("unknown config key %q; choose base-domain, tls, or admin-subdomain", key)
+			return fmt.Errorf("unknown config key %q; choose base-domain, tls, admin-subdomain, or crowdsec", key)
 		}
-		if previous != st.Config {
+		if key != "crowdsec" && previous != st.Config {
 			st.AuthEpoch = secret()
 			// Session cookies are tied to a hostname, so restoring it would revive them.
 			st.Tokens = slices.DeleteFunc(st.Tokens, func(c credential) bool { return c.Session })

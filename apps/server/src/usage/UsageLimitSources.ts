@@ -71,9 +71,13 @@ export class UsageLimitSources extends Context.Service<
     readonly refresh: Effect.Effect<void>;
     readonly consumeResetCredit: (
       input: UsageLimitSourceConsumeResetCreditInput,
+      automaticSource?: UsageLimitSourceSnapshot,
     ) => Effect.Effect<ProviderConsumeResetCreditResult, UsageLimitSourceError>;
   }
 >()("p0/usage/UsageLimitSources") {}
+
+export const cliproxyEndpoint = (url: URL) =>
+  `${url.origin}${url.pathname.replace(/(\/management\.html)?\/*$/i, "")}`;
 
 function sourceLabel(id: string, config: UsageLimitSourceConfig): string {
   if (config.label) return config.label;
@@ -201,7 +205,7 @@ export const make = Effect.gen(function* () {
       ...(config.kind === "cliproxy" && url && /^https?:$/.test(url.protocol)
         ? {
             origin: url.origin,
-            endpoint: `${url.origin}${url.pathname.replace(/(\/management\.html)?\/*$/i, "")}`,
+            endpoint: cliproxyEndpoint(url),
           }
         : {}),
       // A token or query can scope the dataset, and neither may reach clients, so only an
@@ -328,6 +332,7 @@ export const make = Effect.gen(function* () {
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.
   const consumeResetCredit = Effect.fn("UsageLimitSources.consumeResetCredit")(function* (
     input: UsageLimitSourceConsumeResetCreditInput,
+    automaticSource?: UsageLimitSourceSnapshot,
   ) {
     const settings = yield* settingsService.getSettings.pipe(
       Effect.mapError(() => new UsageLimitSourceError({ detail: "Could not read hub settings." })),
@@ -337,6 +342,30 @@ export const make = Effect.gen(function* () {
       return yield* new UsageLimitSourceError({
         detail: "The usage limit source is missing or disabled.",
       });
+    }
+    // A pending automatic redemption can wait behind a refresh or a manual claim.
+    // Never send the old credit to a newly configured hub.
+    if (automaticSource) {
+      const url = URL.parse(config.url);
+      const latest = (yield* Ref.get(stateRef)).find((source) => source.id === input.sourceId);
+      const limits = latest?.accounts.find(
+        (account) => account.id === input.accountId,
+      )?.usageLimits;
+      if (
+        !settings.autoResetApplierEnabled ||
+        !url ||
+        automaticSource.endpoint !== cliproxyEndpoint(url) ||
+        latest?.endpoint !== automaticSource.endpoint ||
+        latest?.error ||
+        limits?.unavailable ||
+        !limits?.resetCredits?.availableCount ||
+        limits.resetCredits.nextCreditId !== input.creditId ||
+        limits.resetCredits.nextExpiresAt !==
+          automaticSource.accounts.find((account) => account.id === input.accountId)?.usageLimits
+            .resetCredits?.nextExpiresAt
+      ) {
+        return yield* new UsageLimitSourceError({ detail: "The reset credit source changed." });
+      }
     }
     const managementKey = yield* readManagementKey(config);
     if (managementKey.length === 0) {

@@ -2,6 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { desktopComputerUse } from "./ComputerUseBar.ts";
 
 const mocks = vi.hoisted(() => ({
+  trusted: vi.fn(() => false),
   list: vi.fn(),
   approve: vi.fn(async () => true),
   cursor: vi.fn(),
@@ -11,6 +12,7 @@ vi.mock("@crowecawcaw/xa11y", () => ({ App: { list: mocks.list } }));
 vi.mock("./ComputerApproval.ts", () => ({ confirmComputerAction: mocks.approve }));
 vi.mock("./AgentCursor.ts", () => ({ createAgentCursor: mocks.cursor }));
 vi.mock("electron", () => ({
+  systemPreferences: { isTrustedAccessibilityClient: mocks.trusted },
   screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 800, height: 600 } }) },
   BrowserWindow: class {
     webContents = {
@@ -29,6 +31,28 @@ vi.mock("electron", () => ({
     destroy = vi.fn();
   },
 }));
+
+it("explains missing macOS Accessibility access without prompting or enumerating apps", async () => {
+  const client = desktopComputerUse("darwin");
+  const result = await client.handle(
+    {
+      type: "computerUseV2",
+      provider: "opencode",
+      threadId: "t",
+      session: "s",
+      requestId: "start",
+      input: { action: "start", app: "Editor" },
+    },
+    vi.fn(),
+  );
+  expect(result).toMatchObject({
+    ok: false,
+    message: expect.stringContaining("System Settings → Privacy & Security → Accessibility"),
+  });
+  expect(mocks.trusted).toHaveBeenCalledWith(false);
+  expect(mocks.list).not.toHaveBeenCalled();
+  expect(mocks.approve).not.toHaveBeenCalled();
+});
 
 it("uses process-wide AT-SPI windows only after consent and refuses ambiguous Wayland targets", async () => {
   vi.stubEnv("XDG_SESSION_TYPE", "wayland");

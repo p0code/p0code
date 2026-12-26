@@ -60,7 +60,9 @@ async function withVoicePanel(
     wsBaseUrl: "ws://localhost",
   });
   const prepared = Option.some({
-    ...target,
+    environmentId: id,
+    httpBaseUrl,
+    label: target.label,
     target,
     socketUrl: target.wsBaseUrl,
     httpAuthorization: null,
@@ -348,6 +350,63 @@ it("updates the read-aloud missing-key warning after saving and removing a key",
         await dialog.getByRole("button", { name: "Remove key" }).click();
         await expect.element(dialog).not.toBeInTheDocument();
         await expect.element(missingKey).toBeVisible();
+      },
+    );
+  } finally {
+    await updateClientSettings({ readAloud: previous });
+  }
+});
+
+it("keeps Mistral dictation and playback opt-ins independent and rejects missing host support", async () => {
+  chooseAudioDestination({ kind: "environment", environmentId: id });
+  const previous = getClientSettings().readAloud;
+  await updateClientSettings({ readAloud: DEFAULT_READ_ALOUD_SETTINGS });
+  const unexpected: string[] = [];
+  let supported = false;
+  try {
+    await withVoicePanel(
+      (url) => {
+        if (url.pathname === "/api/voice/cloud/keys")
+          return Promise.resolve(
+            Response.json({ openai: false, xai: false, ...(supported ? { mistral: true } : {}) }),
+          );
+        if (
+          url.pathname.startsWith("/api/voice/cloud/") ||
+          url.pathname.startsWith("/api/voice/synthesis/mistral/")
+        ) {
+          unexpected.push(url.pathname);
+          return Promise.resolve(new Response(null, { status: 403 }));
+        }
+        return null;
+      },
+      async (screen) => {
+        const dictation = screen.getByRole("combobox", { name: "Transcribe with" });
+        const playback = screen.getByRole("combobox", { name: "Read-aloud provider" });
+        const option = page.getByRole("option", { name: "Mistral Voxtral via Laptop" });
+        const dialog = page.getByRole("dialog");
+        await dictation.click();
+        await option.click();
+        await expect
+          .element(dialog.getByText("Update Laptop to use Mistral Voxtral."))
+          .toBeVisible();
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        await expect.element(dictation).toHaveTextContent("Laptop");
+        supported = true;
+        await dictation.click();
+        await option.click();
+        await expect.element(dialog.getByText(/API quota/)).toBeVisible();
+        await dialog.getByRole("button", { name: "Use Mistral Voxtral" }).click();
+        await expect.element(dictation).toHaveTextContent("Mistral Voxtral via Laptop");
+        await expect.element(playback).toHaveTextContent("Off");
+        await playback.click();
+        await option.click();
+        await expect
+          .element(dialog.getByRole("button", { name: "Use Mistral Voxtral" }))
+          .toBeVisible();
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        expect(getClientSettings().readAloud.provider).toBe("off");
+        await expect.element(dictation).toHaveTextContent("Mistral Voxtral via Laptop");
+        expect(unexpected).toEqual([]);
       },
     );
   } finally {

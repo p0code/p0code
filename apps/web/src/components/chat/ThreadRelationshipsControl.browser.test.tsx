@@ -67,6 +67,7 @@ vi.mock(import("@effect/atom-react"), async (original) => ({
 
 vi.mock(import("../../state/entities"), () => ({
   useReopenedRemoteTasks: () => new Set(),
+  useDescendantSubagentShells: () => [],
   useQuietThreadShell: ((ref: { environmentId: EnvironmentId; threadId: ThreadId } | null) =>
     ref ? (state.remoteShells.get(`${ref.environmentId}/${ref.threadId}`) ?? null) : null) as never,
   useQuietThreadProjection: ((ref: unknown) =>
@@ -113,6 +114,7 @@ import { isMacPlatform } from "../../lib/utils";
 import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
 import { makeThreadProjectionFixture } from "../../test-fixtures";
 import { ToastProvider } from "../ui/toast";
+import { ThreadDetailsSubagents } from "./ThreadDetailsSubagents";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 
 const environmentId = EnvironmentId.make("environment");
@@ -423,4 +425,72 @@ it("shows context rings on running and finished subagent rows, hides unknown one
   } finally {
     __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
   }
+});
+
+it("shows each child once beside native agents and opens its thread or the full overview", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const environmentId = EnvironmentId.make("local");
+  const threadRef = scopeThreadRef(environmentId, projection.thread.id);
+  const agent = {
+    id: NodeId.make("original"),
+    threadId: projection.thread.id,
+    runId: null,
+    parentNodeId: null,
+    origin: "app_owned",
+    createdBy: "agent",
+    driver: "codex",
+    providerInstanceId: projection.thread.providerInstanceId,
+    providerThreadId: null,
+    childThreadId: ThreadId.make("child"),
+    nativeTaskRef: null,
+    prompt: "Inspect the change",
+    title: "Old name",
+    model: null,
+    status: "completed",
+    result: null,
+    startedAt: null,
+    completedAt: projection.thread.updatedAt,
+    updatedAt: projection.thread.updatedAt,
+  };
+  state.projection = {
+    ...projection,
+    subagents: [
+      agent,
+      {
+        ...agent,
+        id: NodeId.make("followup"),
+        title: "Audit",
+        status: "running",
+        completedAt: null,
+      },
+      {
+        ...agent,
+        id: NodeId.make("provider"),
+        childThreadId: null,
+        origin: "provider_native",
+        title: "Summarize",
+      },
+    ],
+  };
+  await using screen = await render(
+    <>
+      <ThreadDetailsSubagents threadRef={threadRef} compact={false} />
+      <ThreadRelationshipsPanel
+        environmentId={environmentId}
+        threadId={projection.thread.id}
+        showLineage
+        showSideChats
+        separateSubagents
+      />
+    </>,
+  );
+  await expect.element(screen.getByText("Old name")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Previous agents")).not.toBeInTheDocument();
+  const panel = () =>
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef);
+  await screen.getByRole("button", { name: /Audit.*Running/ }).click();
+  expect(panel().activeSurfaceId).toBe("thread:child");
+  await screen.getByRole("button", { name: /Summarize.*Done/ }).click();
+  expect(panel().activeSurfaceId).toBe("subagents");
 });

@@ -444,6 +444,69 @@ it.each([false])(
   },
 );
 
+it("appends an agent review of only the chosen diff files to the current draft across refreshes", async () => {
+  using context = setup("origin/orphan");
+  const metadata = preview();
+  const changed = (paths: string[]) =>
+    AsyncResult.success({
+      ...metadata,
+      sources: [
+        {
+          ...metadata.sources[0]!,
+          mergeBase: "a".repeat(40),
+          files: paths.map((path) => ({
+            path,
+            previousPath: path === "src/new.ts" ? "src/old.ts" : null,
+            additions: 1,
+            deletions: 0,
+          })),
+        },
+      ],
+    });
+  const data = Atom.make(changed(["src/new.ts", "skip.ts", "gone.ts", "hidden.test.ts"]));
+  state.previews.set("main", data);
+  useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
+  const drafts = useComposerDraftStore.getState();
+  drafts.setPrompt(context.threadRef, "Keep my notes.");
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <div style={{ height: 600 }}>
+        <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+      </div>
+    </RegistryContext.Provider>,
+  );
+  const hide = screen.getByRole("button", { name: "Hide test files" });
+  await userEvent.click(hide);
+  await userEvent.click(screen.getByRole("button", { name: "Ask agent to review" }));
+  const dialog = page.getByRole("dialog");
+  const add = dialog.getByRole("button", { name: "Add to draft" });
+  const checkbox = (name: string) => dialog.getByRole("checkbox", { name, exact: true });
+  await userEvent.click(checkbox("Select all files"));
+  await expect.element(add).toBeDisabled();
+  await userEvent.click(checkbox("Select all files"));
+  await userEvent.click(checkbox("skip.ts"));
+  await userEvent.click(checkbox("Missing tests"));
+  await userEvent.click(checkbox("Bugs and regressions"));
+  await expect.element(add).toBeDisabled();
+  await userEvent.click(checkbox("Performance"));
+  await act(() =>
+    context.registry.set(data, changed(["src/new.ts", "skip.ts", "late.ts", "hidden.test.ts"])),
+  );
+  await expect.element(checkbox("late.ts")).not.toBeChecked();
+  await userEvent.click(add);
+  await userEvent.click(hide);
+  const prompt = drafts.getComposerDraft(context.threadRef)?.prompt;
+  expect(prompt).toMatch(/^Keep my notes\.\n\n/);
+  expect(prompt).toContain(cwd);
+  expect(prompt).toContain('"baseRef":"main"');
+  expect(prompt).toContain('"headRef":"dev"');
+  expect(prompt).toContain("a".repeat(40));
+  expect(prompt).toContain('"path":"src/new.ts","previousPath":"src/old.ts"');
+  expect(prompt).not.toMatch(/skip\.ts|gone\.ts|late\.ts|hidden\.test\.ts/);
+  expect(prompt).toContain("Focus on performance.");
+  expect(prompt).toContain("file:line");
+});
+
 it("says a turn diff cut off at the server's size limit is incomplete", async () => {
   using context = setup("origin/orphan");
   state.checkpoints = [

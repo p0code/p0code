@@ -1,3 +1,4 @@
+import { BotsSettingsRow } from "./BotsSettingsRow";
 import { backgroundCompactionDescription } from "@t3tools/client-runtime/contract-labels";
 
 import { Link } from "@tanstack/react-router";
@@ -33,9 +34,11 @@ export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt`Beta`}>
+        <BotsSettingsRow />
         <BoringSidebarRow />
 
         <ThreadGroupsRow />
+        <AutoResetApplierRow />
         <AgentAccountSwitchingRow />
         <AgentAccountSwitchingForOutsideClientsRow />
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
@@ -76,6 +79,31 @@ function BoringSidebarRow() {
         </div>
       ) : null}
     </SettingsRow>
+  );
+}
+
+function AutoResetApplierRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("auto-reset-applier")}
+      settingKeys={["autoResetApplierEnabled"]}
+      description={gt`Automatically spend banked reset credits in their last five minutes on accounts with usage access and connected CLI Proxy accounts. This cannot be undone. Keep the p0code server running, or keep the desktop app open if it hosts the server.`}
+      control={
+        <ScopedSwitch
+          settingKeys={["autoResetApplierEnabled"]}
+          checked={settings.autoResetApplierEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ autoResetApplierEnabled: Boolean(checked) })
+          }
+          aria-label={gt`Auto reset applier`}
+        />
+      }
+    />
   );
 }
 

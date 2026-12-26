@@ -2,6 +2,7 @@ import { remapComposerContextAttachments } from "@t3tools/shared/composerContext
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
 import {
   AuthProvidersManageScope,
+  isAgentAudioAttachment,
   type ChatAttachment,
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
@@ -151,7 +152,13 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
     const config = yield* ServerConfig.ServerConfig;
     const incomingByQuestionId = command.attachmentsByQuestionId;
-    yield* AttachmentClaims.validateAttachmentLimits(Object.values(incomingByQuestionId).flat());
+    const allAttachments = Object.values(incomingByQuestionId).flat();
+    if (allAttachments.some(isAgentAudioAttachment)) {
+      return yield* new AttachmentClaims.AttachmentClaimError({
+        message: "Send an audio prompt as a chat message instead of a question response.",
+      });
+    }
+    yield* AttachmentClaims.validateAttachmentLimits(allAttachments);
     const claimedPaths: string[] = [];
     const prepared = yield* Effect.gen(function* () {
       const attachmentsByQuestionId: import("@t3tools/contracts").UserInputAttachments = {};

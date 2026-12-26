@@ -1,3 +1,4 @@
+import { connectionRoutes, isLearned, routeHttpBaseUrl } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
 import { T, useGT, useMessages, Var } from "gt-react-native";
@@ -33,6 +34,9 @@ import { environmentSession, useEnvironmentScope, readEnvironmentScope } from ".
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { ConnectionEnvironmentRow } from "../connection/ConnectionEnvironmentRow";
+import { SelfRelaySection } from "../connection/SelfRelaySection";
+import { LocalAgentPairing } from "../local-agent/LocalAgentPairing";
+import { LOCAL_ORIGIN } from "../local-agent/termuxScripts";
 import { EnvironmentRoutesSection } from "./EnvironmentRoutesSection";
 import { OutdatedServerUpdateSection } from "./OutdatedServerUpdateSection";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
@@ -72,9 +76,18 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const session = useAtomValue(environmentSession.sessionStateValueAtom(environmentId));
   const sessionResult = useAtomValue(environmentSession.sessionStateAtom(environmentId));
   const updateState = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
-  const outdated =
-    useAtomValue(environmentPresentations.presentationAtom(environmentId))?.entry
-      .serverUpdateRequired === true;
+  const entry = useAtomValue(environmentPresentations.presentationAtom(environmentId))?.entry;
+  const outdated = entry?.serverUpdateRequired === true;
+  const hasLocalAgentRoute =
+    entry &&
+    connectionRoutes(entry).some((route) => {
+      const url = routeHttpBaseUrl(route);
+      return (
+        route.target._tag === "BearerConnectionTarget" &&
+        !isLearned(route) &&
+        (url === LOCAL_ORIGIN || url === `${LOCAL_ORIGIN}/`)
+      );
+    });
   const updateServer = useAtomCommand(serverEnvironment.updateServer);
   const updateProvider = useAtomCommand(serverEnvironment.updateProvider);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders);
@@ -249,6 +262,15 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 }
               />
             </SettingsSection>
+            {hasLocalAgentRoute ? (
+              <LocalAgentPairing
+                environmentId={environmentId}
+                disabled={connected && busy}
+                onResume={() => connections.onReconnectEnvironment(environmentId)}
+                onStop={() => connections.onSetEnvironmentEnabled(environmentId, false)}
+              />
+            ) : null}
+            {connected && !outdated ? <SelfRelaySection environmentId={environmentId} /> : null}
             <EnvironmentRoutesSection
               environmentId={environmentId}
               connected={connected}

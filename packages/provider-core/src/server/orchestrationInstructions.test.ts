@@ -13,6 +13,32 @@ import {
   t3TeamInstructions,
 } from "./orchestrationInstructions.ts";
 
+it("explains desktop tools to OpenCode, Cursor and ACP independently of browser and device access", () => {
+  for (const hasT3Mcp of [true, false]) {
+    const state = {
+      interactionMode: "default",
+      hasT3Mcp,
+      hasDeviceTools: false,
+      hasBrowserTools: false,
+    } as const;
+    const prompt = "Read the controls in Calculator.";
+    for (const instructions of [
+      t3OrchestrationSystemPrompt(hasT3Mcp, false, false) ?? "",
+      t3OrchestrationPrompt({
+        ...state,
+        prompt,
+        orchestrationDelivered: false,
+        deviceInstructionsDelivered: false,
+        browserInstructionsDelivered: false,
+      }),
+      t3AcpPromptWithInstructions({ prompt, state }),
+    ]) {
+      assert.equal(instructions.includes("`computer_use`"), hasT3Mcp);
+      assert.equal(instructions.includes("`agent_screens`"), hasT3Mcp);
+    }
+  }
+});
+
 describe("T3 device instructions", () => {
   it.each([
     ["device", "## T3 Code devices"],

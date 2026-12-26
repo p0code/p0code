@@ -274,6 +274,7 @@ const make = Effect.gen(function* () {
         ),
       ),
     isEnabled: Effect.sync(() => running !== undefined),
+    guestHostname: Effect.suspend(() => running?.bridge.guestHostname ?? Effect.succeed(null)),
   };
 });
 

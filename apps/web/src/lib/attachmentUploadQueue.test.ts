@@ -808,6 +808,31 @@ describe("attachmentUploadQueue", () => {
     );
   });
 
+  it("preserves the explicit audio target only on the selected clip", async () => {
+    const audioPrompt = {
+      threadId: ThreadId.make("thread"),
+      providerInstanceId: ProviderInstanceId.make("acp"),
+    };
+    const file = new File([Uint8Array.of(1, 2, 3)], "clip.wav", { type: "audio/wav" });
+    const ordinary = { ...makeFile("ordinary"), name: file.name, mimeType: file.type, file };
+    const images = [ordinary, { ...ordinary, id: "chosen", audioPrompt }];
+    for (const image of images) startAttachmentUpload({ environmentId: firstEnvironment, image });
+    await Promise.resolve();
+    const settled = awaitAttachmentUploads(images.map(({ id }) => id));
+    for (const request of TestXmlHttpRequest.requests) request.complete();
+    await settled;
+    const uploads = getUploadedAttachments({ environmentId: firstEnvironment, images });
+    expect(uploads?.[0]).not.toHaveProperty("audioPrompt");
+    expect(uploads?.[1]).toEqual({
+      type: "file",
+      name: file.name,
+      mimeType: file.type,
+      sizeBytes: 3,
+      id: "pending-environment-1-clip.wav",
+      audioPrompt,
+    });
+  });
+
   it("persists a background completion's ids to the draft with no composer mounted", async () => {
     const draftId = DraftId.make("draft-background-upload");
     const file = makeFile("background");

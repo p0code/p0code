@@ -417,6 +417,7 @@ describe("MuseAdapterV2", () => {
         });
         const turn = yield* fake.takeCall("turn/start");
         assert.match(JSON.stringify(turn.params.input), /runtime_info/);
+        assert.include(JSON.stringify(turn.params.input), "`computer_use`");
         assert.equal(JSON.stringify(turn.params.input).includes("## p0code browser"), browser);
       }
     }).pipe(Effect.scoped, Effect.provide(testLayer)),

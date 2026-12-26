@@ -194,6 +194,60 @@ describe("UsageLimitsPooled Antigravity attribution", () => {
     ).toHaveLength(4);
   });
 
+  it("keeps anonymous readings on four hosts distinct and readable at panel widths", async () => {
+    const hosts = [
+      "MacBook",
+      "remoteTasker4",
+      "howard-acer",
+      "VeryLongEnvironmentNameWithoutSpacesForWrapping",
+    ];
+    const resetsAt = "2026-10-25T19:15:00.000Z";
+    const presentations = new Map(
+      hosts.map((label, index) => [
+        EnvironmentId.make(label),
+        {
+          entry: { target: { label } },
+          serverConfig: {
+            providers: [
+              antigravity("antigravity", "Antigravity", [
+                { ...rolling, usedPercent: 28, resetsAt },
+                { ...weekly, usedPercent: index === 0 ? 62 : 63, resetsAt },
+              ]),
+            ],
+          },
+        },
+      ]),
+    );
+    const panel = (width: number) => (
+      <div style={{ width }}>
+        <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />
+      </div>
+    );
+    await using screen = await render(panel(940));
+    for (const width of [940, 300]) {
+      await screen.rerender(panel(width));
+      const buttons = Array.from(
+        screen.container.querySelectorAll<HTMLButtonElement>('button[aria-label^="Antigravity: "]'),
+      );
+      expect(buttons).toHaveLength(8);
+      for (const host of hosts) {
+        const rows = buttons.filter((button) => button.innerText.includes(host));
+        expect(rows).toHaveLength(2);
+        expect(rows[0]?.innerText).toContain("72% left");
+        expect(rows[1]?.innerText).toContain(host === hosts[0] ? "38% left" : "37% left");
+        for (const row of rows) {
+          expect(row.getAttribute("aria-label")).toContain(host);
+          expect(row.innerText).toContain("3h 15m");
+          expect(row.clientWidth).toBeLessThan(width);
+          for (const element of [row, ...row.querySelectorAll("span")]) {
+            if (element.clientWidth > 0)
+              expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
+          }
+        }
+      }
+    }
+  });
+
   it("shows an account only in the shared window it reported", async () => {
     const paid = antigravity("antigravity_paid", "Antigravity Paid", [
       {

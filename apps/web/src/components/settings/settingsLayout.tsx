@@ -667,7 +667,10 @@ export function SettingsPageContainer({
         className="topbar-scroll-fade scrollbar-gutter-both flex-1 overflow-y-auto"
         data-settings-page-scroll
       >
-        <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
+        <WorkspacePageContainer
+          width={width}
+          className={cn("gap-6 px-3 pt-4 sm:px-5 sm:pt-5", className)}
+        >
           <SettingsScopeSentence />
           {children}
         </WorkspacePageContainer>

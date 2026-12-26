@@ -657,7 +657,7 @@ export function ReadAloudSettingsSection() {
             ) : remote && error ? (
               <span className="text-destructive">{error}</span>
             ) : (
-              gt`Read completed replies with the play button beside Copy. Hosted providers receive the response text through the selected environment; a local model runs on it.`
+              gt`Use Play beside Copy on a completed reply from any agent. Cloud voices use your speech API key and may incur charges.`
             )
           }
           control={

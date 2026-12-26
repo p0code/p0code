@@ -255,6 +255,7 @@ import {
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
+  T3_CODE_COMPUTER_USE_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
@@ -3048,6 +3049,11 @@ export function makeClaudeQueryOptions(input: {
   const browserInstructions =
     input.mcpServers !== undefined && input.browserToolsAvailable === true;
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
+  const subagentContext = [
+    ...(input.mcpServers?.[CLAUDE_T3_MCP_SERVER] ? [T3_CODE_COMPUTER_USE_INSTRUCTIONS] : []),
+    ...(browserInstructions ? [CLAUDE_BROWSER_INSTRUCTIONS] : []),
+    ...(deviceInstructions ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH] : []),
+  ].join("\n\n");
   const disallowedTools = [
     ...(input.disallowedTools ?? []),
     ...(input.mcpServers === undefined ? [] : CLAUDE_CRON_TOOLS),
@@ -3128,31 +3134,15 @@ export function makeClaudeQueryOptions(input: {
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(deviceInstructions ||
-    browserInstructions ||
-    input.onStop !== undefined ||
-    input.attachmentsDir !== undefined
+    ...(subagentContext || input.onStop !== undefined || input.attachmentsDir !== undefined
       ? {
           hooks: {
             ...(input.attachmentsDir === undefined
               ? {}
               : { PreToolUse: [{ hooks: [attachmentGuardHook(input.attachmentsDir)] }] }),
-            ...(deviceInstructions || browserInstructions
+            ...(subagentContext
               ? {
-                  SubagentStart: [
-                    {
-                      hooks: [
-                        subagentInstructions(
-                          [
-                            ...(browserInstructions ? [CLAUDE_BROWSER_INSTRUCTIONS] : []),
-                            ...(deviceInstructions
-                              ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH]
-                              : []),
-                          ].join("\n\n"),
-                        ),
-                      ],
-                    },
-                  ],
+                  SubagentStart: [{ hooks: [subagentInstructions(subagentContext)] }],
                 }
               : {}),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),

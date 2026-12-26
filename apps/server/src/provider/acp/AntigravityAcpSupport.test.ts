@@ -468,8 +468,8 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
     }),
   );
 
-  it.effect.each([undefined])(
-    "keeps attachments path-only when native prompt capabilities are absent: %s",
+  it.effect.each([undefined, { audio: true, image: false, embeddedContext: false }])(
+    "keeps ordinary audio and unsupported attachments path-only: %s",
     (promptCapabilities) =>
       Effect.gen(function* () {
         const fixture = yield* makeAttachmentFixture();

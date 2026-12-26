@@ -57,6 +57,7 @@ import {
   type ThemeCardDefinition,
   type ThemeMode,
 } from "./ThemePreviewCircles";
+import { ThemeStore } from "./ThemeStore";
 import { ThemeWireframe } from "./ThemeWireframe";
 import { T, useGT, plural, part } from "gt-react";
 
@@ -913,6 +914,7 @@ export function ThemeLibrary({
             <PlusIcon />
             <T>Add theme</T>
           </Button>
+          <ThemeStore />
         </div>
       </div>
       {renderPairGrid()}

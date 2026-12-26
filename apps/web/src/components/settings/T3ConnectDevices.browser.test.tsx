@@ -1,8 +1,10 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
+import { useT3ConnectDevices } from "../../state/t3Connect";
 import { T3ConnectDeviceRows } from "./T3ConnectDevices";
 
 const request = vi.hoisted(() => vi.fn());
@@ -13,43 +15,84 @@ const device = {
   online: true,
   current: false,
 };
+const prefill = {
+  environmentId: device.environmentId,
+  label: device.label,
+  host: device.httpBaseUrl,
+};
 
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => request }));
 vi.mock(import("../../state/t3Connect"), async (original) => ({
   ...(await original()),
-  useT3ConnectDevices: () => ({
-    bridgeEnvironmentId: EnvironmentId.make("bridge"),
+  useT3ConnectDevices: vi.fn(),
+}));
+
+async function setup(bridgeEnvironmentId: EnvironmentId | null = EnvironmentId.make("bridge")) {
+  request.mockReset();
+  vi.mocked(useT3ConnectDevices).mockReturnValue({
+    bridgeEnvironmentId,
     signedIn: true,
     devices: [device],
     error: null,
     isPending: false,
     refresh: vi.fn(),
-  }),
-}));
-
-it("keeps pairing failures inline and opens the prefilled dialog only on request", async () => {
-  request.mockResolvedValue({
-    _tag: "Failure",
-    cause: Cause.fail(new Error("Get a pairing code from the other machine.")),
   });
   const onPair = vi.fn();
-  await using screen = await render(
+  const screen = await render(
     <T3ConnectDeviceRows savedEnvironmentIds={new Set()} onPair={onPair} />,
   );
+  return Object.assign(screen, { onPair });
+}
+
+it("offers manual pairing in the device menu without requesting a code", async () => {
+  await using screen = await setup();
+  await expect.element(screen.getByRole("button", { name: "Connect" })).toBeEnabled();
+  await expect
+    .element(screen.getByRole("button", { name: "Pair with code" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "More actions for Box" }).click();
+  expect(screen.onPair).not.toHaveBeenCalled();
+  await page.getByRole("menuitem", { name: "Pair with code" }).click();
+  expect(screen.onPair).toHaveBeenCalledExactlyOnceWith(prefill);
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("keeps pairing failures inline and offers manual pairing alongside retry", async () => {
+  await using screen = await setup();
+  const code = { host: device.httpBaseUrl, pairingCode: "123456" };
+  const pending = Promise.withResolvers<unknown>();
+  request
+    .mockResolvedValueOnce({ _tag: "Success", value: code })
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValue({
+      _tag: "Failure",
+      cause: Cause.fail(new Error("Get a pairing code from the other machine.")),
+    });
   await screen.getByRole("button", { name: "Connect" }).click();
+  await expect.element(screen.getByRole("status", { name: "Loading" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "More actions for Box" })).toBeDisabled();
+  expect(request).toHaveBeenLastCalledWith({
+    ...code,
+    expectedEnvironmentId: device.environmentId,
+  });
+  pending.resolve({ _tag: "Failure", cause: Cause.fail(new Error("Wrong environment.")) });
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("Wrong environment.");
+  await expect.element(screen.getByRole("button", { name: "Pair with code" })).toBeEnabled();
+  expect(screen.onPair).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Retry" }).click();
   await expect
     .element(screen.getByRole("alert"))
     .toHaveTextContent("Get a pairing code from the other machine.");
-  expect(request).toHaveBeenCalledTimes(1);
-  expect(onPair).not.toHaveBeenCalled();
-  await screen.getByRole("button", { name: "Retry" }).click();
-  expect(request).toHaveBeenCalledTimes(2);
-  expect(onPair).not.toHaveBeenCalled();
+  expect(screen.onPair).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Pair with code" }).click();
-  expect(onPair).toHaveBeenCalledExactlyOnceWith({
-    environmentId: device.environmentId,
-    label: device.label,
-    host: device.httpBaseUrl,
-  });
-  expect(request).toHaveBeenCalledTimes(2);
+  expect(screen.onPair).toHaveBeenCalledExactlyOnceWith(prefill);
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it("offers manual pairing directly when the bridge is unavailable", async () => {
+  await using screen = await setup(null);
+  await expect.element(screen.getByRole("button", { name: "Connect" })).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Pair with code" }).click();
+  expect(screen.onPair).toHaveBeenCalledExactlyOnceWith(prefill);
+  expect(request).not.toHaveBeenCalled();
 });

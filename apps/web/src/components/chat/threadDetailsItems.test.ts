@@ -22,6 +22,7 @@ describe("thread details items", () => {
       scripts: false,
       servers: false,
       lineage: false,
+      subagents: true,
       machineLoad: false,
     });
     const choices = { scripts: true, servers: true, lineage: true, machineLoad: true };
@@ -102,6 +103,7 @@ describe("thread details items", () => {
       "git",
       "repositories",
       "servers",
+      "subagents",
       "automations",
     ]);
   });

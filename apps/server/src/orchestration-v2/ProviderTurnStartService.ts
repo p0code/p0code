@@ -19,6 +19,7 @@ import {
   type OrchestrationV2RunAttempt,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
+  isAgentAudioAttachment,
   isCompactionCommandMessage,
   isDeliveredProviderTurn,
   parseGoalCommand,
@@ -2040,7 +2041,8 @@ export const layer: Layer.Layer<
             item.type === "user_message" &&
             item.runId !== null &&
             (runsById.get(item.runId)?.ordinal ?? 0) > lastPromptOrdinal
-              ? item.attachments
+              ? // Consent belongs to the original prompt, never a later message after failure.
+                item.attachments.filter((attachment) => !isAgentAudioAttachment(attachment))
               : [],
           );
           return { handoffs, attachments };

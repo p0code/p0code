@@ -9,6 +9,7 @@ import type * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type * as Signature from "effect/crypto/Signature";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Cause from "effect/Cause";
@@ -27,6 +28,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
 import { answersAs, DpopKey, generateDpopKey, pairThroughRelay } from "./autoPair.ts";
+import { isPrivateNetworkHost } from "@t3tools/shared/hostClassification";
 import { makeRouteIngress } from "./routeIngress.ts";
 import {
   BridgeConfig,
@@ -102,18 +104,46 @@ const RECOVERY_COOLDOWN = Duration.minutes(2);
 const RECOVERY_MAX_COOLDOWN = Duration.minutes(30);
 const REJECTIONS_BEFORE_RELINK = 4;
 
+const ConnectorRule = Schema.Struct({
+  hostname: Schema.optional(Schema.NullOr(Schema.String)),
+  service: Schema.optional(Schema.NullOr(Schema.String)),
+  path: Schema.optional(Schema.NullOr(Schema.String)),
+});
 const ConnectorConfigBody = Schema.Struct({
   config: Schema.Struct({
-    ingress: Schema.optional(
-      Schema.NullOr(Schema.Array(Schema.Struct({ hostname: Schema.optional(Schema.String) }))),
-    ),
+    ingress: Schema.optional(Schema.NullOr(Schema.Array(ConnectorRule))),
   }),
 });
+
+/** A link belongs to this environment only while its connector routes that host to our ingress. */
+export function guestTunnelHostname(
+  endpoint: string,
+  ingress: string,
+  rules: ReadonlyArray<typeof ConnectorRule.Type>,
+): string | null {
+  const origin = normalizeRelayUrl(endpoint);
+  if (origin === null) return null;
+  const { hostname, port } = new URL(origin);
+  if (port || isPrivateNetworkHost(hostname) || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/u.test(hostname)) {
+    return null;
+  }
+  // Cloudflared uses the first matching rule. A wildcard or catch-all isn't proof of this host.
+  const rule = rules.find(
+    ({ hostname: name }) =>
+      !name ||
+      name === hostname ||
+      name === "*" ||
+      (name.startsWith("*.") && hostname.endsWith(name.slice(1))),
+  );
+  if (rule?.hostname !== hostname || rule.path) return null;
+  return rule.service === ingress || rule.service === `${ingress}/` ? hostname : null;
+}
 
 interface RuntimeState {
   readonly pendingSignIn: { readonly verificationUrl: string; readonly userCode: string } | null;
   readonly tunnel: BridgeStatus["tunnel"];
   readonly hostname: string | null;
+  readonly guestHostname: string | null;
   readonly error: string | null;
 }
 
@@ -171,6 +201,7 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
     pendingSignIn: null,
     tunnel: "off",
     hostname: null,
+    guestHostname: null,
     error: null,
   });
   const linkLock = yield* Semaphore.make(1);
@@ -261,16 +292,26 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
     const scope = tunnelScope;
     tunnelScope = null;
     if (scope !== null) yield* Scope.close(scope, Exit.void);
-    yield* Ref.update(state, (current) => ({ ...current, tunnel: "off" as const, hostname: null }));
+    yield* Ref.update(state, (current) => ({
+      ...current,
+      tunnel: "off" as const,
+      hostname: null,
+      guestHostname: null,
+    }));
   });
 
-  const readHostname = (metricsAddress: string) =>
+  const readIngress = (metricsAddress: string) =>
     HttpClient.HttpClient.pipe(
       Effect.flatMap((client) => client.get(`http://${metricsAddress}/config`)),
       Effect.flatMap(HttpClientResponse.schemaBodyJson(ConnectorConfigBody)),
-      Effect.map((body) => body.config.ingress?.find((rule) => rule.hostname)?.hostname ?? null),
+      Effect.map((body) => body.config.ingress ?? []),
       Effect.timeout("5 seconds"),
-      Effect.orElseSucceed(() => null),
+      Effect.orElseSucceed(() => []),
+      Effect.repeat({
+        until: (rules) => rules.some((rule) => rule.hostname),
+        schedule: Schedule.exponential("500 millis"),
+        times: 7,
+      }),
     );
 
   // Recovery replaces the relay-side tunnel by linking again; back off when it keeps failing.
@@ -289,25 +330,34 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
   });
 
   let rejections = 0;
-  const onConnectorLine = (line: string) => {
+  const onConnectorLine = (
+    line: string,
+    endpoint: string,
+    ingress: string,
+    registered: Deferred.Deferred<void>,
+  ) => {
     switch (classifyConnectorLine(line)) {
       case "connected":
         rejections = 0;
-        return Ref.get(state).pipe(
-          Effect.flatMap((current) =>
-            current.tunnel === "connected"
-              ? Effect.void
-              : setState({ tunnel: "connected", error: null }),
+        return Deferred.succeed(registered, undefined).pipe(
+          Effect.flatMap((first) =>
+            first ? setState({ tunnel: "connected", error: null }) : Effect.void,
           ),
         );
       case "metrics": {
         const address = METRICS_LINE.exec(line)?.[1];
         if (address === undefined) return Effect.void;
-        // The ingress hostname arrives only after the first connection registers.
-        return Effect.sleep("5 seconds").pipe(
-          Effect.andThen(readHostname(address)),
-          Effect.flatMap((hostname) => (hostname ? setState({ hostname }) : Effect.void)),
-          Effect.forkIn(bridgeScope),
+        // Config trails registration. End discovery with this child so a late result from a
+        // replaced connector can never publish its host.
+        return Deferred.await(registered).pipe(
+          Effect.andThen(readIngress(address)),
+          Effect.flatMap((rules) =>
+            setState({
+              hostname: rules.find((rule) => rule.hostname)?.hostname ?? null,
+              guestHostname: guestTunnelHostname(endpoint, ingress, rules),
+            }),
+          ),
+          Effect.forkChild,
           Effect.asVoid,
         );
       }
@@ -322,24 +372,25 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
   };
 
   const superviseTunnel = Effect.fn("bridge.superviseTunnel")(
-    function* (runtime: ManagedEndpointRuntimeConfig) {
+    function* (runtime: ManagedEndpointRuntimeConfig, endpoint: string, ingress: string) {
       const executable = yield* ensureCloudflared(ctx.dataDir);
       let backoffMs = 1_000;
       while (true) {
-        yield* setState({ tunnel: "starting" });
+        yield* setState({ tunnel: "starting", hostname: null, guestHostname: null });
+        const registered = yield* Deferred.make<void>();
         const startedAt = yield* Clock.currentTimeMillis;
         rejections = 0;
         const exit = yield* Effect.scoped(
           spawnConnector({
             executable,
             connectorToken: runtime.connectorToken,
-            onLine: (line) => provided(onConnectorLine(line)),
+            onLine: (line) => provided(onConnectorLine(line, endpoint, ingress, registered)),
           }).pipe(Effect.flatMap((child) => child.exitCode)),
         ).pipe(Effect.exit);
         const uptime = (yield* Clock.currentTimeMillis) - startedAt;
         backoffMs = uptime > 30_000 ? 1_000 : Math.min(backoffMs * 2, 60_000);
         yield* Effect.logWarning("cloudflared exited; restarting", { exit, backoffMs });
-        yield* setState({ tunnel: "failed" });
+        yield* setState({ tunnel: "failed", hostname: null, guestHostname: null });
         yield* Effect.sleep(Duration.millis(backoffMs));
       }
     },
@@ -347,13 +398,17 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
   );
 
   const startTunnel = Effect.fn("bridge.startTunnel")(function* (
-    runtime: ManagedEndpointRuntimeConfig | null,
+    linked: LinkResponse,
+    ingress: string,
   ) {
     yield* stopTunnel;
+    const runtime = linked.endpointRuntime;
     if (runtime === null || runtime.providerKind !== "cloudflare_tunnel") return;
     const scope = yield* Scope.fork(bridgeScope);
     tunnelScope = scope;
-    yield* superviseTunnel(runtime).pipe(Effect.forkIn(scope));
+    yield* superviseTunnel(runtime, linked.endpoint.httpBaseUrl, ingress).pipe(
+      Effect.forkIn(scope),
+    );
   });
 
   const linkUnlocked = Effect.gen(function* () {
@@ -415,6 +470,9 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
       schema: LinkResponse,
       timeout: "2 minutes",
     });
+    if (!linked.ok || linked.environmentId !== environmentId) {
+      return yield* new BridgeError({ message: "T3 Connect did not link this environment." });
+    }
     if (!(yield* isValidPublicKey(linked.cloudMintPublicKey))) {
       return yield* new BridgeError({ message: "T3 Connect returned an invalid signing key." });
     }
@@ -428,7 +486,7 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
     });
     yield* ctx.storage.set(KEYS.wantLinked, "true");
     yield* setState({ error: null });
-    yield* startTunnel(linked.endpointRuntime);
+    yield* startTunnel(linked, local.httpBaseUrl);
     yield* onLinked;
   }).pipe(Effect.mapError(toBridgeError));
 
@@ -794,6 +852,11 @@ export const makeBridge = Effect.fn("bridge.make")(function* (
 
   return {
     readLink,
+    guestHostname: Ref.get(state).pipe(
+      Effect.map((current) =>
+        tunnelScope !== null && current.tunnel === "connected" ? current.guestHostname : null,
+      ),
+    ),
     readConfig,
     signingKey: provided(signingKey),
     routes: {

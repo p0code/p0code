@@ -237,7 +237,7 @@ export function CloudVoiceConfiguration({
           environmentId: id,
           model: currentModel ?? DEFAULT_OPENROUTER_TRANSCRIPTION_MODEL,
         }
-      : { kind: "cloud", provider: provider as "openai" | "xai", environmentId: id };
+      : { kind: "cloud", provider, environmentId: id };
   const enable = () => chooseAudioDestination(destination());
   const canSubmit = routed ? keyReady && (!active || keyChanged) : credential !== undefined;
 
@@ -345,7 +345,7 @@ export function CloudVoiceConfiguration({
           </DialogTitle>
           <DialogDescription>
             {remove
-              ? gt`Everyone using ${{ name }} for dictation on ${{ environment: environment.label }} will lose access.`
+              ? gt`Everyone using ${{ name }} on ${{ environment: environment.label }} will lose access to this key.`
               : active && !routed
                 ? gt`Anyone with dictation access to ${{ environment: environment.label }} can use this API key.`
                 : cloudSpeechDisclosure(provider, environment.label, messages)}
@@ -363,13 +363,10 @@ export function CloudVoiceConfiguration({
               <Button size="sm" variant="outline" onClick={refresh}>
                 <T>Retry loading API key</T>
               </Button>
-            ) : routed &&
-              AsyncResult.isSuccess(presence) &&
-              presence.value &&
-              saved === undefined ? (
+            ) : AsyncResult.isSuccess(presence) && presence.value && saved === undefined ? (
               <p>
                 <T>
-                  Update <Var>{environment.label}</Var> to use OpenRouter dictation.
+                  Update <Var>{environment.label}</Var> to use <Var>{name}</Var>.
                 </T>
               </p>
             ) : saved === undefined ? (

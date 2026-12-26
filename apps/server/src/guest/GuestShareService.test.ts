@@ -37,6 +37,8 @@ import {
 } from "../attachmentStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { PublicOrigin } from "../selfRelay/PublicOrigin.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as T3Connect from "../t3Connect/BridgeService.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
@@ -76,8 +78,9 @@ const layerOrchestration = Layer.mergeAll(
   ),
 );
 
-// The Connect hostname the fake tunnel reports. Tests set it to null to simulate an unlink.
+// The self-hosted relay and the managed bridge can be linked independently.
 const hostname = Ref.makeUnsafe<string | null>("env.t3.test");
+const bridgeHost = Ref.makeUnsafe<string | null>(null);
 const layerConnect = Layer.succeed(
   PublicOrigin,
   Ref.get(hostname).pipe(Effect.map((host) => (host === null ? null : `https://${host}`))),
@@ -113,7 +116,7 @@ const layerCleanup = Layer.effect(
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
-const layerTest = GuestShareService.layer.pipe(
+const layerGuest = GuestShareService.layer.pipe(
   Layer.provideMerge(
     CommandOutputHub.layer.pipe(
       Layer.provideMerge(layerOrchestration.pipe(Layer.provide(layerCleanup))),
@@ -122,17 +125,24 @@ const layerTest = GuestShareService.layer.pipe(
   Layer.provide(layerProviders),
   Layer.provideMerge(ServerSettings.layerTest({ guestSharingEnabled: true })),
   Layer.provide(layerConnect),
-
+  Layer.provide(
+    Layer.mock(T3Connect.BridgeService)({
+      routeSecret: "unused",
+      guestHostname: Ref.get(bridgeHost),
+    }),
+  ),
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(DocumentText.layer),
   Layer.provideMerge(layerConfig),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
+const layerTest = layerGuest.pipe(Layer.provide(ManagedPolicy.layerTest()));
 
 const threadId = ThreadId.make("thread:guest-share-service");
 
 const shareThreadFor = Effect.fn(function* (threadId: ThreadId) {
   yield* Ref.set(hostname, "env.t3.test");
+  yield* Ref.set(bridgeHost, null);
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   yield* orchestrator.dispatch({
     type: "thread.create",
@@ -267,6 +277,58 @@ it.effect("redeems only a short invite whose signature and share id are both cur
       Exit.isSuccess(yield* Effect.exit(guestShares.redeem({ credential, name: "Sam" }))),
     );
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("uses this server's connected bridge only when it has no primary guest origin", () =>
+  Effect.gen(function* () {
+    const { guestShares } = yield* shareThread;
+    yield* Ref.set(bridgeHost, "prod-this.t3coderelay.com");
+    const primary = yield* guestShares.create({ threadId });
+    assert.equal(primary.share.host, "env.t3.test");
+    yield* Ref.set(hostname, null);
+    const { url, share } = yield* guestShares.create({ threadId });
+    assert.equal(share.host, "prod-this.t3coderelay.com");
+    assert.isTrue(url.startsWith("https://prod-this.t3coderelay.com/guest#"));
+    const credential = new URL(url).hash.slice(1);
+    yield* Ref.set(bridgeHost, "prod-other.t3coderelay.com");
+    assert.equal(
+      (yield* Effect.flip(guestShares.redeem({ credential, name: "Sam" }))).reason,
+      "inactive",
+    );
+    yield* Ref.set(bridgeHost, share.host);
+    const { token } = yield* guestShares.redeem({ credential, name: "Sam" });
+    yield* guestShares.check(token);
+    yield* Ref.set(bridgeHost, null);
+    assert.equal((yield* Effect.flip(guestShares.check(token))).reason, "inactive");
+    assert.equal(
+      (yield* Effect.flip(guestShares.create({ threadId }))).reason,
+      "public_origin_unavailable",
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("keeps the bridge out of guest links when policy forbids remote clients", () =>
+  Effect.gen(function* () {
+    yield* Ref.set(hostname, null);
+    yield* Ref.set(bridgeHost, "prod-this.t3coderelay.com");
+    const guestShares = yield* GuestShareService.GuestShareService;
+    assert.equal(
+      (yield* Effect.flip(guestShares.create({ threadId }))).reason,
+      "public_origin_unavailable",
+    );
+  }).pipe(
+    Effect.provide(
+      layerGuest.pipe(
+        Layer.provide(
+          ManagedPolicy.layerTest({
+            schemaVersion: 1,
+            organization: "Example",
+            limits: { clients: ["desktop"] },
+          }),
+        ),
+      ),
+    ),
+  ),
 );
 
 it.effect("refuses guest requests once self-hosted relay no longer serves the link's host", () =>

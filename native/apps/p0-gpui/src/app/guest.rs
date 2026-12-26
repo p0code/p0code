@@ -40,7 +40,7 @@ enum CreateState {
     Idle,
     Creating,
     Created(String),
-    Failed(String),
+    Failed(&'static str),
 }
 
 #[derive(Default)]
@@ -53,6 +53,8 @@ pub(crate) struct GuestUi {
     expiry: Option<(DateTime<Utc>, Task<()>)>,
 }
 
+const NEEDS_ORIGIN: &str = "Guest links need a public HTTPS origin.";
+
 /// The web's `GuestShareCreateError` sentences.
 fn create_error(err: &ClientError) -> Option<&'static str> {
     let ClientError::Rpc {
@@ -63,7 +65,7 @@ fn create_error(err: &ClientError) -> Option<&'static str> {
     };
     Some(match error["reason"].as_str()? {
         "disabled" => "Guest links are off. Turn them on in Settings > Sharing & access.",
-        "public_origin_unavailable" => "Guest links need a public HTTPS origin.",
+        "public_origin_unavailable" => NEEDS_ORIGIN,
         "thread_unavailable" => "This thread cannot be shared.",
         "read_failed" => "Failed to read the shared thread.",
         "changed" => "The guest link changed while it was being created.",
@@ -188,10 +190,9 @@ impl P0App {
             let _ = this.update(cx, |this, cx| {
                 let state = match result {
                     Ok(created) => CreateState::Created(created.url),
-                    Err(err) => CreateState::Failed(create_error(&err).map_or_else(
-                        || this.tr("Could not create a guest link."),
-                        |known| this.tr(known),
-                    )),
+                    Err(err) => CreateState::Failed(
+                        create_error(&err).unwrap_or("Could not create a guest link."),
+                    ),
                 };
                 if let Some(Dialog::GuestShare(dialog)) = &mut this.dialog
                     && dialog.env == env
@@ -217,9 +218,6 @@ impl P0App {
             dialog.remote_relay.as_ref()
         };
         match relay {
-            Some(status) if status.public_origin.is_none() => {
-                notes.push((self.tr("Guest links need a public HTTPS origin."), true));
-            }
             Some(status) if status.linked && !status.connected => notes.push((
                 self.tr("The relay is reconnecting. Guests can open a link once it is connected."),
                 false,
@@ -230,9 +228,8 @@ impl P0App {
                 ),
                 false,
             )),
-            Some(_) => {}
-            // The server says for itself whether it has somewhere to point a link.
-            None => {}
+            // Only the thread's server knows whether T3 Connect can also serve the link.
+            _ => {}
         }
         if self.has_waiting_guest(&dialog.env, &dialog.thread_id) {
             notes.push((
@@ -257,12 +254,6 @@ impl P0App {
         palette: &AppPalette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let needs_origin = dialog.env.is_local()
-            && self
-                .bridge
-                .relay()
-                .status
-                .is_some_and(|s| s.public_origin.is_none());
         // Once a link is made, what would stop making another is not news.
         let (notes, blocked) = if matches!(dialog.state, CreateState::Created(_)) {
             (Vec::new(), false)
@@ -341,7 +332,7 @@ impl P0App {
             };
             card = card.child(ui::note(palette, note).text_color(color));
         }
-        if needs_origin && !matches!(dialog.state, CreateState::Created(_)) {
+        if dialog.env.is_local() && matches!(dialog.state, CreateState::Failed(NEEDS_ORIGIN)) {
             card = card.child(
                 div()
                     .flex()
@@ -361,7 +352,7 @@ impl P0App {
             );
         }
         if let CreateState::Failed(message) = &dialog.state {
-            card = card.child(ui::note(palette, message.clone()).text_color(palette.error));
+            card = card.child(ui::note(palette, self.tr(message)).text_color(palette.error));
         }
 
         let creating = matches!(dialog.state, CreateState::Creating);

@@ -1,30 +1,59 @@
 # Voice input
 
-Dictate into the composer, citation comments, diff/file annotations, PR comments, and desktop browser annotations. Transcripts land in your draft for review—nothing is sent to an agent until you submit.
+Dictate into a draft in any agent thread. Stop with the microphone button to
+**review and edit the transcript** before you send it. Pressing **Send** while
+recording queues the message for submission as soon as transcription finishes.
+You can also dictate citation comments, diff and file annotations, PR comments
+and desktop browser annotations.
 
 ## Choose where audio goes
 
-- **Web and desktop**: Nothing is recorded or sent until you choose a destination in **Settings → Voice → Transcribe with**:
-  - **On this Mac (Apple Speech)** (macOS 26+ desktop): Transcribes locally on your Mac (silence filtering and filler removal unavailable; dictionary applies only with cleanup enabled).
-  - **A connected environment**: Sends audio over your authenticated connection to transcribe locally on that host and discards the audio. Never silently fails over to another host.
-  - **Cloud providers (OpenAI, Grok Voice Transcribe, OpenRouter, ElevenLabs)**: Configure an API key (or [secret reference](./secrets.md)) on an environment to forward recordings to that provider. For OpenRouter you can choose **Sign in with OpenRouter** instead of pasting a key. Dictation starts on a default OpenRouter model; each user can pick another from its live STT catalog in **Settings → Voice**, and T3 Code requests zero data retention.
-- **Mobile (iOS and Android)**: Transcribes on-device by default (iOS 26+ or Android 12+ with compatible Google speech services; first use may download a speech model, then works offline). To transcribe on a paired environment or cloud provider instead, configure **Settings → Voice → Transcribe on**. Keep T3 Code open while dictating on Android.
+On **web and desktop**, choose **Settings → Voice → Transcribe with** before
+recording. On **iOS and Android**, dictation starts on the phone by default.
+Use **Settings → Voice → Transcribe on** to change it.
 
-If the chosen environment goes offline, voice input waits for it. p0code never
-substitutes another environment.
+- **On this Mac (Apple Speech)** runs locally in the macOS 26+ desktop app.
+  Apple handles silence filtering. Filler removal is unavailable and dictionary
+  entries apply only when transcript cleanup is enabled.
+- **This device** on mobile needs iOS 26+ or Android 12+ with compatible Google
+  speech services. A speech model may download before the first offline use.
+  Keep p0code open while dictating on Android.
+- **A connected environment** transcribes locally on the host and discards the
+  audio. If that host disconnects, p0code never substitutes another one.
+- **Cloud providers** forward finished recordings through the environment you
+  choose. On mobile, open **Cloud providers** under that environment.
 
-In **Settings → Voice → Transcription**, filter by language, download a model, and select **Use model** (reuses matching files from Handy or the Hugging Face cache, or link an existing file via **Use existing**—Core ML/ONNX/MLX builds aren't supported).
+## Cloud dictation and playback
 
-- **Advanced**: Configure GPU/CPU (**Auto** falls back to CPU once on GPU error), idle unload timeout, and **Streaming transcription** (disable if live preview lags).
-- **Unload now** in **Advanced** (on mobile, **Settings → Voice → Model memory**) frees the loaded model from memory while the engine is idle. The model stays downloaded and selected and loads again when you next transcribe.
+You can use a speech provider with any coding agent. Select dictation and
+[Read aloud](./composer.md#read-replies-aloud) independently in **Settings → Voice**.
+Choosing a voice leaves your microphone destination unchanged.
 
-## Dictate and shortcuts
+| Provider                                                | Dictate into a draft         | Read a reply aloud              |
+| ------------------------------------------------------- | ---------------------------- | ------------------------------- |
+| OpenAI                                                  | Yes                          | No                              |
+| xAI                                                     | Grok Voice Transcribe        | Grok TTS                        |
+| ElevenLabs                                              | Yes                          | Yes                             |
+| OpenRouter                                              | Choose a transcription model | Choose a speech model and voice |
+| [Mistral Voxtral](https://docs.mistral.ai/studio/audio) | Yes                          | Choose from 14 preset voices    |
 
-- Press the microphone button or `mod+shift+d` to start/stop (`Esc` discards; max recording length: **5 minutes**).
-- Configure tap vs. hold behavior in **Settings → Voice → Dictation shortcut** (**Auto**, **Hold**, or **Toggle**), or remap the chord in [Keybindings](./keybindings.md).
-- Pressing **Send** (or Save/Comment/Submit) while recording finishes transcription and submits automatically.
+Save an API key or [secret reference](./secrets.md) on the environment. Both
+features share that provider’s key. The provider may bill dictation, playback
+and voice previews against its API quota, independently of the coding agent’s
+subscription. Removing a shared key affects everyone using it on that host.
 
-## Improve recognition and cleanup
+After you stop dictating, the provider receives the recording and can receive
+language and vocabulary hints, including project names. OpenRouter receives no
+vocabulary hints. It selects a backend for the chosen model. p0code requests
+zero data retention, though your account may allow safety retention. You can
+use **Sign in with OpenRouter** in place of pasting a key.
+
+## Local transcription models
+
+In **Settings → Voice → Transcription**, filter by language, download a model
+and select **Use model**. **Unload now** in **Advanced** (on mobile, **Settings →
+Voice → Model memory**) frees the idle model from memory and keeps it available
+for your next recording.
 
 If another app already downloaded one of these models, you don’t need a second copy.
 **Download** first looks in Handy’s model folder and the Hugging Face cache on that
@@ -35,8 +64,6 @@ that transcribes, not on the device you are using. p0code checks that the file i
 model from its list and then uses it in place. Removing the model in p0code leaves your file
 alone; if the other app deletes it, download or link the model again. Files in another
 format, such as Core ML, ONNX, or MLX builds of the same model, can’t be used.
-
-## Microphones and testing
 
 **Advanced** controls GPU or CPU use and when an idle model is unloaded. With hardware set to
 **Auto**, a recording that fails on the GPU is retried once on that same
@@ -87,7 +114,7 @@ are down, and **Toggle** always needs a second press. Change the chord itself in
   entries apply to every project there. Project spellings win when they overlap
   your personal dictionary. Each recording carries up to 100 entries from the
   two combined.
-- **Silence filtering** is on by default. Your chosen environment skips non-speech
+- **Silence filtering** is on by default for local models. Your chosen environment skips non-speech
   audio before transcription. Turn it off to keep those sections. Filtering happens
   after upload: it does not grant permission to send audio or reduce how much is sent.
 - **Remove filler words** drops hesitation sounds from finished transcripts.

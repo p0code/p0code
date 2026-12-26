@@ -1,6 +1,10 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, View, type GestureResponderEvent } from "react-native";
 
+import {
+  dismissWorkspaceKeyboardOnDrag,
+  useSoftKeyboardShowing,
+} from "../../keyboard/useSoftKeyboardShowing";
 import { NativeWorkspaceTabActivityContext } from "../../../native/v5-workspace-context";
 
 /**
@@ -13,12 +17,39 @@ export function WorkspaceTabPanes<Tab extends string>(props: {
   readonly selected: Tab;
   readonly renderTab: (tab: Tab) => ReactNode;
 }) {
+  const keyboardShowing = useSoftKeyboardShowing();
+  const start = useRef<{ x: number; y: number } | null>(null);
+  // A short or empty list may never start a native scroll. Observe the drag without
+  // taking the responder from rows, including the move where Android takes over scrolling.
+  const checkDrag = ({ nativeEvent }: GestureResponderEvent) => {
+    if (!start.current) return;
+    const dx = Math.abs(nativeEvent.pageX - start.current.x);
+    const dy = Math.abs(nativeEvent.pageY - start.current.y);
+    if (Math.max(dx, dy) < 8) return;
+    start.current = null;
+    if (dy > dx) dismissWorkspaceKeyboardOnDrag();
+  };
   const [visited, setVisited] = useState<readonly Tab[]>(() => [props.selected]);
   if (!visited.includes(props.selected)) {
     setVisited([...visited, props.selected]);
   }
   return (
-    <View className="flex-1">
+    <View
+      className="flex-1"
+      onTouchStart={
+        keyboardShowing
+          ? ({ nativeEvent }) => {
+              start.current =
+                nativeEvent.touches.length === 1
+                  ? { x: nativeEvent.pageX, y: nativeEvent.pageY }
+                  : null;
+            }
+          : undefined
+      }
+      onTouchMove={keyboardShowing ? checkDrag : undefined}
+      onTouchEnd={keyboardShowing ? checkDrag : undefined}
+      onTouchCancel={keyboardShowing ? checkDrag : undefined}
+    >
       {props.tabs.map((tab) =>
         visited.includes(tab) ? (
           <WorkspaceTabPane

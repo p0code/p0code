@@ -1,7 +1,11 @@
 import {
+  DeployAccountId,
+  DeployDiscoverResult,
+  DeployDomain,
   DeployEnvVars,
   DeployEnvironment,
   DeployError,
+  DeployProjectMapping,
   DeployRecord,
   DeployResult,
   DeployStartResult,
@@ -28,20 +32,54 @@ const shared = {
   ],
 };
 
-const projectId = ProjectId.annotate({
-  description: "The project to act on. Choose its app in Project settings → Deploy.",
-});
+const projectId = Schema.optional(
+  ProjectId.annotate({
+    description: "Omit to use this thread’s project. Other projects are refused.",
+  }),
+);
+
+const DeployDiscoverTool = Tool.make("deploy_discover", {
+  ...shared,
+  description:
+    "Full access. Find existing Vercel or Dokploy apps matching this project in the active profile without changing anything. Prefer a Vercel link or repository match. Resolve ambiguous or name-only matches with the user.",
+  parameters: Schema.Struct({ projectId }),
+  success: DeployDiscoverResult,
+})
+  .annotate(Tool.Title, "Find existing deploy targets")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const DeployLinkExistingTool = Tool.make("deploy_link_existing", {
+  ...shared,
+  description:
+    "Full access. Save the intended deploy_discover match as this project’s target. Use its accountId and project.id as targetId. Never replaces a target or deploys. Only call deploy_project if deployment was requested.",
+  parameters: Schema.Struct({
+    projectId,
+    accountId: DeployAccountId,
+    targetId: TrimmedNonEmptyString,
+  }),
+  success: DeployProjectMapping,
+})
+  .annotate(Tool.Title, "Link existing deploy target")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const DeployProjectTool = Tool.make("deploy_project", {
   ...shared,
   description:
-    "Deploy this thread’s project. Below Full access requires approval. Docker may create .p0code/Dockerfile. For a first No project deployment to Docker or p0server, set appName to an unused slug like gb10. Omit it to generate a name.",
+    "Deploy only when asked. Check deploy_status first for the destination and default environment. Docker may create .p0code/Dockerfile. Below Full access, report the pending approval and stop. Otherwise verify the deployment with deploy_status before sharing the URL.",
   parameters: Schema.Struct({
     projectId,
     appName: Schema.optional(
       TrimmedNonEmptyString.annotate({
         description:
-          "First No project Docker/p0server deploy only. Exact unused name (1-48 lowercase letters, digits and hyphens), e.g. gb10.",
+          "First No project Docker/p0server deploy only. Omit to generate one, or pass the requested unused name (1-48 lowercase letters, digits and internal hyphens, except scratch).",
       }),
     ),
     environment: Schema.optional(
@@ -50,10 +88,15 @@ const DeployProjectTool = Tool.make("deploy_project", {
           "Defaults to the project setting. On Vercel, preview creates a test URL and production updates live domains. A fixed container app always updates in place.",
       }),
     ),
-    branch: Schema.optional(TrimmedNonEmptyString),
+    branch: Schema.optional(
+      TrimmedNonEmptyString.annotate({
+        description: "Use a pushed Git branch. Omit to deploy the working tree when supported.",
+      }),
+    ),
     directory: Schema.optional(
       TrimmedNonEmptyString.annotate({
-        description: "Folder inside the project to deploy; the project root when omitted.",
+        description:
+          "Local folder inside the checkout. Defaults to the mapped folder or project root.",
       }),
     ),
     envVars: Schema.optional(DeployEnvVars),
@@ -70,7 +113,7 @@ const DeployProjectTool = Tool.make("deploy_project", {
 const DeployStatusTool = Tool.make("deploy_status", {
   ...shared,
   description:
-    "Show a project's deploy target, its recent deployments and the live state and URL of the newest one.",
+    "Check this thread’s destination, next step, recent deployments and the latest live state and URL. Read-only. A queued or building deployment is still in progress.",
   parameters: Schema.Struct({ projectId }),
   success: Schema.Struct({
     target: Schema.NullOr(
@@ -81,6 +124,7 @@ const DeployStatusTool = Tool.make("deploy_status", {
         environment: TrimmedNonEmptyString,
       }),
     ),
+    next: Schema.String,
     deployments: Schema.Array(DeployRecord),
     live: Schema.NullOr(DeploymentStatus),
   }),
@@ -92,10 +136,24 @@ const DeployStatusTool = Tool.make("deploy_status", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const DeployDomainsTool = Tool.make("deploy_domains", {
+  ...shared,
+  description:
+    "Read this thread’s deploy domains. For p0server custom domains, DNS or TLS errors, check the app’s portal link and suggested CNAME before advising the user. Does not change or verify DNS or TLS.",
+  parameters: Schema.Struct({ projectId }),
+  success: Schema.Struct({ domains: Schema.Array(DeployDomain), next: Schema.String }),
+})
+  .annotate(Tool.Title, "Show deploy domains")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const DeployLogsTool = Tool.make("deploy_logs", {
   ...shared,
   description:
-    "Read the log lines of the calling thread's own newest deployment, or one of its deployment ids. Needs Full access because logs can carry secrets.",
+    "Full access. Diagnose a failed deployment in this project by ID or read the latest logs. Redact secrets before summarizing.",
   parameters: Schema.Struct({
     projectId,
     deploymentId: Schema.optional(TrimmedNonEmptyString),
@@ -118,7 +176,7 @@ const DeployLogsTool = Tool.make("deploy_logs", {
 const DeployRollbackTool = Tool.make("deploy_rollback", {
   ...shared,
   description:
-    "Roll the calling thread's own project back to a deployment, or to the one before the current. A thread below Full access gets an approval request instead.",
+    "Only when asked, restore an earlier deployment of this project. Omit deploymentId for the previous version. If approval is requested, report it without retrying.",
   parameters: Schema.Struct({
     projectId,
     deploymentId: Schema.optional(TrimmedNonEmptyString),
@@ -133,8 +191,11 @@ const DeployRollbackTool = Tool.make("deploy_rollback", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const DeployToolkit = Toolkit.make(
+  DeployDiscoverTool,
+  DeployLinkExistingTool,
   DeployProjectTool,
   DeployStatusTool,
+  DeployDomainsTool,
   DeployLogsTool,
   DeployRollbackTool,
 );

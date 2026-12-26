@@ -7,6 +7,8 @@ environment.
 Plugins run inside the server with your user's rights. The capabilities you approve tell you what a
 plugin says it does; they are not a sandbox. Only install plugins you trust.
 
+To publish an environment at your own HTTPS hostname, see [Cloudflare Tunnel](./cloudflare-tunnel.md).
+
 ## Find and inspect installed plugins
 
 Search by name, ID, version, source type, permission or external service. Use **Needs review**
@@ -74,3 +76,14 @@ An agent in a **Full access** thread can add a plugin with `p0.plugins.install`,
 folder or archive path on the server, or `owner/repo[@tag]`. The call returns at once and the
 install continues in the background; `p0.plugins.list` shows its progress until the server
 restarts. You still review and approve the plugin in Settings → Plugins before any of it runs.
+
+## Run an action
+
+Run `p0 plugin invoke PLUGIN_ID ACTION` on the server machine. The plugin must already be enabled. Check the plugin's documentation for its action names, input and effects. With no input, the command sends an empty object. It prints the JSON response to standard output.
+
+```sh
+p0 plugin invoke multi-region status
+p0 plugin invoke multi-region inspect
+```
+
+Pipe a JSON object into the command for actions that need arguments. Keep private values out of shell history, command arguments, tracked files and agent transcripts. For example, redirect a private file into an action using `p0 plugin invoke PLUGIN_ID configure < /path/to/private-config.json`.

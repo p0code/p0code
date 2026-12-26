@@ -103,7 +103,7 @@ function createSettingsModalRouter(initialPath: string) {
           <div className="relative flex min-h-0 flex-1 [--settings-header-height:3rem]">
             <SettingsSidebarNav pathname={navPathname} />
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-              <header className="flex h-(--settings-header-height) shrink-0 items-center gap-3 border-b ps-5 pe-2">
+              <header className="flex h-(--settings-header-height) shrink-0 items-center gap-2 border-b ps-24 pe-2 md:gap-3 md:ps-5">
                 <SettingsBreadcrumb pathname={pathname} />
                 <div className="ms-auto flex shrink-0 items-center gap-1">
                   <AppRouteModalClose />
@@ -229,6 +229,16 @@ describe("Settings centered dialog", () => {
     const searchButton = page.getByRole("button", { name: "Search settings" });
     const search = page.getByRole("combobox", { name: "Search settings" });
     await expect.element(dialog).toHaveFocus();
+    const browse = page.getByRole("button", { name: "Settings sections" });
+    await userEvent.click(browse);
+    await expect.element(page.getByRole("button", { name: "General" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await expect
+      .element(page.getByRole("heading", { name: "Appearance settings panel" }))
+      .toBeVisible();
+    await expect.element(browse).toHaveFocus();
+    await expect.element(browse).toHaveAttribute("aria-expanded", "false");
+
     await userEvent.click(searchButton);
     await expect.element(search).toHaveFocus();
 

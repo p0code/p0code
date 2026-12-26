@@ -1,8 +1,17 @@
-import type { AgentScreenInput, AgentScreenResult } from "@t3tools/contracts";
+import "~/index.css";
+import {
+  EnvironmentId,
+  ThreadId,
+  type AgentDesktopInput,
+  type AgentScreenResult,
+} from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { act, fakeTimers, render } from "../../../test/render";
 import { DesktopViewer } from "./AgentDesktops";
 
+const threadRef = { environmentId: EnvironmentId.make("test"), threadId: ThreadId.make("test") };
 const screens = [
   { id: "1", label: "Editor" },
   { id: "2", label: "Docs" },
@@ -16,15 +25,18 @@ it("switches desktops, cancels hidden reads and never overlaps frame requests", 
   using _timers = fakeTimers();
   const pending = Promise.withResolvers<AgentScreenResult>();
   const read = vi.fn(
-    async ({ screenId }: AgentScreenInput, _signal: AbortSignal): Promise<AgentScreenResult> => {
+    async ({ screenId }: AgentDesktopInput, _signal: AbortSignal): Promise<AgentScreenResult> => {
       if (screenId === undefined) return { status: "ready", screens };
       if (screenId === "1") return pending.promise;
       return { status: "frame", jpeg: "/9j/2Q==" };
     },
   );
-  await using ui = await render(<DesktopViewer read={read} visible={false} />, { router: false });
+  await using ui = await render(
+    <DesktopViewer threadRef={threadRef} read={read} visible={false} />,
+    { router: false },
+  );
   expect(read).not.toHaveBeenCalled();
-  await ui.rerender(<DesktopViewer read={read} visible />);
+  await ui.rerender(<DesktopViewer threadRef={threadRef} read={read} visible />);
   await advance(1500);
   expect(read).toHaveBeenCalledTimes(2);
   const first = read.mock.calls[1]![1];
@@ -56,27 +68,80 @@ it("switches desktops, cancels hidden reads and never overlaps frame requests", 
   });
   expect(read.mock.calls.length).toBeGreaterThan(before);
   const latest = read.mock.calls.at(-1)![1];
-  await ui.rerender(<DesktopViewer read={read} visible={false} />);
+  await ui.rerender(<DesktopViewer threadRef={threadRef} read={read} visible={false} />);
   expect(latest.aborted).toBe(true);
   const hidden = read.mock.calls.length;
   await advance(6000);
+  expect(read).toHaveBeenCalledTimes(hidden);
+  // Restoring another machine’s hidden panel must not show the last machine’s frame.
+  await ui.rerender(
+    <DesktopViewer
+      threadRef={{ ...threadRef, environmentId: EnvironmentId.make("other") }}
+      read={read}
+      visible={false}
+    />,
+  );
+  expect(ui.container.querySelector("img")).toBeNull();
   expect(read).toHaveBeenCalledTimes(hidden);
 });
 
 it("recovers from offline, empty and removed desktops", async () => {
   using _timers = fakeTimers();
   const read = vi
-    .fn<() => Promise<AgentScreenResult>>()
+    .fn<(input: AgentDesktopInput) => Promise<AgentScreenResult>>()
     .mockResolvedValueOnce({ status: "unavailable" })
     .mockResolvedValueOnce({ status: "ready", screens: [] })
     .mockResolvedValueOnce({ status: "ready", screens })
     .mockResolvedValueOnce({ status: "missing" })
-    .mockResolvedValueOnce({ status: "ready", screens: screens.slice(1) })
     .mockResolvedValue({ status: "frame", jpeg: "/9j/2Q==" });
-  await using ui = await render(<DesktopViewer read={read} visible />, { router: false });
+  await using ui = await render(<DesktopViewer threadRef={threadRef} read={read} visible />, {
+    router: false,
+  });
   expect(ui.container.textContent).toContain("agent-screens");
   await act(() => ui.container.querySelector("button")!.click());
   expect(ui.container.textContent).toContain("No agent desktops");
-  await advance(5500);
+  await advance(1000);
   expect(ui.container.querySelector("img")?.alt).toBe("Docs");
+  expect(read.mock.calls.map(([input]) => input).slice(0, 5)).toEqual([
+    {},
+    { launchIfEmpty: true },
+    {},
+    { screenId: "1" },
+    { screenId: "2" },
+  ]);
+});
+
+it("stops only an owned desktop, after confirmation, without launching it again", async () => {
+  const calls: AgentDesktopInput[] = [];
+  const leaseId = "2ccd6b14-cd02-4953-9c66-490a5c9fe1ca";
+  let stopped = false;
+  const read = async (input: AgentDesktopInput): Promise<AgentScreenResult> => {
+    calls.push(input);
+    if (input.stopId) stopped = true;
+    if (stopped) return { status: "ready", screens: [] };
+    if (input.screenId) return { status: "frame", jpeg: "/9j/2Q==" };
+    return { status: "ready", screens, ownedScreenId: "1", leaseId };
+  };
+  useRightPanelStore.getState().open(threadRef, "desktops");
+  await using ui = await render(
+    <DesktopViewer threadRef={threadRef} read={read} visible={false} />,
+  );
+  expect(calls).toEqual([]);
+  await ui.rerender(<DesktopViewer threadRef={threadRef} read={read} visible />);
+  const stop = page.getByRole("button", { name: "Stop desktop", exact: true });
+  await userEvent.click(stop);
+  await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+  await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+  expect(stopped).toBe(false);
+  await userEvent.click(stop);
+  await userEvent.click(
+    page.getByRole("alertdialog").getByRole("button", { name: "Stop desktop" }),
+  );
+  await expect.element(page.getByText("No agent desktops are running.")).toBeVisible();
+  await ui.rerender(<DesktopViewer threadRef={threadRef} read={read} visible={false} />);
+  await ui.rerender(<DesktopViewer threadRef={threadRef} read={read} visible />);
+  expect(calls.filter((input) => input.stopId || input.launchIfEmpty)).toEqual([
+    { launchIfEmpty: true },
+    { stopId: "1", leaseId },
+  ]);
 });

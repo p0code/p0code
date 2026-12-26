@@ -1,6 +1,7 @@
 import {
   EnvironmentId,
   type PluginInfo,
+  type PluginInstallRecord,
   type PluginManifest,
   type PluginShopEntryState,
   type PluginShopList,
@@ -16,12 +17,22 @@ const state = vi.hoisted(() => ({
   shopError: null as string | null,
   canInstallLocal: true,
   plugins: [] as Array<PluginInfo>,
+  installations: [] as Array<PluginInstallRecord>,
+  stagedManifests: [] as Array<PluginManifest>,
+  manage: vi.fn(),
   commands: {} as Record<string, ReturnType<typeof vi.fn>>,
   pickFolder: vi.fn(async () => "/fixture/dist"),
 }));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: (query: { readonly kind: string } | null) => ({
-    data: query?.kind === "plugins" ? { plugins: state.plugins } : state.list,
+    data:
+      query?.kind === "plugins"
+        ? { plugins: state.plugins }
+        : query?.kind === "installed"
+          ? { installations: state.installations, stagedManifests: state.stagedManifests }
+          : query?.kind === "shop"
+            ? state.list
+            : null,
     error: query?.kind === "shop" ? state.shopError : null,
     failure: query?.kind === "shop" ? state.shopError : null,
     refresh: vi.fn(),
@@ -45,6 +56,7 @@ vi.mock("../../state/server", async () => {
     themeServerEnvironmentThemesAtom: Atom.make(null),
     serverEnvironment: Object.fromEntries([
       ["plugins", () => ({ kind: "plugins" })],
+      ["pluginsInstalledList", () => ({ kind: "installed" })],
       ...[
         "pluginsShopList",
         "pluginsShopRefresh",
@@ -172,6 +184,9 @@ const stagedLocalResult = (
 
 function reset() {
   state.plugins = [];
+  state.installations = [];
+  state.stagedManifests = [];
+  state.manage = vi.fn();
   state.shopError = null;
   state.canInstallLocal = true;
   state.pickFolder = vi.fn(async () => "/fixture/dist");
@@ -227,7 +242,9 @@ function reset() {
 it("shows the first plugin's details with readable permissions and installs it", async () => {
   reset();
   await page.viewport(1280, 900);
-  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await using screen = await render(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
   await expect
     .element(screen.getByRole("option", { name: "Tokscale auto-publish" }))
     .toHaveAttribute("aria-selected", "true");
@@ -253,11 +270,12 @@ it("shows the first plugin's details with readable permissions and installs it",
 
 it("offers Update only when an update is available", async () => {
   reset();
-  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await using screen = await render(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
   await screen.getByRole("option", { name: "Current helper, installed" }).click();
-  await expect
-    .element(screen.getByRole("button", { name: "Current helper is installed" }))
-    .toBeDisabled();
+  await expect.element(screen.getByRole("button", { name: "Manage Current helper" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Install Current helper" }).elements()).toHaveLength(0);
   expect(screen.getByRole("button", { name: "Update Current helper" }).elements()).toHaveLength(0);
   expect(screen.getByRole("img", { name: /Verified/ }).elements()).toHaveLength(0);
 
@@ -271,17 +289,23 @@ it("offers Update only when an update is available", async () => {
 
 it("keeps the selection while it still matches and falls back to the first result", async () => {
   reset();
-  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await using screen = await render(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
   await screen.getByRole("option", { name: "Stale helper, installed" }).click();
   const list = state.list;
   if (!list) throw new Error("reset() sets the list");
   state.list = { ...list, entries: list.entries.slice(1, 3) };
-  await screen.rerender(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await screen.rerender(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
   await expect
     .element(screen.getByRole("option", { name: "Stale helper, installed" }))
     .toHaveAttribute("aria-selected", "true");
   state.list = { ...list, entries: list.entries.slice(1, 2) };
-  await screen.rerender(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await screen.rerender(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
   await expect.element(screen.getByRole("heading", { name: "Current helper" })).toBeVisible();
 });
 
@@ -296,14 +320,16 @@ it("spins on the Install button until the install finishes", async () => {
       }),
   );
   await page.viewport(1280, 900);
-  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await using screen = await render(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
   await screen.getByRole("button", { name: "Install Tokscale auto-publish" }).click();
   await expect.element(screen.getByRole("status", { name: "Loading" })).toBeVisible();
   finish();
   await expect.element(screen.getByRole("status", { name: "Loading" })).not.toBeInTheDocument();
 });
 
-it("lists bundled deploy plugins once and sets Docker up from the shop", async () => {
+it("lists bundled plugins once and sets Docker up from the shop", async () => {
   reset();
   state.plugins = [
     bundledPlugin("docker", "Docker"),
@@ -318,7 +344,9 @@ it("lists bundled deploy plugins once and sets Docker up from the shop", async (
   // A catalog entry with a bundled plugin's id would only offer an Install the server refuses.
   state.list = { ...list, entries: [...list.entries, entry("docker", "Docker from the shop")] };
   await page.viewport(1280, 900);
-  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await using screen = await render(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
 
   await expect
     .element(screen.getByRole("option", { name: "Docker, included with p0code" }))
@@ -326,7 +354,9 @@ it("lists bundled deploy plugins once and sets Docker up from the shop", async (
   await expect
     .element(screen.getByRole("option", { name: "Dokploy, included with p0code" }))
     .toBeVisible();
-  expect(screen.getByRole("option", { name: /Backup/ }).elements()).toHaveLength(0);
+  await expect
+    .element(screen.getByRole("option", { name: "Backup, included with p0code" }))
+    .toBeVisible();
   expect(screen.getByRole("option", { name: "Docker from the shop" }).elements()).toHaveLength(0);
   await expect.element(screen.getByText("Run programs on the server")).toBeVisible();
 
@@ -342,10 +372,86 @@ it("lists bundled deploy plugins once and sets Docker up from the shop", async (
   });
 });
 
+it("turns an installed plugin off and on, and opens its settings row", async () => {
+  reset();
+  const installed = (enabled: boolean): PluginInfo => ({
+    ...bundledPlugin("current", "Current helper", enabled),
+    origin: "installed",
+  });
+  state.plugins = [installed(true)];
+  await using screen = await render(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
+  await screen.getByRole("option", { name: "Current helper, installed" }).click();
+  await screen.getByRole("button", { name: "Turn off Current helper" }).click();
+  expect(state.commands.pluginsSetEnabled).toHaveBeenLastCalledWith({
+    environmentId: "local",
+    input: { pluginId: "current", enabled: false },
+  });
+  state.plugins = [installed(false)];
+  await screen.rerender(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
+  await screen.getByRole("button", { name: "Turn on Current helper" }).click();
+  expect(state.commands.pluginsSetEnabled).toHaveBeenLastCalledWith({
+    environmentId: "local",
+    input: { pluginId: "current", enabled: true },
+  });
+  await screen.getByRole("button", { name: "Manage Current helper" }).click();
+  expect(state.manage).toHaveBeenCalledWith("current");
+});
+
+it("asks before turning on a bundled plugin", async () => {
+  reset();
+  state.plugins = [
+    {
+      ...bundledPlugin("backup", "Backup"),
+      manifest: { ...bundledPlugin("backup", "Backup").manifest, capabilities: ["data:backup"] },
+    },
+  ];
+  await using screen = await render(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
+  await screen.getByRole("button", { name: "Turn on Backup" }).click();
+  const dialog = screen.getByRole("dialog", { name: "Turn on Backup?" });
+  await expect.element(dialog.getByText("Back up and restore your data")).toBeVisible();
+  expect(state.commands.pluginsSetEnabled).not.toHaveBeenCalled();
+  await dialog.getByRole("button", { name: "Turn on" }).click();
+  expect(state.commands.pluginsSetEnabled).toHaveBeenCalledWith({
+    environmentId: "local",
+    input: { pluginId: "backup", enabled: true },
+  });
+  await expect.element(dialog).not.toBeInTheDocument();
+});
+
+it("reopens the consent review for a staged shop plugin", async () => {
+  reset();
+  const { record } = stagedLocalResult({ kind: "local", path: "/fixture" }).value;
+  state.installations = [record];
+  state.stagedManifests = [localManifest];
+  const list = state.list;
+  if (!list) throw new Error("reset() sets the list");
+  state.list = {
+    ...list,
+    entries: [entry("fixture", "Fixture", { installed: true, installedVersion: "2.0.0" })],
+  };
+  await using screen = await render(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
+  await screen.getByRole("button", { name: "Review and activate" }).click();
+  await screen.getByRole("button", { name: "Confirm and activate" }).click();
+  expect(state.commands.pluginsConsent).toHaveBeenCalledWith({
+    environmentId: "local",
+    input: { id: "fixture", version: "2.0.0", capabilities: ["network:outbound"] },
+  });
+});
+
 it("sets up a running bundled plugin without turning it on again or linking it", async () => {
   reset();
   state.plugins = [bundledPlugin("dokploy", "Dokploy", true)];
-  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await using screen = await render(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
   await screen.getByRole("button", { name: "Set up Dokploy" }).click();
   await expect.poll(() => screen.router?.state.location.pathname).toBe("/settings/deploy");
   expect(state.commands.pluginsSetEnabled).not.toHaveBeenCalled();
@@ -359,7 +465,9 @@ it("stays on the shop and says why when Docker cannot be linked", async () => {
     const { Cause } = await import("effect");
     return { _tag: "Failure", cause: Cause.fail(new Error("Docker is not available.")) };
   });
-  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await using screen = await render(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
   await screen.getByRole("button", { name: "Set up Docker" }).click();
   await expect.element(screen.getByRole("alert")).toHaveTextContent("Docker is not available.");
   expect(screen.router?.state.location.pathname).not.toBe("/settings/deploy");
@@ -368,7 +476,9 @@ it("stays on the shop and says why when Docker cannot be linked", async () => {
 it("hides bundled plugins that do not match the search", async () => {
   reset();
   state.plugins = [bundledPlugin("docker", "Docker")];
-  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await using screen = await render(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
   await screen.getByRole("textbox", { name: "Search the shop" }).fill("tokscale");
   await expect
     .element(screen.getByRole("option", { name: "Docker, included with p0code" }))
@@ -379,7 +489,9 @@ it("offers Add local plugin even when the shop catalog is offline and opens on l
   reset();
   state.list = null;
   state.shopError = "The plugin shop could not be reached.";
-  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("remote")} />);
+  await using screen = await render(
+    <PluginShopTab environmentId={EnvironmentId.make("remote")} onManage={state.manage} />,
+  );
 
   await expect
     .element(screen.getByRole("alert"))
@@ -439,7 +551,9 @@ it("offers Add local plugin when the shop returns a catalog error with no entrie
     error: "The plugin shop could not be reached.",
     skippedEntries: 0,
   };
-  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await using screen = await render(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
 
   await expect
     .element(
@@ -464,7 +578,11 @@ it("routes the native folder picker to the selected desktop backend from Add loc
     },
   };
   await using screen = await render(
-    <PluginShopTab environmentId={EnvironmentId.make("local")} nativeTarget="wsl:Ubuntu" />,
+    <PluginShopTab
+      environmentId={EnvironmentId.make("local")}
+      nativeTarget="wsl:Ubuntu"
+      onManage={state.manage}
+    />,
   );
   await screen.getByRole("button", { name: "Add local plugin", exact: true }).click();
   await screen.getByRole("button", { name: "Choose folder" }).click();
@@ -479,7 +597,9 @@ it("routes the native folder picker to the selected desktop backend from Add loc
 
 it("retains GitHub URL install with validation, checksum failure handling, and explicit consent", async () => {
   reset();
-  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await using screen = await render(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
   await screen.getByRole("button", { name: "Add local plugin", exact: true }).click();
   await screen.getByRole("button", { name: "GitHub URL" }).click();
   await screen.getByRole("textbox", { name: "GitHub URL" }).fill("bad URL");
@@ -513,7 +633,9 @@ it("retains GitHub URL install with validation, checksum failure handling, and e
 it("disables Add local plugin when pluginsInstall permission is missing", async () => {
   reset();
   state.canInstallLocal = false;
-  await using screen = await render(<PluginShopTab environmentId={EnvironmentId.make("local")} />);
+  await using screen = await render(
+    <PluginShopTab environmentId={EnvironmentId.make("local")} onManage={state.manage} />,
+  );
   await expect
     .element(screen.getByRole("button", { name: "Add local plugin", exact: true }))
     .toBeDisabled();
