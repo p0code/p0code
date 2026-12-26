@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -31,6 +32,41 @@ func startDesktop(t *testing.T, legacy bool) *desktopHarness {
 		t.Fatal(err)
 	}
 	return &desktopHarness{harness: h, secret: secret}
+}
+
+func TestDesktopReadiness(t *testing.T) {
+	const path = "/.well-known/t3/desktop-readiness?challenge="
+	// Cross-check against Node's desktopReadinessProof with a fixed test secret.
+	const proof = "d01bad9746459a35702fc4545498e88447b9552874be776354a90cd41a22b89d"
+	desktop := startWith(t, false, func(home *authtest.Home, cfg *Config) {
+		cfg.DesktopSecretFile, _ = home.WriteDesktopSecret(t)
+		if err := os.WriteFile(cfg.DesktopSecretFile, []byte(strings.Repeat("ab", 32)), 0600); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, tc := range []struct {
+		h         *harness
+		challenge string
+		status    int
+	}{
+		{desktop, "example", http.StatusOK},
+		{desktop, "", http.StatusNotFound},
+		{desktop, strings.Repeat("x", 129), http.StatusNotFound},
+		{start(t, true), "example", http.StatusNotFound},
+	} {
+		res, err := http.Get(tc.h.srv.URL() + path + tc.challenge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil || res.StatusCode != tc.status || res.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("readiness got %d, want %d, read error %v", res.StatusCode, tc.status, err)
+		}
+		if tc.status == http.StatusOK && string(body) != proof {
+			t.Fatal("readiness proof differs from Node")
+		}
+	}
 }
 
 func desktopForm(token string) url.Values {

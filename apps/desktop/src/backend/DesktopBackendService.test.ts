@@ -503,9 +503,12 @@ const P0D_READY_FILE = `${P0D_HOME}/p0d-ready.json`;
 const P0D_SECRET = "ab".repeat(32);
 
 /** A loopback where p0d answers /healthz on the port it wrote to its ready file. */
-function makeP0dWorld() {
+const makeP0dWorld = Effect.gen(function* () {
+  const mac = yield* Mac.Mac;
+  const random = yield* SecureRandom.SecureRandom;
   const files = new Map<string, string>();
-  const healthyPorts = new Set<number>();
+  const { servers, httpClient } = makeLoopbackWorld(mac);
+  servers.clear();
   const fileSystem = FileSystem.makeNoop({
     exists: () => Effect.succeed(true),
     makeDirectory: () => Effect.void,
@@ -522,18 +525,12 @@ function makeP0dWorld() {
         files.delete(path);
       }),
   });
-  const httpClient = HttpClient.make((request) => {
-    const url = new URL(request.url);
-    return healthyPorts.has(Number(url.port)) && url.pathname === "/healthz"
-      ? Effect.succeed(HttpClientResponse.fromWeb(request, new Response("ok\n")))
-      : Effect.fail(new Error("connection refused") as never);
-  });
   const listen = (port: number, pid: number) => {
     files.set(P0D_READY_FILE, JSON.stringify({ pid, port, url: `http://127.0.0.1:${port}` }));
-    healthyPorts.add(port);
+    servers.set(port, { readinessSecret: P0D_SECRET });
   };
-  return { files, fileSystem, httpClient, healthyPorts, listen };
-}
+  return { files, fileSystem, httpClient, servers, listen, mac, random };
+}).pipe(Effect.provide(NodeCrypto.layer));
 
 const p0dChildDriverInput = {
   binaryPath: "/app/resources/p0d/p0d",
@@ -556,14 +553,38 @@ const p0dChildDriverInput = {
 };
 
 describe("makeP0dChildDriver", () => {
+  it.effect("ignores a healthy listener that cannot prove it belongs to this home", () =>
+    Effect.gen(function* () {
+      const world = yield* makeP0dWorld;
+      world.listen(41_000, 3131);
+      const driver = DesktopBackendService.makeP0dChildDriver({
+        ...p0dChildDriverInput,
+        mac: world.mac,
+        random: world.random,
+        fileSystem: world.fileSystem,
+        httpClient: world.httpClient,
+        child: yield* DesktopBackendService.makeP0dChildState(yield* Effect.scope),
+        killProcess: () => Effect.die("must not stop another app"),
+        spawner: ChildProcessSpawner.make(() => Effect.die("must not spawn")),
+      });
+      for (const readinessSecret of [null, "another home"]) {
+        world.servers.set(41_000, { readinessSecret });
+        assert.isFalse((yield* driver.status).running);
+        yield* driver.stop;
+      }
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("waits for an attached process to exit before restart can spawn", () =>
     Effect.gen(function* () {
-      const world = makeP0dWorld();
+      const world = yield* makeP0dWorld;
       world.listen(41_000, 3131);
       const checked = yield* Deferred.make<void>();
       const exited = yield* Deferred.make<boolean>();
       const driver = DesktopBackendService.makeP0dChildDriver({
         ...p0dChildDriverInput,
+        mac: world.mac,
+        random: world.random,
         fileSystem: world.fileSystem,
         httpClient: world.httpClient,
         child: yield* DesktopBackendService.makeP0dChildState(yield* Effect.scope),
@@ -586,10 +607,12 @@ describe("makeP0dChildDriver", () => {
 
   it.effect("attaches to a p0d already serving this home without starting another", () =>
     Effect.gen(function* () {
-      const world = makeP0dWorld();
+      const world = yield* makeP0dWorld;
       world.listen(41_000, 3131);
       const driver = DesktopBackendService.makeP0dChildDriver({
         ...p0dChildDriverInput,
+        mac: world.mac,
+        random: world.random,
         fileSystem: world.fileSystem,
         spawner: ChildProcessSpawner.make(() => Effect.die("must attach, not spawn")),
         httpClient: world.httpClient,
@@ -605,7 +628,7 @@ describe("makeP0dChildDriver", () => {
 
   it.effect("replaces a p0d older than the app, and never one that is newer or unversioned", () =>
     Effect.gen(function* () {
-      const world = makeP0dWorld();
+      const world = yield* makeP0dWorld;
       let alive = true;
       const killed: Array<number> = [];
       const spawned: Array<string> = [];
@@ -625,6 +648,8 @@ describe("makeP0dChildDriver", () => {
         Effect.gen(function* () {
           return DesktopBackendService.makeP0dChildDriver({
             ...p0dChildDriverInput,
+            mac: world.mac,
+            random: world.random,
             version,
             fileSystem: world.fileSystem,
             spawner,
@@ -648,7 +673,7 @@ describe("makeP0dChildDriver", () => {
             ...(version === null ? {} : { version }),
           }),
         );
-        world.healthyPorts.add(41_000);
+        world.servers.set(41_000, { readinessSecret: P0D_SECRET });
         alive = true;
       };
 
@@ -677,7 +702,7 @@ describe("makeP0dChildDriver", () => {
     "starts p0d without handing the secret to it or its sidecar, then reports its exit",
     () =>
       Effect.gen(function* () {
-        const world = makeP0dWorld();
+        const world = yield* makeP0dWorld;
         world.files.set(P0D_READY_FILE, JSON.stringify({ pid: 1, port: 40_999 }));
         const exitCode = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
         const launches: Array<{
@@ -706,6 +731,8 @@ describe("makeP0dChildDriver", () => {
         );
         const driver = DesktopBackendService.makeP0dChildDriver({
           ...p0dChildDriverInput,
+          mac: world.mac,
+          random: world.random,
           fileSystem: world.fileSystem,
           spawner,
           httpClient: world.httpClient,
@@ -723,7 +750,7 @@ describe("makeP0dChildDriver", () => {
         assert.equal(launch.env.ELECTRON_RUN_AS_NODE, "1");
 
         const exited = yield* Effect.forkChild(driver.exited);
-        world.healthyPorts.clear();
+        world.servers.clear();
         yield* Deferred.succeed(exitCode, ChildProcessSpawner.ExitCode(2));
         assert.include(yield* Fiber.join(exited), "p0d exited with code 2.");
       }).pipe(Effect.scoped),
@@ -731,10 +758,12 @@ describe("makeP0dChildDriver", () => {
 
   it.effect("fails with p0d's own output when it exits before it is ready", () =>
     Effect.gen(function* () {
-      const world = makeP0dWorld();
+      const world = yield* makeP0dWorld;
       const encoder = new TextEncoder();
       const driver = DesktopBackendService.makeP0dChildDriver({
         ...p0dChildDriverInput,
+        mac: world.mac,
+        random: world.random,
         fileSystem: world.fileSystem,
         spawner: ChildProcessSpawner.make(() =>
           Effect.succeed(
@@ -756,9 +785,11 @@ describe("makeP0dChildDriver", () => {
 
   it.effect("explains why a home p0d's sidecar cannot share is refused", () =>
     Effect.gen(function* () {
-      const world = makeP0dWorld();
+      const world = yield* makeP0dWorld;
       const driver = DesktopBackendService.makeP0dChildDriver({
         ...p0dChildDriverInput,
+        mac: world.mac,
+        random: world.random,
         home: "/home/test/.p0code/dev",
         fileSystem: world.fileSystem,
         spawner: ChildProcessSpawner.make(() => Effect.die("must not spawn")),

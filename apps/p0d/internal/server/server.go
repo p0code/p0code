@@ -133,6 +133,18 @@ func Start(cfg Config) (*Server, error) {
 		w.Header().Set("Content-Type", "text/plain")
 		w.Write([]byte("ok\n"))
 	})
+	// Answer locally even when desktop sign-in is disabled. The Node sidecar
+	// has its own, unrelated readiness secret.
+	mux.HandleFunc("GET /.well-known/t3/desktop-readiness", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		challenge := r.URL.Query().Get("challenge")
+		if desktopSecret == nil || challenge == "" || len(challenge) > 128 {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		w.Write([]byte(desktopSecret.ReadinessProof(challenge)))
+	})
 	mux.HandleFunc("GET /ws", s.serveWS)
 	if desktopSecret != nil {
 		mux.HandleFunc("POST /oauth/token", s.serveToken)

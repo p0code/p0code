@@ -794,6 +794,8 @@ export interface MakeP0dChildDriverInput {
   readonly fileSystem: FileSystem.FileSystem;
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
   readonly httpClient: HttpClient.HttpClient;
+  readonly mac: Mac.Mac["Service"];
+  readonly random: SecureRandom.SecureRandom["Service"];
   readonly child: P0dChildState;
   /** Runs before a new p0d starts, e.g. to stop an older backend holding this home. */
   readonly beforeStart?: Effect.Effect<void>;
@@ -840,7 +842,19 @@ export function makeP0dChildDriver(input: MakeP0dChildDriverInput): BackendServi
   const readHealthy = Effect.gen(function* () {
     const readyFile = yield* readReadyFileFromDisk(input.fileSystem, input.readyFilePath);
     const url = parseUrlOrNull(readyFile?.url ?? null);
-    if (url === null || !(yield* probeBackendHealth(input.httpClient, url))) {
+    if (
+      url === null ||
+      !(yield* probeBackendHealth(input.httpClient, url)) ||
+      !(yield* proveLocalServiceIdentity(
+        {
+          httpClient: input.httpClient,
+          mac: input.mac,
+          random: input.random,
+          readinessSecret: input.desktopBootstrapSecret,
+        },
+        url,
+      ))
+    ) {
       return Option.none<{
         readonly url: URL;
         readonly pid: number | null;
@@ -1802,6 +1816,8 @@ export const make = Effect.gen(function* () {
       fileSystem,
       spawner,
       httpClient,
+      mac,
+      random,
       child: p0dChild,
       version: environment.appVersion,
       beforeStart: stopOwnNodeService.pipe(Effect.ignore),

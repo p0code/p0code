@@ -67,6 +67,13 @@ func parseDesktopSecret(text string) (*DesktopSecret, error) {
 	return &DesktopSecret{key: []byte(secret)}, nil
 }
 
+// ReadinessProof matches desktopReadinessProof.ts and is separate from sign-in tokens.
+func (d *DesktopSecret) ReadinessProof(challenge string) string {
+	mac := hmac.New(sha256.New, d.key)
+	mac.Write([]byte("t3-desktop-readiness:" + challenge))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 // Token is the credential a client presents during the window that contains now.
 func (d *DesktopSecret) Token(now time.Time) string {
 	return d.token(now.UnixMilli() / desktopTokenWindow.Milliseconds())
