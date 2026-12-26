@@ -82,6 +82,7 @@ type mcpDeployInput struct {
 	HostPort      *int              `json:"hostPort,omitempty" jsonschema:"Loopback port to publish; omit to let Docker choose."`
 	Env           map[string]string `json:"env,omitempty" jsonschema:"Runtime environment variables."`
 	Subdomain     *string           `json:"subdomain,omitempty" jsonschema:"Subdomain such as web or api.shop; defaults to the app name."`
+	Storage       []string          `json:"storage,omitempty" jsonschema:"Folders inside the container, such as /data, whose files must survive deploys. Everything else is deleted on each deploy. Replaces the whole list; omit to keep the current folders."`
 	RequireSignIn *bool             `json:"requireSignIn,omitempty" jsonschema:"Require the server's sign-in for visitors."`
 }
 
@@ -147,6 +148,7 @@ func (s service) mcpServer() *mcp.Server {
 				HostPort:      input.HostPort,
 				Env:           input.Env,
 				Subdomain:     input.Subdomain,
+				Storage:       input.Storage,
 				RequireSignIn: input.RequireSignIn,
 			}); err != nil {
 				return err

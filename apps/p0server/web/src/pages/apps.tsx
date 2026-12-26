@@ -14,7 +14,14 @@ import {
 } from "../api";
 import { BuildList } from "../builds";
 import { BASE_DOMAIN_COMMAND, ConnectSteps } from "../connect";
-import { appNameProblem, imageLabel, imageProblem, parseEnv, subdomainProblem } from "../format";
+import {
+  appNameProblem,
+  imageLabel,
+  imageProblem,
+  parseEnv,
+  storagePathProblem,
+  subdomainProblem,
+} from "../format";
 import {
   Address,
   Ago,
@@ -361,6 +368,7 @@ function DeployDialog({
   const [port, setPort] = useState("");
   const [envText, setEnvText] = useState("");
   const [envError, setEnvError] = useState<string>();
+  const [storageText, setStorageText] = useState("");
   // Replacing an app keeps its subdomain and sign-in unless changed, so show what it keeps.
   const existing = apps.find((app) => app.name === name.trim());
   const [signIn, setSignIn] = useState<boolean>();
@@ -379,6 +387,10 @@ function DeployDialog({
     apps.some((app) => app.name !== trimmedName && app.subdomain === effectiveSubdomain)
       ? `Subdomain “${effectiveSubdomain}” is already used by another app.`
       : undefined);
+  const storage = existing ? [] : storageText.split(/[\s,]+/).filter(Boolean);
+  const storageError = storage
+    .map((path, index) => storagePathProblem(path, storage.slice(0, index)))
+    .find(Boolean);
   const canQuickFill = !trimmedName && !trimmedImage && !apps.some((app) => app.name === "whoami");
 
   return (
@@ -387,7 +399,7 @@ function DeployDialog({
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (nameError || imageError || subdomainError) return;
+          if (nameError || imageError || subdomainError || storageError) return;
           let env: Record<string, string> | undefined;
           try {
             env = envText.trim() ? parseEnv(envText) : undefined;
@@ -405,6 +417,7 @@ function DeployDialog({
                 ...(port.trim() ? { port: Number(port.trim()) } : {}),
                 ...(trimmedSubdomain ? { subdomain: trimmedSubdomain } : {}),
                 ...(env ? { env } : {}),
+                ...(storage.length ? { storage } : {}),
                 // Omitted unless chosen or known, so a replace never clears protection it couldn't see.
                 ...(session.signInReady && (signIn !== undefined || existing)
                   ? { requireSignIn }
@@ -538,6 +551,24 @@ function DeployDialog({
             className={`${inputClass} font-mono text-xs`}
           />
         </Field>
+        {existing ? null : (
+          <Field
+            label="Storage folders"
+            hint="Optional. Files anywhere else in the container are deleted on each deploy."
+            error={storageError}
+          >
+            <input
+              name="storage"
+              className={`${inputClass} font-mono text-xs`}
+              value={storageText}
+              aria-invalid={storageError ? true : undefined}
+              onChange={(event) => setStorageText(event.target.value)}
+              placeholder="/data"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </Field>
+        )}
         <label className="flex items-start gap-2">
           <input
             type="checkbox"
@@ -569,7 +600,7 @@ function DeployDialog({
           <Button
             type="submit"
             variant="primary"
-            disabled={Boolean(nameError || imageError || subdomainError)}
+            disabled={Boolean(nameError || imageError || subdomainError || storageError)}
             busy={busy === "deploy"}
           >
             {busy === "deploy" ? "Deploying…" : existing ? `Replace ${existing.name}` : "Deploy"}

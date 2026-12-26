@@ -61,6 +61,7 @@ type app struct {
 	History        []event   `json:",omitempty"`
 	label          string    // history name for the change in progress
 	Domains        []string  `json:",omitempty"`
+	Storage        []string  `json:",omitempty"` // container paths kept in named volumes
 	SignInKey      string    `json:",omitempty"`
 	Subdomain      string
 	ID             string

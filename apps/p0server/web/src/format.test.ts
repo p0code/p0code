@@ -11,6 +11,7 @@ import {
   normalizePairCode,
   parseEnv,
   splitLogLine,
+  storagePathProblem,
   subdomainProblem,
 } from "./format";
 
@@ -33,6 +34,19 @@ describe("format validation helpers", () => {
     expect(subdomainProblem("-bad")).toBeDefined();
     expect(subdomainProblem("bad-")).toBeDefined();
     expect(subdomainProblem("UPPER")).toBeDefined();
+  });
+
+  it("validates storage folders matching backend rules", () => {
+    expect(storagePathProblem("/var/lib/postgresql/data", ["/data"])).toBeUndefined();
+    expect(storagePathProblem("/data-2", ["/data"])).toBeUndefined();
+    for (const bad of ["", "/", "data", "/data/", "/a/../b", "/a,b", "/a b", "/proc", "/dev/shm"]) {
+      expect(storagePathProblem(bad, [])).toBeDefined();
+    }
+    expect(storagePathProblem("/data", ["/data"])).toBe("Already listed.");
+    expect(storagePathProblem("/data/db", ["/data"])).toContain("Overlaps");
+    expect(storagePathProblem("/data", ["/data/db"])).toContain("Overlaps");
+    const ten = Array.from({ length: 10 }, (_, index) => `/a${index}`);
+    expect(storagePathProblem("/data", ten)).toContain("10");
   });
 
   it("validates image references", () => {
