@@ -496,7 +496,7 @@ fn apply_domain_event(proj: &mut ThreadProjection, event: DomainEvent) {
             occurred_at,
             payload,
         } => {
-            proj.thread = payload;
+            proj.thread = *payload;
             proj.updated_at = occurred_at;
         }
         DomainEvent::RunUpdated {

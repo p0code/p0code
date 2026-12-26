@@ -1679,7 +1679,7 @@ pub enum DomainEvent {
     ThreadUpdated {
         #[serde(rename = "occurredAt")]
         occurred_at: String,
-        payload: AppThread,
+        payload: Box<AppThread>,
     },
     #[serde(rename = "run.created", alias = "run.updated")]
     RunUpdated {
