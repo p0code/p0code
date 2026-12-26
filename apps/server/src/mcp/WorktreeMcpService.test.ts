@@ -19,9 +19,11 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
+import * as ServerConfig from "../config.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import {
   OrchestratorDispatchError,
@@ -31,6 +33,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
@@ -57,6 +60,7 @@ const makeScope = (
 });
 
 interface ThreadFixture {
+  readonly runtimeMode?: OrchestrationV2ThreadProjection["thread"]["runtimeMode"];
   readonly linkOrigin?: OrchestrationV2ThreadProjection["thread"]["linkOrigin"];
   readonly branch?: string | null;
   readonly worktreePath?: string | null;
@@ -377,6 +381,11 @@ const runHandoff = (
 
 const decodeHandoffInput = Schema.decodeUnknownEffect(WorktreeMcpHandoffInput);
 
+const layerGit = GitVcsDriver.layer.pipe(
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-handoff-" })),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
 describe("t3_worktree_handoff", () => {
   // regression: #22971 a separate send let the detach settle the run before its follow-up existed
   it.effect("commits the continuation with the thread binding", () => {
@@ -496,6 +505,80 @@ describe("t3_worktree_handoff", () => {
       expect(harness.runForThread).not.toHaveBeenCalled();
     });
   });
+
+  it.live.each(["auto-accept-edits", "full-access"] as const)(
+    "runs the repository's hooks at each Git step only in Full access: %s",
+    (runtimeMode) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-handoff-hooks-" });
+        const remote = path.join(root, "remote");
+        const updater = path.join(root, "updater");
+        const cwd = path.join(root, "repo");
+        const ran = path.join(root, "ran");
+        const git = (folder: string, ...args: ReadonlyArray<string>) =>
+          driver.execute({ operation: "handoff-test", cwd: folder, args });
+        const publish = (message: string) =>
+          git(updater, "commit", "--allow-empty", "-m", message).pipe(
+            Effect.andThen(git(updater, "push", "origin", "HEAD:main")),
+          );
+        yield* git(root, "init", "--bare", "-b", "main", remote);
+        yield* git(root, "clone", remote, updater);
+        yield* git(updater, "config", "user.email", "handoff@example.test");
+        yield* git(updater, "config", "user.name", "Handoff");
+        yield* publish("initial");
+        yield* git(root, "clone", remote, cwd);
+        yield* publish("a commit for the handoff to fetch");
+        // A folder in the checkout, as husky's is: an agent that may only edit files can write it.
+        yield* git(cwd, "config", "core.hooksPath", ".husky");
+        yield* fs.makeDirectory(path.join(cwd, ".husky"));
+        for (const name of ["post-checkout", "reference-transaction"]) {
+          const hook = path.join(cwd, ".husky", name);
+          yield* fs.writeFileString(hook, `#!/bin/sh\necho ${name} >> "${ran}"\n`);
+          yield* fs.chmod(hook, 0o755);
+        }
+
+        const steps: Record<string, ReadonlyArray<string>> = {};
+        const noteHooks = (step: string) =>
+          Effect.gen(function* () {
+            const lines = yield* fs.readFileString(ran).pipe(Effect.orElseSucceed(() => ""));
+            yield* fs.remove(ran, { force: true });
+            steps[step] = [...new Set(lines.split("\n").filter(Boolean))].toSorted();
+          }).pipe(Effect.orDie);
+        const harness = makeHarness({
+          thread: { runtimeMode },
+          // The thread cannot be bound, so the handoff also takes its worktree back.
+          dispatchFails: true,
+          git: {
+            fetchWorktreeBaseCommit: (input) =>
+              driver
+                .fetchWorktreeBaseCommit({ ...input, cwd })
+                .pipe(Effect.tap(() => noteHooks("fetch"))),
+            createWorktree: (input, options) =>
+              driver
+                .createWorktree({ ...input, cwd }, options)
+                .pipe(Effect.tap(() => noteHooks("checkout"))),
+            removeWorktree: (input) => driver.removeWorktree({ ...input, cwd }),
+            deleteLocalBranch: (input) =>
+              driver
+                .deleteLocalBranch({ ...input, cwd })
+                .pipe(Effect.tap(() => noteHooks("rollback"))),
+          },
+        });
+        yield* Effect.exit(
+          runHandoff(harness, { branch: "feature/hooks", baseRef: "main", startFromOrigin: true }),
+        );
+        const inFullAccess = (...hooks: ReadonlyArray<string>) =>
+          runtimeMode === "full-access" ? hooks : [];
+        expect(steps).toEqual({
+          fetch: inFullAccess("reference-transaction"),
+          checkout: inFullAccess("post-checkout", "reference-transaction"),
+          rollback: inFullAccess("reference-transaction"),
+        });
+      }).pipe(Effect.scoped, Effect.provide(layerGit)),
+  );
 
   it.effect("runs the setup script even when interrupted during the binding dispatch", () =>
     Effect.gen(function* () {

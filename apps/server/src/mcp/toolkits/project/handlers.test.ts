@@ -943,8 +943,10 @@ it.effect("a launch into a new worktree creates nothing when its base ref has no
     const { projectId, dependencies } = clientLaunchHarness({
       runtimeModeCeiling: "auto",
       launched,
-      checkWorktreeBase: ({ projectId, workspaceStrategy }) =>
-        workspaceStrategy.type !== "worktree"
+      checkWorktreeBase: ({ projectId, workspaceStrategy, askedByAgent }) => {
+        // The check fetches, so it needs to know whose access decides about repository hooks.
+        expect(askedByAgent).toEqual({ runtimeMode: "auto", interactionMode: "default" });
+        return workspaceStrategy.type !== "worktree"
           ? Effect.void
           : workspaceStrategy.baseRef === "t3/renamed"
             ? Effect.fail(
@@ -963,7 +965,8 @@ it.effect("a launch into a new worktree creates nothing when its base ref has no
                     branch: workspaceStrategy.branch,
                   }),
                 )
-              : Effect.void,
+              : Effect.void;
+      },
     });
     const toolkit = yield* ProjectToolkit.pipe(
       Effect.provide(

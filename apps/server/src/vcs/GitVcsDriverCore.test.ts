@@ -1052,6 +1052,27 @@ describe("pullCurrentBranch", () => {
     };
   });
 
+  /** Hooks in the folder `core.hooksPath` names and in the default one; reads which ran since last asked. */
+  const installHooks = Effect.fn(function* (cwd: string) {
+    const ran = NodePath.join(yield* makeTmpDir("git-hook-ran-"), "ran");
+    for (const folder of [".husky", ".git/hooks"]) {
+      NodeFS.mkdirSync(NodePath.join(cwd, folder), { recursive: true });
+      for (const hook of ["reference-transaction", "post-merge"]) {
+        NodeFS.writeFileSync(
+          NodePath.join(cwd, folder, hook),
+          `#!/bin/sh\necho ${folder}/${hook} >> '${ran}'\n`,
+          { mode: 0o755 },
+        );
+      }
+    }
+    yield* git(cwd, ["config", "core.hooksPath", ".husky"]);
+    return () => {
+      const names = NodeFS.existsSync(ran) ? NodeFS.readFileSync(ran, "utf8").trim() : "";
+      NodeFS.rmSync(ran, { force: true });
+      return names === "" ? [] : [...new Set(names.split("\n"))].toSorted();
+    };
+  });
+
   it.effect("resolves a status waiter when Pull claims its queued fetch", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -1341,6 +1362,7 @@ describe("pullCurrentBranch", () => {
     () =>
       Effect.gen(function* () {
         const { cwd, initialBranch, remoteHead } = yield* cloneBehindRemote;
+        const hooksRun = yield* installHooks(cwd);
         const trackingRef = `refs/remotes/origin/${initialBranch}`;
         const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
         const readableAtExit: boolean[] = [];
@@ -1386,6 +1408,39 @@ describe("pullCurrentBranch", () => {
         assert.isNotEmpty(readableAtExit);
         assert.notInclude(readableAtExit, false);
         assert.equal(yield* git(cwd, ["rev-parse", trackingRef]), remoteHead);
+        assert.deepEqual(hooksRun(), []);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "starts the repository's hooks for a person's pull, not for a background fetch or a pull with hooks off",
+    () =>
+      Effect.gen(function* () {
+        const { cwd, remote, updater, initialBranch, remoteHead } = yield* cloneBehindRemote;
+        const remoteDefault = (branch: string) => `refs/remotes/origin/${branch}`;
+        yield* git(cwd, ["symbolic-ref", remoteDefault("HEAD"), remoteDefault(initialBranch)]);
+        // The poll records a moved default branch as well as the fetched commits.
+        yield* git(updater, ["push", "origin", "HEAD:refs/heads/develop"]);
+        yield* git(remote, ["--git-dir=.", "symbolic-ref", "HEAD", "refs/heads/develop"]);
+        const hooksRun = yield* installHooks(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+
+        yield* driver.statusDetailsRemote(cwd);
+        assert.equal(yield* git(cwd, ["rev-parse", remoteDefault(initialBranch)]), remoteHead);
+        assert.equal(yield* driver.resolveDefaultBranchName(cwd, "origin"), "develop");
+        assert.deepEqual(hooksRun(), []);
+
+        const pulled = yield* driver
+          .pullCurrentBranch(cwd)
+          .pipe(Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "none" }));
+        assert.equal(pulled.status, "pulled");
+        assert.equal(yield* git(cwd, ["rev-parse", "HEAD"]), remoteHead);
+        assert.deepEqual(hooksRun(), []);
+
+        yield* git(updater, ["commit", "--allow-empty", "-m", "another remote commit"]);
+        yield* git(updater, ["push", "origin", initialBranch]);
+        assert.equal((yield* driver.pullCurrentBranch(cwd)).status, "pulled");
+        assert.deepEqual(hooksRun(), [".husky/post-merge", ".husky/reference-transaction"]);
       }).pipe(Effect.provide(layerTest)),
   );
 
@@ -5682,12 +5737,18 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         yield* fileSystem.utimes(path.join(cwd, "tracked.txt"), 1_000_000_000, 1_000_000_000);
         // diff-files never refreshes, so it lists every entry whose stat data is stale.
         assert.include(yield* git(cwd, ["diff-files", "--name-only"]), "tracked.txt");
+        // Status runs unasked, so writing the index must not start the repository's hook for it.
+        const hookRan = path.join(yield* makeTmpDir(), "ran");
+        const hook = path.join(cwd, ".git", "hooks", "post-index-change");
+        yield* writeTextFile(cwd, ".git/hooks/post-index-change", `#!/bin/sh\n: > '${hookRan}'\n`);
+        yield* fileSystem.chmod(hook, 0o755);
 
         const status = yield* driver.statusDetailsLocal(cwd, { includeBranchChanges: true });
 
         assert.strictEqual(status.branchChanges?.insertions, 0);
         assert.strictEqual(status.branchChanges?.deletions, 0);
         assert.strictEqual(yield* git(cwd, ["diff-files", "--name-only"]), "");
+        assert.isFalse(yield* fileSystem.exists(hookRan));
 
         const indexPath = path.join(cwd, ".git", "index");
         // Git rewrites an index with racily clean entries even if the refreshed bytes match.
@@ -9395,6 +9456,17 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         yield* git(remote, ["--git-dir=.", "symbolic-ref", "HEAD", "refs/heads/develop"]);
         yield* driver.fetchRemote({ cwd, remoteName: "origin" });
         assert.equal(yield* driver.resolveDefaultBranchName(cwd, "origin"), "develop");
+
+        // A remote that names its HEAD only by commit: followed when one branch is at that commit.
+        yield* git(cwd, ["commit", "--allow-empty", "-m", "release"]);
+        yield* git(cwd, ["push", "origin", "HEAD:release", "HEAD:release-copy"]);
+        const release = yield* git(cwd, ["rev-parse", "HEAD"]);
+        yield* git(remote, ["--git-dir=.", "update-ref", "--no-deref", "HEAD", release]);
+        yield* driver.fetchRemote({ cwd, remoteName: "origin" });
+        assert.equal(yield* driver.resolveDefaultBranchName(cwd, "origin"), "develop");
+        yield* git(cwd, ["push", "origin", "--delete", "release-copy"]);
+        yield* driver.fetchRemote({ cwd, remoteName: "origin" });
+        assert.equal(yield* driver.resolveDefaultBranchName(cwd, "origin"), "release");
       }),
     );
 

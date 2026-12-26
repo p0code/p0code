@@ -1180,6 +1180,13 @@ function worktreeSetupPending(
   );
 }
 
+/** A thread given a workspace no longer waits for the worktree its launch asked for. */
+function endWorkspacePreparation(
+  thread: OrchestrationV2AppThread,
+): Pick<OrchestrationV2AppThread, "workspacePreparation"> {
+  return thread.workspacePreparation == null ? {} : { workspacePreparation: null };
+}
+
 /** Steers parked for a run, in queue order up to the first one held for editing. */
 function deliverableSteers(
   runs: ReadonlyArray<OrchestrationV2Run>,
@@ -3911,6 +3918,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     "Orchestrator.getWorkspaceMoveBlocker",
   )(function* (records) {
     if (threadHasUnfinishedWork(records)) return "unfinished-work" as const;
+    // A launch without a message has no run, but its setup can still bind a worktree or fail.
+    if (yield* worktreeSetupTracker.workspaceIsHeld(records.thread.id)) {
+      return "unfinished-work" as const;
+    }
     return (yield* hasUnsettledCheckpointCapture(records.thread.id))
       ? ("checkpoint-capture" as const)
       : null;
@@ -3949,21 +3960,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const ensureLaunchWorktree = Effect.fn("Orchestrator.ensureLaunchWorktree")(function* (
     command: Extract<DispatchCommand, { readonly type: "message.dispatch" }>,
   ) {
-    yield* awaitLaunchWorktree(command.threadId);
-    const failure = yield* worktreeSetupTracker.workspaceFailure(command.threadId);
-    if (failure === null) return;
-    const { thread } = yield* projectionStore
-      .getThreadRecords(command.threadId, [])
-      .pipe(
-        Effect.mapError(
-          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
-        ),
-      );
-    if (thread.worktreePath !== null) return;
+    const { threadId } = command;
+    yield* awaitLaunchWorktree(threadId);
+    const thread = yield* findThread(threadId);
+    if (thread?.workspacePreparation == null || thread.worktreePath !== null) return;
+    // A later launch with a message holds this one back through its own run.
+    const { runs } = yield* projectionStore
+      .getThreadRecords(threadId, ["runs"])
+      .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
+    if (runs.length > 0) return;
+    const failure = yield* worktreeSetupTracker.workspaceFailure(threadId);
     return yield* new OrchestratorCommandRejectedError({
       commandId: command.commandId,
       commandType: command.type,
-      cause: `This thread's worktree could not be created, so it will not run in the project's own checkout. Launch a new thread to try again. ${failure}`,
+      cause: `This thread's worktree was not created, so it will not run in the project's own checkout. Choose a new worktree for it or launch a new thread to try again.${failure === null ? "" : ` ${failure}`}`,
     });
   });
 
@@ -4549,6 +4559,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       interactionMode: command.interactionMode,
       branch: command.branch,
       worktreePath: command.worktreePath,
+      ...(command.workspacePreparation === undefined
+        ? {}
+        : { workspacePreparation: command.workspacePreparation }),
       ...(command.toolOverrides === undefined ? {} : { toolOverrides: command.toolOverrides }),
       ...(group === undefined ? {} : { group }),
       activeProviderThreadId: null,
@@ -5805,7 +5818,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             projectId: command.projectId,
             worktreePath: command.worktreePath,
-            ...(workspaceChanged ? { branch: null, branchPullRequest: null, updatedAt: now } : {}),
+            ...(workspaceChanged
+              ? {
+                  ...endWorkspacePreparation(thread),
+                  branch: null,
+                  branchPullRequest: null,
+                  updatedAt: now,
+                }
+              : {}),
           };
         case "thread.metadata.update": {
           const previousRecovery =
@@ -5864,6 +5884,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 : {}),
             ...(command.branch === undefined ? {} : { branch: command.branch }),
             ...(command.worktreePath === undefined ? {} : { worktreePath: command.worktreePath }),
+            // Clients repeat a null path when they sync the branch, so only a change is a choice.
+            ...(command.workspacePreparation != null
+              ? { workspacePreparation: command.workspacePreparation }
+              : command.workspacePreparation === null || workspaceChanged
+                ? endWorkspacePreparation(thread)
+                : {}),
             ...(command.linkedPullRequest === undefined
               ? {}
               : {
@@ -6762,7 +6788,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     const thread = projection.thread;
     if (thread.deletedAt !== null) return yield* reject("is deleted.");
-    if (threadHasUnfinishedWork(projection)) {
+    if (
+      threadHasUnfinishedWork(projection) ||
+      (yield* worktreeSetupTracker.workspaceIsHeld(command.threadId))
+    ) {
       return yield* reject("still has work in progress. Finish or stop it first.");
     }
     const target = yield* projects.get(command.projectId).pipe(mapDispatchError(command));
@@ -6795,7 +6824,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       threadId: command.threadId,
       providerInstanceId: thread.providerInstanceId,
       occurredAt: now,
-      payload: { ...thread, projectId: command.projectId, worktreePath, branch, updatedAt: now },
+      payload: {
+        ...thread,
+        ...(command.worktreePath !== undefined || command.projectId !== thread.projectId
+          ? endWorkspacePreparation(thread)
+          : {}),
+        projectId: command.projectId,
+        worktreePath,
+        branch,
+        updatedAt: now,
+      },
     });
   });
 

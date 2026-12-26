@@ -2463,18 +2463,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         },
       );
       if (remoteHead.exitCode !== 0) return;
-      const remoteDefault = /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(remoteHead.stdout)?.[1];
+      let remoteDefault = /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(remoteHead.stdout)?.[1];
       if (remoteDefault === before) return;
-      if (remoteDefault !== undefined) {
-        // Fails without writing when the remote's new default has not been fetched yet.
-        yield* executeGit(
-          "GitVcsDriver.refreshRemoteHead",
-          fetchCwd,
-          [...gitDirArgs, "remote", "set-head", "--", remoteName, remoteDefault],
-          { allowNonZeroExit: true },
-        );
-      } else {
-        // Without a symref, `set-head --auto` guesses the default from object IDs. Skip it
+      if (remoteDefault === undefined) {
+        // Without a symref, guess the default from object IDs as `set-head --auto` does. Skip it
         // while the current default still points where the remote's HEAD does.
         const remoteHeadId = /^([0-9a-f]+)\tHEAD$/m.exec(remoteHead.stdout)?.[1];
         if (remoteHeadId === undefined) return;
@@ -2487,17 +2479,45 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           );
           if (local.exitCode === 0 && trimAsciiWhitespace(local.stdout) === remoteHeadId) return;
         }
-        yield* executeGit(
+        const heads = yield* executeGit(
           "GitVcsDriver.refreshRemoteHead",
           fetchCwd,
-          [...gitDirArgs, "remote", "set-head", "--auto", "--", remoteName],
+          [...gitDirArgs, "ls-remote", "--heads", "--", remoteName],
           {
             allowNonZeroExit: true,
+            maxOutputBytes: REF_SNAPSHOT_MAX_OUTPUT_BYTES,
             env: { ...STATUS_UPSTREAM_REFRESH_ENV, ...backgroundSshEnv },
             timeoutMs: Duration.toMillis(STATUS_UPSTREAM_REFRESH_TIMEOUT),
           },
         );
+        const atRemoteHead = `${remoteHeadId}\trefs/heads/`;
+        const candidates = heads.stdout.split("\n").filter((line) => line.startsWith(atRemoteHead));
+        if (heads.exitCode !== 0 || candidates.length !== 1) return;
+        remoteDefault = candidates[0]!.slice(atRemoteHead.length);
       }
+      // Not `git remote set-head`: `git remote` never reads `core.hooksPath`, so it starts
+      // `.git/hooks` even with hooks off. `symbolic-ref` would take a default not fetched yet.
+      const target = `refs/remotes/${remoteName}/${remoteDefault}`;
+      const fetched = yield* executeGit(
+        "GitVcsDriver.refreshRemoteHead",
+        fetchCwd,
+        [...gitDirArgs, "show-ref", "--verify", "--quiet", target],
+        { allowNonZeroExit: true },
+      );
+      if (fetched.exitCode !== 0) return;
+      yield* executeGit(
+        "GitVcsDriver.refreshRemoteHead",
+        fetchCwd,
+        [
+          ...gitDirArgs,
+          "symbolic-ref",
+          "-m",
+          "remote set-head",
+          `refs/remotes/${remoteName}/HEAD`,
+          target,
+        ],
+        { allowNonZeroExit: true },
+      );
       if ((yield* resolveDefaultBranchName(fetchCwd, remoteName, gitDirArgs)) === before) return;
       yield* invalidateListRefsSnapshots(gitCommonDir, currentListRefsGeneration(gitCommonDir));
       yield* Cache.invalidate(defaultBranchCache, gitCommonDir);
@@ -2679,8 +2699,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             ),
           ),
     ).pipe(
-      // A background poll must not start the repository's hooks (e.g. reference-transaction).
-      Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "none" }),
       Effect.mapError((error) =>
         error._tag === "GitCommandError"
           ? error
@@ -2713,6 +2731,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             }),
           ),
           Effect.tap((sshEnv) => refreshRemoteHead(gitCommonDir, remoteName, sshEnv)),
+          // A background poll must not start the repository's hooks (e.g. reference-transaction).
+          Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "none" }),
           Effect.asVoid,
           Effect.tapError(() => recordStatusRemoteRefreshFailure(key)),
           Effect.tapCause((cause) => Effect.logWarning("Background Git fetch failed", cause)),
@@ -4388,6 +4408,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
               // The real index keeps its shared index until the swap, which may not happen.
               "-c",
               "splitIndex.sharedIndexExpire=never",
+              // Status runs unasked, so this write starts no post-index-change hook: not a hook
+              // file, nor one that Git 2.55 and later take from the configuration. Fixed switches,
+              // since the "none" policy would add a process to every status read.
+              "-c",
+              "core.hooksPath=/dev/null",
+              "-c",
+              "hook.post-index-change.enabled=false",
               "update-index",
               "-q",
               "--ignore-submodules",
