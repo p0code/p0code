@@ -6,13 +6,18 @@ import { BaseSequencer, type TestSpecification } from "vite-plus/test/node";
 
 import shardWeights from "./shardWeights.json" with { type: "json" };
 
-// Use the recorded median for new files.
+// CI medians from five runs are scaled to the local 0.6s baseline. Only outliers above 2× are recorded.
 const UNRECORDED_FILE_SECONDS = 0.6;
 
 const recordedSeconds: Readonly<Record<string, number>> = shardWeights;
 
 // Include import time (~1/3 of CI shards) in weights; derive identical splits so each file runs once.
 export class WeightedShardSequencer extends BaseSequencer {
+  // Vitest normally reorders by file size after sharding. Start slow files first to avoid a long tail.
+  override async sort(files: TestSpecification[]) {
+    return this.ctx.config.shard ? files : super.sort(files);
+  }
+
   override async shard(files: TestSpecification[]) {
     const { index, count } = this.ctx.config.shard ?? { index: 1, count: 1 };
     const weighted = files

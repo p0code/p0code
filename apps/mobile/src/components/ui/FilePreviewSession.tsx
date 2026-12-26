@@ -23,7 +23,7 @@ import {
   filePreviewName,
   filePreviewSourceIdentifier,
 } from "../../lib/filePreviewGallery";
-import { FilePreviewGallery } from "./FilePreviewGallery";
+import { FilePreviewGallery, filePreviewGroupItems } from "./FilePreviewGallery";
 import type { MediaActionsSource } from "../../lib/mediaActionsSource";
 import type {
   FilePreviewItem,
@@ -247,7 +247,10 @@ export function FilePreviewSession(props: FilePreviewModalProps & FilePreviewSes
   const source =
     props.source === null
       ? null
-      : { ...props.source, gallery: filePreviewGallery(props.source, group) };
+      : {
+          ...props.source,
+          gallery: filePreviewGallery(props.source, filePreviewGroupItems(group)),
+        };
   usePreviewPresentation(source && filePreviewKey(source), props.onRequestClose);
   // A tap can land after the native viewer closed but before its close reached the caller, which
   // still holds the same item; that tap only opens a new viewer under a new key.

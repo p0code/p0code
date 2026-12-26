@@ -9,6 +9,7 @@ import {
 import { View } from "react-native";
 
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { shallowEqual } from "../../lib/stableIdentity";
 import { ThreadDetailScreen, type ThreadDetailScreenProps } from "./ThreadDetailScreen";
 
 type ThreadScreenContent =
@@ -94,19 +95,6 @@ function isPlainRecord(value: unknown): value is object {
   if (typeof value !== "object" || value === null) return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
-}
-
-function shallowEqual(previous: object, next: object): boolean {
-  const previousRecord = previous as Record<string, unknown>;
-  const nextRecord = next as Record<string, unknown>;
-  const keys = Object.keys(nextRecord);
-  return (
-    keys.length === Object.keys(previousRecord).length &&
-    keys.every(
-      (key) =>
-        Object.hasOwn(previousRecord, key) && Object.is(previousRecord[key], nextRecord[key]),
-    )
-  );
 }
 
 const ThreadScreenContext = createContext<ReturnType<typeof createThreadScreenStore> | null>(null);

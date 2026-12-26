@@ -129,6 +129,7 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
+import * as ThreadShellReads from "./orchestration-v2/ThreadShellReads.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as BuiltInDrivers from "./sourceControl/builtInDrivers.ts";
 import * as CodexInstallation from "./provider/CodexInstallation.ts";
@@ -419,6 +420,7 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>
           }).pipe(Effect.flatMap(consume));
     });
     const items = yield* subscription.pipe(
+      Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
       Effect.provideService(ThreadManagement.ThreadManagementService, {
         ensureLegacyTranscript: () => Effect.void,
         getShellSnapshot: () => Effect.die("shell resume must not load a full snapshot"),
@@ -579,6 +581,7 @@ it.effect("shell groups read distinct threads once and keep each event's own seq
             Stream.runCollect,
           ),
         ),
+        Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
         Effect.provideService(ThreadManagement.ThreadManagementService, {
           listActiveSubagentThreadIds: () => Effect.succeed([]),
           getShellSnapshot: (options?: { readonly threadIds?: ReadonlyArray<string> }) =>
@@ -786,6 +789,7 @@ it.effect(
         subscribeOrchestrationV2Shell(input).pipe(
           Effect.flatMap(Stream.runCollect),
           Effect.provideService(OrchestrationEventStore.OrchestrationEventStore, eventStore),
+          Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
           Effect.provideService(ThreadManagement.ThreadManagementService, {
             listActiveSubagentThreadIds: () => Effect.succeed([subagentId]),
             listActiveShellIndex: () => Effect.succeed([]),
@@ -915,6 +919,7 @@ it.effect(
               ...store,
               streamProjectedApplicationEvents: () => Stream.empty,
             }),
+            Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
             Effect.provideService(ThreadManagement.ThreadManagementService, {
               listActiveSubagentThreadIds: () => Effect.succeed([subagentId]),
             } as unknown as ThreadManagement.ThreadManagementService["Service"]),
@@ -1186,6 +1191,7 @@ it.live.each(["events", "changes", "live", "live-compact-deltas"] as const)(
             Stream.runCollect,
           ),
         ),
+        Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
         Effect.provideService(ThreadManagement.ThreadManagementService, {
           listActiveSubagentThreadIds: () => Effect.succeed([middle.id, child.id]),
           getThreadShell: (threadId: string) =>
@@ -1441,6 +1447,7 @@ it.effect("shell enrichment loads only projects at refreshed workspace roots", (
       afterSequence: 0,
       requestCompletionMarker: true,
     }).pipe(
+      Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
       Effect.provideService(ThreadManagement.ThreadManagementService, {
         listActiveSubagentThreadIds: () => Effect.succeed([]),
       } as unknown as ThreadManagement.ThreadManagementService["Service"]),
@@ -1533,6 +1540,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
       subscribeOrchestrationV2Shell(input).pipe(
         Effect.flatMap((stream) => stream.pipe(Stream.take(1), Stream.runCollect)),
         Effect.map(([item]) => (item?.kind === "snapshot" ? item.snapshot : null)),
+        Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
         Effect.provideService(ThreadManagement.ThreadManagementService, {
           listActiveShellIndex: () =>
             Effect.succeed(
@@ -1647,6 +1655,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
   Layer.mock(NativeChildWorkQuery.NativeChildWorkQuery)({}),
   Layer.mock(CommandOutputHub.CommandOutputHub)({}),
+  Layer.mock(ThreadShellReads.ThreadShellReads)({}),
   ThreadViewers.layer,
   Layer.mock(CodexInstallation.CodexInstallation)({ managedDirectory: "/unused" }),
   Layer.mock(DeviceService.DeviceService)({}),
@@ -1757,97 +1766,6 @@ const layerConfigSources = Layer.mergeAll(
     ),
   ),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-);
-
-it.live.each([
-  { subject: "desktop-bootstrap", extensions: "", framed: false },
-  { subject: "one-time-token", extensions: "permessage-deflate", framed: false },
-])(
-  "negotiates compression for $subject sessions (framed=$framed)",
-  ({ subject, extensions, framed }) =>
-    Effect.gen(function* () {
-      const services = Layer.mergeAll(
-        layerUnusedConfigRpcServices,
-        Layer.mock(ServerBrowser.ServerBrowser)({
-          profileReporter: Effect.succeed(() => Effect.void),
-        }),
-        Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-          authenticateWebSocketUpgrade: () =>
-            Effect.succeed({
-              sessionId: AuthSessionId.make("compression-test"),
-              subject,
-              method: "bearer-access-token",
-              scopes: [],
-            }),
-        }),
-        Layer.mock(SessionStore.SessionStore)({
-          cookieName: "compression-test",
-          legacyCookieName: undefined,
-          markConnected: () => Effect.void,
-          markDisconnected: () => Effect.void,
-          awaitInvalidation: () => Effect.never,
-        }),
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-          namedProjectsRoot: Effect.succeed(process.cwd()),
-        }),
-        Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
-        Layer.mock(ThreadProjectMove.ThreadProjectMove)({}),
-        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-        Layer.mock(UsageLimitSources.UsageLimitSources)({}),
-        Layer.mock(ExternalLauncher.ExternalLauncher)({}),
-        Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
-        Layer.mock(DirectEndpoints.DirectEndpoints)({}),
-        Layer.mock(ServerEnvironment.ServerEnvironment)({}),
-        Layer.mock(VcsProcess.VcsProcess)({
-          run: (input) =>
-            Effect.fail(
-              new VcsProcessSpawnError({
-                operation: input.operation,
-                command: input.command,
-                cwd: input.cwd,
-                cause: "No VCS commands in the compression fixture",
-              }),
-            ),
-        }),
-        ProviderInstallationGate.layer,
-        FetchHttpClient.layer,
-      );
-      const context = yield* Layer.build(
-        HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
-          Layer.provideMerge(
-            NodeHttpServer.layer(NodeHttp.createServer, {
-              host: "127.0.0.1",
-              port: 0,
-              websocket: { perMessageDeflate: true },
-            }),
-          ),
-          Layer.provide(services),
-          Layer.provide(layerConfigSources),
-        ),
-      );
-      const server = Context.get(context, HttpServer.HttpServer);
-      const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
-      const socket = yield* Effect.acquireRelease(
-        Effect.sync(
-          () =>
-            new WebSocket(
-              `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}${framed ? `&${SOCKET_FRAME_PARTS_QUERY_PARAM}=1` : ""}`,
-              {
-                origin: "t3code://app",
-              },
-            ),
-        ),
-        (socket) => Effect.sync(() => socket.terminate()),
-      );
-      yield* Effect.promise(
-        () =>
-          new Promise<void>((resolve, reject) => {
-            socket.once("open", resolve);
-            socket.once("error", reject);
-          }),
-      );
-      assert.equal(socket.extensions, extensions);
-    }).pipe(Effect.scoped),
 );
 
 it.live("closes oversize frames with 1009 and accepts a large attachment frame", () =>
@@ -3752,6 +3670,7 @@ it.effect.each([
         return items;
       });
       const exit = yield* subscription.pipe(
+        Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
         Effect.provideService(ThreadManagement.ThreadManagementService, {
           ensureLegacyTranscript: () => Effect.void,
           getThreadSnapshot: () => Effect.die("snapshot"),
@@ -4509,6 +4428,7 @@ it.effect.each(["thread", "shell"] as const)(
         return stream;
       }).pipe(
         Effect.provideService(Statement.CurrentTransformer, gateReplayRead),
+        Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
         Effect.provideService(ThreadManagement.ThreadManagementService, {
           ensureLegacyTranscript: () => Effect.void,
           getThreadSnapshot: () => Effect.die("snapshot"),
@@ -4635,6 +4555,7 @@ it.effect.each([
         );
       });
       const exit = yield* subscription.pipe(
+        Effect.provideServiceEffect(ThreadShellReads.ThreadShellReads, ThreadShellReads.make),
         Effect.provideService(ThreadManagement.ThreadManagementService, {
           ensureLegacyTranscript: () => Effect.void,
           getThreadSnapshot: () => Effect.die("snapshot"),

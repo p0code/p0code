@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import type * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Socket from "effect/socket/Socket";
@@ -56,6 +56,24 @@ describe("socketFrameParts", () => {
     }
     const rejoined = parts.map((part, i) => (i < parts.length - 1 ? part.slice(1) : part)).join("");
     expect(rejoined).toBe(large);
+  });
+
+  it("cuts the same parts natively as where Buffer is missing", () => {
+    const cap = SOCKET_FRAME_PART_BYTES;
+    const frames = ["a", "é", "€", "😀", "\ud83d", "\ude00"].flatMap((char) =>
+      [-2, -1, 0, 1].flatMap((offset) => [
+        char.repeat(Math.floor(cap / new TextEncoder().encode(char).length) + offset),
+        `${"x".repeat(cap + offset)}${char}`,
+        `${"x".repeat(cap - 2 + offset)}${char}${"y".repeat(cap)}`,
+      ]),
+    );
+    const native = frames.map((frame) => splitSocketFrame(frame));
+    vi.stubGlobal("Buffer", undefined);
+    const scanned = frames.map((frame) => splitSocketFrame(frame));
+    vi.unstubAllGlobals();
+    expect(native).toEqual(scanned);
+    // A part's marker counts toward the cap even when the frame turns out to need none.
+    expect(splitSocketFrame("a".repeat(cap))).toEqual([`\u001e${"a".repeat(cap - 1)}`, "a"]);
   });
 
   it.effect(

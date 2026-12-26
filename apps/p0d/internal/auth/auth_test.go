@@ -2,6 +2,9 @@ package auth_test
 
 import (
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -81,6 +84,21 @@ func TestCookieOrigin(t *testing.T) {
 	if _, err := a.AuthenticateRequest(r); err == nil {
 		t.Fatal("cookie from another port's origin was accepted")
 	}
+
+	r.Header.Del("Origin")
+	r.Header.Set("Sec-Fetch-Site", "cross-site")
+	if _, err := a.AuthenticateRequest(r); err != nil {
+		t.Fatalf("read without an Origin: %v", err)
+	}
+	r.Header.Set("Upgrade", "websocket")
+	if _, err := a.AuthenticateRequest(r); err == nil {
+		t.Fatal("cross-site upgrade without an Origin was accepted")
+	}
+	r.Header.Del("Upgrade")
+	r.Method = "POST"
+	if _, err := a.AuthenticateRequest(r); err == nil {
+		t.Fatal("cross-site POST without an Origin was accepted")
+	}
 }
 
 func TestMcpSessionsRejected(t *testing.T) {
@@ -154,17 +172,85 @@ func TestDpopBoundTicketAndToken(t *testing.T) {
 	}
 }
 
-func TestStillValid(t *testing.T) {
+func TestSocketSession(t *testing.T) {
+	limited := []string{"orchestration:read"}
+	for name, tc := range map[string]struct {
+		subject string
+		scopes  []string
+		want    bool
+		revoke  string // afterwards; ends the socket, which has used it
+	}{
+		"renewed":                   {"device", authtest.AllScopes, true, "new"},
+		"renewed, original revoked": {"device", authtest.AllScopes, true, "old"},
+		"other subject":             {"other", authtest.AllScopes, false, ""},
+		"renewed with less":         {"device", limited, false, ""},
+		"expired, no renewal":       {"", nil, false, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := authtest.New(t)
+			home.AddSession(t, "old", "device", authtest.AllScopes, "key")
+			a := newAuth(t, home)
+			live := a.WatchSession(&auth.Session{SessionID: "old"})
+			if ok, _, err := live.Valid(0); !ok || err != nil {
+				t.Fatalf("live session reported invalid: %v", err)
+			}
+			home.Expire(t, "old")
+			if tc.subject != "" {
+				home.AddSession(t, "new", tc.subject, tc.scopes, "key")
+			}
+			if ok, _, _ := live.Valid(0); ok != tc.want {
+				t.Fatalf("valid after expiry: %v, want %v", ok, tc.want)
+			}
+			if !tc.want {
+				return
+			}
+			home.AddSession(t, "newer", "device", authtest.AllScopes, "key")
+			home.Revoke(t, tc.revoke)
+			if ok, _, _ := live.Valid(time.Hour); !ok {
+				t.Fatal("read the database again within maxAge")
+			}
+			if ok, _, _ := live.Valid(0); ok {
+				t.Fatal("still valid after a session it used was revoked")
+			}
+		})
+	}
+}
+
+func TestExpiredRowRejectsToken(t *testing.T) {
 	home := authtest.New(t)
 	home.AddSession(t, "s1", "client", authtest.AllScopes, "")
-	a := newAuth(t, home)
-	s := &auth.Session{SessionID: "s1"}
-	if ok, _ := a.StillValid(s); !ok {
-		t.Fatal("live session reported invalid")
+	home.Expire(t, "s1")
+	if _, err := newAuth(t, home).VerifySessionToken(home.SessionToken("s1", "client", time.Hour, "")); err == nil {
+		t.Fatal("token of an expired session accepted")
 	}
-	home.Revoke(t, "s1")
-	if ok, _ := a.StillValid(s); ok {
-		t.Fatal("revoked session reported valid")
+}
+
+func TestPruneReplayMarkers(t *testing.T) {
+	home := authtest.New(t)
+	secrets := filepath.Join(home.Dir, "secrets")
+	aged := time.Now().Add(-25 * time.Hour)
+	for name, modified := range map[string]time.Time{
+		"dpop-proof-old.bin": aged, "dpop-proof-new.bin": time.Now().Add(-23 * time.Hour),
+		"dpop-proof-old.tmp": aged, "server-signing-key.bin": aged,
+	} {
+		path := filepath.Join(secrets, name)
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, modified, modified); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := newAuth(t, home).PruneReplayMarkers(); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(secrets)
+	var left []string
+	for _, entry := range entries {
+		left = append(left, entry.Name())
+	}
+	if want := []string{"dpop-proof-new.bin", "dpop-proof-old.tmp", "server-signing-key.bin"}; !slices.Equal(left, want) {
+		t.Fatalf("left %v, want %v", left, want)
 	}
 }
 
@@ -176,5 +262,51 @@ func TestCookieName(t *testing.T) {
 	name, legacy = auth.CookieName(3773, "0.0.0.0", "/x", "env")
 	if legacy != "t3_session" || len(name) != len("t3_session_")+12 {
 		t.Fatalf("remote name %q legacy %q", name, legacy)
+	}
+}
+
+func TestHTTPSCookies(t *testing.T) {
+	home := authtest.New(t)
+	a := newAuth(t, home)
+	home.AddSession(t, "s1", "client", authtest.AllScopes, "")
+	a.LegacyCookieName = "t3_session"
+	token := home.SessionToken("s1", "client", time.Hour, "")
+	for cookie, accepted := range map[string]bool{"__Host-t3_session_1_abc": true, "t3_session_1_abc": false, "t3_session": false} {
+		r := httptest.NewRequest("GET", "http://p0.example/ws", nil)
+		r.Header.Set("X-Forwarded-Proto", "https")
+		r.Header.Set("Cookie", cookie+"="+token)
+		if _, err := a.AuthenticateRequest(r); (err == nil) != accepted {
+			t.Errorf("%s over HTTPS: %v, want accepted=%v", cookie, err, accepted)
+		}
+	}
+}
+
+func TestReloadIfReplaced(t *testing.T) {
+	home := authtest.New(t)
+	a := newAuth(t, home)
+	home.AddSession(t, "old", "client", authtest.AllScopes, "")
+	oldToken := home.SessionToken("old", "client", time.Hour, "")
+	if _, err := a.VerifySessionToken(oldToken); err != nil {
+		t.Fatal(err)
+	}
+	a.ReloadIfReplaced()
+	if _, err := a.VerifySessionToken(oldToken); err != nil {
+		t.Fatalf("unchanged home: %v", err)
+	}
+
+	next := authtest.New(t)
+	next.AddSession(t, "new", "client", authtest.AllScopes, "")
+	if err := os.Rename(home.Dir, home.Dir+".replaced"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(next.Dir, home.Dir); err != nil {
+		t.Fatal(err)
+	}
+	a.ReloadIfReplaced()
+	if _, err := a.VerifySessionToken(next.SessionToken("new", "client", time.Hour, "")); err != nil {
+		t.Errorf("session of the current home: %v", err)
+	}
+	if _, err := a.VerifySessionToken(oldToken); err == nil {
+		t.Error("session of the replaced home still accepted")
 	}
 }

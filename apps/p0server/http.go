@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"os"
 	"slices"
 	"strconv"
@@ -28,21 +29,39 @@ var web embed.FS
 type rateLimit struct {
 	mu    sync.Mutex
 	since time.Time
-	count int
+	count map[string]int
 }
 
-func (l *rateLimit) allow() bool {
+func (l *rateLimit) allow(client string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if time.Since(l.since) >= time.Minute {
 		l.since = time.Now()
-		l.count = 0
+		l.count = map[string]int{}
 	}
-	if l.count >= 20 {
+	if l.count[client] >= 20 {
 		return false
 	}
-	l.count++
+	// Codes are too long to guess, so starting over is a safe way to bound memory.
+	if len(l.count) >= 4096 {
+		clear(l.count)
+	}
+	l.count[client]++
 	return true
+}
+
+// Caddy overwrites X-Real-IP on the panel route. Other callers are on this machine and share
+// one allowance. One IPv6 subscriber controls a whole /64.
+func clientAddress(r *http.Request) string {
+	ip, err := netip.ParseAddr(r.Header.Get("X-Real-IP"))
+	if err != nil {
+		return ""
+	}
+	if ip = ip.Unmap(); ip.Is6() {
+		network, _ := ip.WithZone("").Prefix(64)
+		return network.String()
+	}
+	return ip.String()
 }
 
 func secret() string {
@@ -223,6 +242,32 @@ func authorized(r *http.Request, st *state) (bool, bool) {
 	return valid, session
 }
 
+// Rejects anonymous requests before they can queue for the deployment lock. Callers check
+// again under the lock, where the answer is final.
+func (s service) mayWait(w http.ResponseWriter, r *http.Request) bool {
+	st, err := s.store.read()
+	if err != nil {
+		apiError(w, 500, "failed", errors.New("could not read state"))
+		return false
+	}
+	if valid, _ := authorized(r, &st); !valid {
+		apiError(w, 401, "failed", errors.New("authentication required"))
+		return false
+	}
+	return true
+}
+
+// The signed-in administrator's session, once authorized has accepted the request.
+func (st *state) session(r *http.Request) *credential {
+	hash := digest(cookieValue(r, cookieName))
+	for i := range st.Tokens {
+		if c := &st.Tokens[i]; c.Session && matches(c.Hash, hash) {
+			return c
+		}
+	}
+	return nil
+}
+
 func (s service) handler() http.Handler {
 	if s.builds == nil {
 		s.builds = newBuilds()
@@ -239,7 +284,7 @@ func (s service) handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { respond(w, 200, map[string]string{"status": "ok"}) })
 	for _, path := range []string{"/api/auth/pair", "/api/auth/login"} {
 		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
-			if !limit.allow() {
+			if !limit.allow(clientAddress(r)) {
 				w.Header().Set("Retry-After", "60")
 				apiError(w, 429, "failed", errors.New("too many pairing attempts"))
 				return
@@ -254,6 +299,8 @@ func (s service) handler() http.Handler {
 			access := s.store.access
 			if r.Method == http.MethodGet {
 				access = s.store.snapshot
+			} else if !s.mayWait(w, r) {
+				return
 			}
 			err := access(func(st *state) error {
 				valid, cookie := authorized(r, st)
@@ -280,7 +327,7 @@ func (s service) handler() http.Handler {
 				switch {
 				case errors.Is(err, errMissing):
 					apiError(w, 404, "not-found", err)
-				case errors.Is(err, errConflict), errors.Is(err, errDomainConflict):
+				case errors.Is(err, errConflict), errors.Is(err, errDomainConflict), errors.Is(err, errReserved):
 					apiError(w, 409, "invalid", err)
 				default:
 					apiError(w, 400, "failed", err)
@@ -315,8 +362,10 @@ type appView struct {
 	LocalURL      *string   `json:"localUrl"`
 	CanRollback   bool      `json:"canRollback"`
 	Domains       []string  `json:"domains,omitempty"`
-	Subdomain     string    `json:"subdomain"`
-	URL           string    `json:"url"`
+	// Custom domains answer only connections from Cloudflare's network.
+	CloudflareOnly bool   `json:"cloudflareOnly,omitempty"`
+	Subdomain      string `json:"subdomain"`
+	URL            string `json:"url"`
 }
 
 type engineView struct {
@@ -347,7 +396,7 @@ type appDetailView struct {
 }
 
 func view(st *state, name string, a app, c container) appView {
-	v := appView{OOMKilled: c.State.OOMKilled, Domains: a.Domains, RequireSignIn: a.SignInKey != "", Name: name, ContainerID: a.ID, Image: a.Current.Image, SourceKind: "image", State: c.State.Status, Health: "none", RestartCount: c.RestartCount, DeployedAt: a.Current.At, CanRollback: a.Previous != nil, Subdomain: a.Subdomain, URL: st.Config.url(a.Subdomain)}
+	v := appView{OOMKilled: c.State.OOMKilled, Domains: a.Domains, CloudflareOnly: a.CloudflareOnly, RequireSignIn: a.SignInKey != "", Name: name, ContainerID: a.ID, Image: a.Current.Image, SourceKind: "image", State: c.State.Status, Health: "none", RestartCount: c.RestartCount, DeployedAt: a.Current.At, CanRollback: a.Previous != nil, Subdomain: a.Subdomain, URL: st.Config.url(a.Subdomain)}
 	if v.State == "" {
 		v.State = "dead"
 	}
@@ -387,21 +436,28 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 	}
 	if r.Method == http.MethodPost {
 		var body struct {
-			Domain        string `json:"domain"`
-			Action        string `json:"action"`
-			RequireSignIn *bool  `json:"requireSignIn"`
+			Domain         string `json:"domain"`
+			Action         string `json:"action"`
+			RequireSignIn  *bool  `json:"requireSignIn"`
+			CloudflareOnly *bool  `json:"cloudflareOnly"`
 		}
 		if err := decode(w, r, &body); err != nil {
 			return nil, err
 		}
-		if body.Action == "add-domain" || body.Action == "remove-domain" {
+		if body.Action == "add-domain" || body.Action == "remove-domain" || body.Action == "cloudflare-only" {
 			if valid, browser := authorized(r, st); !valid || !browser {
 				return nil, errors.New("manage custom domains in the signed-in portal")
 			}
 			if err := st.claimApp(name); err != nil {
 				return nil, err
 			}
-			if err := st.changeDomain(name, body.Domain, body.Action == "add-domain"); err != nil {
+			if body.Action == "cloudflare-only" {
+				if body.CloudflareOnly == nil {
+					return nil, errors.New("cloudflareOnly is required")
+				}
+				a.CloudflareOnly = *body.CloudflareOnly
+				st.Apps[name] = a
+			} else if err := st.changeDomain(name, body.Domain, body.Action == "add-domain"); err != nil {
 				return nil, err
 			}
 			if err := s.apply(ctx, st); err != nil {
@@ -470,7 +526,10 @@ func (s service) appDetail(ctx context.Context, st *state, name string) (appDeta
 		return appDetailView{}, errMissing
 	}
 	c, err := s.docker.inspect(ctx, name, a.ID)
-	if err != nil {
+	if errors.Is(err, errNoContainer) {
+		// The panel needs a view to offer Redeploy and Remove.
+		c.State.Error = "The container was deleted from Docker. Redeploy the app to recreate it."
+	} else if err != nil {
 		return appDetailView{}, err
 	}
 	checks := []healthCheckView{}

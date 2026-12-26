@@ -149,6 +149,9 @@ func (m *model) switchEnvironment(url, token string, refresh refreshFunc, expect
 	m.prompt = promptState{}
 	m.rendered = ""
 	m.opts.URL, m.onHome = url, expect == ""
+	if m.onHome {
+		expect = m.opts.EnvironmentID
+	}
 	if m.connect != nil {
 		m.connect(m.env, url, token, refresh, expect)
 	}

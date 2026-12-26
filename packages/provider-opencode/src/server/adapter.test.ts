@@ -5112,6 +5112,102 @@ describe("OpenCodeAdapterV2", () => {
     ),
   );
 
+  // One full snapshot per delta is quadratic in the reply length.
+  it.effect.each(["session error", "session close"] as const)(
+    "coalesces streamed text without losing or reordering any of it before a %s",
+    (end) =>
+      Effect.gen(function* () {
+        const nativeEvents = asyncEventStream();
+        const scope = yield* Scope.make();
+        const harness = yield* makeOpenCodeRuntimeHarness("coalesced-text", "root", {
+          event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
+          session: {
+            create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+            promptAsync: async () => ({ data: true }),
+            abort: async () => ({ data: true }),
+            children: async () => ({ data: [] }),
+          },
+        }).pipe(Effect.provideService(Scope.Scope, scope));
+        const push = (type: string, properties: object) =>
+          Effect.promise(() => nativeEvents.push({ type, properties }));
+        const part = (value: object) =>
+          push("message.part.updated", {
+            part: { sessionID: "root", messageID: "assistant", ...value },
+          });
+        const stream = (partID: string, text: string) =>
+          Effect.forEach(
+            text,
+            (delta) =>
+              push("message.part.delta", { sessionID: "root", partID, field: "text", delta }),
+            { discard: true },
+          );
+        const seen: Array<string> = [];
+        yield* harness.events.pipe(
+          Stream.runForEach((event) =>
+            Effect.sync(() => {
+              if (event.type === "turn.terminal") seen.push(event.status);
+              if (event.type !== "turn_item.updated") return;
+              const { turnItem } = event;
+              const label =
+                turnItem.type === "assistant_message" || turnItem.type === "reasoning"
+                  ? turnItem.text
+                  : turnItem.type;
+              seen.push(`${turnItem.ordinal}:${label}:${turnItem.status}`);
+            }),
+          ),
+          Effect.forkScoped,
+        );
+        yield* harness.startTurn();
+        yield* part({ id: "thought", type: "reasoning", text: "", time: { start: 1 } });
+        yield* part({ id: "reply", type: "text", text: "", time: { start: 1 } });
+
+        yield* stream("thought", "hmm");
+        yield* TestClock.adjust("50 millis");
+        yield* stream("thought", "!!");
+        yield* part({
+          id: "thought",
+          type: "reasoning",
+          text: "hmm!!",
+          time: { start: 1, end: 2 },
+        });
+        yield* stream("reply", "abc");
+        yield* TestClock.adjust("50 millis");
+        yield* stream("reply", "de");
+        yield* part({
+          id: "tool",
+          type: "tool",
+          callID: "call",
+          tool: "bash",
+          state: { status: "running", input: { command: "ls" }, time: { start: 3 } },
+        });
+        yield* stream("reply", "fg");
+        if (end === "session error") {
+          yield* push("session.error", {
+            sessionID: "root",
+            error: { name: "UnknownError", data: { message: "boom" } },
+          });
+        } else {
+          yield* Scope.close(scope, Exit.void);
+        }
+        yield* TestClock.adjust("1 second");
+
+        assert.deepEqual(seen, [
+          "101:h:running",
+          "101:hmm:running",
+          "101:hmm!!:running",
+          "101:hmm!!:completed",
+          "102:a:running",
+          "102:abc:running",
+          "102:abcde:running",
+          "103:command_execution:running",
+          "102:abcdefg:running",
+          ...(end === "session error"
+            ? ["101:hmm!!:completed", "102:abcdefg:completed", "failed"]
+            : []),
+        ]);
+      }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
   it.effect("fails an active turn when the OpenCode event stream ends cleanly", () =>
     Effect.gen(function* () {
       const nativeEvents = asyncEventStream();

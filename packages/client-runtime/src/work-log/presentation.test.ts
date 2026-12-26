@@ -5,6 +5,7 @@ import * as DateTime from "effect/DateTime";
 import { mFallback, type M } from "gt-i18n";
 
 import {
+  contextCompactionTokenCounts,
   liveThoughtLine,
   resolveWorkEntryToolPresentation,
   summarizeToolGroup,
@@ -14,6 +15,17 @@ import {
   workEntryDisplayIndicatesToolFailure,
   workEntriesViewedImages,
 } from "./presentation.js";
+
+describe("contextCompactionTokenCounts", () => {
+  it("formats both counts in the given locale", () => {
+    expect(
+      contextCompactionTokenCounts(
+        { status: "completed", beforeTokenCount: 45_600, afterTokenCount: 12_500 },
+        "de",
+      ),
+    ).toEqual({ before: "45,6K", after: "12,5K" });
+  });
+});
 
 describe("liveThoughtLine", () => {
   it.each([
@@ -236,13 +248,14 @@ describe("summarizeToolGroup read counts", () => {
   });
 
   it("counts a file read in several chunks once, as edits do", () => {
-    expect(
-      summarizeToolGroup([
-        read("a1", "/repo/src/a.ts"),
-        read("a2", "/repo/src/a.ts", 200),
-        read("b", "/repo/src/b.ts"),
-      ]).summary,
-    ).toBe("Read 2 files");
+    const first = read("a1", "/repo/src/a.ts");
+    const secondChunk = read("a2", "/repo/src/a.ts", 200);
+    const otherFile = read("b", "/repo/src/b.ts");
+    // The group keeps its first entry while later ones are added or replaced.
+    expect(summarizeToolGroup([first, secondChunk]).summary).toBe("Read 1 file");
+    expect(summarizeToolGroup([first, otherFile]).summary).toBe("Read 2 files");
+    expect(summarizeToolGroup([first, secondChunk, otherFile]).summary).toBe("Read 2 files");
+    expect(summarizeToolGroup([first]).summary).toBe("Read 1 file");
   });
 });
 

@@ -191,7 +191,10 @@ export const autoPullProjects = Effect.fn("autoPullProjects")(function* (
         const local = yield* git.statusDetailsLocal(cwd, { includeDivergence: false });
         if (local.hasWorkingTreeChanges) return yield* skip("working-tree-changes");
 
-        const result = yield* git.pullCurrentBranch(cwd);
+        const result = yield* git.pullCurrentBranch(cwd).pipe(
+          // Nobody asked for this pull, so it must not start the repository's hooks.
+          Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "none" }),
+        );
         yield* Effect.logDebug("Automatic project pull completed", {
           cwd,
           status: result.status,
@@ -547,9 +550,14 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
     const automaticFetchInterval = yield* VcsAutomaticFetchInterval;
     const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
     const autoPullEnabledProjects = Effect.gen(function* () {
-      const projects = yield* projectStore.listShells();
       const settings = yield* serverSettings.getSettings;
-      yield* autoPullProjects(projects, settings);
+      const mayPull =
+        settings.defaultAutoPull ||
+        Object.values(settings.projectSettingsOverrides).some(
+          (overrides) => overrides.defaultAutoPull === true,
+        );
+      if (!mayPull) return;
+      yield* autoPullProjects(yield* projectStore.listShells(), settings);
     }).pipe(
       Effect.catch((cause) =>
         Effect.logWarning("Failed to load projects for automatic pull", { cause }),

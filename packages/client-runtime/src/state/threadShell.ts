@@ -368,6 +368,20 @@ function sameQuietThreadShell(
   );
 }
 
+// The quiet comparison for views that rank by opens or show activity times: a thread without a
+// user message shows its updatedAt, and older servers' run ends fall back to it.
+function sameSteadyThreadShell(
+  previous: EnvironmentThreadShell,
+  next: EnvironmentThreadShell,
+): boolean {
+  return (
+    sameQuietThreadShell(previous, next) &&
+    sameData(previous.opens, next.opens) &&
+    previous.latestRun?.completedAt === next.latestRun?.completedAt &&
+    (next.latestUserMessageAt !== null || previous.updatedAt === next.updatedAt)
+  );
+}
+
 /** The server's side of `sameQuietThreadShell`. `running`: the run of `after` is active. */
 export function sameQuietThread(
   before: OrchestrationV2ThreadShell,
@@ -687,19 +701,27 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-shell:${key}`));
   });
 
+  const heldThreadShellAtomFamily = (same: typeof sameQuietThreadShell, label: string) =>
+    Atom.family((key: string) => {
+      let previous: EnvironmentThreadShell | null = null;
+      return Atom.make((get) => {
+        const next = get(threadShellAtomFamily(key));
+        if (previous !== null && next !== null && same(previous, next)) return previous;
+        previous = next;
+        return next;
+      }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`${label}:${key}`));
+    });
+
   // Keeps the previous shell while only recorded opens or (during a run) streaming
   // ticks changed; anything that needs live opens or counts reads threadShellAtom.
-  const quietThreadShellAtomFamily = Atom.family((key: string) => {
-    let previous: EnvironmentThreadShell | null = null;
-    return Atom.make((get) => {
-      const next = get(threadShellAtomFamily(key));
-      if (previous !== null && next !== null && sameQuietThreadShell(previous, next)) {
-        return previous;
-      }
-      previous = next;
-      return next;
-    }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-quiet-thread-shell:${key}`));
-  });
+  const quietThreadShellAtomFamily = heldThreadShellAtomFamily(
+    sameQuietThreadShell,
+    "environment-quiet-thread-shell",
+  );
+  const steadyThreadShellAtomFamily = heldThreadShellAtomFamily(
+    sameSteadyThreadShell,
+    "environment-steady-thread-shell",
+  );
 
   const hasChildThreadInputsAtom = Atom.make((get) => {
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
@@ -944,27 +966,38 @@ export function createEnvironmentThreadShellAtoms(input: {
     return next;
   }).pipe(Atom.withLabel("environment-visible-thread-shell-list"));
 
+  const heldThreadShellsAtom = (same: typeof sameQuietThreadShell, label: string) => {
+    let previous: ReadonlyArray<EnvironmentThreadShell> = [];
+    let previousByKey = new Map<string, EnvironmentThreadShell>();
+    return Atom.make((get) => {
+      const next: EnvironmentThreadShell[] = [];
+      const nextByKey = new Map<string, EnvironmentThreadShell>();
+      for (const shell of get(visibleThreadShellsAtom)) {
+        const key = threadKey({ environmentId: shell.environmentId, threadId: shell.id });
+        const held = previousByKey.get(key);
+        const resolved = held !== undefined && (held === shell || same(held, shell)) ? held : shell;
+        next.push(resolved);
+        nextByKey.set(key, resolved);
+      }
+      previousByKey = nextByKey;
+      if (arrayElementsEqual(previous, next)) return previous;
+      previous = next;
+      return next;
+    }).pipe(Atom.withLabel(label));
+  };
+
   // Lists that arrange threads read this, so a running thread's streaming
   // ticks reach only what reads its live shell.
-  let previousQuietThreadShells: ReadonlyArray<EnvironmentThreadShell> = [];
-  let previousQuietByKey = new Map<string, EnvironmentThreadShell>();
-  const quietThreadShellsAtom = Atom.make((get) => {
-    const visible = get(visibleThreadShellsAtom);
-    const next: EnvironmentThreadShell[] = [];
-    const nextByKey = new Map<string, EnvironmentThreadShell>();
-    for (const shell of visible) {
-      const key = threadKey({ environmentId: shell.environmentId, threadId: shell.id });
-      const held = previousQuietByKey.get(key);
-      const resolved =
-        held !== undefined && (held === shell || sameQuietThreadShell(held, shell)) ? held : shell;
-      next.push(resolved);
-      nextByKey.set(key, resolved);
-    }
-    previousQuietByKey = nextByKey;
-    if (arrayElementsEqual(previousQuietThreadShells, next)) return previousQuietThreadShells;
-    previousQuietThreadShells = next;
-    return next;
-  }).pipe(Atom.withLabel("environment-quiet-thread-shell-list"));
+  const quietThreadShellsAtom = heldThreadShellsAtom(
+    sameQuietThreadShell,
+    "environment-quiet-thread-shell-list",
+  );
+
+  // For search and pickers: held through streaming ticks, but current on opens and shown times.
+  const steadyThreadShellsAtom = heldThreadShellsAtom(
+    sameSteadyThreadShell,
+    "environment-steady-thread-shell-list",
+  );
 
   let previousDelegatedUnderParent: ReadonlySet<string> = new Set();
   const delegatedUnderParentAtom = Atom.make((get) => {
@@ -1136,6 +1169,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     hiddenThreadKeysAtom,
     anyEnvironmentHidingAtom,
     quietThreadShellsAtom,
+    steadyThreadShellsAtom,
     liveNavigationThreadShellsAtom,
     navigationThreadShellsAtom,
     delegatedUnderParentAtom,
@@ -1144,6 +1178,7 @@ export function createEnvironmentThreadShellAtoms(input: {
       threadShellsForProjectRefsAtomFamily(projectRefCollectionKey(refs)),
     threadShellAtom: (ref: ScopedThreadRef) => threadShellAtomFamily(threadKey(ref)),
     quietThreadShellAtom: (ref: ScopedThreadRef) => quietThreadShellAtomFamily(threadKey(ref)),
+    steadyThreadShellAtom: (ref: ScopedThreadRef) => steadyThreadShellAtomFamily(threadKey(ref)),
     childThreadInputsAtom: (ref: ScopedThreadRef) => childThreadInputsAtomFamily(threadKey(ref)),
     descendantSubagentsAtom: (ref: ScopedThreadRef) =>
       descendantSubagentsAtomFamily(threadKey(ref)),

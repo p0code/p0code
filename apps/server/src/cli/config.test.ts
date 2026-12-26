@@ -471,6 +471,26 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
     lan: Option.none<boolean>(),
   });
 
+  it.effect("proves its identity with the token p0d started it with", () =>
+    Effect.gen(function* () {
+      const { join } = yield* Path.Path;
+      const resolved = yield* resolveServerConfig(
+        minimalWebFlags(join(NodeOS.tmpdir(), "t3-cli-config-p0d")),
+        Option.none(),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({ env: { P0D_INTERNAL_TOKEN: "start-token" } }),
+            ),
+            NetService.layer,
+          ),
+        ),
+      );
+      expect(resolved.desktopReadinessSecret).toBe("start-token");
+    }),
+  );
+
   it.effect("binds, selects a port for and announces 127.0.0.1 when the host is localhost", () =>
     Effect.gen(function* () {
       const baseDir = yield* FileSystem.FileSystem.pipe(

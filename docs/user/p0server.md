@@ -18,7 +18,7 @@ The one-line installer selects your CPU architecture and verifies the release ar
 curl -fsSL https://github.com/p0code/p0code/releases/latest/download/p0s-install.sh | sudo sh
 ```
 
-The installer installs Docker and Caddy from Ubuntu's packages if missing, creates the service user and private state directory, adds the Caddy snippet import, and starts p0server at boot. On a box with an existing Caddyfile, it preserves your sites. Caddy's local admin endpoint must be enabled. The service user needs read access to the main Caddyfile and its imports.
+The installer installs Docker, its buildx plugin and Caddy from Ubuntu's packages if missing, creates the service user and private state directory, adds the Caddy snippet import, and starts p0server at boot. On a box with an existing Caddyfile, it preserves your sites. Caddy's local admin endpoint must be enabled. The service user needs read access to the main Caddyfile and its imports.
 
 Release assets are named `p0s-linux-amd64.tar.gz` and `p0s-linux-arm64.tar.gz`, each with a `.sha256` file. Older p0code releases do not include p0server. If the latest stable release has no installer yet, download `p0s-install.sh` from a [release containing p0server assets](https://github.com/p0code/p0code/releases), then run `sudo sh p0s-install.sh --version TAG` with that release's full tag, including any nightly suffix. No Go, Node or repo checkout is needed on the VPS.
 
@@ -35,7 +35,7 @@ Open the printed `https://deploy.apps.example.com/login` URL and enter the code.
 
 After signing in, run `sudo -u p0server p0s connect` to link p0code. Its secret line belongs in **Settings → Deploy → Add → Your server (p0server)**. Anyone holding it can control Docker on this VPS; save it only in trusted clients. Revoke a lost line with `p0s token list` and `p0s token revoke ID`, running both as the service user.
 
-The service listens on `127.0.0.1:3780`. It owns `/etc/caddy/conf.d/p0server.caddy` and validates and reloads the main Caddyfile when routes change. Changing the base domain updates every app address and ends browser sessions. To disable TLS, first clear the admin subdomain with `sudo -u p0server p0s config set admin-subdomain ''`.
+The service listens on `127.0.0.1:3780`. It owns `/etc/caddy/conf.d/p0server.caddy` and validates and reloads the main Caddyfile when routes change. Changing the base domain, TLS or admin subdomain ends browser sessions, and changing the base domain also updates every app address. Deploy and MCP tokens keep working. To disable TLS, first clear the admin subdomain with `sudo -u p0server p0s config set admin-subdomain ''`.
 
 ### Build from source
 
@@ -54,7 +54,7 @@ Copy the matching binary plus `scripts/install.sh`, `scripts/p0server.service`, 
 
 Rerun the one-line installer to upgrade to the latest stable release, or use `sudo sh p0s-install.sh --version TAG` to select a particular release. Reinstalling keeps your configuration, credentials, and apps. An automatic install refuses to downgrade a newer release; switching to an older version requires an explicit `--version TAG`. It briefly stops a running panel, copies existing state, binary, unit, and Caddy files into a private directory under `/var/backups/p0server`, and replaces the binary. Running or failed services restart and must become ready within 90 seconds, including deployment recovery. App containers keep running during the panel restart. Only a cleanly inactive service stays stopped, and its boot setting is preserved. If startup fails, the installer restores the old binary and unit when available, restores any Caddy import it changed, and restarts a previously running or failed service. It keeps the backup and reports where to find the logs. Selecting a release from before remote updates were supported disables the updater; rerun an installer from a newer release to enable it again. A failed first install has no backup to restore: it stops and disables p0server, removes the new binary/unit and any snippet it created, and restores the Caddy import it changed. Fix the reported issue and rerun the installer.
 
-Backups contain OAuth secrets and app environment values. Copy them off the VPS securely and remove older ones when you no longer need them. They do **not** include Docker images, volumes, container files, or Caddy certificates; back up persistent app data separately. Avoid changing configuration or deploying while an upgrade is running.
+Backups contain OAuth secrets and app environment values. Copy them off the VPS securely and remove older ones when you no longer need them. They do **not** include Docker images, volumes, container files, or Caddy certificates. [Back up app storage](#keep-app-files) separately. Avoid changing configuration or deploying while an upgrade is running.
 
 For a manual rollback, stop p0server, restore `p0s` and `p0server.service` from the printed backup directory to `/usr/local/bin/p0s` and `/etc/systemd/system/p0server.service`, then run `sudo systemctl daemon-reload` and `sudo systemctl start p0server`. If you also need to restore state, copy `state.json` to `/var/lib/p0server/state.json` while the service is stopped, with owner `p0server:p0server` and mode `0600`. Review the saved Caddy files before restoring them and reload Caddy afterward. Restoring state does not roll back changes to Docker containers.
 
@@ -72,6 +72,13 @@ Remote updates require the installed systemd service and its default state direc
 
 Downloads have time limits, and an interrupted updater records failure and clears its request through a systemd cleanup step. If the machine loses power during installation or the panel does not recover, check `sudo systemctl status p0server p0server-update.path --no-pager` and the updater journal, then rerun the installer from a working release. If a storage fault prevents the updater from saving its result, repair the storage first and rerun the installer. A corrupt or interrupted last result can be retried from p0code once the service is healthy.
 
+### After updating from an older release
+
+Routes and the systemd unit are corrected when the new release starts. Two things need you:
+
+- **Redeploy each app once.** Older releases let Docker pick a new local port for an app every time Docker started, so after a reboot an app's address could briefly reach a different app, even one that requires sign-in. Apps deployed from this release on keep their port. To find apps that still need it, run `sudo docker ps -a --filter label=dev.p0code.deploy.app --format '{{.Names}} {{.Ports}}'` and look for ports of 32768 or above. Redeploy stopped apps too, and open an app's page and choose **Redeploy** rather than **Restart**.
+- **Install buildx if builds report that it is missing.** The first update started from p0code still runs the previous installer, which does not add it. Run `sudo apt-get install docker-buildx`, or `docker-buildx-plugin` if Docker came from Docker's own repository. Rerunning the installer also adds it.
+
 ## Check the service
 
 ```sh
@@ -83,7 +90,7 @@ sudo -u p0server caddy validate --config /etc/caddy/Caddyfile --adapter caddyfil
 curl -fsS http://127.0.0.1:3780/login >/dev/null
 ```
 
-If the panel is unreachable, check that `deploy.apps.example.com` resolves to this VPS, TCP 80/443 reach Caddy, and `systemctl status docker caddy` reports both running. Certificate issuance needs public DNS and access from the certificate authority. The CLI refuses to change state owned by another user, including when run as root. Run it as `sudo -u p0server p0s …`. If an older binary was run as root and left root-owned files, stop p0server, run `sudo chown -R p0server:p0server /var/lib/p0server`, then start it again. Run `p0s --help` or `p0s COMMAND --help` for usage.
+p0server keeps running while Docker or Caddy is stopped and picks up again when they return. If the panel is unreachable, check that `deploy.apps.example.com` resolves to this VPS, TCP 80/443 reach Caddy, and `systemctl status docker caddy` reports both running. Certificate issuance needs public DNS and access from the certificate authority. The CLI refuses to change state owned by another user, including when run as root. Run it as `sudo -u p0server p0s …`. If an older binary was run as root and left root-owned files, stop p0server, run `sudo chown -R p0server:p0server /var/lib/p0server`, then start it again. Run `p0s --help` or `p0s COMMAND --help` for usage.
 
 The unit restricts filesystem writes to its state directory, its Caddy snippet and private temporary files. Docker access still gives administrators effective root control of the VPS. Custom state or Caddy snippet paths also need a systemd override for `ReadWritePaths`; Caddy imports under home directories are hidden from the service.
 
@@ -110,11 +117,45 @@ Enter an app name and an image such as `traefik/whoami` in the dashboard. If the
 
 ### Use your own domain
 
-Point an A or AAAA record at the server, or point a CNAME at the app’s generated hostname. With TLS enabled, open the app’s settings in the p0server portal and enter the hostname under **Custom domains**. Choose **Add domain**. Caddy provisions HTTPS once DNS resolves and the server is reachable on ports 80 and 443.
+Point a CNAME at `cname.<base domain>`, for example `cname.apps.example.com`, or an A or AAAA record at the server. The wildcard DNS record already covers the `cname` name, and no app can take it. With TLS enabled, open the app’s settings in the p0server portal and enter the hostname under **Custom domains**. Choose **Add domain**. Caddy provisions HTTPS once DNS resolves and the server is reachable on ports 80 and 443.
 
 The generated address stays active. All domains use the same app and sign-in policy. Only a signed-in portal user can change these routes. Removing a domain leaves DNS unchanged and signs visitors out of the protected app on all its addresses. Remove custom domains before disabling TLS.
 
-The app keeps its address across lifecycle actions. A stopped app returns HTTP 503. Redeploy pulls the current image reference again. Rollback restores the preceding deployment using its local image and saved settings. Remove deletes the app’s container and route. Container files and anonymous volumes are discarded on replacement or removal. Plan app data storage outside the container. p0server accepts images, runtime environment variables and published ports, with Docker’s published port bound to loopback.
+If a domain uses Cloudflare’s proxy (orange cloud), set Cloudflare’s SSL/TLS mode to **Full (strict)**. Error 525 means the server has no certificate for the domain yet: check that you added it to the app. If it persists, switch the record to **DNS only** until HTTPS works, then turn the proxy back on.
+
+To block visitors who connect straight to your server, choose **Require Cloudflare** under **Custom domains**. The app then answers 403 on all its custom domains when a connection comes from outside Cloudflare’s published IP ranges. Plain HTTP still redirects to HTTPS.
+
+- **It does not replace sign-in.** Every Cloudflare customer shares those ranges, so a connection from them may not have passed your own Cloudflare rules. The generated address is not restricted either. Require sign-in if the app must stay private.
+- **It needs the orange-cloud proxy connecting directly to Caddy.** With Cloudflare Tunnel, or another proxy in front of Caddy, connections arrive from that proxy’s address and every visitor gets 403.
+
+The app keeps its address across lifecycle actions. A stopped app returns HTTP 503. If Docker briefly stops answering, running apps keep their routes for up to a minute. If an app's container was deleted outside p0server, choose **Redeploy** to recreate it, or **Remove**. Redeploy pulls the current image reference again. Rollback restores the preceding deployment using its local image and saved settings. Remove deletes the app’s container and route. Container files and anonymous volumes are discarded on replacement or removal, so add storage for anything the app must keep. p0server accepts images, runtime environment variables, storage folders and published ports, with Docker’s published port bound to loopback.
+
+### Keep app files
+
+Every deploy, rollback, redeploy or variable change creates a new container and deletes the old one with its files. To keep a folder, open the app's **Settings → Storage**, add its path inside the container and choose **Save and restart**. For an app that writes a SQLite file to `/data/app.db`, add `/data`. The official Postgres images up to version 17 keep their data in `/var/lib/postgresql/data`, so that is the path to add. If an image declares a `VOLUME`, use exactly that path, because a volume declared deeper inside your folder is still discarded.
+
+Add storage before the app has data you care about. Files already in that folder of the running container are not copied, and they are deleted with the old container. Copy them out first with `docker cp`. A new volume does start with the files the image itself ships in that folder. If your app doesn't run as root, create the folder in its Dockerfile and give it to that user; otherwise the volume belongs to root and the app can't write to it.
+
+An app can have up to 10 folders. You can also set them in the panel's deploy form for a new app, with `"storage": ["/data"]` in the deploy API body, or with `storage` in the MCP `deploy_app` tool. The list replaces the previous one, and leaving it out keeps the current folders.
+
+Two containers never run on the same storage, because that can corrupt a database. An app with storage therefore goes offline during a deploy: p0server stops the old container, starts the new one and waits until it is ready. If the new one fails, p0server removes it and starts the old one again. Apps without storage keep serving until the new version is ready.
+
+**Roll back** restores the image and variables, not the files. If a new version changed its database before it failed or you rolled back, the older version sees those changes. Changing storage doesn't replace the deployment that **Roll back** returns to.
+
+Each folder is a Docker volume whose name is shown under **Storage**. Removing a folder or the app keeps the volume, and an app with the same name and folder gets it back. To back one up, stop the app in the panel so the files don't change, then run this with the volume's name and start the app again:
+
+```sh
+sudo docker run --rm -v p0code-myapp-0123456789ab:/data:ro -v "$PWD":/backup alpine tar czf /backup/myapp.tar.gz -C /data .
+```
+
+p0server never deletes these volumes. List them with `sudo docker volume ls --filter label=dev.p0code.deploy.app=myapp`. When you no longer need the files, remove the folder or the app first, then delete the volume for good with `sudo docker volume rm p0code-myapp-0123456789ab`.
+
+p0server's readiness check applies to databases too. A database doesn't answer HTTP, so its image needs a Docker `HEALTHCHECK`. For Postgres, build from a Dockerfile such as:
+
+```dockerfile
+FROM postgres:17
+HEALTHCHECK --interval=5s CMD pg_isready -h localhost -U postgres
+```
 
 ## Deploy from p0code
 
@@ -130,9 +171,9 @@ The rocket menu follows the deploy: the upload, the wait for another build, the 
 
 While p0server pulls an image or waits for a replacement container to become ready, you can sign in and work on other apps. If a change to the same app is already in progress, wait for it to finish before retrying. Route changes still run one at a time. If the server configuration or hostname assignment changes during deployment, p0server can refuse the switch. Check the current settings before retrying.
 
-Before starting a replacement, p0server records its container ID, app name, and previous container ID. After a restart it restores the saved routes first, then removes abandoned candidates that match the record and this server's Docker labels. Recovery preserves anonymous volumes. Older, unrecorded candidates newer than the saved deployment remain for manual inspection.
+Before starting a replacement, p0server records its container ID, app name, and previous container ID. After a restart it restores the saved routes first, then removes abandoned candidates that match the record and this server's Docker labels. If the app has storage and its old container was stopped for the replacement, p0server then starts that container again. Recovery preserves volumes. Older, unrecorded candidates newer than the saved deployment remain for manual inspection.
 
-A new build only takes traffic once it is ready. If its image has a Docker `HEALTHCHECK`, a passing check is what counts. Without one, the new container must answer HTTP with a status below 500 at `/` within 60 seconds of starting. If it fails to build, crashes on start, listens on the wrong port or misses that window, the deploy fails and the previous version keeps serving; the rocket menu says so. A 401, or a redirect to a sign-in page, counts as an answer as long as the final status is below 500. If your app's `/` legitimately answers 500 or above, or you want a stricter check, add a `HEALTHCHECK` to its Dockerfile that checks a path that works. Apps with no port are not checked this way: saving their variables, rolling back and redeploying work as before. The app's port is the one given when deploying it (the panel's deploy form; uploads from p0code don't set one), otherwise a `PORT` variable set on the app's page, otherwise the image's own `PORT`, otherwise its Dockerfile's `EXPOSE`. An image with none of these fails with a message saying how to set one. A deploy that would reuse a host port another running app holds fails without touching either app. Each app takes one upload at a time: deploying again while a build runs is refused until it finishes. If p0server restarts mid-build, that build is marked failed; deploy again.
+A new build only takes traffic once it is ready. If its image has a Docker `HEALTHCHECK`, a passing check is what counts. Without one, the new container must answer HTTP with a status below 500 at `/` within 60 seconds of starting. If it fails to build, crashes on start, listens on the wrong port or misses that window, the deploy fails and the previous version keeps serving (an app with [storage](#keep-app-files) is offline until its previous container has started again); the rocket menu says so. A 401, or a redirect to a sign-in page, counts as an answer as long as the final status is below 500. If your app's `/` legitimately answers 500 or above, or you want a stricter check, add a `HEALTHCHECK` to its Dockerfile that checks a path that works. Apps with no port are not checked this way: saving their variables, rolling back and redeploying work as before. The app's port is the one given when deploying it (the panel's deploy form; uploads from p0code don't set one), otherwise a `PORT` variable set on the app's page, otherwise the image's own `PORT`, otherwise its Dockerfile's `EXPOSE`. An image with none of these fails with a message saying how to set one. A deploy that would reuse a host port another running app holds fails without touching either app. Each app takes one upload at a time: deploying again while a build runs is refused until it finishes. If p0server restarts mid-build, that build is marked failed; deploy again.
 
 p0code uses the project's Dockerfile. Without one, it writes `.p0code/Dockerfile` for Next.js, Node (with a `start` script, listening on `PORT`, which is 3000), a Vite or Create React App site (built, then served with routes falling back to `index.html`), or a static folder.
 
@@ -151,15 +192,15 @@ p0code's **Update machines** dialog also keeps linked p0server deploy servers on
 ## The web panel
 
 - **Overview** charts CPU, memory and network for the last hour or day, and shows disk use and uptime. History is kept in memory, so restarting p0server starts the charts over.
-- **Apps** deploys images. Each app has a page with logs, resource use, environment variables and a history of changes. Saving variables recreates the container from the same image; **Roll back** restores the previous ones.
+- **Apps** deploys images. Each app has a page with logs, resource use, environment variables and a history of changes. Saving variables recreates the container from the same image; **Roll back** restores the previous ones. **Settings → Storage** lists the folders that survive deploys.
 - **Containers** lists every container on the server. You can start, stop, restart and read logs for ones p0server did not deploy. It cannot remove them.
 - **Sites** lists every name Caddy serves and checks each HTTPS certificate. Sites from your own Caddyfile are read only.
 
-API tokens can deploy and control apps. Containers, sites, server statistics and the portal's environment editor need a browser sign-in.
+API tokens can deploy and control apps. Containers, sites, server statistics and the portal's environment and storage editors need a browser sign-in.
 
 ## Sign into the panel with OAuth
 
-Set up a provider as described below, then add accounts under **Settings → Panel administrators**: verified emails, or GitHub usernames. The sign-in page then offers the provider as well as a pair code. There are no roles: every administrator has full control. The app visitor list never grants panel access, and an empty administrator list means pair codes only. Removing an administrator ends their sessions and revokes the MCP and deploy tokens they created while signed in with the provider. Tokens made earlier, or from a pair-code session, are not tied to a person: check them with `p0s token list`. Pair codes keep working if the provider breaks.
+Set up a provider as described below, then add accounts under **Settings → Panel administrators**: verified emails, or GitHub usernames. The sign-in page then offers the provider as well as a pair code. There are no roles: every administrator has full control. The app visitor list never grants panel access, and an empty administrator list means pair codes only. Removing an administrator ends their sessions and revokes the MCP and deploy tokens they created while signed in with the provider. Tokens made from a pair-code session or over SSH are not tied to a person, and neither are MCP tokens made before this was recorded. They keep working after an administrator is removed. `p0s token list` shows each token's owner, or `no known owner`; revoke the ones you no longer trust. Pair codes keep working if the provider breaks.
 
 ## Require sign-in for an app
 

@@ -31,6 +31,7 @@ import { applyGitStatusStreamEvent } from "@t3tools/shared/git";
 
 import * as VcsAutomaticFetchInterval from "./VcsAutomaticFetchInterval.ts";
 import * as VcsStatusBroadcaster from "./VcsStatusBroadcaster.ts";
+import * as GitVcsDriver from "./GitVcsDriver.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
@@ -149,6 +150,8 @@ function layerTestFor(state: {
                 Effect.andThen(Effect.sync(() => state.currentLocalStatus.refName)),
               ),
         readStatusRefreshRefs: () =>
+          Effect.sync(() => (state.refSnapshot === undefined ? "refs" : state.refSnapshot)),
+        readStatusInputStamp: () =>
           Effect.sync(() => (state.refSnapshot === undefined ? "refs" : state.refSnapshot)),
         readStatusPoll: (_cwd, branch) =>
           Effect.sync(() =>
@@ -734,7 +737,7 @@ describe("VcsStatusBroadcaster", () => {
     "automatically pulls an enabled clean default branch when status detects it is behind",
     () => {
       let remoteStatus: VcsStatusRemoteResult = { ...baseRemoteStatus, behindCount: 2 };
-      let pullCalls = 0;
+      const pullHooks: Array<GitVcsDriver.RepositoryHooksPolicy["_tag"]> = [];
       let configuredWorkspaceRoot = "";
       const localStatus: VcsStatusLocalResult = {
         ...baseLocalStatus,
@@ -761,8 +764,8 @@ describe("VcsStatusBroadcaster", () => {
             invalidateRemoteStatus: () => Effect.void,
             invalidateStatus: () => Effect.void,
             pullCurrentBranch: () =>
-              Effect.sync(() => {
-                pullCalls += 1;
+              Effect.map(GitVcsDriver.RepositoryHooks, (hooks) => {
+                pullHooks.push(hooks._tag);
                 remoteStatus = { ...remoteStatus, behindCount: 0 };
                 return {
                   status: "pulled" as const,
@@ -789,7 +792,8 @@ describe("VcsStatusBroadcaster", () => {
         const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
         const status = yield* broadcaster.refreshStatus(configuredWorkspaceRoot);
 
-        assert.equal(pullCalls, 1);
+        // Nobody asked for this pull, so the repository's own code must not run for it.
+        assert.deepStrictEqual(pullHooks, ["none"]);
         assert.equal(status.behindCount, 0);
       }).pipe(Effect.provide(layerTest));
     },
@@ -950,6 +954,39 @@ describe("VcsStatusBroadcaster", () => {
       );
     }).pipe(Effect.provide(layerTestFor(state)), Effect.scoped);
   });
+
+  it.effect(
+    "a cold subscription re-reads local status only when refs moved during the read",
+    () => {
+      const state: Parameters<typeof layerTestFor>[0] = {
+        currentLocalStatus: baseLocalStatus,
+        currentRemoteStatus: baseRemoteStatus,
+        localStatusCalls: 0,
+        remoteStatusCalls: 0,
+        localInvalidationCalls: 0,
+        remoteInvalidationCalls: 0,
+      };
+
+      return Effect.gen(function* () {
+        const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+        const firstPollPublished = (cwd: string) =>
+          broadcaster.streamStatus({ cwd }).pipe(
+            Stream.filter((event) => event._tag === "remoteUpdated"),
+            Stream.runHead,
+          );
+
+        yield* firstPollPublished("/unmoved");
+        assert.equal(state.localStatusCalls, 1);
+
+        state.localStatusCalls = 0;
+        state.beforeLocalStatus = Effect.sync(() => {
+          state.refSnapshot = "moved";
+        });
+        yield* firstPollPublished("/moved");
+        assert.equal(state.localStatusCalls, 2);
+      }).pipe(Effect.provide(layerTestFor(state)));
+    },
+  );
 
   it.effect("backs off idle remote polls and resumes the interval after a change", () => {
     const state: Parameters<typeof layerTestFor>[0] = {
@@ -1585,6 +1622,67 @@ describe("VcsStatusBroadcaster", () => {
         gitDirExists = false;
         yield* Queue.offer(events, { _tag: "Remove", path: gitDir });
         yield* Deferred.await(closed);
+      }).pipe(Effect.provide(layerTestFor(state)), Effect.scoped);
+    }),
+  );
+
+  it.effect("a HEAD watch closes when its git directory is removed during a branch refresh", () =>
+    Effect.gen(function* () {
+      const gitDir = "/repo/.git/worktrees/feature";
+      const events = yield* Queue.unbounded<FileSystem.WatchEvent>();
+      const closed = yield* Deferred.make<void>();
+      const refreshEntered = yield* Deferred.make<void>();
+      const refreshGate = yield* Deferred.make<void>();
+      const sawRemoved = yield* Deferred.make<void>();
+      let gitDirExists = true;
+      let blockBranchReads = false;
+      const state: Parameters<typeof layerTestFor>[0] = {
+        currentLocalStatus: { ...baseLocalStatus, refName: "main" },
+        currentRemoteStatus: null,
+        localStatusCalls: 0,
+        remoteStatusCalls: 0,
+        localInvalidationCalls: 0,
+        remoteInvalidationCalls: 0,
+        headPath: `${gitDir}/HEAD`,
+        branchRead: () =>
+          blockBranchReads
+            ? Deferred.succeed(refreshEntered, undefined).pipe(
+                Effect.andThen(Deferred.await(refreshGate)),
+                Effect.as(null),
+              )
+            : Effect.succeed("main"),
+        fileSystem: FileSystem.makeNoop({
+          realPath: (target) => Effect.succeed(target),
+          exists: (target) =>
+            target === gitDir && !gitDirExists
+              ? Deferred.succeed(sawRemoved, undefined).pipe(Effect.as(false))
+              : Effect.succeed(true),
+          watch: (_target, options) =>
+            Stream.fromQueue(events).pipe(
+              Stream.onStart(Effect.sync(() => options?.onReady?.())),
+              Stream.ensuring(Deferred.succeed(closed, undefined)),
+            ),
+        }),
+      };
+
+      yield* Effect.gen(function* () {
+        const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+        const branches = yield* Stream.toPull(broadcaster.streamBranchStatus({ cwd: "/repo" }));
+        assert.deepEqual(yield* branches, [{ refName: "main", isRepo: true }]);
+
+        // `git worktree remove` deletes index first, starting a branch refresh that is still reading.
+        blockBranchReads = true;
+        yield* Queue.offer(events, { _tag: "Remove", path: "index" });
+        yield* Deferred.await(refreshEntered);
+
+        // The directory goes while that refresh is in flight; Windows keeps reporting it until closed.
+        gitDirExists = false;
+        yield* Queue.offer(events, { _tag: "Remove", path: gitDir });
+        yield* Deferred.await(sawRemoved);
+        for (let i = 0; i < 100; i++) yield* Effect.yieldNow;
+        const closedBeforeRefreshFinished = yield* Deferred.isDone(closed);
+        yield* Deferred.succeed(refreshGate, undefined);
+        assert.isTrue(closedBeforeRefreshFinished);
       }).pipe(Effect.provide(layerTestFor(state)), Effect.scoped);
     }),
   );

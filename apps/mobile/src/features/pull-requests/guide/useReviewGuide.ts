@@ -5,6 +5,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react-native";
 import { useRef, useState } from "react";
+import { startForegroundInterval } from "../../../lib/appState";
 import { usePullRequestConnected } from "../usePullRequestConnected";
 import { composerPullRequests } from "../../../state/pull-requests";
 import { useEnvironmentQuery } from "../../../state/query";
@@ -42,8 +43,7 @@ export function useReviewGuide(params: PullRequestParams, visible = true) {
     if (!enabled || !visible) return;
     refresh();
     if (!running) return;
-    const timer = setInterval(refresh, 5_000);
-    return () => clearInterval(timer);
+    return startForegroundInterval(refresh, 5_000);
   });
   const write = async () => {
     if (!enabled || !canWrite || running || pending.current) return;

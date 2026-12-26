@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
+  appState: { current: "active", listeners: new Set<() => void>() },
   enabled: true,
   generate: vi.fn(),
   query: {
@@ -24,6 +25,18 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("react-native", () => ({
+  AccessibilityInfo: {},
+  AppState: {
+    get currentState() {
+      return mocks.appState.current;
+    },
+    addEventListener: (_event: "change", listener: () => void) => {
+      mocks.appState.listeners.add(listener);
+      return { remove: () => mocks.appState.listeners.delete(listener) };
+    },
+  },
+}));
 vi.mock("@react-navigation/native", async () => {
   const { createRequire } = await import("node:module");
   const { realpathSync } = await import("node:fs");
@@ -81,8 +94,16 @@ function createNavigation() {
   };
 }
 
+function setAppState(next: "active" | "background") {
+  mocks.appState.current = next;
+  act(() => {
+    for (const listener of mocks.appState.listeners) listener();
+  });
+}
+
 function setup() {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.appState.current = "active";
   mocks.enabled = true;
   mocks.generate = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
   mocks.query = { data: null, isPending: false, error: null, refresh: vi.fn() };
@@ -131,7 +152,7 @@ function setup() {
   };
 }
 
-it("preserves the polling deadline across rerenders and stops polling on blur or completion", () => {
+it("preserves the polling deadline across rerenders and stops polling on blur, background or completion", () => {
   vi.useFakeTimers();
   using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
   using screen = setup();
@@ -153,6 +174,14 @@ it("preserves the polling deadline across rerenders and stops polling on blur or
   expect(mocks.query.refresh).toHaveBeenCalledTimes(3);
   act(() => vi.advanceTimersByTime(5_000));
   expect(mocks.query.refresh).toHaveBeenCalledTimes(4);
+
+  setAppState("background");
+  act(() => vi.advanceTimersByTime(10_000));
+  expect(mocks.query.refresh).toHaveBeenCalledTimes(4);
+  setAppState("active");
+  expect(mocks.query.refresh).toHaveBeenCalledTimes(5);
+  act(() => vi.advanceTimersByTime(5_000));
+  expect(mocks.query.refresh).toHaveBeenCalledTimes(6);
 
   mocks.query = { ...mocks.query, isPending: false, data: { run: { _tag: "Completed" } } };
   screen.render();

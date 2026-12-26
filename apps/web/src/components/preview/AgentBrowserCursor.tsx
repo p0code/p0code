@@ -82,7 +82,7 @@ export function AgentCursorMark(props: {
       aria-hidden="true"
       data-agent-browser-cursor
     >
-      {phase === "click" ? (
+      {phase === "click" && active ? (
         <span
           key={sequence}
           className="absolute left-0.5 top-0.5 size-4 animate-status-ping rounded-full bg-primary/25 motion-reduce:animate-none"

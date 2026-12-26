@@ -106,9 +106,14 @@ export function withCreationProvenance(
         delegatedFrom: _delegatedFrom,
         initialMessage: _initialMessage,
         workflowRun: _workflowRun,
+        workspacePreparation: _workspacePreparation,
         ...rest
       } = command;
       return { ...rest, ...provenance };
+    }
+    case "thread.metadata.update": {
+      const { workspacePreparation: _workspacePreparation, ...rest } = command;
+      return rest;
     }
     case "message.dispatch":
     case "runtime-request.respond":
@@ -941,7 +946,10 @@ const make = Effect.gen(function* () {
     const target =
       mode === "queue"
         ? { ...(yield* getProjectThreadRecords(input, [])), runs: [], providerTurns: [] }
-        : yield* getProjectThreadRecords(input, ["runs", "providerTurns"]);
+        : yield* getProjectThreadRecords(input, ["runs", "providerTurns"], {
+            runStatuses: ["running"],
+            runningProviderTurnsOnly: true,
+          });
     if (target.thread.archivedAt !== null) {
       return yield* new ThreadManagementThreadArchivedError({
         threadId: input.threadId,

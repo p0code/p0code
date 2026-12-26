@@ -90,6 +90,7 @@ import {
   makeSubagentChildThread,
   subagentThreadTitle,
 } from "@t3tools/provider-core/server/subagentProjection";
+import { makeTextSnapshotOutbox } from "./textSnapshotOutbox.ts";
 import { openCodeCommandFailed, openCodeToolOutput, openCodeToolTurnItem } from "./toolItems.ts";
 
 export const OPENCODE_PROVIDER = ProviderDriverKind.make("opencode");
@@ -1480,8 +1481,8 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
         // Orders native events with turn installation, so a held wake replays before later events.
         const eventPermit = Semaphore.makeUnsafe(1);
 
-        const emitProviderEvent = (event: ProviderAdapter.ProviderAdapterV2Event) =>
-          Queue.offer(events, event).pipe(Effect.asVoid);
+        const outbox = makeTextSnapshotOutbox(events, scope);
+        const emitProviderEvent = outbox.emit;
 
         const logProtocolEvent = makeOpenCodeProtocolLogger({
           nativeEventLogger: options.nativeEventLogger,
@@ -1695,7 +1696,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             nativeItemId: part.id,
           });
           const ordinal = itemOrdinal(turn, part.id);
-          yield* emitProviderEvent({
+          const nodeUpdated: ProviderAdapter.ProviderAdapterV2Event = {
             type: "node.updated",
             driver: OPENCODE_PROVIDER,
             node: {
@@ -1715,7 +1716,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               startedAt,
               completedAt,
             },
-          });
+          };
           if (part.type === "text") {
             const messageId = idAllocator.derive.messageFromProviderItem({
               driver: OPENCODE_PROVIDER,
@@ -1735,60 +1736,70 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               createdAt: startedAt,
               updatedAt: emittedAt,
             };
-            yield* emitProviderEvent({
-              type: "message.updated",
-              driver: OPENCODE_PROVIDER,
-              message,
-            });
-            yield* emitProviderEvent({
-              type: "turn_item.updated",
-              driver: OPENCODE_PROVIDER,
-              turnItem: {
-                id: turnItemId,
-                threadId: turn.threadId,
-                runId: turn.runId,
-                nodeId,
-                providerThreadId: state.providerThread.id,
-                providerTurnId: turn.providerTurnId,
-                nativeItemRef,
-                parentItemId: null,
-                ordinal,
-                status: isCompleted ? "completed" : "running",
-                title: null,
-                startedAt,
-                completedAt,
-                updatedAt: emittedAt,
-                type: "assistant_message",
-                messageId,
-                text: part.text,
-                streaming: !isCompleted,
-              },
-            });
+            yield* outbox.emitText(
+              part.id,
+              [
+                nodeUpdated,
+                { type: "message.updated", driver: OPENCODE_PROVIDER, message },
+                {
+                  type: "turn_item.updated",
+                  driver: OPENCODE_PROVIDER,
+                  turnItem: {
+                    id: turnItemId,
+                    threadId: turn.threadId,
+                    runId: turn.runId,
+                    nodeId,
+                    providerThreadId: state.providerThread.id,
+                    providerTurnId: turn.providerTurnId,
+                    nativeItemRef,
+                    parentItemId: null,
+                    ordinal,
+                    status: isCompleted ? "completed" : "running",
+                    title: null,
+                    startedAt,
+                    completedAt,
+                    updatedAt: emittedAt,
+                    type: "assistant_message",
+                    messageId,
+                    text: part.text,
+                    streaming: !isCompleted,
+                  },
+                },
+              ],
+              isCompleted,
+            );
             return;
           }
-          yield* emitProviderEvent({
-            type: "turn_item.updated",
-            driver: OPENCODE_PROVIDER,
-            turnItem: {
-              id: turnItemId,
-              threadId: turn.threadId,
-              runId: turn.runId,
-              nodeId,
-              providerThreadId: state.providerThread.id,
-              providerTurnId: turn.providerTurnId,
-              nativeItemRef,
-              parentItemId: null,
-              ordinal,
-              status: isCompleted ? "completed" : "running",
-              title: null,
-              startedAt,
-              completedAt,
-              updatedAt: emittedAt,
-              type: "reasoning",
-              text: part.text,
-              streaming: !isCompleted,
-            },
-          });
+          yield* outbox.emitText(
+            part.id,
+            [
+              nodeUpdated,
+              {
+                type: "turn_item.updated",
+                driver: OPENCODE_PROVIDER,
+                turnItem: {
+                  id: turnItemId,
+                  threadId: turn.threadId,
+                  runId: turn.runId,
+                  nodeId,
+                  providerThreadId: state.providerThread.id,
+                  providerTurnId: turn.providerTurnId,
+                  nativeItemRef,
+                  parentItemId: null,
+                  ordinal,
+                  status: isCompleted ? "completed" : "running",
+                  title: null,
+                  startedAt,
+                  completedAt,
+                  updatedAt: emittedAt,
+                  type: "reasoning",
+                  text: part.text,
+                  streaming: !isCompleted,
+                },
+              },
+            ],
+            isCompleted,
+          );
         });
 
         // A child turn's ordinal never exceeds its user message's position in the session, and that
@@ -3150,6 +3161,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             state === undefined ||
             turn === null ||
             turn === undefined ||
+            turn.finalized ||
             current === undefined ||
             (current.type !== "text" && current.type !== "reasoning")
           ) {
@@ -4606,6 +4618,8 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               ),
             ),
         );
+
+        yield* Scope.addFinalizer(scope, outbox.close);
 
         const runtimeSession: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
           instanceId: options.instanceId,

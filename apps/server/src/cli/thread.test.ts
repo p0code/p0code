@@ -151,6 +151,119 @@ it.effect("list includes delegated threads across pages and still leaves out sub
   ),
 );
 
+it.effect("list --json lists every pull request linked to a thread, not the 5-entry preview", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-list-prs-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const projectId = ProjectId.make("project-1");
+    const numbers = [1, 2, 3, 4, 5, 6, 7, 8];
+    const entry = (number: number) => ({
+      host: "github.com",
+      repository: "acme/app",
+      number,
+      url: `https://github.com/acme/app/pull/${number}`,
+      source: "agent",
+      state: "open",
+      watching: false,
+      watchStartedAt: null,
+    });
+    // The server previews at most 5 open pull requests in thread results.
+    const thread = {
+      threadId: "thread-1",
+      projectId,
+      title: "Stack",
+      createdBy: "user",
+      creationSource: "web",
+      status: "idle",
+      latestRunId: null,
+      providerInstanceId: "codex",
+      model: "test",
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      linkedPullRequest: null,
+      pullRequests: numbers.slice(0, 5).map(entry),
+      pullRequestCount: numbers.length,
+      openPullRequestCount: numbers.length,
+      settled: false,
+      settledAt: null,
+      snoozed: false,
+      snoozedUntil: null,
+      parentThreadId: null,
+      relationshipToParent: null,
+      itemCount: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+
+    using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+      Effect.succeed({
+        call: (tool) => {
+          if (tool === "t3_project_list")
+            return Effect.succeed({
+              structuredContent: {
+                projects: [{ id: projectId, title: "Project", workspaceRoot: baseDir }],
+                nextCursor: null,
+              },
+            });
+          if (tool === "t3_thread_list")
+            return Effect.succeed({
+              structuredContent: {
+                projectId,
+                currentThreadId: null,
+                threads: [thread],
+                nextCursor: null,
+                total: 1,
+              },
+            });
+          if (tool === "list_thread_pull_requests")
+            return Effect.succeed({
+              structuredContent: {
+                pullRequests: numbers.map(entry),
+                chains: [],
+                nextCursor: null,
+                total: numbers.length,
+              },
+            });
+          return Effect.die(`unexpected ${tool} call`);
+        },
+      }),
+    );
+    yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+      "list",
+      "--project",
+      projectId,
+      "--json",
+      "--base-dir",
+      baseDir,
+    ]);
+    const listed = JSON.parse(String((yield* TestConsole.logLines).at(-1))) as Array<{
+      pullRequests?: Array<{ number: number }>;
+    }>;
+    assert.deepStrictEqual(
+      (listed[0]?.pullRequests ?? []).map((pr) => pr.number).toSorted((a, b) => a - b),
+      numbers,
+    );
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
+);
+
 it.effect("list shows that a thread is waiting for an answer, not only that it is running", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -631,6 +744,78 @@ it.effect("start sends each --option as a typed model option", () =>
   }),
 );
 
+it.effect("start --local asks for the project folder and rejects worktree flags", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-start-local-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const projectId = ProjectId.make("sample");
+    const strategies: Array<unknown> = [];
+    using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+      Effect.succeed({
+        call: (tool, args) => {
+          if (tool === "t3_project_list") {
+            return Effect.succeed({
+              structuredContent: {
+                projects: [{ id: projectId, title: "Sample", workspaceRoot: baseDir }],
+                nextCursor: null,
+              },
+            });
+          }
+          if (tool !== "t3_thread_launch") return Effect.die(`unexpected ${tool} call`);
+          strategies.push(args.workspaceStrategy);
+          return Effect.succeed({ structuredContent: { threadId, projectId, runId } });
+        },
+      }),
+    );
+
+    const start = (...flags: ReadonlyArray<string>) =>
+      Command.runWith(threadCommand, { version: "0.0.0" })([
+        "start",
+        projectId,
+        "Fix it",
+        ...flags,
+        "--base-dir",
+        baseDir,
+      ]);
+    yield* start();
+    yield* start("--local");
+    yield* start("--worktree", "main", "--branch", "fix");
+    const launched = [
+      undefined,
+      { type: "root" },
+      { type: "worktree", baseRef: "main", branch: "fix" },
+    ];
+    assert.deepStrictEqual(strategies, launched);
+
+    for (const flags of [
+      ["--worktree", "main"],
+      ["--branch", "fix"],
+    ]) {
+      const error = yield* Effect.flip(start("--local", ...flags));
+      assert.strictEqual(error.message, "--local can't be combined with --worktree or --branch.");
+    }
+    assert.deepStrictEqual(strategies, launched);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
+);
+
 /** Serves t3_thread_read pages the way the server does: positions count every item, and a cursorless read is the newest page. */
 const timelineTools = (types: ReadonlyArray<string>) => {
   const items = types.map((type, position) => ({ position, itemId: `item-${position}`, type }));
@@ -830,6 +1015,14 @@ it.effect("settle and unsettle organize the named thread and report its new stat
       Effect.succeed({
         call: (tool, args) => {
           if (tool !== "t3_thread_organize") return Effect.die(`unexpected ${tool} call`);
+          if (calls.length === 2) {
+            return Effect.succeed({
+              isError: true,
+              content: [
+                { type: "text", text: "Thread is still running. Stop it before settling." },
+              ],
+            });
+          }
           calls.push(args);
           return Effect.succeed({ structuredContent: { sequence: calls.length } });
         },
@@ -841,6 +1034,8 @@ it.effect("settle and unsettle organize the named thread and report its new stat
       { threadId, action: "settle" },
       { threadId, action: "unsettle" },
     ]);
+    const error = yield* Effect.flip(run(["settle", threadId, "--json", "--base-dir", baseDir]));
+    assert.match(error.message, /still running/);
     assert.deepStrictEqual((yield* TestConsole.logLines).slice(-2), [
       "Settled.",
       JSON.stringify({ threadId, settled: false }),

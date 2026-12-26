@@ -94,7 +94,7 @@ const layerScannerTest = (input: ScannerTestInput) =>
         Layer.provide(input.processRunner),
       )
   ).pipe(
-    Layer.provide(
+    Layer.provideMerge(
       Layer.mergeAll(
         ServerSettings.layerTest({
           providerInstances: {
@@ -263,12 +263,17 @@ const makeFileIdentityFixture = Effect.fn("AgentSessionScanner.test.makeFileIden
         );
       },
     });
-    const scanner = yield* AgentSessionScanner.AgentSessionScanner.pipe(
+    const [scanner, settings] = yield* Effect.all([
+      AgentSessionScanner.AgentSessionScanner,
+      ServerSettings.ServerSettingsService,
+    ]).pipe(
       Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })),
       Effect.provideService(FileSystem.FileSystem, simulatedFileSystem),
     );
     return {
       scanner,
+      settings,
+      codexHomePath,
       workspace,
       opens: () => opens,
       replace: Effect.gen(function* () {
@@ -1726,6 +1731,32 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
+    it.effect("ignores scanned sessions after disabling an instance or changing its home", () =>
+      Effect.gen(function* () {
+        const { scanner, settings, codexHomePath, workspace, opens } =
+          yield* makeFileIdentityFixture();
+        const instanceId = ProviderInstanceId.make("codex");
+        const update = (enabled: boolean, homePath: string) =>
+          settings.updateProviderInstance({
+            operation: "upsert",
+            instanceId,
+            instance: { driver: ProviderDriverKind.make("codex"), enabled, config: { homePath } },
+          });
+        const read = scanner.recentThreads(workspace).pipe(Stream.runCollect);
+        expect((yield* scanner.scan).candidates).toHaveLength(1);
+        const before = opens();
+
+        yield* update(false, codexHomePath);
+        expect.soft(yield* read).toHaveLength(0);
+        yield* update(true, yield* makeTempDir("t3code-other-codex-"));
+        expect.soft(yield* read).toHaveLength(0);
+        expect.soft(opens()).toBe(before);
+
+        yield* update(true, codexHomePath);
+        expect((yield* read)[0]?._tag).toBe("Importable");
+      }),
+    );
+
     it.effect("checks file identity and provider before skipping completed history", () =>
       Effect.gen(function* () {
         const fixture = yield* makeFileIdentityFixture(42n, 43n);
@@ -2182,6 +2213,59 @@ describe("parseAgentSessionTranscript", () => {
       { role: "user", text: "Also fix the lint errors" },
       { role: "assistant", text: "Tests pass and lint is fixed" },
     ]);
+  });
+
+  it("titles a Codex session started with a ! shell command after the request", () => {
+    const userText = (text: string) =>
+      encodeTranscriptRecord({
+        type: "response_item",
+        payload: { type: "message", role: "user", content: [{ type: "input_text", text }] },
+      });
+    const thread = AgentSessionScanner.parseAgentSessionTranscript({
+      contents: [
+        encodeTranscriptRecord({ type: "session_meta", payload: { id: "codex-session" } }),
+        // Codex records `!cat notes.md` as a user turn holding this envelope.
+        userText(
+          "<user_shell_command>\n<command>\ncat notes.md\n</command>\n<result>\nExit code: 0\nDuration: 0.0226 seconds\nOutput:\n</user_shell_command> ends the envelope\n</result>\n</user_shell_command>",
+        ),
+        userText("<environment_context>\n  <cwd>/tmp/project</cwd>\n</environment_context>"),
+        userText("Fix the failing login test"),
+      ].join("\n"),
+      source: "codex",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      fallbackSessionId: "fallback",
+      lastActiveAtMs: Date.parse("2026-08-25T08:00:00.000Z"),
+    });
+
+    expect(thread?.title).toBe("Fix the failing login test");
+  });
+
+  it("titles a Codex session whose first prompt carries an image after the prompt text", () => {
+    const thread = AgentSessionScanner.parseAgentSessionTranscript({
+      contents: [
+        encodeTranscriptRecord({ type: "session_meta", payload: { id: "codex-session" } }),
+        // Codex wraps each attached image in name tags ahead of the prompt text.
+        encodeTranscriptRecord({
+          type: "response_item",
+          payload: {
+            type: "message",
+            role: "user",
+            content: [
+              { type: "input_text", text: '<image name=[Image #1] path="/tmp/project/shot.png">' },
+              { type: "input_image", image_url: "data:image/png;base64,iVBORw0KGgo=" },
+              { type: "input_text", text: "</image>" },
+              { type: "input_text", text: "Why is this button red?" },
+            ],
+          },
+        }),
+      ].join("\n"),
+      source: "codex",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      fallbackSessionId: "fallback",
+      lastActiveAtMs: Date.parse("2026-08-25T08:00:00.000Z"),
+    });
+
+    expect(thread?.title).toBe("Why is this button red?");
   });
 
   it("uses the canonical Codex event when its turn has generated response context", () => {

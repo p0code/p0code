@@ -10,8 +10,8 @@ export RELAY_HOST=relay.test RELAY_CERT=/fixtures/cert.pem RELAY_KEY=/fixtures/k
 export RELAY_IMAGE=p0code-relay RELAY_VERSION="$project"
 export RELAY_HTTP_BIND=127.0.0.1:0 RELAY_TLS_BIND=127.0.0.1:0
 export RELAY_IP=relay PROXY_IP=127.0.0.1 EDGE_HTTP_PORT=127.0.0.1:0 EDGE_TLS_PORT=127.0.0.1:0
-sed '/^name:/d' docs/relay/shared-ip.yml >"$tmp/router.yml"
-compose() { docker compose -p "$project" -f docs/relay/docker-compose.yml -f "$tmp/router.yml" -f "$tmp/test.yml" "$@"; }
+export COMPOSE_PROFILES=shared-ip
+compose() { docker compose -p "$project" -f docs/relay/docker-compose.yaml -f "$tmp/test.yml" "$@"; }
 cleanup() {
   compose down -v
   docker image rm "$RELAY_IMAGE:$RELAY_VERSION" >/dev/null
@@ -35,6 +35,8 @@ tls=$(compose port router 8443)
 [[ $http == 127.0.0.1:* && $tls == 127.0.0.1:* ]]
 [[ $(curl --noproxy "*" -fsS --cacert "$tmp/cert.pem" --connect-to "relay.test:443:$tls" https://relay.test/healthz) == ok ]]
 [[ $(curl --noproxy "*" -sS -o /dev/null -w "%{http_code}" -H "Host: relay.test" "http://$http/.well-known/acme-challenge/test") == 404 ]]
+curl --noproxy "*" -fsS --cacert "$tmp/cert.pem" --connect-to "relay.test:443:$tls" -D - -o /dev/null https://relay.test/healthz | grep -i "^x-p0code-relay: health"
+curl --noproxy "*" -sS -H "Host: probe.relay.test" -D - -o /dev/null "http://$http/.well-known/acme-challenge/test" | grep -i "^x-p0code-relay: http-01"
 landing() { curl --noproxy "*" -fsS --cacert "$tmp/cert.pem" --connect-to "relay.test:443:$tls" -H "Accept: text/html" https://relay.test/; }
 [[ $(landing) == *"user add admin"* ]]
 admin() { compose exec -T relay node apps/relay/src/cli.ts "$@"; }

@@ -44,10 +44,71 @@ services:
       RELAY_PUBLIC_HOSTS: ${RELAY_PUBLIC_HOSTS:-}
       RELAY_PUBLIC_DOMAIN: ${RELAY_PUBLIC_DOMAIN:-}
       RELAY_ALLOW_SIGNUP: ${RELAY_ALLOW_SIGNUP:-}
+      RELAY_PROXY_PROTOCOL_FROM: ${RELAY_PROXY_PROTOCOL_FROM:-}
       # BYO certificate and key, as paths inside the volume. Leave both unset for ACME.
       RELAY_CERT: ${RELAY_CERT:-}
       RELAY_KEY: ${RELAY_KEY:-}
     volumes:
       - relay-data:/data
+
+  router:
+    profiles: [shared-ip]
+    image: haproxy:3.2-alpine
+    restart: unless-stopped
+    ports:
+      - "${EDGE_HTTP_PORT:-8080}:8080"
+      - "${EDGE_TLS_PORT:-8443}:8443"
+    configs:
+      - source: routing
+        target: /usr/local/etc/haproxy/haproxy.cfg
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+configs:
+  routing:
+    content: |
+      resolvers docker
+        nameserver embedded 127.0.0.11:53
+        hold valid 5s
+
+      defaults
+        timeout connect 5s
+        timeout client 1h
+        timeout server 1h
+
+      frontend http_in
+        mode http
+        bind :8080
+        acl relay hdr(host),field(1,:) -i ${RELAY_HOST:?Set RELAY_HOST}
+        acl relay hdr(host),field(1,:) -m end -i .${RELAY_HOST} .${RELAY_PUBLIC_DOMAIN:-${RELAY_HOST}}
+        use_backend relay_http if relay
+        default_backend existing_http
+
+      backend relay_http
+        mode http
+        server relay ${RELAY_IP:-relay}:80 resolvers docker init-addr last,libc,none ${RELAY_PROXY_PROTOCOL_FROM:+send-proxy-v2}
+
+      backend existing_http
+        mode http
+        server proxy ${PROXY_IP:-}:${PROXY_HTTP_PORT:-80} resolvers docker init-addr last,libc,none
+
+      frontend tls_in
+        mode tcp
+        bind :8443
+        tcp-request inspect-delay 5s
+        tcp-request content accept if { req.ssl_hello_type 1 }
+        acl relay req.ssl_sni -i ${RELAY_HOST}
+        acl relay req.ssl_sni -m end -i .${RELAY_HOST} .${RELAY_PUBLIC_DOMAIN:-${RELAY_HOST}}
+        use_backend relay_tls if relay
+        default_backend existing_tls
+
+      backend relay_tls
+        mode tcp
+        server relay ${RELAY_IP:-relay}:443 resolvers docker init-addr last,libc,none ${RELAY_PROXY_PROTOCOL_FROM:+send-proxy-v2}
+
+      backend existing_tls
+        mode tcp
+        server proxy ${PROXY_IP:-}:${PROXY_TLS_PORT:-443} resolvers docker init-addr last,libc,none
+
 volumes:
   relay-data:

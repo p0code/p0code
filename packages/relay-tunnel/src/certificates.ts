@@ -248,6 +248,9 @@ export class AcmeCertificateManager {
         csr,
         ...(this.options.email ? { email: this.options.email } : {}),
         termsOfServiceAgreed: true,
+        // NAT may prevent the host from reaching its own public address. The CA still
+        // performs HTTP-01 validation and must return a valid authorization.
+        skipChallengeVerification: true,
         challengePriority: ["http-01"],
         challengeCreateFn: async (authz, challenge, authorization) => {
           this.options.challenges.set(authz.identifier.value, challenge.token, authorization);

@@ -7,6 +7,18 @@ ask() {
   printf '%s: ' "$2" >/dev/tty
   IFS= read -r "$1" </dev/tty || die "Run this installer from an interactive terminal."
 }
+check_port() {
+  [[ "$1" =~ ^[1-9][0-9]{0,4}$ && "$1" -le 65535 ]] || die "Use a port from 1 to 65535."
+  if ( : >/dev/tcp/127.0.0.1/"$1" ) 2>/dev/null; then
+    die "Port $1 is already in use. For Nginx Proxy Manager enter its private address. For an existing local TCP proxy enter passthrough. To change the router ports set EDGE_HTTP_PORT and EDGE_TLS_PORT."
+  fi
+}
+check_compose() {
+  version=$(docker compose version --short)
+  [[ "$version" =~ ^v?([0-9]+)\.([0-9]+)\.([0-9]+) ]] &&
+    (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && (BASH_REMATCH[2] > 23 || (BASH_REMATCH[2] == 23 && BASH_REMATCH[3] >= 1))) )) ||
+    die "The relay Compose file needs Docker Compose 2.23.1 or newer."
+}
 main() {
   if command -v pct >/dev/null && command -v pveam >/dev/null; then
     echo "Proxmox VE detected. The relay will run in a new unprivileged Debian container."
@@ -29,7 +41,8 @@ main() {
   trap 'rm -rf "$tmp"' EXIT
   if [[ -e .env && ! -e .p0code-installer ]]; then die "Existing .env in $dir. Choose an empty RELAY_INSTALL_DIR."; fi
   if [[ ! -f .env ]]; then
-    [[ ! -e docker-compose.yml ]] || die "Existing Compose file in $dir. Set RELAY_INSTALL_DIR to an empty directory."
+    check_compose
+    [[ ! -e docker-compose.yml && ! -e docker-compose.yaml && ! -e compose.yaml && ! -e compose.yml && ! -e docker-compose.override.yml && ! -e docker-compose.override.yaml ]] || die "Existing Compose file in $dir. Set RELAY_INSTALL_DIR to an empty directory."
     host=${RELAY_HOST:-}
     [[ -n "$host" ]] || ask host "Your relay hostname (e.g. relay.yourdomain.com)"
     host=${host#https://}
@@ -38,18 +51,29 @@ main() {
     [[ ! "$host" =~ (^|\.)example\.(org|com|net)$ ]] || die "Use a domain you own."
     proxy=${PROXY_IP:-${RELAY_NPM_IP:-}}
     if [[ -z "$proxy" && -t 1 ]]; then
-      ask proxy "Sharing an IP with another proxy (NPM, Caddy, Traefik)? Enter its private address or DNS name, or leave blank for direct access"
+      ask proxy "For Nginx Proxy Manager or another HTTP proxy enter its private IP or internal DNS name. For a local TCP proxy type passthrough. For free ports 80 and 443 leave blank"
     fi
-    if [[ -n "$proxy" ]]; then
+    if [[ "$proxy" == passthrough ]]; then
+      check_port 18080
+      check_port 18443
+      echo "Send HTTP to 127.0.0.1:18080 and raw TLS to 127.0.0.1:18443 for $host and *.$host."
+    elif [[ -n "$proxy" ]]; then
+      edge_http=${EDGE_HTTP_PORT:-8080}
+      edge_tls=${EDGE_TLS_PORT:-8443}
+      [[ "$edge_http" != "$edge_tls" ]] || die "Choose different HTTP and HTTPS router ports."
+      for port in "$edge_http" "$edge_tls"; do
+        check_port "$port"
+      done
       [[ "$proxy" =~ ^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$ && "$proxy" != 127.* && "$proxy" != localhost && "$proxy" != "$host" ]] || die "Use the proxy's private address or internal DNS name, without a port."
       http=${PROXY_HTTP_PORT:-80}
       tls=${PROXY_TLS_PORT:-443}
       for port in "$http" "$tls"; do
         [[ "$port" =~ ^[1-9][0-9]{0,4}$ && "$port" -le 65535 ]] || die "Use a proxy port from 1 to 65535."
       done
-      [[ ! -e docker-compose.override.yml ]] || die "Choose a directory without a Compose override."
       echo "Relay traffic will go to Docker. Other sites will go to $proxy on $http/$tls."
     else
+      check_port 80
+      check_port 443
       echo "Point $host and *.$host at this server. Allow direct TCP 80 and 443."
     fi
     deploy=${RELAY_DEPLOY_SERVERS:-}
@@ -57,8 +81,11 @@ main() {
     [[ -z "$deploy" || "$deploy" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]] || die "Use only the HTTPS panel origin, without a token."
     touch .p0code-installer
     printf 'RELAY_HOST=%s\nRELAY_DEPLOY_SERVERS=%s\n' "$host" "${deploy%/}" >.env
-    if [[ -n "$proxy" ]]; then
-      printf 'RELAY_IP=relay\nPROXY_IP=%s\nRELAY_HTTP_BIND=127.0.0.1:18080\nRELAY_TLS_BIND=127.0.0.1:18443\n' "$proxy" >>.env
+    if [[ "$proxy" == passthrough ]]; then
+      printf 'RELAY_HTTP_BIND=127.0.0.1:18080\nRELAY_TLS_BIND=127.0.0.1:18443\n' >>.env
+    elif [[ -n "$proxy" ]]; then
+      printf 'EDGE_HTTP_PORT=%s\nEDGE_TLS_PORT=%s\n' "$edge_http" "$edge_tls" >>.env
+      printf 'COMPOSE_PROFILES=shared-ip\nPROXY_IP=%s\nRELAY_HTTP_BIND=127.0.0.1:0\nRELAY_TLS_BIND=127.0.0.1:0\n' "$proxy" >>.env
       printf 'PROXY_HTTP_PORT=%s\nPROXY_TLS_PORT=%s\n' "$http" "$tls" >>.env
     fi
   fi
@@ -68,18 +95,24 @@ main() {
   [[ -n "$host" ]] || die "Missing RELAY_HOST in $dir/.env"
   # Shell variables override .env in Compose. Use the normalized, persisted host for both checks and startup.
   export RELAY_HOST="$host"
-  if [[ ! -f docker-compose.yml ]]; then
-    curl -fsSL --retry 2 "https://raw.githubusercontent.com/p0code/p0code/$ref/docs/relay/docker-compose.yml" -o "$tmp/compose"
-    mv "$tmp/compose" docker-compose.yml
-  fi
-  files=(-f docker-compose.yml)
-  if grep -qx 'RELAY_IP=relay' "$tmp/settings"; then
-    if [[ ! -f docker-compose.override.yml ]]; then
-      curl -fsSL --retry 2 "https://raw.githubusercontent.com/p0code/p0code/$ref/docs/relay/shared-ip.yml" -o "$tmp/router"
-      # Keep the relay project name and its existing data volume.
-      sed '/^name:/d' "$tmp/router" >docker-compose.override.yml
+  if [[ -f docker-compose.yml ]]; then
+    # Keep existing installs and their local edits intact.
+    files=(-f docker-compose.yml)
+    if grep -qx 'RELAY_IP=relay' "$tmp/settings"; then
+      [[ -f docker-compose.override.yml ]] || die "Restore the existing router override or migrate to docker-compose.yaml using the relay setup guide."
+      files+=(-f docker-compose.override.yml)
     fi
-    files+=(-f docker-compose.override.yml)
+  else
+    if [[ ! -f docker-compose.yaml ]]; then
+      curl -fsSL --retry 2 "https://raw.githubusercontent.com/p0code/p0code/$ref/docs/relay/docker-compose.yaml" -o "$tmp/compose"
+      mv "$tmp/compose" docker-compose.yaml
+    fi
+    files=(-f docker-compose.yaml)
+  fi
+  shared=false
+  if grep -Eq '^(COMPOSE_PROFILES=shared-ip|RELAY_IP=relay)$' "$tmp/settings"; then
+    check_compose
+    shared=true
   fi
   compose() { docker compose --env-file .env "${files[@]}" "$@"; }
   compose config -q
@@ -92,13 +125,13 @@ main() {
     sed '/^RELAY_IMAGE=/d; /^RELAY_VERSION=/d; /^RELAY_SOURCE_REF=/d' "$tmp/settings" >>"$tmp/image"
     cp "$tmp/image" .env
   fi
-  if grep -qx 'RELAY_IP=relay' "$tmp/settings"; then
+  if [[ $shared == true ]]; then
     compose pull router
     echo "Test the router's published ports before forwarding public 80/443 there. Keep your existing proxy running."
   fi
   if ! compose up -d --pull never --no-build; then
     compose ps -a >&2
-    die "Docker could not start the relay. Check the published ports with docker compose config."
+    die "Check docker compose config for occupied ports. To repeat setup, move the installer-created .env and docker-compose*.y*ml files to a backup directory and rerun. Keep the data volume."
   fi
   admin() { compose exec -T relay node apps/relay/src/cli.ts "$@"; }
   # Wait for the service to initialize its database on a new volume.
@@ -115,14 +148,23 @@ main() {
     echo "Create the relay user admin. Choose a password of at least 12 characters."
     compose exec relay node apps/relay/src/cli.ts user add admin </dev/tty
   fi
+  if [[ $shared == true ]]; then
+    echo "Before switching traffic, test an existing site through these router ports."
+    echo "Forward public TCP 80 to port $(compose port router 8080 | head -1 | sed 's/.*://') and 443 to port $(compose port router 8443 | head -1 | sed 's/.*://') on this Docker host."
+    echo "Keep Nginx Proxy Manager running. Restore the old forwards if an existing site fails."
+    echo "The proxy sees the router address. Review IP rules and shared rate limits before switching."
+  fi
   echo "Checking public HTTPS. The first certificate can take a minute."
   for attempt in {1..20}; do
     if [[ $(curl -fsS --max-time 4 "https://$host/healthz" 2>/dev/null) == ok ]]; then
+      admin doctor || die "HTTPS answered but route checks failed. If your router lacks NAT loopback, test from mobile data."
       echo "Ready. In Settings → Sharing & access → Self-hosted relay, enter https://$host and your relay login."
+      echo "Pair an environment and open it over mobile data to confirm the full connection."
       exit 0
     fi
     sleep 3
   done
+  echo "Public HTTPS is pending. After forwarding is active, allow at least five minutes for certificate retries. Run docker compose exec relay node apps/relay/src/cli.ts doctor in $dir." >&2
   echo "Public HTTPS did not respond. Checking the container, DNS, HTTP routing and certificate." >&2
   compose ps -a >&2
   admin doctor >&2 || true

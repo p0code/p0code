@@ -85,6 +85,10 @@ export class MuxStream extends NodeStream.Duplex {
   private credit = WINDOW;
   private receiveCredit = WINDOW;
   private uncredited = 0;
+  private creditDue = 0;
+  private crediting = false;
+  /** The peer has sent data on this stream, so an idle pause is a wait and not a dead peer. */
+  replied = false;
   private pending: { bytes: Buffer; offset: number; callback: WriteCallback } | undefined;
   private peerFinished = false;
   private reset = false;
@@ -102,12 +106,22 @@ export class MuxStream extends NodeStream.Duplex {
     this.grant();
   }
   private grant(): void {
-    if (!this.uncredited || this.destroyed) return;
-    const bytes = Buffer.allocUnsafe(4);
-    bytes.writeUInt32BE(this.uncredited);
-    this.receiveCredit += this.uncredited;
+    this.creditDue += this.uncredited;
     this.uncredited = 0;
-    this.mux.send({ type: FrameType.WINDOW, streamId: this.id, payload: bytes });
+    this.sendCredit();
+  }
+  /** One WINDOW at a time, so a peer that stops reading cannot queue one per small frame. */
+  private sendCredit(): void {
+    if (!this.creditDue || this.crediting || this.destroyed) return;
+    const bytes = Buffer.allocUnsafe(4);
+    bytes.writeUInt32BE(this.creditDue);
+    this.receiveCredit += this.creditDue;
+    this.creditDue = 0;
+    this.crediting = true;
+    this.mux.send({ type: FrameType.WINDOW, streamId: this.id, payload: bytes }, () => {
+      this.crediting = false;
+      this.sendCredit();
+    });
   }
   receive(bytes: Buffer): void {
     if (this.peerFinished || bytes.length > this.receiveCredit)
@@ -177,10 +191,10 @@ export interface MultiplexerOptions {
   initiator: boolean;
   maxStreams?: number;
   /**
-   * Idle timeout per stream. A function receives the stream's label, so a caller can reap visitor
-   * streams sooner than the owner's own.
+   * Idle timeout per stream. A function receives the stream's label and whether the peer has sent
+   * anything on it, so a caller can reap unanswered visitor streams sooner.
    */
-  idleTimeoutMs?: number | ((metadata: StreamLabel) => number);
+  idleTimeoutMs?: number | ((metadata: StreamLabel, replied: boolean) => number);
 }
 export class StreamMultiplexer extends NodeEvents.EventEmitter {
   private readonly streams = new Map<number, MuxStream>();
@@ -189,6 +203,8 @@ export class StreamMultiplexer extends NodeEvents.EventEmitter {
   private closed = false;
   private readonly heartbeat: ReturnType<typeof setInterval>;
   private awaitingPong = false;
+  private pongPending = false;
+  private pendingControl = 0;
   private readonly idleTimers = new Map<number, ReturnType<typeof setTimeout>>();
   private readonly ws: WebSocket;
   private readonly options: MultiplexerOptions;
@@ -243,11 +259,11 @@ export class StreamMultiplexer extends NodeEvents.EventEmitter {
     const prior = this.idleTimers.get(id);
     if (prior) clearTimeout(prior);
     const configured = this.options.idleTimeoutMs;
-    const metadata = this.streams.get(id)?.metadata;
+    const stream = this.streams.get(id);
     const timeout =
       typeof configured === "function"
-        ? metadata
-          ? configured(metadata)
+        ? stream
+          ? configured(stream.metadata, stream.replied)
           : 120_000
         : (configured ?? 120_000);
     const timer = setTimeout(() => this.streams.get(id)?.destroy(), timeout);
@@ -265,7 +281,16 @@ export class StreamMultiplexer extends NodeEvents.EventEmitter {
       return;
     }
     if (this.streams.has(frame.streamId)) this.touch(frame.streamId);
+    // DATA already waits for each write. Other frames answer the peer, so a peer that keeps
+    // sending without reading would otherwise grow this queue without limit.
+    const control = frame.type !== FrameType.DATA;
+    if (control && ++this.pendingControl > this.maxStreams * 8 + 1024) {
+      callback?.(new Error("Tunnel peer is not reading"));
+      this.close();
+      return;
+    }
     this.ws.send(encodeFrame(frame), { binary: true }, (error) => {
+      if (control) this.pendingControl--;
       callback?.(error);
       if (error) this.close();
     });
@@ -276,8 +301,13 @@ export class StreamMultiplexer extends NodeEvents.EventEmitter {
       const frame = decodeFrame(websocketBytes(data));
       if (frame.type === FrameType.PING || frame.type === FrameType.PONG) {
         if (frame.streamId || frame.payload.length) throw new Error("Invalid ping/pong");
-        if (frame.type === FrameType.PING) this.send({ ...frame, type: FrameType.PONG });
-        else this.awaitingPong = false;
+        if (frame.type === FrameType.PONG) this.awaitingPong = false;
+        else if (!this.pongPending) {
+          this.pongPending = true;
+          this.send({ ...frame, type: FrameType.PONG }, () => {
+            this.pongPending = false;
+          });
+        }
         return;
       }
       if (!frame.streamId) throw new Error("Invalid stream ID");
@@ -308,6 +338,7 @@ export class StreamMultiplexer extends NodeEvents.EventEmitter {
           this.send({ type: FrameType.CLOSE, streamId: frame.streamId, payload: Buffer.from([1]) });
         return;
       }
+      if (frame.type === FrameType.DATA) stream.replied = true;
       this.touch(frame.streamId);
       try {
         switch (frame.type) {

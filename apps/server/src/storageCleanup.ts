@@ -133,6 +133,8 @@ const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const REPORT_ENTRY_LIMIT = 200;
 const WORKTREE_BYTES_ENTRY_LIMIT = 2_000_000;
 const isGitCommandError = Schema.is(GitCommandError);
+// A sweep runs unasked in folders an agent can write, so changing refs starts no hook found there.
+const withoutHooks = Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "none" });
 const errorCode = (error: PlatformError) =>
   error.cause instanceof Error && "code" in error.cause ? error.cause.code : undefined;
 
@@ -2075,13 +2077,13 @@ const make = Effect.gen(function* () {
               new Map<string, Exit.Exit<void, GitCommandError>>();
             let refresh = refreshed.get(defaultRef);
             if (refresh === undefined) {
-              refresh = yield* Effect.exit(
-                git.fetchRemoteTrackingBranch({
+              refresh = yield* git
+                .fetchRemoteTrackingBranch({
                   cwd: repositoryCwd,
                   remoteName: remote,
                   remoteBranch: branch,
-                }),
-              );
+                })
+                .pipe(withoutHooks, Effect.exit);
               refreshed.set(defaultRef, refresh);
               refreshedDefaultRefs.set(repositoryCwd, refreshed);
             }
@@ -2520,13 +2522,15 @@ const make = Effect.gen(function* () {
           );
         });
         if (refs.length > 0) {
-          yield* git.execute({
-            operation: "StorageCleanup.deleteCheckpointRefs",
-            cwd,
-            // Remove a symbolic checkpoint itself, never its branch/tag target.
-            args: ["update-ref", "--no-deref", "-z", "--stdin"],
-            stdin: refs.map((ref) => `delete ${ref}\0\0`).join(""),
-          });
+          yield* git
+            .execute({
+              operation: "StorageCleanup.deleteCheckpointRefs",
+              cwd,
+              // Remove a symbolic checkpoint itself, never its branch/tag target.
+              args: ["update-ref", "--no-deref", "-z", "--stdin"],
+              stdin: refs.map((ref) => `delete ${ref}\0\0`).join(""),
+            })
+            .pipe(withoutHooks);
           yield* Effect.logInfo("storage cleanup removed checkpoint refs", {
             refCount: refs.length,
           });

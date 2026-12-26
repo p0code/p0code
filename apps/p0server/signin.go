@@ -73,6 +73,9 @@ func (a *app) setSignIn(enabled bool) {
 }
 
 func (s service) providerSettings(w http.ResponseWriter, r *http.Request) {
+	if !s.mayWait(w, r) {
+		return
+	}
 	err := s.store.access(func(st *state) error {
 		valid, browser := authorized(r, st)
 		if !valid || !browser {

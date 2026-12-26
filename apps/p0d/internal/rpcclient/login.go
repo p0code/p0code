@@ -23,6 +23,8 @@ type Credentials struct {
 	// Local marks a sign-in made with this machine's own install; its URL is looked up
 	// again on every launch because the backend's port changes.
 	Local bool `json:"local,omitempty"`
+	// EnvironmentID is the machine this signs in to; empty on sign-ins saved without it.
+	EnvironmentID string `json:"environmentId,omitempty"`
 }
 
 // Expired reports whether the server has stopped accepting the token. A zero ExpiresAt
@@ -37,6 +39,9 @@ func ParsePairingURL(raw string) (origin, token string, err error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" {
 		return "", "", errors.New("expected a pairing link like https://host/pair#token=…")
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", "", errors.New("the pairing link must start with http:// or https://")
 	}
 	values, _ := url.ParseQuery(u.Fragment)
 	token = values.Get("token")
@@ -260,25 +265,34 @@ func SignInAt(ctx context.Context, urls []string, environmentID, credential, lab
 // CheckEnvironment fails unless base is still the environment environmentID. Call it
 // before sending that environment's credential or session token.
 func CheckEnvironment(ctx context.Context, base, environmentID string) error {
+	id, err := EnvironmentID(ctx, base)
+	if err != nil {
+		return err
+	}
+	if id != environmentID {
+		return fmt.Errorf("%s is now a different machine", base)
+	}
+	return nil
+}
+
+// EnvironmentID asks base which environment it is.
+func EnvironmentID(ctx context.Context, base string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/.well-known/t3/environment", nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	resp, err := noRedirect.Do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 	var d struct {
 		EnvironmentID string `json:"environmentId"`
 	}
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&d) != nil {
-		return fmt.Errorf("%s is not a p0code environment", base)
+		return "", fmt.Errorf("%s is not a p0code environment", base)
 	}
-	if d.EnvironmentID != environmentID {
-		return fmt.Errorf("%s is now a different machine", base)
-	}
-	return nil
+	return d.EnvironmentID, nil
 }

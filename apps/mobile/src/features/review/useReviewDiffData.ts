@@ -268,8 +268,11 @@ export function useReviewDiffData(input: {
     },
     [lazySource, lazyFiles, scope, patches, queries, registry, seedIndices, hideTestFiles],
   );
+  const statFiles = selectedSection?.files;
+  const truncated = selectedSection?.truncated;
   const parsedDiff = useMemo<ReviewParsedDiff>(() => {
-    if (!lazySource?.files) return applyReviewDiffMetadata(previewDiff, selectedSection, messages);
+    if (!lazySource?.files)
+      return applyReviewDiffMetadata(previewDiff, { files: statFiles, truncated }, messages);
     const files = lazySource.files.map((stat, index) =>
       getCachedReviewFile(stat, lazySource.diffHash, patches[index], messages, locale),
     );
@@ -281,7 +284,7 @@ export function useReviewDiffData(input: {
       deletions: files.reduce((total, file) => total + file.deletions, 0),
       notice: null,
     };
-  }, [lazySource, previewDiff, selectedSection, patches, messages, locale]);
+  }, [lazySource, previewDiff, statFiles, truncated, patches, messages, locale]);
   const headerDiffSummary = useMemo(
     () => formatHeaderDiffSummary(parsedDiff, selectedSection?.files),
     [parsedDiff, selectedSection?.files],

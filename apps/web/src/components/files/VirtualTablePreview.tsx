@@ -203,7 +203,7 @@ export default function VirtualTablePreview(props: {
             sizes={sizes}
             hasHorizontalOverflow={hasHorizontalOverflow}
             rowHeader={rowHeader}
-            firstColumn={firstColumn}
+            leadingWidth={offset(firstColumn)}
             viewportHeight={size.height - (props.source ? 0 : 29)}
           />
         </div>
@@ -218,7 +218,7 @@ function RowPage(
     sizes: number[];
     rowHeights?: ReadonlyMap<number, number> | undefined;
     rowHeader: number;
-    firstColumn: number;
+    leadingWidth: number;
     viewportHeight: number;
     limit?: number;
   },
@@ -271,14 +271,7 @@ function RowPage(
                 {(props.rowIndexes?.[index] ?? index - (props.header ? 1 : 0)) + 1}
               </span>
             </div>
-            {!props.source ? (
-              <div
-                style={{
-                  width: props.sizes.slice(0, props.firstColumn).reduce((a, b) => a + b, 0),
-                  flexShrink: 0,
-                }}
-              />
-            ) : null}
+            {!props.source ? <div style={{ width: props.leadingWidth, flexShrink: 0 }} /> : null}
             {props.columnsVisible.map((column) => (
               <div
                 key={column}

@@ -1,3 +1,5 @@
+import * as NodeSqlite from "node:sqlite";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -13,6 +15,7 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
+import * as TestClock from "effect/testing/TestClock";
 import { ChildProcessSpawner } from "effect/process";
 import { vi } from "vite-plus/test";
 
@@ -93,6 +96,7 @@ interface StubbedDesktop {
   readonly activationStarted?: Deferred.Deferred<void>;
   readonly catalogRecovery?: DesktopConnectionCatalogStore.DesktopConnectionCatalogRecovery;
   readonly reattachedLocalEnvironment?: boolean;
+  readonly stopOwnNodeService?: Effect.Effect<void>;
   readonly messages?: Array<{
     readonly title?: string;
     readonly message: string;
@@ -227,6 +231,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           Layer.mock(DesktopBackendConfiguration.DesktopBackendConfiguration, {}),
           DesktopBackendService.layerTest({
             reattachLocalEnvironment: Effect.succeed(stub.reattachedLocalEnvironment ?? false),
+            stopOwnNodeService: stub.stopOwnNodeService ?? Effect.void,
           }),
           Layer.mock(DesktopCliCommand.DesktopCliCommand, {}),
           Layer.mock(DesktopClientSettings.DesktopClientSettings, {}),
@@ -365,6 +370,30 @@ it.effect.each([false])(
       assert.isTrue(yield* shutdown.isComplete);
       assert.isTrue(yield* Deferred.isDone(registrationStopped));
     }).pipe(Effect.provide(DesktopShutdown.layer)),
+);
+
+it.effect("stops a leftover background service that holds the in-app backend's home", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "p0-desktop-app-" });
+    const lock = new NodeSqlite.DatabaseSync(`${stateDir}/server-owner.sqlite`);
+    lock.exec("BEGIN EXCLUSIVE");
+    const windowStarted = yield* Deferred.make<void>();
+    const events: string[] = [];
+    const app = yield* runStubbedDesktop({
+      localEnvironmentEnabled: true,
+      environment: { stateDir },
+      fileSystem: Layer.succeed(FileSystem.FileSystem, fs),
+      record: (event) => Effect.sync(() => void events.push(event)),
+      windowStarted,
+      registerLinuxUrlHandler: Effect.void,
+      stopOwnNodeService: Effect.sync(() => lock.close()),
+    });
+    yield* TestClock.adjust("1 minute");
+    yield* (yield* DesktopShutdown.DesktopShutdown).request;
+    yield* Fiber.join(app);
+    assert.include(events, "backend");
+  }).pipe(Effect.provide(Layer.mergeAll(DesktopShutdown.layer, NodeServices.layer))),
 );
 
 it.effect("explains a recovered connection catalog and reconnects this machine", () =>

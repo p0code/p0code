@@ -3,12 +3,16 @@ description: Decide which CI jobs a change needs. See .github/scripts/ci-changes
 outputs:
   typecheck:
     value: ${{ steps.detect.outputs.typecheck }}
+  typecheck_packages:
+    value: ${{ steps.detect.outputs.typecheck_packages }}
   build:
     value: ${{ steps.detect.outputs.build }}
   desktop_launch:
     value: ${{ steps.detect.outputs.desktop_launch }}
   test:
     value: ${{ steps.detect.outputs.test }}
+  test_matrix:
+    value: ${{ steps.detect.outputs.test_matrix }}
   test_packages:
     value: ${{ steps.detect.outputs.test_packages }}
   test_web:

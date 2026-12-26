@@ -56,7 +56,7 @@ import { Button, InlineButton } from "../ui/button";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { observeResize } from "../../lib/observeResize";
-import { useThreadShell } from "../../state/entities";
+import { useQuietThreadShell } from "../../state/entities";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { environmentPresentations } from "../../state/presentation";
@@ -112,7 +112,7 @@ export function useThreadReadTarget(
     (environment) => environment?.connection.phase ?? null,
   );
   const connected = connectionPhase === "connected";
-  const shell = useThreadShell(canNavigate ? ref : null);
+  const shell = useQuietThreadShell(canNavigate ? ref : null);
   const titles = useEnvironmentQuerySelector(
     canNavigate && ref && shell === null && (!remote || connected)
       ? orchestrationEnvironment.threadTitles({
@@ -448,6 +448,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         : gt`Thought`
       : questionHeading || (displayLabel ?? workEntryDisplayLabel(workEntry, workspaceRoot, m));
   const item = workEntry.projectedItem?.item;
+  const tasks = expanded && item?.type === "todo_list" ? item.steps : null;
+  const done = tasks?.filter((step) => step.status === "completed").length ?? 0;
   const labelOnly = item !== undefined && inspectorRepeatsLabel(item, previewText);
   // An opened edit row wraps a cut-off file name, since its panel no longer repeats the path.
   const opensFileName = expanded && item?.type === "file_change";
@@ -754,7 +756,20 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 headingClass,
               )}
             >
-              {isReasoning && !expanded ? (
+              {tasks ? (
+                <span className="inline-flex max-w-full items-center gap-2 align-bottom font-medium tabular-nums">
+                  {m(msg`Tasks ${{ done }}/${{ total: tasks.length }}`)}
+                  <span
+                    aria-hidden
+                    className="h-1.5 w-24 overflow-hidden rounded-full bg-muted-foreground/15"
+                  >
+                    <span
+                      className="block h-full rounded-full bg-success-foreground"
+                      style={{ width: (done / Math.max(1, tasks.length)) * 100 + "%" }}
+                    />
+                  </span>
+                </span>
+              ) : isReasoning && !expanded ? (
                 <ChatMarkdown
                   inline
                   text={sliceThoughtPreviewSource(workEntry.detail ?? previewText)}
@@ -835,6 +850,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 "flex size-4 shrink-0 items-center justify-center",
                 wrapLabel && "mt-1",
                 !expanded &&
+                  item?.type !== "todo_list" &&
                   "opacity-0 transition-opacity group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100 pointer-coarse:opacity-100",
               )}
               aria-hidden

@@ -19,6 +19,7 @@ import {
 import { classifyMarkdownImageSource } from "@t3tools/client-runtime/markdown-images";
 import { resolveMediaSource } from "@t3tools/client-runtime/media-source";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import {
@@ -66,6 +67,7 @@ type CompactionLabelItem = Pick<
 
 export function contextCompactionTokenCounts(
   item: CompactionLabelItem,
+  locale?: string,
 ): { readonly before: string; readonly after: string } | null {
   if (
     item.status === "running" ||
@@ -74,15 +76,22 @@ export function contextCompactionTokenCounts(
   ) {
     return null;
   }
-  return { before: formatTokens(item.beforeTokenCount), after: formatTokens(item.afterTokenCount) };
+  return {
+    before: formatTokens(item.beforeTokenCount, locale),
+    after: formatTokens(item.afterTokenCount, locale),
+  };
 }
 
-export function contextCompactionLabel(item: CompactionLabelItem, resolve: M = mFallback): string {
+export function contextCompactionLabel(
+  item: CompactionLabelItem,
+  resolve: M = mFallback,
+  locale?: string,
+): string {
   if (item.status === "failed") return resolve(msg("Context compaction failed"));
   if (item.status === "cancelled" || item.status === "interrupted")
     return resolve(msg("Context compaction stopped"));
   if (isOrchestrationV2WorkActive(item.status)) return resolve(msg("Compacting context"));
-  const tokens = contextCompactionTokenCounts(item);
+  const tokens = contextCompactionTokenCounts(item, locale);
   return tokens
     ? resolve(
         msg`Context compacted ${{ before: tokens.before }} → ${{ after: tokens.after }} tokens`,
@@ -840,14 +849,50 @@ function summarizedSteps(
   return steps.length > 0 ? steps : entries;
 }
 
+interface ToolGroupSummary {
+  readonly summary: string;
+  readonly hasFailure: boolean;
+}
+
+// Keyed by the group's first entry. Timelines rebuild every row on each tool update, but only the
+// group that changed gets new entries.
+const toolGroupSummaries = new WeakMap<
+  WorkLogPresentationEntry,
+  {
+    readonly entries: ReadonlyArray<WorkLogPresentationEntry>;
+    readonly resolve: M;
+    readonly locale: string | undefined;
+    readonly result: ToolGroupSummary;
+  }
+>();
+
 export function summarizeToolGroup(
   entries: ReadonlyArray<WorkLogPresentationEntry>,
   resolve: M = mFallback,
   locale?: string,
-): {
-  summary: string;
-  hasFailure: boolean;
-} {
+): ToolGroupSummary {
+  const first = entries[0];
+  if (first === undefined) return buildToolGroupSummary(entries, resolve, locale);
+  const cached = toolGroupSummaries.get(first);
+  if (
+    cached !== undefined &&
+    cached.resolve === resolve &&
+    cached.locale === locale &&
+    cached.entries.length === entries.length &&
+    cached.entries.every((entry, index) => entry === entries[index])
+  ) {
+    return cached.result;
+  }
+  const result = Object.freeze(buildToolGroupSummary(entries, resolve, locale));
+  toolGroupSummaries.set(first, { entries: [...entries], resolve, locale, result });
+  return result;
+}
+
+function buildToolGroupSummary(
+  entries: ReadonlyArray<WorkLogPresentationEntry>,
+  resolve: M,
+  locale: string | undefined,
+): ToolGroupSummary {
   const toolEntries = entries.filter((entry) => entry.itemType !== "reasoning");
   if (entries.length > 0 && toolEntries.length === 0) {
     return {
@@ -1007,6 +1052,7 @@ function stripBoldMarkers(text: string): string {
     unclosed: boolean;
   }> = [];
   let scanned = 0;
+  let codeSpan = 0;
   // A thought is read while it streams, so bold that has not closed yet is still bold.
   const endParagraph = () => {
     for (const opener of openers) if (opener.unclosed) removed.add(opener.index);
@@ -1020,7 +1066,8 @@ function stripBoldMarkers(text: string): string {
   for (const match of text.matchAll(/(?<!\*)\*{2,3}(?!\*)/g)) {
     const index = match.index;
     const end = index + match[0].length;
-    if (codeSpans.some(([start, stop]) => index > start && index < stop)) continue;
+    while (codeSpan < codeSpans.length && codeSpans[codeSpan]![1] <= index) codeSpan += 1;
+    if (codeSpan < codeSpans.length && index > codeSpans[codeSpan]![0]) continue;
     if (/\n[ \t]*\n/.test(text.slice(scanned, index))) endParagraph();
     scanned = end;
     const prev = text[index - 1] ?? "";
@@ -1064,7 +1111,16 @@ function stripBoldMarkers(text: string): string {
   return stripped + text.slice(from);
 }
 
-export function liveThoughtLine(markdown: string): string {
+const THOUGHT_LINE_SOURCE_MAX_LENGTH = 8_192;
+
+export function liveThoughtLine(source: string): string {
+  // Runs on every streamed delta and only the first sentence shows.
+  const markdown = source.slice(
+    0,
+    splitsSurrogatePair(source, THOUGHT_LINE_SOURCE_MAX_LENGTH)
+      ? THOUGHT_LINE_SOURCE_MAX_LENGTH - 1
+      : THOUGHT_LINE_SOURCE_MAX_LENGTH,
+  );
   const heading = /^\s*\*\*([^*\r\n]+)\*\*[ \t]*\r?(?:\n|$)/.exec(markdown)?.[1];
   const text = stripBoldMarkers(
     (heading ?? markdown)
