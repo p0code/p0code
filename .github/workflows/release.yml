@@ -114,6 +114,7 @@ jobs:
       short_sha: ${{ steps.release_meta.outputs.short_sha }}
       previous_tag: ${{ steps.previous_tag.outputs.previous_tag }}
       is_prerelease: ${{ steps.release_meta.outputs.is_prerelease }}
+      migration_head: ${{ steps.migration.outputs.head }}
       make_latest: ${{ steps.release_meta.outputs.make_latest }}
       ref: ${{ needs.resolve_commit.outputs.ref }}
     steps:
@@ -186,6 +187,15 @@ jobs:
               echo "make_latest=false" >> "$GITHUB_OUTPUT"
             fi
           fi
+
+      # Read this from the release ref while it is already checked out with pinned Node.
+      - id: migration
+        name: Read database migration head
+        run: |
+          node --input-type=module -e '
+            import { BUILD_MIGRATION_HEAD } from "./packages/shared/src/migrationManifest.ts";
+            console.log("head=" + BUILD_MIGRATION_HEAD);
+          ' >> "$GITHUB_OUTPUT"
 
       - id: previous_tag
         name: Resolve previous release tag
@@ -683,12 +693,16 @@ jobs:
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.build_p0server.result == 'success' && (needs.build_android.result == 'success' || (vars.ANDROID_SIGNING_CERT_SHA256 == '' && needs.build_android.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      GENERATE_NOTES: ${{ needs.preflight.outputs.previous_tag != '' && secrets.OPENAI_API_KEY != '' }}
     permissions:
       contents: write
       # Release notes read PR bodies and authors.
       pull-requests: read
     steps:
+      # Only custom release notes need the repository and workspace dependencies.
       - name: Checkout
+        if: env.GENERATE_NOTES == 'true'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           submodules: true
@@ -702,6 +716,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Setup dependencies
+        if: env.GENERATE_NOTES == 'true'
         uses: ./.github/actions/setup-ci-deps
         with:
           install-args: --filter=@t3tools/scripts...
@@ -738,13 +753,11 @@ jobs:
       - name: Write release manifest
         env:
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+          MIGRATION_HEAD: ${{ needs.preflight.outputs.migration_head }}
         run: |
-          node --input-type=module -e '
-            import { writeFileSync } from "node:fs";
-            const { BUILD_MIGRATION_HEAD } = await import("./packages/shared/src/migrationManifest.ts");
-            const manifest = { version: process.env.RELEASE_VERSION, databaseMigration: BUILD_MIGRATION_HEAD };
-            writeFileSync("release-assets/release.json", JSON.stringify(manifest) + "\n");
-          '
+          [[ "$MIGRATION_HEAD" =~ ^[0-9]+$ ]]
+          jq -cn --arg version "$RELEASE_VERSION" --argjson head "$MIGRATION_HEAD" \
+            '{version: $version, databaseMigration: $head}' > release-assets/release.json
           cat release-assets/release.json
 
       # Installers verify archives against this file, and the macOS app verifies
@@ -794,17 +807,13 @@ jobs:
       # A short model summary over GitHub's full list. Without OPENAI_API_KEY or a
       # notes file, the release falls back to GitHub's generated notes.
       - name: Write release notes
-        if: needs.preflight.outputs.previous_tag != ''
+        if: env.GENERATE_NOTES == 'true'
         continue-on-error: true
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
-          if [[ -z "$OPENAI_API_KEY" ]]; then
-            echo "OPENAI_API_KEY is not set; using GitHub's generated notes."
-            exit 0
-          fi
           node scripts/generate-release-notes.ts \
             --repository "${{ github.repository }}" \
             --tag "${{ needs.preflight.outputs.tag }}" \
