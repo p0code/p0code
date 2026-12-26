@@ -327,7 +327,7 @@ func (s service) handler() http.Handler {
 				switch {
 				case errors.Is(err, errMissing):
 					apiError(w, 404, "not-found", err)
-				case errors.Is(err, errConflict), errors.Is(err, errDomainConflict):
+				case errors.Is(err, errConflict), errors.Is(err, errDomainConflict), errors.Is(err, errReserved):
 					apiError(w, 409, "invalid", err)
 				default:
 					apiError(w, 400, "failed", err)
@@ -362,8 +362,10 @@ type appView struct {
 	LocalURL      *string   `json:"localUrl"`
 	CanRollback   bool      `json:"canRollback"`
 	Domains       []string  `json:"domains,omitempty"`
-	Subdomain     string    `json:"subdomain"`
-	URL           string    `json:"url"`
+	// Custom domains answer only connections from Cloudflare's network.
+	CloudflareOnly bool   `json:"cloudflareOnly,omitempty"`
+	Subdomain      string `json:"subdomain"`
+	URL            string `json:"url"`
 }
 
 type engineView struct {
@@ -394,7 +396,7 @@ type appDetailView struct {
 }
 
 func view(st *state, name string, a app, c container) appView {
-	v := appView{OOMKilled: c.State.OOMKilled, Domains: a.Domains, RequireSignIn: a.SignInKey != "", Name: name, ContainerID: a.ID, Image: a.Current.Image, SourceKind: "image", State: c.State.Status, Health: "none", RestartCount: c.RestartCount, DeployedAt: a.Current.At, CanRollback: a.Previous != nil, Subdomain: a.Subdomain, URL: st.Config.url(a.Subdomain)}
+	v := appView{OOMKilled: c.State.OOMKilled, Domains: a.Domains, CloudflareOnly: a.CloudflareOnly, RequireSignIn: a.SignInKey != "", Name: name, ContainerID: a.ID, Image: a.Current.Image, SourceKind: "image", State: c.State.Status, Health: "none", RestartCount: c.RestartCount, DeployedAt: a.Current.At, CanRollback: a.Previous != nil, Subdomain: a.Subdomain, URL: st.Config.url(a.Subdomain)}
 	if v.State == "" {
 		v.State = "dead"
 	}
@@ -434,21 +436,28 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 	}
 	if r.Method == http.MethodPost {
 		var body struct {
-			Domain        string `json:"domain"`
-			Action        string `json:"action"`
-			RequireSignIn *bool  `json:"requireSignIn"`
+			Domain         string `json:"domain"`
+			Action         string `json:"action"`
+			RequireSignIn  *bool  `json:"requireSignIn"`
+			CloudflareOnly *bool  `json:"cloudflareOnly"`
 		}
 		if err := decode(w, r, &body); err != nil {
 			return nil, err
 		}
-		if body.Action == "add-domain" || body.Action == "remove-domain" {
+		if body.Action == "add-domain" || body.Action == "remove-domain" || body.Action == "cloudflare-only" {
 			if valid, browser := authorized(r, st); !valid || !browser {
 				return nil, errors.New("manage custom domains in the signed-in portal")
 			}
 			if err := st.claimApp(name); err != nil {
 				return nil, err
 			}
-			if err := st.changeDomain(name, body.Domain, body.Action == "add-domain"); err != nil {
+			if body.Action == "cloudflare-only" {
+				if body.CloudflareOnly == nil {
+					return nil, errors.New("cloudflareOnly is required")
+				}
+				a.CloudflareOnly = *body.CloudflareOnly
+				st.Apps[name] = a
+			} else if err := st.changeDomain(name, body.Domain, body.Action == "add-domain"); err != nil {
 				return nil, err
 			}
 			if err := s.apply(ctx, st); err != nil {

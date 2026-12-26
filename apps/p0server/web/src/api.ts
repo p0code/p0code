@@ -17,6 +17,7 @@ export interface AppView {
   subdomain: string;
   url: string;
   domains?: string[];
+  cloudflareOnly?: boolean;
   requireSignIn: boolean;
 }
 export interface AppList {

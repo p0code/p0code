@@ -113,6 +113,13 @@ func TestSubdomains(t *testing.T) {
 			t.Errorf("missed conflict for %q", label)
 		}
 	}
+	if !errors.Is(st.available("cname", "cname"), errReserved) {
+		t.Fatal("reserved DNS target accepted")
+	}
+	st.Apps["old"] = app{Subdomain: "cname"}
+	if err := st.available("cname", "old"); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.available("taken", "one"); err != nil {
 		t.Fatal(err)
 	}

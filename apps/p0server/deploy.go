@@ -89,6 +89,10 @@ func (st *state) available(label, name string) error {
 	if label == st.Config.Admin {
 		return errConflict
 	}
+	// An app that had the name before it was reserved keeps working.
+	if label == cnameLabel && st.Apps[name].Subdomain != label {
+		return errReserved
+	}
 	for other, a := range st.Apps {
 		if slices.Contains(a.Domains, label+"."+st.Config.BaseDomain) {
 			return errDomainConflict
@@ -160,6 +164,9 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
 			// Many app servers read "_" in a header name as "-", and older Caddy passes both on.
 			for _, prefix := range []string{"X-P0s-", "X-P0s_", "X_P0s-", "X_P0s_"} {
 				fmt.Fprintf(&routes, "  request_header -%s*\n", prefix)
+			}
+			if a.CloudflareOnly && len(a.Domains) > 0 {
+				writeCloudflareOnly(&routes, a.Domains)
 			}
 			if a.WAF {
 				writeWAF(&routes, a.BlockedIPs)
