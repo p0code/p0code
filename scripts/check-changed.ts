@@ -549,6 +549,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   // export, or dependency unused (removing the last import of a helper does), so
   // it runs whenever code or a manifest changes. It reparses only what changed
   // since its last run in this checkout.
+  const knipWorkers = Math.min(concurrency, 3);
   const runKnip = files.some(
     (file) => CODE.test(file) || path.basename(file) === "package.json" || file === "knip.jsonc",
   );
@@ -629,7 +630,14 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     ...(code.length > 0
       ? [command("lint", ["lint", "--no-error-on-unmatched-pattern", ...code])]
       : []),
-    ...(runKnip ? [command("knip", ["run", "knip:check"])] : []),
+    ...(runKnip
+      ? [
+          {
+            ...command("knip", ["run", "knip:check", "--workers", String(knipWorkers)]),
+            weight: knipWorkers,
+          },
+        ]
+      : []),
     ...graphql.map((dir) =>
       command(`graphql (${dir})`, [
         "run",
