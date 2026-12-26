@@ -1,6 +1,6 @@
 // Package auth validates the session credentials the legacy server issues, reading
-// the same signing key and auth_sessions table. Issuing, pairing and renewal still
-// happen in the legacy server.
+// the same signing key and auth_sessions table, and issues desktop sessions the same
+// way. Pairing, renewal and every other grant still happen in the legacy server.
 package auth
 
 import (
@@ -50,6 +50,9 @@ type Error struct {
 	DpopFailureReason string
 	Diagnostic        string
 	Internal          bool
+	// Uninitialized marks an Internal error that waking the legacy server (to migrate the
+	// state database) would settle.
+	Uninitialized bool
 }
 
 func (e *Error) Error() string {
@@ -82,6 +85,8 @@ type Authenticator struct {
 	dbFile     os.FileInfo
 	keyMu      sync.Mutex
 	key        []byte
+	writeMu    sync.Mutex
+	rw         *sql.DB
 }
 
 // New opens the state database read-only. It need not exist yet.
@@ -130,12 +135,23 @@ func (a *Authenticator) ReloadIfReplaced() {
 	}
 	a.db.Close()
 	a.db, a.dbFile = db, dbFile
+	a.closeWriter()
 	a.keyMu.Lock()
 	a.key = nil
 	a.keyMu.Unlock()
 }
 
+func (a *Authenticator) closeWriter() {
+	a.writeMu.Lock()
+	defer a.writeMu.Unlock()
+	if a.rw != nil {
+		a.rw.Close()
+		a.rw = nil
+	}
+}
+
 func (a *Authenticator) Close() error {
+	a.closeWriter()
 	a.dbMu.Lock()
 	defer a.dbMu.Unlock()
 	return a.db.Close()
@@ -163,14 +179,18 @@ func isRemoteReachable(host string) bool {
 
 func (a *Authenticator) signingKey() ([]byte, error) {
 	a.keyMu.Lock()
-	defer a.keyMu.Unlock()
-	if a.key != nil {
-		return a.key, nil
+	cached := a.key
+	a.keyMu.Unlock()
+	if cached != nil {
+		return cached, nil
 	}
+	// Not under the lock: a keychain lookup can stall, and callers must not queue behind it.
 	key, err := readSecret(a.secretsDir, signingSecretName)
 	if err != nil {
 		return nil, err
 	}
+	a.keyMu.Lock()
+	defer a.keyMu.Unlock()
 	a.key = key
 	return key, nil
 }
@@ -228,7 +248,9 @@ func (a *Authenticator) loadRow(sessionID string) (*sessionRow, *Error) {
 		return nil, invalid("Unknown session.")
 	}
 	if err != nil {
-		return nil, internal(err)
+		e := internal(err)
+		e.Uninitialized = IsStateUninitialized(err)
+		return nil, e
 	}
 	if err := json.Unmarshal([]byte(scopes), &row.scopes); err != nil {
 		return nil, internal(fmt.Errorf("session %s scopes: %w", sessionID, err))

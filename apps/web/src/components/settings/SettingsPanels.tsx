@@ -114,6 +114,7 @@ import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AboutVersionTitle } from "./AboutVersionTitle";
+import { DesktopBackendAboutRow } from "./DesktopBackendSettings";
 import { AgentStorageUsage } from "./AgentStorageUsage";
 import { DependencyFoldersPurge } from "./DependencyFoldersPurge";
 import { AdvancedSettings } from "./AdvancedSettings";
@@ -2814,6 +2815,7 @@ export function AboutSettingsPanel() {
           </>
         )}
         <MobileAppSettingsRow />
+        <DesktopBackendAboutRow />
         {primaryEnvironmentId === null ? null : (
           <SettingsRow
             {...setting("welcome-page")}

@@ -5,6 +5,7 @@ import {
   ChatAttachmentId,
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
   ComposerContextId,
+  AuthSessionId,
   CommandId,
   EnvironmentId,
   MessageId,
@@ -36,6 +37,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
@@ -45,6 +47,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import { QueuedRunEditor } from "./QueuedRunEditor.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
@@ -1362,10 +1365,61 @@ it.effect.each(["save", "cancel", "restart"] as const)(
           runId: queued.id,
           held: true,
         } as const;
-        yield* orchestrator.dispatch({ ...hold, commandId: CommandId.make("hold") });
+        const save = {
+          type: "queued-run.edit",
+          threadId,
+          runId: queued.id,
+          text: "edited",
+        } as const;
+        const editor = { sessionId: AuthSessionId.make("mine"), socketId: "new" };
+        const other = { sessionId: AuthSessionId.make("theirs"), socketId: "other" };
+        // Nothing would end a hold that a closed socket takes; the next one shows it took none.
+        yield* orchestrator
+          .dispatch({ ...hold, commandId: CommandId.make("too-late") })
+          .pipe(
+            Effect.provideService(QueuedRunEditor, { ...editor, hasClosed: () => true }),
+            Effect.exit,
+          );
+        yield* orchestrator
+          .dispatch({ ...hold, commandId: CommandId.make("hold") })
+          .pipe(Effect.provideService(QueuedRunEditor, { ...editor, socketId: "old" }));
         yield* orchestrator
           .dispatch({ ...hold, commandId: CommandId.make("duplicate") })
           .pipe(Effect.flip);
+        // A save that fails to commit leaves the edit with its owner.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          CREATE TRIGGER fail_save BEFORE INSERT ON orchestration_command_receipts
+          WHEN NEW.command_id = 'failed-save' BEGIN SELECT RAISE(ABORT, 'disk full'); END
+        `;
+        yield* orchestrator
+          .dispatch({ ...save, commandId: CommandId.make("failed-save") })
+          .pipe(Effect.provideService(QueuedRunEditor, editor), Effect.flip);
+        // Another device, an agent, and the end of a socket that no longer has the hold.
+        for (const [id, by] of [
+          ["other", other],
+          ["agent", undefined],
+          ["closed", { ...other, closing: true }],
+          ["closed-same-session", { ...editor, closing: true }],
+        ] as const) {
+          const refused = yield* orchestrator
+            .dispatch({ ...hold, held: false, commandId: CommandId.make(`${id}-release`) })
+            .pipe(Effect.provideService(QueuedRunEditor, by), Effect.flip);
+          assert.equal(refused._tag, "OrchestratorDispatchError");
+          const promotion = yield* orchestrator
+            .dispatch({
+              type: "queued-message.promote-to-steer",
+              commandId: CommandId.make(`${id}-promote`),
+              threadId,
+              queuedRunId: queued.id,
+              targetRunId: started[0]!.runId,
+            })
+            .pipe(Effect.provideService(QueuedRunEditor, by), Effect.flip);
+          assert.equal(promotion._tag, "OrchestratorDispatchError");
+          yield* orchestrator
+            .dispatch({ ...save, commandId: CommandId.make(`${id}-save`) })
+            .pipe(Effect.provideService(QueuedRunEditor, by), Effect.flip);
+        }
         const done = yield* runSettled(
           (run) => run.id === started[0]!.runId && run.status === "completed",
         );
@@ -1373,27 +1427,46 @@ it.effect.each(["save", "cancel", "restart"] as const)(
         yield* Fiber.join(done);
         yield* worker.drain();
         yield* orchestrator.resumeQueuedRuns;
+        for (const by of [other, undefined]) {
+          const refused = yield* orchestrator
+            .dispatch({
+              type: "queued-run.start",
+              commandId: CommandId.make(by ? "foreign-start" : "agent-start"),
+              threadId,
+              runId: queued.id,
+            })
+            .pipe(Effect.provideService(QueuedRunEditor, by), Effect.flip);
+          assert.equal(refused._tag, "OrchestratorDispatchError");
+        }
+        // An accepted start that is sent again must not take the message from its editor.
+        yield* sql`
+          INSERT INTO orchestration_command_receipts (command_id, aggregate_kind, aggregate_id,
+            command_type, accepted_at, result_sequence, status)
+          SELECT 'start', aggregate_kind, aggregate_id, 'queued-run.start', accepted_at,
+            result_sequence, status
+          FROM orchestration_command_receipts WHERE command_id = 'hold'
+        `;
+        yield* orchestrator.dispatch({
+          type: "queued-run.start",
+          commandId: CommandId.make("start"),
+          threadId,
+          runId: queued.id,
+        });
         yield* worker.drain();
         assert.lengthOf(started, 1);
         if (end === "save")
-          yield* orchestrator.dispatch({
-            type: "queued-run.edit",
-            threadId,
-            runId: queued.id,
-            text: "edited",
-            commandId: CommandId.make("save"),
-          });
+          yield* orchestrator
+            .dispatch({ ...save, commandId: CommandId.make("save") })
+            .pipe(Effect.provideService(QueuedRunEditor, editor));
         else if (end === "cancel")
-          yield* orchestrator.dispatch({
-            ...hold,
-            held: false,
-            commandId: CommandId.make("cancel"),
-          });
+          yield* orchestrator
+            .dispatch({ ...hold, held: false, commandId: CommandId.make("cancel") })
+            .pipe(Effect.provideService(QueuedRunEditor, editor));
         else yield* orchestrator.releaseEditHolds;
         yield* worker.drain();
         assert.lengthOf(started, 2);
         assert.equal(started[1]!.message.text, end === "save" ? "edited" : "original");
-      }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(Layer.merge(layer, SqlitePersistence.layerMemory)));
     }),
 );
 

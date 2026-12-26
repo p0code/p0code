@@ -1,9 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Shared by the server, the CLI migration and the Electron main process, outside an Effect runtime.
 // @effect-diagnostics globalConsole:off -- The move below reports a debug line; a logger is not reachable from the Electron main process.
+// @effect-diagnostics globalTimers:off -- Bounds native keychain promises outside an Effect runtime.
 import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+
+import * as Schema from "effect/Schema";
 
 import { previousAppHomePath } from "./appHomeMigration.ts";
 
@@ -76,6 +79,96 @@ export interface KeyringModule {
   ) => Promise<ReadonlyArray<{ readonly account: string }>>;
 }
 
+/** How long one keychain call may go unanswered: enough for someone present to type a password. */
+const KEYCHAIN_ANSWER_TIMEOUT_MS = 30_000;
+
+/** The keychain is still waiting, usually on a prompt nobody answered. Never means "missing". */
+export class KeychainUnansweredError extends Schema.TaggedError<KeychainUnansweredError>()(
+  "KeychainUnansweredError",
+  { timeoutMs: Schema.Number },
+) {
+  override get message(): string {
+    return `The OS keychain did not answer within ${this.timeoutMs / 1000} seconds. Unlock it or allow access on the computer running p0code, then try again.`;
+  }
+}
+
+export const isKeychainUnanswered = Schema.is(KeychainUnansweredError);
+
+export interface KeychainGate {
+  readonly run: <A>(call: () => Promise<A>) => Promise<A>;
+  /** Whether a call is still with the OS, even one its caller gave up on. */
+  readonly isBusy: () => boolean;
+  /** Waits for the call in progress; false when the OS has still not answered. */
+  readonly settle: (graceMs: number) => Promise<boolean>;
+}
+
+/**
+ * Runs keychain calls one at a time and never holds a caller past the timeout. A native call
+ * cannot be cancelled and occupies one of Node's few file IO threads until the OS answers, so
+ * nothing else starts behind an unanswered one: it would take another thread and raise another
+ * prompt. A call that never started never runs.
+ */
+export function createKeychainGate(timeoutMs = KEYCHAIN_ANSWER_TIMEOUT_MS): KeychainGate {
+  const waiting: Array<{ readonly start: () => void; readonly abandon: (error: Error) => void }> =
+    [];
+  let running: Promise<void> | undefined;
+  let overdue = false;
+  return {
+    run: <A>(call: () => Promise<A>) =>
+      new Promise<A>((resolve, reject) => {
+        const start = () => {
+          const timer = setTimeout(() => {
+            overdue = true;
+            const error = new KeychainUnansweredError({ timeoutMs });
+            reject(error);
+            for (const queued of waiting.splice(0)) queued.abandon(error);
+          }, timeoutMs);
+          running = Promise.resolve()
+            .then(call)
+            .then(resolve, reject)
+            .finally(() => {
+              clearTimeout(timer);
+              running = undefined;
+              overdue = false;
+              waiting.shift()?.start();
+            });
+        };
+        if (overdue) reject(new KeychainUnansweredError({ timeoutMs }));
+        else if (running === undefined) start();
+        else waiting.push({ start, abandon: reject });
+      }),
+    isBusy: () => running !== undefined,
+    settle: async (graceMs) => {
+      if (running !== undefined && !overdue) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          running,
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, graceMs);
+          }),
+        ]);
+        clearTimeout(timer);
+      }
+      return running === undefined;
+    },
+  };
+}
+
+/** One per process, so every store of the OS keychain waits in the same line. */
+export const systemKeychainGate = createKeychainGate();
+
+export function boundedKeychainStore(store: KeychainStore, gate: KeychainGate): KeychainStore {
+  return {
+    label: store.label,
+    get: (account) => gate.run(() => store.get(account)),
+    set: (account, value) => gate.run(() => store.set(account, value)),
+    delete: (account) => gate.run(() => store.delete(account)),
+    accounts: () => gate.run(() => store.accounts()),
+    ...(store.legacy === undefined ? {} : { legacy: boundedKeychainStore(store.legacy, gate) }),
+    ...(store.log === undefined ? {} : { log: store.log }),
+  };
+}
+
 const keychainLabel = (platform: NodeJS.Platform): string =>
   platform === "darwin"
     ? "macOS Keychain"
@@ -83,7 +176,11 @@ const keychainLabel = (platform: NodeJS.Platform): string =>
       ? "Windows Credential Manager"
       : "Secret Service";
 
-export function keyringStore(keyring: KeyringModule, platform: NodeJS.Platform): KeychainStore {
+export function keyringStore(
+  keyring: KeyringModule,
+  platform: NodeJS.Platform,
+  gate: KeychainGate = systemKeychainGate,
+): KeychainStore {
   const storeFor = (service: string, label: string): KeychainStore => {
     // The binding otherwise falls back to the Linux kernel keyring, which forgets everything on reboot.
     const entry = (account: string) =>
@@ -99,11 +196,14 @@ export function keyringStore(keyring: KeyringModule, platform: NodeJS.Platform):
         (await keyring.findCredentialsAsync(service)).map((credential) => credential.account),
     };
   };
-  return {
-    ...storeFor(KEYCHAIN_SERVICE, keychainLabel(platform)),
-    legacy: storeFor(LEGACY_KEYCHAIN_SERVICE, "previous keychain service"),
-    log: (line) => console.debug(line),
-  };
+  return boundedKeychainStore(
+    {
+      ...storeFor(KEYCHAIN_SERVICE, keychainLabel(platform)),
+      legacy: storeFor(LEGACY_KEYCHAIN_SERVICE, "previous keychain service"),
+      log: (line) => console.debug(line),
+    },
+    gate,
+  );
 }
 
 /** An in-memory keychain for tests; never touches the OS keychain. */
@@ -229,6 +329,11 @@ export function keychainSecrets(store: KeychainStore, namespace: string): Keycha
     }
     return Uint8Array.from(Buffer.from(chunks.join(""), "base64"));
   };
+  // Cleaning up old chunks is best effort, but a write must not carry on past an unanswered read.
+  const unlessUnanswered = (cause: unknown) => {
+    if (isKeychainUnanswered(cause)) throw cause;
+    return undefined;
+  };
   const writeBody = async (name: string, value: Uint8Array) => {
     const base64 = Buffer.from(value).toString("base64");
     if (base64.length + 2 <= CHUNK_CHARACTERS) {
@@ -254,12 +359,12 @@ export function keychainSecrets(store: KeychainStore, namespace: string): Keycha
       return readBody(name, head);
     },
     set: async (name, value) => {
-      const previous = await readHead(name).catch(() => undefined);
+      const previous = await readHead(name).catch(unlessUnanswered);
       await writeBody(name, value);
       await deleteChunks(name, previous).catch(() => undefined);
     },
     remove: async (name) => {
-      const head = await readHead(name).catch(() => undefined);
+      const head = await readHead(name).catch(unlessUnanswered);
       await store.delete(headAccount(name));
       await deleteChunks(name, head);
     },

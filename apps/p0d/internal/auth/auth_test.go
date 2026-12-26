@@ -293,6 +293,9 @@ func TestReloadIfReplaced(t *testing.T) {
 	if _, err := a.VerifySessionToken(oldToken); err != nil {
 		t.Fatalf("unchanged home: %v", err)
 	}
+	if _, err := a.IssueDesktopSession(auth.ClientMetadata{}); err != nil {
+		t.Fatal(err)
+	}
 
 	next := authtest.New(t)
 	next.AddSession(t, "new", "client", authtest.AllScopes, "")
@@ -308,5 +311,12 @@ func TestReloadIfReplaced(t *testing.T) {
 	}
 	if _, err := a.VerifySessionToken(oldToken); err == nil {
 		t.Error("session of the replaced home still accepted")
+	}
+	issued, err := a.IssueDesktopSession(auth.ClientMetadata{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.VerifySessionToken(issued.Token); err != nil {
+		t.Errorf("session issued after the replacement: %v", err)
 	}
 }

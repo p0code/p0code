@@ -1138,14 +1138,18 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
                   }
                   const resolvedUrl = info.value.url ?? config.value.httpBaseUrl;
                   yield* markRunReady(resolvedUrl, info.value.pid);
-                  // Interrupting this detaches without stopping the service, which only answers
-                  // probes: nothing else reports that a detached process is gone.
-                  let failures = 0;
-                  while (failures < SERVICE_HEALTH_FAILURE_LIMIT) {
-                    yield* Effect.sleep(SERVICE_HEALTH_INTERVAL);
-                    failures = (yield* driver.status).running ? 0 : failures + 1;
-                  }
-                  yield* finalizeRun("The local backend service stopped answering");
+                  // Interrupting this detaches without stopping the service. A backend this app
+                  // started reports its own exit; a detached one only answers probes, so nothing
+                  // else reports that it is gone.
+                  const stoppedAnswering = Effect.gen(function* () {
+                    let failures = 0;
+                    while (failures < SERVICE_HEALTH_FAILURE_LIMIT) {
+                      yield* Effect.sleep(SERVICE_HEALTH_INTERVAL);
+                      failures = (yield* driver.status).running ? 0 : failures + 1;
+                    }
+                    return "The local backend service stopped answering";
+                  });
+                  yield* finalizeRun(yield* Effect.raceFirst(driver.exited, stoppedAnswering));
                   return;
                 }
 

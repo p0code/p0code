@@ -103,3 +103,27 @@ func TestSplitCommand(t *testing.T) {
 		t.Error("unterminated quote accepted")
 	}
 }
+
+func TestWatchParentStopsWhenTheProcessIsGone(t *testing.T) {
+	cmd := exec.Command("sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Skip("no sleep command")
+	}
+	stop := make(chan os.Signal, 1)
+	go watchParent(cmd.Process.Pid, 20*time.Millisecond, stop)
+	select {
+	case <-stop:
+		t.Fatal("stopped while the parent was alive")
+	case <-time.After(100 * time.Millisecond):
+	}
+	cmd.Process.Kill()
+	cmd.Wait()
+	select {
+	case sig := <-stop:
+		if sig != syscall.SIGTERM {
+			t.Fatalf("got %v", sig)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("still running after the parent exited")
+	}
+}

@@ -164,7 +164,7 @@ export function linkedThreadFailure(
       return {
         title: resolve(msg`Linked environments is off on ${{ via }}`),
         detail: resolve(
-          msg`Turn it on in ${{ via }}'s Settings → Labs to read threads on the machines it links to.`,
+          msg`Turn it on in ${{ via }}'s Settings → Sharing & access to read threads on the machines it links to.`,
         ),
         retryable,
       };

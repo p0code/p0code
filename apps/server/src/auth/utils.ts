@@ -14,6 +14,9 @@ import * as Result from "effect/Result";
 
 const SESSION_COOKIE_NAME = "t3_session";
 
+// Read at load: EnvironmentAuth removes the token from the environment before agents start.
+const SUPERVISED_BY_P0D = Boolean(process.env.P0D_INTERNAL_TOKEN);
+
 /** Cookies span ports; use separate names for servers sharing a hostname. */
 export function resolveSessionCookieName(input: {
   readonly mode: "web" | "desktop";
@@ -22,8 +25,10 @@ export function resolveSessionCookieName(input: {
   readonly instanceKey: string;
   readonly environmentId: string;
   readonly development: boolean;
+  readonly supervised?: boolean;
 }): string {
-  if (input.mode === "desktop") {
+  const supervised = input.supervised ?? SUPERVISED_BY_P0D;
+  if (input.mode === "desktop" && !supervised) {
     return `${SESSION_COOKIE_NAME}_${input.port}`;
   }
 
@@ -36,7 +41,9 @@ export function resolveSessionCookieName(input: {
     .digest("hex")
     .slice(0, 12);
 
-  if (!input.development && isRemoteReachableHost(input.host)) {
+  // p0d starts its server on a new port each time. A port in the name would sign out, at every
+  // start, browsers that reach it without p0d, as through a self-hosted relay.
+  if (supervised || (!input.development && isRemoteReachableHost(input.host))) {
     return `${SESSION_COOKIE_NAME}_${instanceHash}`;
   }
 

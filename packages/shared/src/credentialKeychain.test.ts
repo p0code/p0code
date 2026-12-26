@@ -4,13 +4,17 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { afterEach, assert, describe, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 
 import {
+  boundedKeychainStore,
   classifySecret,
+  createKeychainGate,
   credentialNamespace,
   importCredentialFiles,
   keychainSecrets,
   type KeychainStore,
+  KeychainUnansweredError,
   type KeyringModule,
   keyringStore,
   memoryKeychainStore,
@@ -327,5 +331,110 @@ describe("importCredentialFiles", () => {
     assert.deepEqual(result, { imported: [], superseded: [] });
     assert.deepEqual(NodeFS.readdirSync(secretsDir), []);
     assert.equal(text(await secrets.get("mcp-oauth-signing-key")), "same");
+  });
+});
+
+describe("an unanswered keychain", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A keychain whose reads sit behind a prompt until the test answers it. */
+  const promptingKeychain = () => {
+    const backing = memoryKeychainStore();
+    backing.entries.set("ns:token", `b:${Buffer.from("saved").toString("base64")}`);
+    const prompt = Promise.withResolvers<"allow" | "deny">();
+    const calls = { get: 0, set: 0, delete: 0 };
+    const store: KeychainStore = {
+      ...backing,
+      get: async (account) => {
+        calls.get += 1;
+        if ((await prompt.promise) === "deny") throw new Error("denied");
+        return backing.get(account);
+      },
+      set: async (account, value) => {
+        calls.set += 1;
+        await backing.set(account, value);
+      },
+      delete: async (account) => {
+        calls.delete += 1;
+        await backing.delete(account);
+      },
+    };
+    const gate = createKeychainGate(1_000);
+    return {
+      backing,
+      calls,
+      gate,
+      answer: prompt.resolve,
+      secrets: keychainSecrets(boundedKeychainStore(store, gate), "ns"),
+    };
+  };
+  const failure = (promise: Promise<unknown>) =>
+    promise.then(
+      () => assert.fail("expected a failure"),
+      (error: unknown) => error,
+    );
+
+  it("gives up on every caller and starts nothing behind the prompt", async () => {
+    vi.useFakeTimers();
+    const { secrets, calls, gate, answer } = promptingKeychain();
+    const first = failure(secrets.get("token"));
+    const queued = failure(secrets.get("token"));
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    assert.instanceOf(await first, KeychainUnansweredError);
+    assert.instanceOf(await queued, KeychainUnansweredError);
+    assert.instanceOf(await failure(secrets.get("token")), KeychainUnansweredError);
+    assert.equal(calls.get, 1);
+    assert.isTrue(gate.isBusy());
+    assert.isFalse(await gate.settle(1_000));
+
+    answer("allow");
+    await vi.advanceTimersByTimeAsync(0);
+    assert.isTrue(await gate.settle(1_000));
+    assert.equal(text(await secrets.get("token")), "saved");
+  });
+
+  it("never overwrites or removes a credential it could not read", async () => {
+    vi.useFakeTimers();
+    const { secrets, calls, backing, answer } = promptingKeychain();
+    const before = [...backing.entries];
+    const written = failure(secrets.set("token", encode("replacement")));
+    const removed = failure(secrets.remove("token"));
+    await vi.advanceTimersByTimeAsync(1_000);
+    assert.instanceOf(await written, KeychainUnansweredError);
+    assert.instanceOf(await removed, KeychainUnansweredError);
+
+    answer("allow");
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(calls.set, 0);
+    assert.equal(calls.delete, 0);
+    assert.deepEqual([...backing.entries], before);
+  });
+
+  it("reports a refused read as a failure, never as a missing credential", async () => {
+    const { secrets, answer } = promptingKeychain();
+    answer("deny");
+    assert.include(String(await failure(secrets.get("token"))), "denied");
+  });
+
+  it("bounds the OS keychain binding itself", async () => {
+    vi.useFakeTimers();
+    const { module } = fakeKeyring();
+    class Hanging extends module.AsyncEntry {
+      override getPassword() {
+        return new Promise<string>(() => {});
+      }
+    }
+    const store = keyringStore(
+      { ...module, AsyncEntry: Hanging },
+      "darwin",
+      createKeychainGate(1_000),
+    );
+    const read = failure(store.get("ns:token"));
+    await vi.advanceTimersByTimeAsync(1_000);
+    assert.instanceOf(await read, KeychainUnansweredError);
+    assert.instanceOf(await failure(store.legacy!.get("ns:token")), KeychainUnansweredError);
   });
 });

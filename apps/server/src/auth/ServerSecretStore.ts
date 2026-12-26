@@ -6,6 +6,7 @@ import {
   importCredentialFiles,
   KEYCHAIN_MARKER_FILE,
   keychainSecrets,
+  isKeychainUnanswered,
   type KeychainSecrets,
   type KeychainServiceMigration,
   type KeychainStore,
@@ -34,6 +35,10 @@ const secretStoreErrorContext = {
   resource: Schema.String,
   cause: Schema.Defect(),
 };
+
+// An unanswered keychain is for someone to act on, so it says so in the message itself.
+const withKeychainReason = (message: string, cause: unknown) =>
+  isKeychainUnanswered(cause) ? `${message} ${cause.message}` : message;
 
 export class SecretStoreSecureError extends Schema.TaggedError<SecretStoreSecureError>()(
   "SecretStoreSecureError",
@@ -64,7 +69,7 @@ export class SecretStoreReadError extends Schema.TaggedError<SecretStoreReadErro
   },
 ) {
   override get message(): string {
-    return `Failed to read ${this.resource}.`;
+    return withKeychainReason(`Failed to read ${this.resource}.`, this.cause);
   }
 }
 
@@ -86,7 +91,7 @@ export class SecretStorePersistError extends Schema.TaggedError<SecretStorePersi
   },
 ) {
   override get message(): string {
-    return `Failed to persist ${this.resource}.`;
+    return withKeychainReason(`Failed to persist ${this.resource}.`, this.cause);
   }
 }
 
@@ -119,7 +124,7 @@ export class SecretStoreRemoveError extends Schema.TaggedError<SecretStoreRemove
   },
 ) {
   override get message(): string {
-    return `Failed to remove ${this.resource}.`;
+    return withKeychainReason(`Failed to remove ${this.resource}.`, this.cause);
   }
 }
 
@@ -480,6 +485,14 @@ const resolveKeychain = Effect.fn("ServerSecretStore.resolveKeychain")(function*
   }
 
   const markerPath = path.join(secretsDir, KEYCHAIN_MARKER_FILE);
+  // There is no file fallback: it would run with other keys and sign every paired device out.
+  const failed = (detail: string) => (cause: unknown) =>
+    new SecretStoreBackendError({
+      detail: isKeychainUnanswered(cause)
+        ? `P0CODE_SECRET_BACKEND=keychain, and p0code cannot start without it. ${cause.message} No credential was replaced.`
+        : detail,
+      cause,
+    });
   const opened = yield* Effect.tryPromise({
     try: async () => {
       const store = loadKeychain(platform);
@@ -487,11 +500,7 @@ const resolveKeychain = Effect.fn("ServerSecretStore.resolveKeychain")(function*
       await secrets.probe();
       return { secrets, store };
     },
-    catch: (cause) =>
-      new SecretStoreBackendError({
-        detail: "P0CODE_SECRET_BACKEND=keychain, but the OS keychain is not available.",
-        cause,
-      }),
+    catch: failed("P0CODE_SECRET_BACKEND=keychain, but the OS keychain is not available."),
   });
 
   const { secrets: keychain, store: keychainBackingStore } = opened;
@@ -504,11 +513,7 @@ const resolveKeychain = Effect.fn("ServerSecretStore.resolveKeychain")(function*
     );
   const moved = yield* Effect.tryPromise({
     try: () => importCredentialFiles(secretsDir, keychain),
-    catch: (cause) =>
-      new SecretStoreBackendError({
-        detail: "Could not move credential files into the OS keychain.",
-        cause,
-      }),
+    catch: failed("Could not move credential files into the OS keychain."),
   });
   if (moved.imported.length > 0) {
     yield* Effect.logInfo("Moved credential files into the OS keychain.", {
