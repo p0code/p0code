@@ -4,6 +4,7 @@ import {
   AuthPluginsManageScope,
   AuthRelayConfigureScope,
   AuthStandardClientScopes,
+  clientRpcRequiredScopes,
   mcpClientScopes,
   PluginOperationError,
   AuthDiagnosticsReadScope,
@@ -59,6 +60,41 @@ it("requires operate permission for tool updates even alongside a read-only chec
   );
   expect(requiredScopeForDeviceList({ updateTool: "hub" })).toBe(AuthOrchestrationOperateScope);
 });
+
+it.effect("only full sessions can list desktops and read frames", () =>
+  Effect.gen(function* () {
+    const method = WS_METHODS.serverReadAgentScreen;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+      ),
+    );
+    let calls = 0;
+    const handlers = group.toLayerHandler(method, () =>
+      Effect.sync(() => {
+        calls++;
+        return { status: "ready", screens: [] } as const;
+      }),
+    );
+    const client = (scopes: ReadonlyArray<(typeof AuthStandardClientScopes)[number]>) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
+      );
+    const limited = yield* client(
+      AuthStandardClientScopes.filter((scope) => scope !== AuthAccessWriteScope),
+    );
+    for (const input of [{}, { screenId: "1" }]) {
+      expect(clientRpcRequiredScopes(method, input)).toEqual(AuthStandardClientScopes);
+      expect(yield* limited[method](input).pipe(Effect.flip)).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthAccessWriteScope,
+      });
+    }
+    expect(calls).toBe(0);
+    const full = yield* client(AuthStandardClientScopes);
+    expect(yield* full[method]({})).toEqual({ status: "ready", screens: [] });
+  }),
+);
 
 it("needs standard full access to mint another machine's full pairing code", () => {
   expect(requiredScopesForRpcCall(WS_METHODS.t3ConnectPair, {})).toEqual([

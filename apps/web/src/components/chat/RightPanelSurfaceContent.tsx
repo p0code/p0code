@@ -1,3 +1,4 @@
+import { AgentDesktops } from "./AgentDesktops";
 import { useGT } from "gt-react";
 import type {
   EditorId,
@@ -109,6 +110,14 @@ export function RightPanelSurfaceContent(props: {
   const gt = useGT();
   if (surface === null) return null;
   switch (surface.kind) {
+    case "desktops":
+      return (
+        <AgentDesktops
+          key={threadRef.environmentId}
+          environmentId={threadRef.environmentId}
+          visible={visible && props.activeSurfaceId === surface.id}
+        />
+      );
     case "preview":
       return (
         <Suspense fallback={null}>

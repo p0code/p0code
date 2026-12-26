@@ -1,3 +1,4 @@
+import { readAgentScreen } from "./agentScreens.ts";
 import { BridgeService } from "./t3Connect/BridgeService.ts";
 import * as PluginInstaller from "./plugins/installer.ts";
 import * as PluginShopService from "./plugins/shop.ts";
@@ -3879,6 +3880,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
         [WS_METHODS.serverGetUsageDetails]: (input) => projectCost.readDetails(input),
         [WS_METHODS.serverGetProjectCost]: (input) => projectCost.readProjectCost(input),
+        [WS_METHODS.serverReadAgentScreen]: (input) => readAgentScreen(input),
         [WS_METHODS.serverGetWrappedYear]: (input) => wrapped.readYear(input),
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,

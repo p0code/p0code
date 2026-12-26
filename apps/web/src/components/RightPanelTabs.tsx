@@ -52,6 +52,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   Bot,
   CircleDotIcon,
+  Monitor,
   Smartphone,
   ChevronDown,
   ChevronLeft,
@@ -187,6 +188,7 @@ export interface RightPanelTabsProps {
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
+  onAddDesktops?: (() => void) | undefined;
   /** Absent where subagents are not offered (e.g. non-thread pages). */
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
@@ -341,6 +343,22 @@ function surfaceShortcutTargetsTypingContext(
   );
 }
 
+function desktopActions(open: (() => void) | undefined) {
+  return open
+    ? ([
+        {
+          label: msg("Desktops"),
+          description: msg("View live agent desktops on this machine."),
+          icon: Monitor,
+          shortcut: "V",
+          available: true,
+          disabledReason: "",
+          onClick: open,
+        },
+      ] as const)
+    : [];
+}
+
 function DisabledReasonTooltip(props: { reason: string; trigger: ReactElement }) {
   return <SharedTooltipTrigger render={props.trigger} label={props.reason} disabled={false} />;
 }
@@ -381,6 +399,7 @@ function RightPanelEmptyState(props: {
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
+  onAddDesktops?: (() => void) | undefined;
   /** Absent where subagents are not offered. */
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
@@ -460,6 +479,7 @@ function RightPanelEmptyState(props: {
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
     },
+    ...desktopActions(props.onAddDesktops),
     ...(props.onAddSubagents
       ? [
           {
@@ -664,6 +684,8 @@ function surfaceTitle(
   resolve: MessageResolver = m,
 ): string {
   switch (surface.kind) {
+    case "desktops":
+      return resolve(msg("Desktops"));
     case "diff":
       return resolve(msg("Diff"));
     case "files":
@@ -760,6 +782,8 @@ function SurfaceIcon({
   switch (surface.kind) {
     case "preview":
       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
+    case "desktops":
+      return <Monitor className="size-3 shrink-0" />;
     case "diff":
       return <FileDiff className="size-3 shrink-0" />;
     case "files":
@@ -1432,6 +1456,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
       onClick: props.onAddDevice,
     },
+    ...desktopActions(props.onAddDesktops),
     ...(props.onAddSubagents
       ? [
           {
@@ -1994,6 +2019,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
+            onAddDesktops={props.onAddDesktops}
             onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}
             browserAvailable={props.browserAvailable}
