@@ -34,8 +34,7 @@ const RUST = /^native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)\//;
 
 // These tests read other packages without declaring dependencies.
 const TEST_ONLY_DEPS = {
-  // Evals import the server's source to test its real model-facing text.
-  "@t3tools/evals": ["p0"],
+  "@t3tools/evals": ["p0", "@t3tools/client-runtime"],
   "@t3tools/provider-pi": ["@t3tools/client-runtime"],
   "@t3tools/scripts": [
     "@t3tools/desktop",
@@ -44,6 +43,8 @@ const TEST_ONLY_DEPS = {
     "p0",
     "@t3tools/provider-cursor",
   ],
+  // Integration tests import the relay and replay events with the client reducers.
+  p0: ["@t3tools/relay", "@t3tools/client-runtime"],
 };
 // The server bundles the web build without importing it.
 const BUILD_ONLY_DEPS = { p0: ["@t3tools/web"] };
@@ -176,6 +177,7 @@ function decide(files, packages, full) {
     affected: [...affected].sort(),
     outputs: {
       typecheck: affected.size > 0,
+      typecheck_packages: everything ? "" : [...affected].sort().join(" "),
       build: has("@t3tools/desktop") || has("p0") || has("@t3tools/web") || desktopLaunch,
       desktop_launch: desktopLaunch,
       test: tested.length > 0,

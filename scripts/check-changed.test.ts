@@ -82,6 +82,24 @@ describe("check:changed", () => {
       }),
   );
 
+  it("includes cross-package test imports in scoped typechecks", () => {
+    const packages = readWorkspace();
+    for (const file of [
+      "apps/relay/src/server.ts",
+      "packages/client-runtime/src/state/threadStream.ts",
+    ]) {
+      const { outputs } = decide([file], packages, false);
+      assert.isTrue(outputs.test_server);
+      assert.include(outputs.typecheck_packages.split(" "), "p0");
+    }
+    const { outputs } = decide(
+      ["packages/client-runtime/src/workspaceBasenameLookup.ts"],
+      packages,
+      false,
+    );
+    assert.include(outputs.typecheck_packages.split(" "), "@t3tools/evals");
+  });
+
   it("opens the built desktop app only for startup, settlement, and sidebar changes", () => {
     const packages = readWorkspace();
     const launches = (file: string) => decide([file], packages, false).outputs.desktop_launch;
