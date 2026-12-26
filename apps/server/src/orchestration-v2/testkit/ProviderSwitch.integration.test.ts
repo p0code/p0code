@@ -5509,16 +5509,19 @@ describe("orchestration v2 provider switching", () => {
   );
 
   it.live.each([
-    "immediately",
-    "behind a running turn",
-    "after a cancelled queued switch",
+    { variant: "immediately", sideChat: false },
+    { variant: "behind a running turn", sideChat: false },
+    { variant: "after a cancelled queued switch", sideChat: false },
+    { variant: "immediately", sideChat: true },
+    { variant: "behind a running turn", sideChat: true },
+    { variant: "after a cancelled queued switch", sideChat: true },
   ] as const)(
-    "hands a portable fork's inherited conversation to a provider switched %s",
-    (variant) =>
+    "hands a portable fork's inherited conversation to a provider switched $variant (side chat: $sideChat)",
+    ({ variant, sideChat }) =>
       Effect.gen(function* () {
         const queued = variant !== "immediately";
         const cancelled = variant === "after a cancelled queued switch";
-        const key = cancelled ? "cancelled" : queued ? "queued" : "immediate";
+        const key = `${cancelled ? "cancelled" : queued ? "queued" : "immediate"}${sideChat ? "-side-chat" : ""}`;
         const cwd = yield* checkpointWorkspace(`fork-switch-history-${key}`);
         const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const started = yield* Deferred.make<void>();
@@ -5589,6 +5592,7 @@ describe("orchestration v2 provider switching", () => {
             sourceThreadId,
             targetThreadId: forkThreadId,
             sourcePoint: { type: "run", runId: source.runs[0]!.id },
+            ...(sideChat ? { sideChat: true } : {}),
             title: "Fork",
           });
           // A first turn on another provider resolves the fork through portable context.
@@ -5628,8 +5632,9 @@ describe("orchestration v2 provider switching", () => {
           const turnFor = (name: string) =>
             turns.find((turn) => turn.text.endsWith(`Prompt ${name}`))!.text;
           const switched = turnFor("fork-codex");
-          // The switched provider gets the conversation the fork shows, oldest first.
+          // The switched provider gets the inherited conversation, oldest first.
           assert.include(switched, "Prompt source");
+          if (sideChat) assert.include(switched, "You are in a side chat beside the main thread.");
           const positions = ["Prompt source", "release marker is violet", "Prompt fork-claude"].map(
             (text) => switched.indexOf(text),
           );
