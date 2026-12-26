@@ -631,9 +631,16 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       : []),
     ...(runKnip ? [command("knip", ["run", "knip:check"])] : []),
     ...graphql.map((dir) =>
-      command(`graphql (${dir})`, ["run", "--filter", `./${dir}`, "generate", "--check"]),
+      command(`graphql (${dir})`, [
+        "run",
+        "--cache",
+        "--filter",
+        `./${dir}`,
+        "generate",
+        "--check",
+      ]),
     ),
-    ...(runI18n ? [command("i18n", ["run", "i18n:check"])] : []),
+    ...(runI18n ? [command("i18n", ["run", "--cache", "i18n:check"])] : []),
     ...(affected.length > 0
       ? [
           {
