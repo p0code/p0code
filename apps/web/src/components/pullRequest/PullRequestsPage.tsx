@@ -137,7 +137,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { cn } from "~/lib/utils";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { usePrimaryEnvironmentId } from "~/state/environments";
-import { pullRequestLinkPanelTarget } from "~/lib/openPullRequestLink";
+import { resolvePullRequestSearchTarget } from "@t3tools/client-runtime/change-request-links";
 import { getSourceControlPresentationForKind } from "~/sourceControlPresentation";
 import {
   rememberPullRequestHosts,
@@ -1270,12 +1270,12 @@ export function PullRequestsPage() {
   const openPullRequestReference = (query: string) => {
     const reference = parsePullRequestReference(query);
     if (reference === null || rightPanelRef === null) return false;
-    const target = pullRequestLinkPanelTarget({
+    const target = resolvePullRequestSearchTarget({
       url: reference,
-      environmentId: scopedEnvironmentId ?? undefined,
+      projects,
+      includesEnvironment: (id) => queryEnvironmentIds.includes(id),
       projectId: scopedProjectId,
       primaryEnvironmentId,
-      lendHostProject: true,
     });
     if (target === null) return false;
     const selection = {
