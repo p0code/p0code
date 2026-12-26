@@ -41,6 +41,11 @@ on:
       AZURE_TRUSTED_SIGNING_PUBLISHER_NAME:
         required: false
     inputs:
+      # Preview already staged its bundle and leaves this empty.
+      bundle_job:
+        required: false
+        default: ""
+        type: string
       label:
         required: true
         type: string
@@ -112,6 +117,7 @@ env:
 # No more than release.yml grants: a called workflow cannot raise its caller's permissions.
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
@@ -237,24 +243,6 @@ jobs:
       - name: Align package versions to release version
         run: node scripts/update-release-package-versions.ts "${{ inputs.version }}"
 
-      # The artifact root is `apps/` (upload-artifact keeps the least common
-      # ancestor of its paths), so extracting into `apps` restores
-      # apps/server/dist and apps/desktop/dist-electron at their build paths.
-      - name: Download JS bundle
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: js-bundle
-          path: apps
-
-      - name: Restore web asset manifest
-        shell: bash
-        run: |
-          client=apps/server/dist/client
-          if [[ -f "$client/vite-manifest.release.json" ]]; then
-            mkdir -p "$client/.vite"
-            mv "$client/vite-manifest.release.json" "$client/.vite/manifest.json"
-          fi
-
       - name: Install cargo-xwin
         if: inputs.platform == 'win' && steps.resource_monitor_cache.outputs.cache-hit != 'true'
         uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
@@ -282,6 +270,48 @@ jobs:
           printf '#!/bin/sh\nexec java -jar "%s" "$@"\n' "$dir/jsign.jar" > "$dir/jsign"
           chmod +x "$dir/jsign"
           echo "T3CODE_JSIGN=$dir/jsign" >> "$GITHUB_ENV"
+
+      # GitHub can copy a successful job to a retry with a new attempt number.
+      # Wait for success, then use the same run-scoped name even on retries.
+      - name: Wait for the JS bundle
+        if: inputs.bundle_job != ''
+        timeout-minutes: 45
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          BUNDLE_JOB: ${{ inputs.bundle_job }}
+        with:
+          retries: 3
+          script: |
+            const missingDeadline = Date.now() + 120_000;
+            const run = { ...context.repo, run_id: context.runId, filter: 'latest', per_page: 100 };
+            for (;;) {
+              const { data } = await github.rest.actions.listJobsForWorkflowRun(run);
+              const job = data.jobs.find(({ name }) => name === process.env.BUNDLE_JOB);
+              if (!job && Date.now() >= missingDeadline) {
+                return core.setFailed('Missing bundle producer in this workflow run.');
+              }
+              if (job?.conclusion === 'success') return;
+              if (job?.conclusion) return core.setFailed(job.name + ' ended with ' + job.conclusion);
+              await new Promise(resolve => setTimeout(resolve, 10_000));
+            }
+
+      # The artifact root is `apps/` (upload-artifact keeps the least common
+      # ancestor of its paths), so extracting into `apps` restores
+      # apps/server/dist and apps/desktop/dist-electron at their build paths.
+      - name: Download JS bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: js-bundle
+          path: apps
+
+      - name: Restore web asset manifest
+        shell: bash
+        run: |
+          client=apps/server/dist/client
+          if [[ -f "$client/vite-manifest.release.json" ]]; then
+            mkdir -p "$client/.vite"
+            mv "$client/vite-manifest.release.json" "$client/.vite/manifest.json"
+          fi
 
       # The desktop build applies the same branding to apps/server/dist/client
       # (resolveDesktopWebAssetBrand in scripts/build-desktop-artifact.ts); the
