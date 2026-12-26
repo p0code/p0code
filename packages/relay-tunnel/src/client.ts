@@ -6,6 +6,8 @@ import * as NodeNet from "node:net";
 import WebSocket from "ws";
 import { signHandshake } from "./auth.ts";
 import {
+  MAX_WINDOW,
+  negotiateWindow,
   parseHostLabel,
   StreamMultiplexer,
   websocketBytes,
@@ -14,13 +16,22 @@ import {
 } from "./mux.ts";
 import { HttpChallengeStore } from "./certificates.ts";
 
+export type RelayConnectionSocket =
+  | NodeTls.TLSSocket
+  | (MuxStream & { readonly encrypted: true; readonly remoteAddress?: string });
+
 export interface RelayTunnelClientOptions {
   relayUrl: string;
   slug: string;
   privateKey: string;
   challenges: HttpChallengeStore;
   getSecureContext: (hostname: string) => Promise<NodeTls.SecureContext>;
-  onSecureConnection: (socket: NodeTls.TLSSocket, metadata: StreamLabel) => void;
+  onSecureConnection: (socket: RelayConnectionSocket, metadata: StreamLabel) => void;
+  /**
+   * Accept plaintext HTTP streams terminated by an upstream reverse proxy in front of the relay.
+   * Must be opted into at link time so a relay linked for E2E TLS cannot downgrade streams.
+   */
+  allowBehindProxy?: boolean;
   /**
    * Authorizes forwarded port (`<port>-<slug>`) and public tunnel (`<name>-<slug>`) labels.
    * Called before any certificate is requested, so a refused label never triggers ACME.
@@ -92,6 +103,8 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
       ...this.options.webSocketOptions,
       maxPayload: 64 * 1024,
       perMessageDeflate: false,
+      // Masking protects plaintext proxies. Inside TLS it only costs CPU, and ws skips a zero mask.
+      generateMask: (mask) => mask.fill(0),
       handshakeTimeout: 10_000,
     });
     this.ws = ws;
@@ -115,6 +128,7 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
               type: "authenticate",
               slug: this.options.slug,
               maxStreams: this.options.maxStreams ?? 128,
+              maxWindow: MAX_WINDOW,
               signature: signHandshake(
                 this.options.privateKey,
                 relayHost,
@@ -136,7 +150,11 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
           )
             throw new Error("Invalid stream limit");
           const relayInfo = parseRelayInfo(value);
-          const mux = new StreamMultiplexer(ws, { initiator: false, maxStreams });
+          const mux = new StreamMultiplexer(ws, {
+            initiator: false,
+            maxStreams,
+            maxWindow: negotiateWindow("maxWindow" in value ? value.maxWindow : undefined),
+          });
           this.mux = mux;
           mux.on("stream", (stream: MuxStream) => this.accept(stream, relayHost, relayInfo));
           this.attempt = 0;
@@ -195,6 +213,22 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
     }
     if (metadata.kind === "http") {
       this.challengeServer.emit("connection", stream);
+      return;
+    }
+    if (metadata.kind === "http-proxy") {
+      if (!this.options.allowBehindProxy || !relayInfo.features.includes("behind-proxy")) {
+        stream.destroy();
+        return;
+      }
+      const proxied = Object.assign(stream, {
+        encrypted: true as const,
+        ...(metadata.remoteAddr ? { remoteAddress: metadata.remoteAddr } : {}),
+      });
+      try {
+        this.options.onSecureConnection(proxied, metadata);
+      } catch {
+        stream.destroy();
+      }
       return;
     }
     // Names live under the public domain when the relay has one; everything else under the relay.

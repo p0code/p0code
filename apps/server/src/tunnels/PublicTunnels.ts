@@ -5,7 +5,6 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import type * as NodeTls from "node:tls";
 import {
   isValidPublicTunnelSlug,
   ProjectId,
@@ -42,6 +41,7 @@ import {
   type PublicTunnelDecideRequestInput,
   type PublicTunnelRotateResult,
 } from "@t3tools/contracts";
+import type { RelayConnectionSocket } from "@t3tools/relay-tunnel/client";
 import type { StreamLabel } from "@t3tools/relay-tunnel/mux";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -261,7 +261,7 @@ export class PublicTunnels extends Context.Service<
     readonly changes: Stream.Stream<PublicTunnelStreamEvent>;
     readonly allowName: (name: string) => boolean;
     readonly activeNames: () => ReadonlyArray<string>;
-    readonly accept: (socket: NodeTls.TLSSocket, metadata: StreamLabel) => void;
+    readonly accept: (socket: RelayConnectionSocket, metadata: StreamLabel) => void;
     readonly closeSockets: () => void;
     readonly registerServerPort: (port: number) => void;
   }
@@ -701,7 +701,7 @@ const make = Effect.gen(function* () {
   yield* selfRelay.attachPublicTunnels({
     allowName,
     activeNames,
-    accept: (socket: NodeTls.TLSSocket, metadata: StreamLabel) =>
+    accept: (socket: RelayConnectionSocket, metadata: StreamLabel) =>
       httpServer.accept(socket, metadata),
     closeSockets,
     onStateChange: (nextRelay) => {
@@ -1620,7 +1620,7 @@ const make = Effect.gen(function* () {
     changes,
     allowName,
     activeNames,
-    accept: (socket: NodeTls.TLSSocket, metadata: StreamLabel) =>
+    accept: (socket: RelayConnectionSocket, metadata: StreamLabel) =>
       httpServer.accept(socket, metadata),
     closeSockets,
     registerServerPort: (port: number) => {

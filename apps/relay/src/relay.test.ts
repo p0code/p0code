@@ -11,7 +11,11 @@ import * as NodeEvents from "node:events";
 import WebSocket, { WebSocketServer } from "ws";
 import { expect, it, vi } from "vite-plus/test";
 import { generateEnvironmentKeyPair } from "@t3tools/relay-tunnel/auth";
-import { RelayTunnelClient, type RelayTunnelClientOptions } from "@t3tools/relay-tunnel/client";
+import {
+  RelayTunnelClient,
+  type RelayConnectionSocket,
+  type RelayTunnelClientOptions,
+} from "@t3tools/relay-tunnel/client";
 import { HttpChallengeStore } from "@t3tools/relay-tunnel/certificates";
 import type { StreamLabel, StreamMultiplexer } from "@t3tools/relay-tunnel/mux";
 import { testCertificate } from "../../../packages/relay-tunnel/src/testing/certificate.ts";
@@ -217,7 +221,7 @@ it("enrolls over HTTPS, passes environment TLS/HTTP/WS and port hosts end to end
         return "port" in label && label.port === forwardedPort;
       },
       getSecureContext: async () => NodeTls.createSecureContext(envCert),
-      onSecureConnection: (socket: NodeTls.TLSSocket, metadata: { port?: number }) => {
+      onSecureConnection: (socket: RelayConnectionSocket, metadata: { port?: number }) => {
         if (metadata.port) {
           const local = NodeNet.connect({ host: "127.0.0.1", port: metadata.port });
           local.on("error", () => socket.destroy());
@@ -1110,4 +1114,236 @@ it("migrates a pre-account state file and keeps its token-enrolled environments"
     state.close();
     await NodeFSP.rm(directory, { recursive: true, force: true });
   }
+});
+
+it("uses the direct peer address when no reverse proxy is trusted", () =>
+  exerciseReverseProxy([], "127.0.0.1"));
+it("routes control, HTTP, and WebSocket traffic behind a trusted TLS-terminating reverse proxy", () =>
+  exerciseReverseProxy(["127.0.0.1"], "203.0.113.42"));
+
+async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: string) {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hhh-relay-proxy-"));
+  const state = new RelayState(NodePath.join(directory, "state.sqlite"));
+  const proxyCert = testCertificate(directory, "relay.test", "relay-proxy", ["*.relay.test"]);
+  const relay = new RelayServer({
+    relayHost: "relay.test",
+    state,
+    bindHost: "127.0.0.1",
+    httpPort: 0,
+    behindProxy: true,
+    trustedProxies,
+  });
+  const seen: Array<{
+    encrypted: boolean;
+    remoteAddress: string | undefined;
+    proto: string | undefined;
+  }> = [];
+  const app = NodeHttp.createServer((req, res) => {
+    seen.push({
+      encrypted: "encrypted" in req.socket && req.socket.encrypted === true,
+      remoteAddress: req.socket.remoteAddress,
+      proto:
+        typeof req.headers["x-forwarded-proto"] === "string"
+          ? req.headers["x-forwarded-proto"]
+          : undefined,
+    });
+    res.end(`proxied:${req.url}`);
+  });
+  const appWs = new WebSocketServer({ noServer: true });
+  app.on("upgrade", (req, socket, head) => {
+    appWs.handleUpgrade(req, socket, head, (ws) => {
+      ws.on("message", (data) => ws.send(`echo:${data.toString()}`));
+    });
+  });
+
+  let proxyServer: NodeHttps.Server | undefined;
+  let client: RelayTunnelClient | undefined;
+  let e2eClient: RelayTunnelClient | undefined;
+  try {
+    await state.addUser("alice", ACCOUNT_PASSWORD);
+    const ports = await relay.start();
+    expect(ports.tlsPort).toBe(0);
+    expect(ports.httpPort).toBeGreaterThan(0);
+
+    // Simulated NPMplus / Nginx TLS-terminating reverse proxy forwarding HTTP + WS to relay.
+    proxyServer = NodeHttps.createServer(proxyCert, (req, res) => {
+      const upstream = NodeHttp.request(
+        {
+          host: "127.0.0.1",
+          port: ports.httpPort,
+          method: req.method,
+          path: req.url,
+          headers: {
+            ...req.headers,
+            "x-forwarded-for": `${req.headers["x-forwarded-for"] ? `${req.headers["x-forwarded-for"]}, ` : ""}203.0.113.42`,
+          },
+        },
+        (upstreamRes) => {
+          res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers);
+          upstreamRes.pipe(res);
+        },
+      );
+      upstream.on("error", () => {
+        if (!res.headersSent) res.writeHead(502);
+        res.end();
+      });
+      req.pipe(upstream);
+    });
+    proxyServer.on("upgrade", (req, clientSocket, head) => {
+      const upstream = NodeNet.connect({ host: "127.0.0.1", port: ports.httpPort }, () => {
+        const lines = [
+          `${req.method} ${req.url} HTTP/1.1`,
+          ...Object.entries(req.headers).flatMap(([k, v]) =>
+            v === undefined
+              ? []
+              : Array.isArray(v)
+                ? v.map((item) => `${k}: ${item}`)
+                : [`${k}: ${v}`],
+          ),
+          "X-Forwarded-For: 203.0.113.42",
+        ];
+        upstream.write(`${lines.join("\r\n")}\r\n\r\n`);
+        if (head.length) upstream.write(head);
+        clientSocket.pipe(upstream).pipe(clientSocket);
+      });
+      upstream.on("error", () => clientSocket.destroy());
+      clientSocket.on("error", () => upstream.destroy());
+    });
+    proxyServer.listen(0, "127.0.0.1");
+    await NodeEvents.EventEmitter.once(proxyServer, "listening");
+    const proxyAddress = proxyServer.address();
+    if (!proxyAddress || typeof proxyAddress === "string") throw new Error("Missing proxy port");
+    const proxyPort = proxyAddress.port;
+
+    const health = await httpsRequest({
+      hostname: "relay.test",
+      port: proxyPort,
+      path: "/healthz",
+    });
+    expect(health.status).toBe(200);
+    expect(health.body).toBe("ok\n");
+
+    const offline = await httpsRequest({
+      hostname: "abcdef.relay.test",
+      port: proxyPort,
+      path: "/",
+    });
+    expect(offline.status).toBe(502);
+
+    const keys = generateEnvironmentKeyPair();
+    const enrolled = await httpsRequest(
+      {
+        hostname: "relay.test",
+        port: proxyPort,
+        path: "/_hhh/auth/enroll",
+        method: "POST",
+        headers: { "content-type": "application/json" },
+      },
+      JSON.stringify({
+        username: "alice",
+        password: ACCOUNT_PASSWORD,
+        publicKey: keys.publicKey,
+        desiredSlug: "abcdef",
+      }),
+    );
+    expect(enrolled.status).toBe(201);
+    expect(JSON.parse(enrolled.body)).toEqual({
+      slug: "abcdef",
+      relayHost: "relay.test",
+      behindProxy: true,
+    });
+
+    client = new RelayTunnelClient({
+      relayUrl: `https://relay.test:${proxyPort}`,
+      slug: "abcdef",
+      privateKey: keys.privateKey,
+      challenges: new HttpChallengeStore(),
+      allowBehindProxy: true,
+      webSocketOptions: { rejectUnauthorized: false, lookup },
+      getSecureContext: async () => {
+        throw new Error("Should not request TLS cert in behind-proxy mode");
+      },
+      onSecureConnection: (socket) => app.emit("connection", socket),
+    });
+    const connected = NodeEvents.EventEmitter.once(client, "connected");
+    client.start();
+    await connected;
+    expect(client.relayInfo?.features).toContain("behind-proxy");
+
+    // Spoofed left X-Forwarded-For entry must not override the rightmost proxy-appended client IP.
+    const reply = await httpsRequest({
+      hostname: "abcdef.relay.test",
+      port: proxyPort,
+      path: "/hello?ok=1",
+      headers: { "x-forwarded-for": "198.51.100.99" },
+    });
+    expect(reply.status).toBe(200);
+    expect(reply.body).toBe("proxied:/hello?ok=1");
+    expect(seen).toEqual([{ encrypted: true, remoteAddress: expectedAddress, proto: "https" }]);
+
+    // WebSocket upgrade over behind-proxy stream works end-to-end.
+    const ws = new WebSocket(`wss://abcdef.relay.test:${proxyPort}/ws`, {
+      rejectUnauthorized: false,
+      lookup,
+    });
+    await NodeEvents.EventEmitter.once(ws, "open");
+    const echo = NodeEvents.EventEmitter.once(ws, "message");
+    ws.send("ping");
+    const [message] = (await echo) as [Buffer];
+    expect(message.toString()).toBe("echo:ping");
+    ws.close();
+
+    // Downgrade guard: an environment without allowBehindProxy refuses http-proxy streams.
+    client.stop();
+    e2eClient = new RelayTunnelClient({
+      relayUrl: `https://relay.test:${proxyPort}`,
+      slug: "abcdef",
+      privateKey: keys.privateKey,
+      challenges: new HttpChallengeStore(),
+      webSocketOptions: { rejectUnauthorized: false, lookup },
+      getSecureContext: async () => {
+        throw new Error("No cert");
+      },
+      onSecureConnection: () => {
+        throw new Error("E2E environment must refuse http-proxy streams");
+      },
+    });
+    const e2eConnected = NodeEvents.EventEmitter.once(e2eClient, "connected");
+    e2eClient.start();
+    await e2eConnected;
+    await expect(
+      httpsRequest({ hostname: "abcdef.relay.test", port: proxyPort, path: "/blocked" }),
+    ).resolves.toMatchObject({ status: 502 });
+  } finally {
+    client?.stop();
+    e2eClient?.stop();
+    appWs.close();
+    app.closeAllConnections();
+    app.close();
+    proxyServer?.closeAllConnections();
+    proxyServer?.close();
+    await relay.close();
+    state.close();
+    await NodeFSP.rm(directory, { recursive: true, force: true });
+  }
+}
+
+it("accepts mixed-case and trailing-dot Host headers on control and HTTP-01 endpoints", async () => {
+  await using fixture = await startRelay();
+  const control = await httpsRequest({
+    hostname: "relay.test",
+    servername: "relay.test",
+    port: fixture.tlsPort,
+    path: "/healthz",
+    headers: { host: "RELAY.TEST.:443" },
+  });
+  expect(control.status).toBe(200);
+  expect(control.body.trim()).toBe("ok");
+
+  const challenge = await plainRequest(
+    fixture.httpPort,
+    "RELAY.TEST.:80",
+    "/.well-known/acme-challenge/check",
+  );
+  expect(challenge.status).toBe(404);
 });

@@ -3,7 +3,8 @@
   "private": true,
   "license": "MIT",
   "bin": {
-    "hhh-relay": "./src/cli.ts"
+    "hhh-relay": "./src/cli.ts",
+    "p0relay": "./src/cli.ts"
   },
   "type": "module",
   "scripts": {
