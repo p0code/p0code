@@ -19,6 +19,7 @@ export function decide(
     desktop_launch: boolean;
     test: boolean;
     test_packages: string;
+    test_matrix: string;
     test_web: boolean;
     test_server: boolean;
     rust: boolean;
