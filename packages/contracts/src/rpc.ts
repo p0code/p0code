@@ -851,6 +851,7 @@ export const WS_METHODS = {
   serverRefreshUsageRates: "server.refreshUsageRates",
   serverGetUsageDetails: "server.getUsageDetails",
   serverGetProjectCost: "server.getProjectCost",
+  serverReadAgentScreen: "server.readAgentScreen",
   serverGetWrappedYear: "server.getWrappedYear",
 
   workflowsSubscribe: "workflows.subscribe",
@@ -1667,6 +1668,25 @@ const WsServerGetProjectCostRpc = Rpc.make(WS_METHODS.serverGetProjectCost, {
   payload: ProjectCostInput,
   success: ProjectCost,
   error: Schema.Union([EnvironmentAuthorizationError, ProjectCostReadError]),
+});
+
+export const AgentScreenId = Schema.String.check(Schema.isPattern(/^[0-9]{1,8}$/));
+export const AgentScreenInput = Schema.Struct({ screenId: Schema.optionalKey(AgentScreenId) });
+export type AgentScreenInput = typeof AgentScreenInput.Type;
+export const AgentScreenResult = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("ready"),
+    screens: Schema.Array(Schema.Struct({ id: AgentScreenId, label: Schema.String })),
+  }),
+  Schema.Struct({ status: Schema.Literal("frame"), jpeg: Schema.String }),
+  Schema.Struct({ status: Schema.Literals(["unavailable", "missing"]) }),
+]);
+export type AgentScreenResult = typeof AgentScreenResult.Type;
+
+const WsServerReadAgentScreenRpc = Rpc.make(WS_METHODS.serverReadAgentScreen, {
+  payload: AgentScreenInput,
+  success: AgentScreenResult,
+  error: EnvironmentAuthorizationError,
 });
 
 const WsServerGetWrappedYearRpc = Rpc.make(WS_METHODS.serverGetWrappedYear, {
@@ -3507,6 +3527,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetUsageSummaryRpc,
   WsServerGetUsageDetailsRpc,
   WsServerGetProjectCostRpc,
+  WsServerReadAgentScreenRpc,
   WsServerGetWrappedYearRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,

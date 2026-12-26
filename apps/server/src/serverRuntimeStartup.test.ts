@@ -290,7 +290,9 @@ it.effect("automatic pull only updates enabled, behind, clean default-branch che
           return { ...facts(cwd), hasWorkingTreeChanges: cwd === "/dirty" } as never;
         }),
       pullCurrentBranch: (cwd: string) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
+          // Nobody asked for this pull, so the repository's own code must not run for it.
+          assert.deepStrictEqual(yield* GitVcsDriver.RepositoryHooks, { _tag: "none" });
           pulled.push(cwd);
           return {
             status: "pulled" as const,

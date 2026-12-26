@@ -305,6 +305,36 @@ describe("applyShellStreamEvents", () => {
     expect(batched.threads[0]?.providerInstanceHistory).toEqual([ProviderInstanceId.make("codex")]);
   });
 
+  it("targets the right row after a burst of single patches and a remove/reinsert", () => {
+    const seed = { ...v2ShellSnapshot, snapshotSequence: 0, threads: [a, b], archivedThreads: [b] };
+    const patch = (sequence: number): ShellStreamEvent => ({
+      kind: "thread.patched",
+      location: "active",
+      threadId: b.id,
+      sequence,
+      patch: { itemCount: sequence },
+    });
+    let current: typeof v2ShellSnapshot = seed;
+    for (let sequence = 1; sequence <= 12; sequence++) {
+      current = applyShellStreamEvents(current, [patch(sequence)]);
+    }
+    expect(current.threads[0]).toBe(a);
+    expect(current.threads[1]?.itemCount).toBe(12);
+    expect(current.archivedThreads).toEqual([]);
+    expect(seed.threads[1]).toBe(b);
+    expect(seed.archivedThreads).toEqual([b]);
+
+    const reordered = applyShellStreamEvents(current, [remove(13, a), update(14, a)]);
+    const next = applyShellStreamEventsWithStatus(reordered, [patch(15)]);
+    expect(next.missingPatchTarget).toBe(false);
+    expect(next.snapshot.threads).toEqual([{ ...b, itemCount: 15 }, a]);
+    const removed = applyShellStreamEvent(current, remove(13, b));
+    expect(applyShellStreamEventsWithStatus(removed, [patch(14)])).toEqual({
+      snapshot: removed,
+      missingPatchTarget: true,
+    });
+  });
+
   it("flags missing active thread.patched targets without advancing snapshotSequence past them", () => {
     const seed = { ...v2ShellSnapshot, snapshotSequence: 4, threads: [a] };
     const missingId = ThreadId.make("missing-thread");

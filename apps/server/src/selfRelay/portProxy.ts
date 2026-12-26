@@ -1,8 +1,8 @@
 // Node stream adapter must preserve HTTP upgrades and TLS socket identity.
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeHttp from "node:http";
-import type * as NodeNet from "node:net";
-import type * as NodeTls from "node:tls";
+import type * as NodeStream from "node:stream";
+import type { RelayConnectionSocket } from "@t3tools/relay-tunnel/client";
 import type { StreamLabel } from "@t3tools/relay-tunnel/mux";
 import {
   filterSetCookieHeaders,
@@ -41,8 +41,8 @@ export function createPortProxy(options: {
   authorize: (port: number, token: string) => Promise<boolean>;
   publicOrigin: () => Promise<string | null>;
 }) {
-  const ports = new WeakMap<NodeNet.Socket, number>();
-  const sockets = new Set<NodeNet.Socket>();
+  const ports = new WeakMap<NodeStream.Duplex, number>();
+  const sockets = new Set<NodeStream.Duplex>();
   const authenticate = async (request: NodeHttp.IncomingMessage, upgrade = false) => {
     const port = ports.get(request.socket);
     if (!port) return null;
@@ -162,7 +162,7 @@ export function createPortProxy(options: {
       .catch(() => socket.destroy());
   });
   return {
-    accept(socket: NodeTls.TLSSocket, metadata: StreamLabel) {
+    accept(socket: RelayConnectionSocket, metadata: StreamLabel) {
       if (metadata.port === undefined) {
         socket.destroy();
         return;

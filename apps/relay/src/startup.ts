@@ -7,6 +7,41 @@ export function normalizeRelayHost(host: string): string {
   return host.trim().toLowerCase().replace(/\.$/, "");
 }
 
+/** Local DNS checks do not hit ACME rate limits, so retry much faster than ACME backoff. */
+export function dnsRetryDelay(attempt: number): number {
+  return Math.min(60_000, 10_000 * 2 ** Math.min(Math.max(attempt, 0), 4));
+}
+
+export function parseDeployOrigins(raw: string | undefined): string[] {
+  return (raw ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((value) => {
+      if (value.length > 256)
+        throw new Error("RELAY_DEPLOY_SERVERS requires comma-separated HTTPS origins");
+      let url: URL;
+      try {
+        url = new URL(value);
+      } catch {
+        throw new Error("RELAY_DEPLOY_SERVERS requires comma-separated HTTPS origins");
+      }
+      if (
+        url.protocol !== "https:" ||
+        url.username !== "" ||
+        url.password !== "" ||
+        url.pathname !== "/" ||
+        url.search !== "" ||
+        url.hash !== "" ||
+        value.includes("?") ||
+        value.includes("#")
+      )
+        throw new Error("RELAY_DEPLOY_SERVERS requires comma-separated HTTPS origins");
+      return url.origin;
+    })
+    .slice(0, 32);
+}
+
 /**
  * `<docs placeholder>` is the value copied from the runbook. RFC 2606 reserves example.com,
  * example.net and example.org, so none of them can belong to a relay operator.

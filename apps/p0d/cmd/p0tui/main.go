@@ -45,7 +45,7 @@ func main() {
 		err = open(args)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "p0tui:", err)
+		fmt.Fprintln(os.Stderr, "p0tui:", tui.Visible(err.Error()))
 		os.Exit(1)
 	}
 }
@@ -77,6 +77,10 @@ func login(args []string) error {
 			continue
 		}
 		if err != nil {
+			return err
+		}
+		// Without it the token would go to whatever machine has this address later.
+		if creds.EnvironmentID, err = rpcclient.EnvironmentID(ctx, origin); err != nil {
 			return err
 		}
 		if err := rpcclient.SaveCredentials(creds); err != nil {
@@ -121,7 +125,7 @@ func open(args []string) error {
 			creds = nil // signInLocally signs in again with this machine's install
 		}
 		if creds != nil && !creds.Local {
-			opts.URL, opts.Token = creds.URL, creds.Token
+			opts.URL, opts.Token, opts.EnvironmentID = creds.URL, creds.Token, creds.EnvironmentID
 		} else if err := signInLocally(&opts, creds); err != nil {
 			return err
 		}

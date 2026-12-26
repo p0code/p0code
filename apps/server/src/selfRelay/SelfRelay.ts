@@ -15,7 +15,11 @@ import {
   isRelayEnrollmentError,
 } from "@t3tools/relay-tunnel/auth";
 import { AcmeCertificateManager, HttpChallengeStore } from "@t3tools/relay-tunnel/certificates";
-import { RelayTunnelClient } from "@t3tools/relay-tunnel/client";
+import {
+  RelayTunnelClient,
+  type RelayConnectionSocket,
+  type RelayInfo,
+} from "@t3tools/relay-tunnel/client";
 import type { StreamLabel } from "@t3tools/relay-tunnel/mux";
 import type { RelayExposePort, SelfRelayLink, SelfRelayStatus } from "@t3tools/contracts";
 import * as Config from "effect/Config";
@@ -45,6 +49,10 @@ const LinkState = Schema.Struct({
   privateKey: Schema.String,
   publicKey: Schema.String,
   ports: Schema.Array(PortRecord),
+  /** Domain public tunnel names live under, kept from the first connection after linking. */
+  publicDomain: Schema.optionalKey(Schema.String),
+  /** True when the linked relay terminates TLS at an external reverse proxy. */
+  behindProxy: Schema.optionalKey(Schema.Boolean),
 });
 type LinkState = typeof LinkState.Type;
 // link.json without its private key, which lives in the secret store (the OS keychain).
@@ -150,7 +158,7 @@ export interface SelfRelayPublicState {
 export interface SelfRelayPublicTunnelsHooks {
   readonly allowName: (name: string) => boolean;
   readonly activeNames: () => ReadonlyArray<string>;
-  readonly accept: (socket: NodeTls.TLSSocket, metadata: StreamLabel) => void;
+  readonly accept: (socket: RelayConnectionSocket, metadata: StreamLabel) => void;
   readonly closeSockets: () => void;
   readonly onStateChange?: (state: SelfRelayPublicState) => void;
 }
@@ -176,7 +184,7 @@ export class SelfRelay extends Context.Service<
     ) => Effect.Effect<{ sessionId?: string } | null>;
     readonly attach: (
       server: NodeHttp.Server,
-      forwarded: (socket: NodeTls.TLSSocket, metadata: StreamLabel) => void,
+      forwarded: (socket: RelayConnectionSocket, metadata: StreamLabel) => void,
     ) => Effect.Effect<void>;
     readonly attachPublicTunnels: (hooks: SelfRelayPublicTunnelsHooks) => Effect.Effect<void>;
   }
@@ -233,7 +241,7 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.orDie)
     : null;
   yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 }).pipe(Effect.orDie);
-  const forwardedSockets = new Map<NodeTls.TLSSocket, number>();
+  const forwardedSockets = new Map<RelayConnectionSocket, number>();
   const revokeSockets = (port?: number) => {
     for (const [socket, exposedPort] of forwardedSockets)
       if (port === undefined || port === exposedPort) socket.destroy();
@@ -248,18 +256,37 @@ const make = Effect.gen(function* () {
   let target:
     | {
         server: NodeHttp.Server;
-        forwarded: (socket: NodeTls.TLSSocket, metadata: StreamLabel) => void;
+        forwarded: (socket: RelayConnectionSocket, metadata: StreamLabel) => void;
       }
     | undefined;
   let publicTunnels: SelfRelayPublicTunnelsHooks | undefined;
-  const currentPublicState = (): SelfRelayPublicState => ({
-    linked: state !== null,
-    connected,
-    slug: state?.slug ?? null,
-    relayUrl: state?.relayUrl ?? null,
-    publicHosts: client?.relayInfo?.features.includes("public-hosts") ?? false,
-    publicDomain: client?.relayInfo?.publicDomain ?? null,
-  });
+  /** Where the connected relay puts public names, or null when it does not route any. */
+  const advertisedDomain = () =>
+    state && client?.relayInfo?.features.includes("public-hosts")
+      ? (client.relayInfo.publicDomain ?? new URL(state.relayUrl).hostname)
+      : null;
+  // The relay is untrusted for content: on a domain of its choosing it could terminate TLS itself.
+  const publicDomainChanged = () => {
+    const advertised = advertisedDomain();
+    return (
+      advertised !== null && state?.publicDomain !== undefined && state.publicDomain !== advertised
+    );
+  };
+  const publicDomainProblem = () =>
+    publicDomainChanged()
+      ? `The relay moved public tunnels from ${state?.publicDomain} to ${advertisedDomain()}, so they are off. If you expected this, link the relay again to accept the new domain.`
+      : null;
+  const currentPublicState = (): SelfRelayPublicState => {
+    const refused = publicDomainChanged();
+    return {
+      linked: state !== null,
+      connected,
+      slug: state?.slug ?? null,
+      relayUrl: state?.relayUrl ?? null,
+      publicHosts: !refused && advertisedDomain() !== null,
+      publicDomain: refused ? null : (client?.relayInfo?.publicDomain ?? null),
+    };
+  };
   const notifyPublicTunnels = () => {
     publicTunnels?.onStateChange?.(currentPublicState());
   };
@@ -290,43 +317,47 @@ const make = Effect.gen(function* () {
     if (!state || !target || !ManagedLimits.allowsConnect(policy)) return;
     const current = state;
     const currentTarget = target;
+    const behindProxy = current.behindProxy === true;
     const challenges = new HttpChallengeStore();
     certificate = "pending";
-    const manager = new AcmeCertificateManager({
-      directory: path.join(directory, "certificates"),
-      challenges,
-      keys: certificateKeys,
-      ...(Option.isSome(acmeDirectory) ? { directoryUrl: acmeDirectory.value } : {}),
-      ...(Option.isSome(acmeEmail) ? { email: acmeEmail.value } : {}),
-      ...(Option.isSome(certPath) && Option.isSome(keyPath)
-        ? { byo: { cert: certPath.value, key: keyPath.value } }
-        : {}),
-      onError: (error, retryAt) => {
-        if (certificates !== manager) return;
-        certificate = "error";
-        certificateProblem = describeRelayCertificateError(
-          error,
-          `${current.slug}.${new URL(current.relayUrl).hostname}`,
-          retryAt,
-        );
-      },
-      onSuccess: (hostname) => {
-        if (
-          certificates !== manager ||
-          hostname !== `${current.slug}.${new URL(current.relayUrl).hostname}`
-        )
-          return;
-        certificate = "ready";
-        certificateProblem = null;
-        Deferred.doneUnsafe(ready, Effect.void);
-      },
-    });
+    const manager = behindProxy
+      ? undefined
+      : new AcmeCertificateManager({
+          directory: path.join(directory, "certificates"),
+          challenges,
+          keys: certificateKeys,
+          ...(Option.isSome(acmeDirectory) ? { directoryUrl: acmeDirectory.value } : {}),
+          ...(Option.isSome(acmeEmail) ? { email: acmeEmail.value } : {}),
+          ...(Option.isSome(certPath) && Option.isSome(keyPath)
+            ? { byo: { cert: certPath.value, key: keyPath.value } }
+            : {}),
+          onError: (error, retryAt) => {
+            if (certificates !== manager) return;
+            certificate = "error";
+            certificateProblem = describeRelayCertificateError(
+              error,
+              `${current.slug}.${new URL(current.relayUrl).hostname}`,
+              retryAt,
+            );
+          },
+          onSuccess: (hostname) => {
+            if (
+              certificates !== manager ||
+              hostname !== `${current.slug}.${new URL(current.relayUrl).hostname}`
+            )
+              return;
+            certificate = "ready";
+            certificateProblem = null;
+            Deferred.doneUnsafe(ready, Effect.void);
+          },
+        });
     certificates = manager;
     const tunnel = new RelayTunnelClient({
       relayUrl: current.relayUrl,
       slug: current.slug,
       privateKey: current.privateKey,
       challenges,
+      allowBehindProxy: behindProxy,
       ...(relayCa
         ? {
             webSocketOptions: {
@@ -340,8 +371,9 @@ const make = Effect.gen(function* () {
               (entry) =>
                 entry.port === label.port && entry.expiresAt > clock.currentTimeMillisUnsafe(),
             ) ?? false)
-          : (publicTunnels?.allowName(label.name) ?? false),
+          : !publicDomainChanged() && (publicTunnels?.allowName(label.name) ?? false),
       getSecureContext: async (hostname) => {
+        if (!manager) throw new Error("Certificates are terminated by the relay reverse proxy");
         try {
           const context = await manager.getSecureContext(hostname);
           if (
@@ -385,12 +417,38 @@ const make = Effect.gen(function* () {
       },
     });
     client = tunnel;
-    tunnel.on("connected", () => {
+    tunnel.on("connected", (info?: RelayInfo) => {
       if (client !== tunnel) return;
       connected = true;
       tunnelProblem = null;
       notifyPublicTunnels();
-      void manager.getSecureContext(current.slug + "." + new URL(current.relayUrl).hostname).then(
+      void runPromise(
+        keepPublicDomain.pipe(
+          lock.withPermits(1),
+          Effect.catch((error) => Effect.logWarning(error.message)),
+        ),
+      );
+      const relayBehindProxy =
+        (info ?? tunnel.relayInfo)?.features.includes("behind-proxy") === true;
+      if (behindProxy) {
+        if (relayBehindProxy) {
+          certificate = "ready";
+          certificateProblem = null;
+          Deferred.doneUnsafe(ready, Effect.void);
+        } else {
+          certificate = "error";
+          certificateProblem =
+            "The relay no longer advertises reverse-proxy mode. Link the relay again to switch back to end-to-end TLS.";
+        }
+        return;
+      }
+      if (relayBehindProxy) {
+        certificate = "error";
+        certificateProblem =
+          "The relay switched to reverse-proxy TLS termination. If you expected this, link the relay again to accept it.";
+        return;
+      }
+      void manager!.getSecureContext(current.slug + "." + new URL(current.relayUrl).hostname).then(
         () => {
           if (certificates === manager) {
             certificate = "ready";
@@ -484,12 +542,21 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => new SelfRelayError({ operation, cause })),
       Effect.tap(() =>
         Effect.sync(() => {
-          const restart = state?.slug !== next.slug || state?.relayUrl !== next.relayUrl;
+          const restart =
+            state?.slug !== next.slug ||
+            state?.relayUrl !== next.relayUrl ||
+            Boolean(state?.behindProxy) !== Boolean(next.behindProxy);
           state = next;
           if (restart) start();
         }),
       ),
     );
+  const keepPublicDomain = Effect.suspend(() => {
+    const domain = advertisedDomain();
+    return state && domain !== null && state.publicDomain === undefined
+      ? persist({ ...state, publicDomain: domain }, "link")
+      : Effect.void;
+  });
   const publicOrigin = Effect.sync(origin);
   const status = Effect.gen(function* () {
     const stored = yield* fs
@@ -500,7 +567,9 @@ const make = Effect.gen(function* () {
         ),
         Effect.orElseSucceed(() => null),
       );
-    const accountUri = certificates?.accountUri ?? stored?.uri ?? null;
+    const accountUri = state?.behindProxy
+      ? null
+      : (certificates?.accountUri ?? stored?.uri ?? null);
     const publicState = currentPublicState();
     const relayHost = state ? new URL(state.relayUrl).hostname : null;
     const publicHostDomain = publicState.publicDomain ?? relayHost;
@@ -527,7 +596,7 @@ const make = Effect.gen(function* () {
       relayUrl: state?.relayUrl ?? null,
       publicOrigin: origin(),
       certificate,
-      problem: tunnelProblem ?? certificateProblem,
+      problem: tunnelProblem ?? publicDomainProblem() ?? certificateProblem,
       acmeAccountUri: accountUri,
       caaRecords:
         accountUri === null
@@ -650,11 +719,20 @@ const make = Effect.gen(function* () {
           return yield* new SelfRelayError({ operation: "link", reason: "host", cause: null });
         if (!/^[a-z][a-z0-9]{5,31}$/.test(enrolled.slug))
           return yield* new SelfRelayError({ operation: "link", reason: "response", cause: null });
-        const next = { ...keys, relayUrl, slug: enrolled.slug, ports: [] };
+        const next: LinkState = {
+          ...keys,
+          relayUrl,
+          slug: enrolled.slug,
+          ports: [],
+          ...(enrolled.behindProxy ? { behindProxy: true } : {}),
+        };
         yield* secrets
           .set(TUNNEL_KEY_SECRET, new TextEncoder().encode(next.privateKey))
           .pipe(Effect.mapError((cause) => new SelfRelayError({ operation: "link", cause })));
         yield* persist(next, "link");
+        // Linking the same slug again keeps the tunnel up, so no new connection does this.
+        yield* keepPublicDomain;
+        notifyPublicTunnels();
         return yield* status;
       }).pipe(lock.withPermits(1));
     }),

@@ -113,6 +113,13 @@ func TestSubdomains(t *testing.T) {
 			t.Errorf("missed conflict for %q", label)
 		}
 	}
+	if !errors.Is(st.available("cname", "cname"), errReserved) {
+		t.Fatal("reserved DNS target accepted")
+	}
+	st.Apps["old"] = app{Subdomain: "cname"}
+	if err := st.available("cname", "old"); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.available("taken", "one"); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +180,7 @@ func TestRoutesAndRollback(t *testing.T) {
 				port = readyPort
 			}
 			return fmt.Appendf(nil, `[{"Id":%q,"State":{"Status":%q},"Config":{"Labels":{"dev.p0code.deploy.app":%q}},"NetworkSettings":{"Ports":{"80/tcp":[{"HostIp":"127.0.0.1","HostPort":%q}]}}}]`, id, statuses[id], name, port), nil
-		case "pull":
+		case "pull", "ps":
 			return nil, nil
 		case "image":
 			if legacyImage {

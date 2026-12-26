@@ -30,8 +30,8 @@ func (m *model) View() tea.View {
 	contentW := min(w-4, 110)
 
 	header := m.headerView(w)
-	bottom := m.bottomView(contentW)
 	status := m.statusView(w)
+	bottom := m.bottomView(contentW, m.height-lipgloss.Height(header)-lipgloss.Height(status)-1)
 	bodyH := max(1, m.height-lipgloss.Height(header)-lipgloss.Height(bottom)-lipgloss.Height(status))
 
 	var body string
@@ -59,7 +59,7 @@ func (m *model) View() tea.View {
 			lipgloss.NewLayer(box).X(x).Y(y).Z(1),
 		).Render()
 	}
-	v.SetContent(screen)
+	v.SetContent(printable(screen))
 	title := "p0"
 	if t := m.thread(); t != nil && t.Title != "" {
 		title = visible(t.Title) + " · p0"
@@ -170,13 +170,13 @@ func (m *model) welcomeView(w int) string {
 	return lipgloss.JoinVertical(lipgloss.Center, lines...)
 }
 
-func (m *model) bottomView(w int) string {
+func (m *model) bottomView(w, h int) string {
 	var parts []string
 	if s := m.suggestions(); s != nil && m.pending() == nil {
 		parts = append(parts, m.suggestionView(s, w))
 	}
 	if req := m.pending(); req != nil {
-		parts = append(parts, m.promptView(req, w))
+		parts = append(parts, m.promptView(req, w, h))
 	} else {
 		m.editor.SetWidth(w - 4)
 		border := m.t.border
@@ -242,7 +242,7 @@ func (m *model) statusView(w int) string {
 		if m.toastErr {
 			c = t.danger
 		}
-		right = t.fg(c).Render(m.toast)
+		right = t.fg(c).Render(visible(m.toast))
 	case !m.connected && m.connErr != "":
 		right = t.fg(t.danger).Render("● reconnecting")
 	case !m.connected:

@@ -2,7 +2,10 @@ import * as NodeEvents from "node:events";
 import WebSocket, { WebSocketServer } from "ws";
 import { expect, it } from "vite-plus/test";
 import {
+  BASE_WINDOW,
   isTunnelName,
+  MAX_WINDOW,
+  negotiateWindow,
   parseHostLabel,
   parseStreamLabel,
   StreamMultiplexer,
@@ -10,9 +13,13 @@ import {
   type MuxStream,
   websocketBytes,
 } from "./mux.ts";
-import { decodeFrame, FrameType } from "./codec.ts";
+import { decodeFrame, encodeFrame, FrameType, type Frame } from "./codec.ts";
 
-async function pair(maxStreams = 128, idleTimeoutMs?: MultiplexerOptions["idleTimeoutMs"]) {
+async function pair(
+  maxStreams = 128,
+  idleTimeoutMs?: MultiplexerOptions["idleTimeoutMs"],
+  maxWindow?: number,
+) {
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   await NodeEvents.EventEmitter.once(server, "listening");
   const address = server.address();
@@ -25,8 +32,13 @@ async function pair(maxStreams = 128, idleTimeoutMs?: MultiplexerOptions["idleTi
     initiator: true,
     maxStreams,
     ...(idleTimeoutMs === undefined ? {} : { idleTimeoutMs }),
+    ...(maxWindow === undefined ? {} : { maxWindow }),
   });
-  const env = new StreamMultiplexer(peer, { initiator: false, maxStreams });
+  const env = new StreamMultiplexer(peer, {
+    initiator: false,
+    maxStreams,
+    ...(maxWindow === undefined ? {} : { maxWindow }),
+  });
   return {
     relay,
     env,
@@ -87,6 +99,56 @@ it("stalls a writer at its credit window while another stream progresses, then r
   }
 });
 
+it("returns credit while a full buffer drains, and grows only a negotiated window that limits the reader", async () => {
+  const connection = await pair(128, undefined, 1024 * 1024);
+  try {
+    // A long fixed round trip makes every consumed window count as window-limited.
+    Object.defineProperty(connection.env, "roundTripMs", { get: () => 60_000, set: () => {} });
+    const incoming = NodeEvents.EventEmitter.once(connection.env, "stream");
+    const stream = connection.relay.open({ label: "abcdef", kind: "tls" });
+    const [receiver] = (await incoming) as [MuxStream];
+    let received = 0;
+    let arrival: { bytes: number; resolve: () => void } | undefined;
+    connection.peer.on("message", (data) => {
+      const frame = decodeFrame(websocketBytes(data));
+      if (frame.type !== FrameType.DATA) return;
+      received += frame.payload.length;
+      if (arrival && received >= arrival.bytes) arrival.resolve();
+    });
+    const arrived = (bytes: number) =>
+      new Promise<void>((resolve) => {
+        if (received >= bytes) resolve();
+        else arrival = { bytes, resolve };
+      });
+    const consume = (bytes: number) => {
+      for (let read = 0; read < bytes;) {
+        const chunk = receiver.read(16 * 1024) as Buffer | null;
+        if (!chunk) throw new Error("Buffer drained early");
+        read += chunk.length;
+      }
+    };
+    stream.write(Buffer.alloc(4 * 1024 * 1024));
+    await arrived(256 * 1024);
+    consume(64 * 1024);
+    // 192 KiB is still buffered here; without early credit nothing more would arrive.
+    await arrived(320 * 1024);
+    expect(receiver.readableLength).toBe(256 * 1024);
+    // One full window consumed: credit doubles, so 512 KiB can now sit unread.
+    consume(192 * 1024);
+    await arrived(768 * 1024);
+    expect(receiver.readableLength).toBe(512 * 1024);
+  } finally {
+    await connection.close();
+  }
+});
+
+it("negotiates the smaller window and keeps older peers at the base", () => {
+  expect(negotiateWindow(undefined)).toBe(BASE_WINDOW);
+  expect(negotiateWindow(1024 * 1024)).toBe(1024 * 1024);
+  expect(negotiateWindow(2 ** 31)).toBe(MAX_WINDOW);
+  expect(() => negotiateWindow(1024)).toThrow();
+});
+
 it("rejects environment-initiated streams and caps streams", async () => {
   const connection = await pair(1);
   try {
@@ -137,6 +199,49 @@ it("resets an excess stream and malformed stream credit without dropping its pee
     expect(((await next)[0] as MuxStream).id).toBe(100);
   } finally {
     await connection.close();
+  }
+});
+
+it("bounds the frames queued for a peer that sends without reading", async () => {
+  const sent: Array<{ frame: Frame; written: () => void }> = [];
+  const ws = Object.assign(new NodeEvents.EventEmitter(), {
+    readyState: WebSocket.OPEN,
+    terminated: false,
+    send: (data: Buffer, _options: unknown, written: () => void) =>
+      sent.push({ frame: decodeFrame(data), written }),
+    terminate() {
+      this.terminated = true;
+    },
+  });
+  const mux = new StreamMultiplexer(ws as unknown as WebSocket, { initiator: true, maxStreams: 1 });
+  const receive = (type: FrameType, streamId: number, payload = Buffer.alloc(0)) =>
+    ws.emit("message", encodeFrame({ type, streamId, payload }), true);
+  const of = (type: FrameType) => sent.filter((entry) => entry.frame.type === type);
+  try {
+    receive(FrameType.PING, 0);
+    receive(FrameType.PING, 0);
+    expect(of(FrameType.PONG)).toHaveLength(1);
+    of(FrameType.PONG)[0]!.written();
+    receive(FrameType.PING, 0);
+    expect(of(FrameType.PONG)).toHaveLength(2);
+
+    const stream = mux.open({ label: "abcdef", kind: "tls" });
+    const resumed = NodeEvents.EventEmitter.once(stream, "resume");
+    stream.on("data", () => {});
+    await resumed;
+    const half = Buffer.alloc(32 * 1024);
+    for (let index = 0; index < 6; index++) receive(FrameType.DATA, stream.id, half);
+    const credit = () => of(FrameType.WINDOW).map((entry) => entry.frame.payload.readUInt32BE());
+    expect(credit()).toEqual([64 * 1024]);
+    of(FrameType.WINDOW)[0]!.written();
+    expect(credit()).toEqual([64 * 1024, 128 * 1024]);
+
+    // Frames for streams that never existed are each answered with a reset, up to a limit.
+    for (let id = 2; id < 2_000 && !ws.terminated; id++) receive(FrameType.DATA, id);
+    expect(ws.terminated).toBe(true);
+    expect(of(FrameType.CLOSE).length).toBeLessThan(1_100);
+  } finally {
+    mux.close();
   }
 });
 

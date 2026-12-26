@@ -77,8 +77,8 @@ ${
     ? ""
     : `<li><h2>Set up a relay login</h2>
 <p>No login is configured yet. In the relay’s Docker Compose directory, run</p>
-<pre>docker compose exec relay node apps/relay/src/cli.ts user add admin</pre>
-<p>On Debian, run <code>hhh-relay user add admin</code>. Choose a password, then select <strong>Check again</strong>. Already have an enrollment token? Skip this step.</p></li>`
+<pre>docker compose exec relay p0relay user add admin</pre>
+<p>On Debian, run <code>p0relay user add admin</code>. Choose a password, then select <strong>Check again</strong>. Already have an enrollment token? Skip this step.</p></li>`
 }
 <li><h2>Link a machine</h2>
 <p>On the computer running your agents, open <strong>Settings → Sharing &amp; access → Self-hosted relay</strong>. Paste the relay URL and sign in with your relay account or use a one-time enrollment token.</p></li>
@@ -89,8 +89,8 @@ ${
 <details><summary>Relay works but a machine won’t connect?</summary>
 <p>Check that the hostname and its wildcard DNS record point to your public IP. Forward HTTP on port 80 without redirecting certificate requests. Pass TLS on port 443 through unchanged.</p>
 <p>Run the relay diagnostics from the Compose directory.</p>
-<pre>docker compose exec relay node apps/relay/src/cli.ts doctor</pre>
-<p>On a Debian installation, run <code>hhh-relay doctor</code>.</p></details>
+<pre>docker compose exec relay p0relay doctor</pre>
+<p>On a Debian installation, run <code>p0relay doctor</code>.</p></details>
 <footer><span>${loginAvailable ? "Password sign-in available" : "Token enrollment only"}</span><a href="https://github.com/p0code/p0code/blob/main/docs/operations/02_relay-setup.md">Setup guide ↗</a></footer>
 </main>
 <script>${copyScript}</script>

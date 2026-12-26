@@ -2016,6 +2016,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:t3-connect:devices",
       tag: WS_METHODS.t3ConnectListDevices,
     }),
+    readAgentScreen: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:agent-screen:read",
+      tag: WS_METHODS.serverReadAgentScreen,
+    }),
     t3ConnectPair: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:t3-connect:pair",
       tag: WS_METHODS.t3ConnectPair,

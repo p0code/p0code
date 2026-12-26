@@ -1,3 +1,4 @@
+import { readAgentScreen } from "./agentScreens.ts";
 import { BridgeService } from "./t3Connect/BridgeService.ts";
 import * as PluginInstaller from "./plugins/installer.ts";
 import * as PluginShopService from "./plugins/shop.ts";
@@ -167,6 +168,7 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
+import * as ThreadShellReads from "./orchestration-v2/ThreadShellReads.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
@@ -1617,6 +1619,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
   }) {
     const sql = yield* SqlClient.SqlClient;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    const threadShellReads = yield* ThreadShellReads.ThreadShellReads;
     const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
     const projects = yield* ProjectStore.ProjectStoreV2;
     const projectService = yield* ProjectService.ProjectService;
@@ -1699,21 +1702,11 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       const threadIds = coalesced.flatMap((stored) =>
         "aggregateKind" in stored ? [] : [stored.event.threadId],
       );
-      // A failed batch can't name its thread, so the scalar reads below report which one is bad.
-      const batch =
-        threadIds.length > 1
-          ? yield* threadManagement
-              .getShellSnapshot({ threadIds })
-              .pipe(Effect.orElseSucceed(() => null))
-          : null;
-      const batchedShells =
-        batch === null
-          ? null
-          : new Map(
-              [...batch.threads, ...batch.archivedThreads].map(
-                (shell) => [shell.id, shell] as const,
-              ),
-            );
+      const newest = coalesced.at(-1);
+      const shells =
+        newest === undefined || threadIds.length === 0
+          ? undefined
+          : yield* threadShellReads.read({ threadIds, throughSequence: newest.sequence });
       return yield* Effect.forEach(
         coalesced,
         (stored) =>
@@ -1721,11 +1714,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
             if ("aggregateKind" in stored) {
               return yield* projectItem(stored);
             }
-            const threadId = stored.event.threadId;
-            const shell =
-              batchedShells === null
-                ? yield* threadManagement.getThreadShell(threadId)
-                : (batchedShells.get(threadId) ?? null);
+            const shell = shells?.get(stored.event.threadId) ?? null;
             return shellStreamItemFromThreadShell({ stored, shell });
           }),
         { concurrency: 8 },
@@ -3891,6 +3880,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
         [WS_METHODS.serverGetUsageDetails]: (input) => projectCost.readDetails(input),
         [WS_METHODS.serverGetProjectCost]: (input) => projectCost.readProjectCost(input),
+        [WS_METHODS.serverReadAgentScreen]: (input) => readAgentScreen(input),
         [WS_METHODS.serverGetWrappedYear]: (input) => wrapped.readYear(input),
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,

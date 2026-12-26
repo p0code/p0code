@@ -1,8 +1,7 @@
 [Unit]
 Description=p0server Docker deploy service
 After=network-online.target docker.service caddy.service
-Wants=network-online.target
-Requires=docker.service caddy.service
+Wants=network-online.target docker.service caddy.service
 
 [Service]
 User=p0server

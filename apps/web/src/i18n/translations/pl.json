@@ -9078,6 +9078,8 @@
   "455a49ba1fb24aef": "Nowy terminal",
   "cbbd08753f9cc234": ["Zamknij terminal (", ["shortcut"], ")"],
   "c058cbab7f260701": "Zamknij terminal",
+  "f438fadd0a448d3c": ["Ukryj terminal (", ["shortcut"], ")"],
+  "e78f574e0e98f656": "Ukryj terminal",
   "9b1326a11cfe3308": "Nie ma jeszcze sesji terminala dla tego wątku.",
   "f49a87f1d9610d58": "Uruchamia się podczas uruchamiania wątku worktree i przy przywracaniu jego folderu",
   "98afc858aabb8604": "Uruchamia się podczas usuwania worktree wątku",
@@ -25581,5 +25583,13 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "6248fe0fd67f8a23": "Pulpity",
+  "86b0a47139162485": "Oglądaj na żywo pulpity agentów na tym komputerze.",
+  "91c9e13957fb68ab": "Wyświetlanie pulpitów wymaga pełnego dostępu do tego komputera.",
+  "a7176246592abe76": "Tylko podgląd",
+  "201d23b39a70d0df": "Wznów",
+  "434e56cd74e98446": "Wstrzymaj",
+  "576ef1bc4da4c843": "Brak aktywnych pulpitów agentów.",
+  "8239987e1a38a181": "Nie można połączyć się z agent-screens. Sprawdź, czy adapter działa na tym komputerze."
 }

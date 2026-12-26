@@ -7,11 +7,18 @@ links) is the only authority. Setup lives in the [relay runbook](../operations/0
 
 ## TLS and certificate issuance trust
 
-- **TLS passthrough.** The relay's `:443` listener reads only the ClientHello SNI and pipes the
+- **TLS passthrough (default).** The relay's `:443` listener reads only the ClientHello SNI and pipes the
   untouched bytes over the environment's tunnel. TLS terminates inside the environment
   ([`packages/relay-tunnel`](../../packages/relay-tunnel)), which owns its private keys and
   certificates. Traffic stays private against a compromised relay without DNS control only when
   certificate issuance is pinned to the environment ACME account using CAA (RFC 8657).
+- **Behind-proxy mode (`--behind-proxy` / `RELAY_BEHIND_PROXY=1`).** For self-hosted relays behind
+  an operator-owned TLS-terminating reverse proxy (such as NPMplus, Caddy, or Traefik), the relay
+  accepts plain HTTP/WebSocket on one port, routes environment hosts over `kind: "http-proxy"`
+  streams, and advertises `"behind-proxy"` during enrollment and tunnel auth. Environments opt in
+  only at link time (`LinkState.behindProxy`), so a compromised E2E relay cannot downgrade an
+  existing E2E link to plaintext. Non-upgrade proxied requests force `Connection: close` so a
+  reverse proxy cannot reuse one backend socket across different `Host` headers.
 - **Certificates come from ACME HTTP-01 through the tunnel.** `:80` forwards only
   `/.well-known/acme-challenge/*` by Host to the owning environment, so the environment proves
   control of its own hostname without giving the relay a key or a DNS credential. HTTP-01 alone
@@ -36,6 +43,8 @@ links) is the only authority. Setup lives in the [relay runbook](../operations/0
   fresh relay nonce bound to the relay host and slug, so a captured handshake cannot be replayed.
 - A newer authenticated tunnel for a slug replaces the old one; revoking a slug closes its live
   tunnel. Nothing the relay holds is a credential on the environment.
+- A revoked slug stays reserved for its old key. Saved clients trust the hostname, and whoever
+  enrolls the slug can get a valid certificate for it. The operator can release it explicitly.
 
 ## Public origin is the routing truth
 
@@ -45,6 +54,9 @@ links) is the only authority. Setup lives in the [relay runbook](../operations/0
 - Guest links stay bound to the host they were minted for and are rechecked against the host the
   environment currently serves, so unlinking or changing the relay revokes them. Never trust the
   request `Host` header alone.
+- The relay advertises the public tunnel domain, but the environment keeps the first one it sees and
+  turns public tunnels off if it changes. A CAA pin covers only the operator's domain; on a domain
+  of its own choosing a hostile relay could terminate TLS itself. Linking again accepts a new one.
 
 ## Forwarded ports
 

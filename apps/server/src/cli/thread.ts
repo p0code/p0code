@@ -3,6 +3,7 @@ import {
   NonNegativeInt,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
+  OrchestratorMcpThreadPullRequest,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
@@ -29,6 +30,7 @@ import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -314,6 +316,41 @@ const readMessageArgument = Effect.fn("cli.thread.readMessage")(function* (argum
   return text;
 });
 
+const ThreadPullRequestPage = Schema.Struct({
+  pullRequests: Schema.Array(
+    OrchestratorMcpThreadPullRequest.mapFields(Struct.omit(["watchStartedAt"])),
+  ),
+  nextCursor: Schema.NullOr(Schema.String),
+});
+
+/** Thread results preview at most 5 open pull requests; --json prints every linked one. */
+const withAllPullRequests = Effect.fn("cli.thread.withAllPullRequests")(function* <
+  T extends Pick<OrchestratorMcpThreadListItem, "threadId" | "pullRequests" | "pullRequestCount">,
+>(tools: ThreadTools, thread: T) {
+  const preview = thread.pullRequests ?? [];
+  if ((thread.pullRequestCount ?? 0) <= preview.length) return thread;
+  const linked: Array<(typeof ThreadPullRequestPage.Type)["pullRequests"][number]> = [];
+  let cursor: string | null = null;
+  do {
+    const page: typeof ThreadPullRequestPage.Type = yield* tools.call(
+      "list_thread_pull_requests",
+      { threadId: thread.threadId, ...(cursor === null ? {} : { cursor }) },
+      ThreadPullRequestPage,
+    );
+    linked.push(...page.pullRequests);
+    cursor = page.nextCursor;
+  } while (cursor !== null);
+  const keyOf = (pr: { host: string; repository: string; number: number }) =>
+    `${pr.host}/${pr.repository}#${pr.number}`;
+  const previewByKey = new Map(preview.map((pr) => [keyOf(pr), pr]));
+  return {
+    ...thread,
+    pullRequests: linked.map(
+      (pr) => previewByKey.get(keyOf(pr)) ?? { ...pr, watchStartedAt: null },
+    ),
+  };
+});
+
 const listAllProjects = Effect.fn("cli.thread.listAllProjects")(function* (tools: ThreadTools) {
   const projects: Array<(typeof ProjectListResult.Type)["projects"][number]> = [];
   let cursor: number | null = 0;
@@ -533,6 +570,7 @@ export const readLatestMessages = Effect.fn("cli.thread.readLatestMessages")(fun
     { threadId, limit: 1, runLimit: 1 },
     OrchestratorMcpThreadReadResult,
   );
+  if (count === 0) return { thread, messages: [] };
   let messages: Array<OrchestratorMcpThreadTimelineItem> = [];
   // The newest window has no upper bound, so items added since the first
   // read are still shown.
@@ -866,22 +904,32 @@ const launchTitle = (title: Option.Option<string>, message: string) =>
     }),
   });
 
-const launchWorkspaceStrategy = (input: {
+const launchWorkspaceStrategy = Effect.fnUntraced(function* (input: {
+  readonly local: boolean;
   readonly worktree: Option.Option<string>;
   readonly branch: Option.Option<string>;
-}) =>
-  Option.match(input.worktree, {
-    onNone: () =>
-      Option.isSome(input.branch)
-        ? Effect.fail(new ThreadUsageError({ detail: "--branch needs --worktree <base-ref>." }))
-        : Effect.void,
-    onSome: (baseRef) =>
-      Effect.succeed({
-        type: "worktree" as const,
-        baseRef,
-        ...Option.match(input.branch, { onNone: () => ({}), onSome: (branch) => ({ branch }) }),
-      }),
-  });
+}) {
+  if (input.local) {
+    if (Option.isSome(input.worktree) || Option.isSome(input.branch)) {
+      return yield* new ThreadUsageError({
+        detail: "--local can't be combined with --worktree or --branch.",
+      });
+    }
+    return { type: "root" as const };
+  }
+  if (Option.isNone(input.worktree)) {
+    if (Option.isSome(input.branch)) {
+      return yield* new ThreadUsageError({ detail: "--branch needs --worktree <base-ref>." });
+    }
+    // The server applies the project's default for new threads.
+    return undefined;
+  }
+  return {
+    type: "worktree" as const,
+    baseRef: input.worktree.value,
+    ...Option.match(input.branch, { onNone: () => ({}), onSome: (branch) => ({ branch }) }),
+  };
+});
 
 /**
  * Options are model specific, so they need an explicit model. `true` and
@@ -958,17 +1006,6 @@ const messageArgument = Argument.String("message").pipe(
 );
 const threadArgument = Argument.String("thread").pipe(Argument.withDescription("Thread id."));
 
-const providerFlag = Flag.String("provider").pipe(
-  Flag.withDescription("Provider instance id. Pass with --model."),
-  Flag.optional,
-);
-const modelOptionFlag = Flag.String("option").pipe(
-  Flag.withDescription(
-    "Model option as id=value (Codex: reasoningEffort=high; Claude: effort=high). Ids depend on the model. Repeat for more. Needs --provider and --model.",
-  ),
-  Flag.atLeast(0),
-);
-
 const decodeThreadIdValue = Schema.decodeUnknownEffect(ThreadId);
 const decodeTitle = Schema.decodeUnknownEffect(TrimmedNonEmptyString);
 const decodeThreadId = (value: string) =>
@@ -1004,7 +1041,9 @@ const threadListCommand = Command.make("list", {
           cursor = page.nextCursor;
         }
         if (flags.json) {
-          return yield* printJson(threads);
+          return yield* printJson(
+            yield* Effect.forEach(threads, (thread) => withAllPullRequests(tools, thread)),
+          );
         }
         for (const thread of threads) {
           const status = thread.waitingForInput === true ? "needs input" : thread.status;
@@ -1031,12 +1070,20 @@ const threadStartCommand = Command.make("start", {
     ),
     Flag.withDefault(false),
   ),
-  provider: providerFlag,
+  provider: Flag.String("provider").pipe(
+    Flag.withDescription("Provider instance id. Pass with --model."),
+    Flag.optional,
+  ),
   model: Flag.String("model").pipe(
     Flag.withDescription("Model slug. Defaults to the project's default model."),
     Flag.optional,
   ),
-  option: modelOptionFlag,
+  option: Flag.String("option").pipe(
+    Flag.withDescription(
+      "Model option as id=value (Codex: reasoningEffort=high; Claude: effort=high). Ids depend on the model. Repeat for more. Needs --provider and --model.",
+    ),
+    Flag.atLeast(0),
+  ),
   worktree: Flag.String("worktree").pipe(
     Flag.withDescription(
       "Run in a new git worktree based on this branch, tag, or commit, instead of the project folder.",
@@ -1046,6 +1093,10 @@ const threadStartCommand = Command.make("start", {
   branch: Flag.String("branch").pipe(
     Flag.withDescription("Branch name for the new worktree."),
     Flag.optional,
+  ),
+  local: Flag.Boolean("local").pipe(
+    Flag.withDescription("Run in the project folder, even when new threads default to a worktree."),
+    Flag.withDefault(false),
   ),
   outputSchema: outputSchemaFlag,
   wait: waitFlag,
@@ -1238,13 +1289,20 @@ const threadShowCommand = Command.make("show", {
                       ? "system"
                       : "user",
                 runId: item.runId,
+                createdBy: item.createdBy,
+                creationSource: item.creationSource,
+                senderThreadId: item.senderThreadId ?? null,
                 text,
               })),
             ),
           );
           const error = yield* latestRunError(tools, thread);
           if (flags.json) {
-            return yield* printJson({ thread, messages, error });
+            return yield* printJson({
+              thread: yield* withAllPullRequests(tools, thread),
+              messages,
+              error,
+            });
           }
           yield* Console.log(thread.title);
           yield* Console.log(
@@ -1270,37 +1328,49 @@ const threadShowCommand = Command.make("show", {
   ),
 );
 
-const ThreadConfiguration = Schema.Struct({ threadId: ThreadId, modelSelection: ModelSelection });
-const ThreadConfigured = Schema.Struct({ sequence: NonNegativeInt });
+const ThreadOrganized = Schema.Struct({ sequence: NonNegativeInt });
 
-const threadConfigureCommand = Command.make("configure", {
+const makeSettlementCommand = (action: "settle" | "unsettle") =>
+  Command.make(action, {
+    ...projectLocationFlags,
+    thread: threadArgument,
+    json: jsonFlag,
+  }).pipe(
+    Command.withDescription(
+      action === "settle"
+        ? "Settle a thread so it leaves the active list. A new message brings it back."
+        : "Bring a settled thread back to the active list.",
+    ),
+    Command.withHandler((flags) =>
+      Effect.gen(function* () {
+        const threadId = yield* decodeThreadId(flags.thread);
+        yield* withThreadTools(
+          flags,
+          Effect.fn("cli.thread.organize")(function* (tools) {
+            yield* tools.call("t3_thread_organize", { threadId, action }, ThreadOrganized);
+            yield* flags.json
+              ? printJson({ threadId, settled: action === "settle" })
+              : Console.log(action === "settle" ? "Settled." : "Unsettled.");
+          }),
+        );
+      }).pipe(reportThreadErrors),
+    ),
+  );
+
+const ThreadConfiguration = Schema.Struct({ threadId: ThreadId, modelSelection: ModelSelection });
+
+const threadConfigCommand = Command.make("config", {
   ...projectLocationFlags,
   thread: threadArgument,
-  provider: providerFlag,
-  model: Flag.String("model").pipe(
-    Flag.withDescription("Model slug. Pass with --provider."),
-    Flag.optional,
-  ),
-  option: modelOptionFlag,
   json: jsonFlag,
 }).pipe(
-  Command.withDescription(
-    "Show a thread's provider, model, and options, or change them with --provider and --model.",
-  ),
+  Command.withDescription("Show the saved provider, model, and options for a thread."),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const threadId = yield* decodeThreadId(flags.thread);
-      const modelSelection = yield* launchModelSelection(flags);
       yield* withThreadTools(
         flags,
-        Effect.fn("cli.thread.configure")(function* (tools) {
-          if (modelSelection !== undefined) {
-            yield* tools.call(
-              "t3_thread_configure",
-              { threadId, modelSelection },
-              ThreadConfigured,
-            );
-          }
+        Effect.fn("cli.thread.config")(function* (tools) {
           const configuration = yield* tools.call(
             "t3_thread_configure",
             { threadId },
@@ -1329,6 +1399,8 @@ export const threadCommand = Command.make("thread").pipe(
     threadStartCommand,
     threadSendCommand,
     threadShowCommand,
-    threadConfigureCommand,
+    threadConfigCommand,
+    makeSettlementCommand("settle"),
+    makeSettlementCommand("unsettle"),
   ]),
 );

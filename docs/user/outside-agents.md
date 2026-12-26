@@ -170,13 +170,19 @@ without a sign-in:
 id=$(p0 thread start . "Find why the tests are slow")
 p0 thread send "$id" "Now fix it" --wait
 p0 thread show "$id"
+p0 thread config "$id"
+p0 thread settle "$id"
+p0 thread unsettle "$id"
 p0 thread list
 ```
 
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
+- Use `--local` to start in the project folder even when new threads default to a worktree. It cannot be combined with `--worktree` or `--branch`.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
-- `p0 thread configure "$id"` shows the current provider and model. Pass `--provider` and `--model` together to change them. Use `--option id=value` for model options. Wait for the current turn to finish before changing providers.
+- Settling removes an idle thread from the active list. If the thread is busy, the command fails. Retry once the work finishes. Unsettle it or send a message to bring it back.
 - `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn.
+- `p0 thread config "$id"` shows the saved provider, model and options. Add `--json` for the model selection. Change the selection in the app. The CLI connects as an outside client and cannot replace it.
+- `p0 thread show --json` includes who created each message (`createdBy`), how it arrived (`creationSource`), and the sending thread on this machine (`senderThreadId`). Unknown values are `null`.
 
 ## Computer use on the desktop
 

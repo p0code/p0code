@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Test install.sh across all four modes plus syntax-check all installer scripts.
+set -euo pipefail
+cd "$(dirname "$0")"
+bash -n install.sh install-debian.sh proxmox.sh
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export RELAY_SOURCE_DIR="$PWD" RELAY_NONINTERACTIVE=1
+mkdir "$tmp/bin"
+cat >"$tmp/bin/docker" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  "compose version --short") echo "${TEST_VERSION:-2.23.1}" ;;
+  "compose version"|"info") ;;
+  "info --format "*) echo linux ;;
+  *"config -q")
+    if [[ "${TEST_SUCCESS:-}" == 1 ]]; then
+      [[ -z "${RELAY_BEHIND_PROXY:-}" && -z "${COMPOSE_PROFILES:-}" ]] || exit 2
+      exit 0
+    fi
+    echo configured; exit 42 ;;
+  *"pull relay"|*"up -d --pull never --no-build"|*"-- healthcheck") exit 0 ;;
+  *"-- user list") echo '[{"username":"admin"}]' ;;
+  *"port relay 80") echo "0.0.0.0:29081" ;;
+  *) exit 1 ;;
+esac
+SH
+cat >"$tmp/bin/curl" <<'SH'
+#!/usr/bin/env bash
+# Handle: curl -fsSL --retry 2 <url> -o <out>
+out="" url=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -o) out=$2; shift 2 ;;
+    http*://*) url=$1; shift ;;
+    *) shift ;;
+  esac
+done
+cp "$RELAY_SOURCE_DIR/${url##*/}" "$out"
+SH
+chmod +x "$tmp/bin/"*
+
+install_fixture() {
+  PATH="$tmp/bin:$PATH" bash install.sh >"$tmp/output" 2>&1 && return 1
+  grep -q "$1" "$tmp/output" || { cat "$tmp/output"; exit 1; }
+}
+
+# 1. Shared-IP validation and config generation
+export RELAY_INSTALL_DIR="$tmp/shared"
+export RELAY_HOST="HTTPS://Relay.Test./"
+export RELAY_DEPLOY_SERVERS="https://panel.test/, https://build.test:8443"
+export PROXY_IP=proxy EDGE_HTTP_PORT=29080 EDGE_TLS_PORT=29443
+
+TEST_VERSION=2.22.0 install_fixture '2.23.1 or newer'
+test ! -e "$RELAY_INSTALL_DIR/.env"
+EDGE_TLS_PORT=29080 install_fixture 'different HTTP'
+test ! -e "$RELAY_INSTALL_DIR/.env"
+PROXY_IP=10.99.15 install_fixture 'not a full IPv4'
+test ! -e "$RELAY_INSTALL_DIR/.env"
+RELAY_DEPLOY_SERVERS="https://panel.test/secret" install_fixture 'bare HTTPS origins'
+test ! -e "$RELAY_INSTALL_DIR/.env"
+
+install_fixture configured
+unset EDGE_HTTP_PORT EDGE_TLS_PORT PROXY_IP
+
+# Re-run catches corrupted PROXY_IP in .env
+sed -i.bak 's/^PROXY_IP=.*/PROXY_IP=10.99.15/' "$RELAY_INSTALL_DIR/.env"
+install_fixture 'Fix PROXY_IP'
+mv "$RELAY_INSTALL_DIR/.env.bak" "$RELAY_INSTALL_DIR/.env"
+install_fixture configured
+
+(
+  cd "$RELAY_INSTALL_DIR"
+  grep -qx 'RELAY_HOST=relay.test' .env
+  grep -qx 'RELAY_DEPLOY_SERVERS=https://panel.test,https://build.test:8443' .env
+  grep -qx 'EDGE_HTTP_PORT=29080' .env
+  grep -qx 'EDGE_TLS_PORT=29443' .env
+  grep -qx 'COMPOSE_PROFILES=shared-ip' .env
+  test -f docker-compose.yaml
+  test ! -e docker-compose.override.yml
+  docker compose config --format json | node -e '
+    const config = JSON.parse(require("fs").readFileSync(0, "utf8"));
+    if (config.name !== "p0code-relay") process.exit(1);
+    if (config.services.router.ports.map(p => p.published).join() !== "29080,29443") process.exit(1);
+  '
+)
+
+# 2. Reverse-proxy mode (behind NPM / NPMplus / Caddy / Traefik)
+export RELAY_INSTALL_DIR="$tmp/behind-proxy"
+export RELAY_HOST=relay.test RELAY_BEHIND_PROXY=1 RELAY_PROXY_PORT=29081
+unset RELAY_DEPLOY_SERVERS RELAY_MODE
+install_fixture configured
+(
+  cd "$RELAY_INSTALL_DIR"
+  grep -qx 'RELAY_BEHIND_PROXY=1' .env
+  grep -qx 'RELAY_HTTP_BIND=29081' .env
+  grep -qx 'RELAY_TLS_BIND=127.0.0.1:0' .env
+  ! grep -q '^COMPOSE_PROFILES=' .env
+  test ! -e docker-compose.override.yml
+  test "$(docker compose config --services)" = relay
+)
+
+# Rerunning a successful installation preserves local edits, uses the saved
+# reverse proxy settings and cleans its temporary directory after main returns.
+echo '# keep me' >>"$RELAY_INSTALL_DIR/docker-compose.yaml"
+mkdir "$tmp/cleanup"
+PATH="$tmp/bin:$PATH" TMPDIR="$tmp/cleanup" TEST_SUCCESS=1 RELAY_BEHIND_PROXY=0 COMPOSE_PROFILES=shared-ip bash install.sh >"$tmp/output"
+grep -q 'behind-proxy mode' "$tmp/output"
+grep -qx '# keep me' "$RELAY_INSTALL_DIR/docker-compose.yaml"
+test -z "$(ls -A "$tmp/cleanup")"
+
+# 3. Passthrough mode (local TCP/SNI proxy)
+export RELAY_INSTALL_DIR="$tmp/passthrough"
+unset RELAY_BEHIND_PROXY RELAY_PROXY_PORT
+export RELAY_MODE=passthrough RELAY_PASSTHROUGH_HTTP_PORT=29082 RELAY_PASSTHROUGH_TLS_PORT=29444
+install_fixture configured
+(
+  cd "$RELAY_INSTALL_DIR"
+  grep -qx 'RELAY_HTTP_BIND=127.0.0.1:29082' .env
+  grep -qx 'RELAY_TLS_BIND=127.0.0.1:29444' .env
+  ! grep -q '^RELAY_BEHIND_PROXY=' .env
+  test "$(docker compose config --services)" = relay
+)
+
+# 4. Direct mode (with Compose config check)
+mkdir "$tmp/direct"
+cp docker-compose.yaml "$tmp/direct/"
+printf "RELAY_HOST=relay.test\n" >"$tmp/direct/.env"
+test "$(cd "$tmp/direct" && docker compose config --services)" = relay
+echo "Installer tests passed"

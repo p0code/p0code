@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -60,6 +61,8 @@ type app struct {
 	History        []event   `json:",omitempty"`
 	label          string    // history name for the change in progress
 	Domains        []string  `json:",omitempty"`
+	CloudflareOnly bool      `json:",omitempty"`
+	Storage        []string  `json:",omitempty"` // container paths kept in named volumes
 	SignInKey      string    `json:",omitempty"`
 	Subdomain      string
 	ID             string
@@ -81,7 +84,15 @@ type state struct {
 }
 type store struct{ dir string }
 
+// flock blocks an OS thread, and enough of those end the process. Only one goroutine
+// waits there; the rest queue here.
+var lockQueue sync.Mutex
+
 func lockFile(path string, flags int) (func(), error) {
+	if flags&syscall.LOCK_NB == 0 {
+		lockQueue.Lock()
+		defer lockQueue.Unlock()
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err

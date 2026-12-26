@@ -37,6 +37,33 @@ export function useAppForeground(): boolean {
   return useSyncExternalStore(subscribeAppState, isAppForeground);
 }
 
+/**
+ * Runs `run` every `intervalMs` while the app is foregrounded. Backgrounding stops the timer, and
+ * returning runs once at once, as an iOS timer that came due while suspended would.
+ */
+export function startForegroundInterval(run: Listener, intervalMs: number): () => void {
+  let timer: ReturnType<typeof setInterval> | null = null;
+  const sync = () => {
+    if (isAppForeground() === (timer !== null)) return;
+    if (timer === null) {
+      timer = setInterval(run, intervalMs);
+      return;
+    }
+    clearInterval(timer);
+    timer = null;
+  };
+  sync();
+  const unsubscribe = subscribeAppState(() => {
+    const wasStopped = timer === null;
+    sync();
+    if (wasStopped && timer !== null) run();
+  });
+  return () => {
+    unsubscribe();
+    if (timer !== null) clearInterval(timer);
+  };
+}
+
 // Null until the native seed resolves; read as reduced so animated consumers
 // never start motion a reduce-motion user has turned off.
 let reduceMotionEnabled: boolean | null = null;

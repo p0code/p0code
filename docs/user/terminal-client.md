@@ -85,7 +85,7 @@ Type `/` for slash commands. In the thread list press `ctrl+a` to archive; `/arc
 
 ## Approvals and questions
 
-When the agent asks for permission or has a question, the input box turns into the request. Pick an option with the arrow keys and `enter`, or press its number. For multi-select questions, `space` toggles options. Choose **Type your own answer** to reply in your own words, and `esc` dismisses a question.
+When the agent asks for permission or has a question, the input box turns into the request. Pick an option with the arrow keys and `enter`, or press its number. A permission request starts with nothing picked and ignores keys for a second, so a message you were typing cannot answer it. If a request is too long for the screen, read it with `pgup` and `pgdn`; you can deny it at any time, but only allow it once you have reached the end. For multi-select questions, `space` toggles options. Choose **Type your own answer** to reply in your own words, and `esc` dismisses a question.
 
 ## Usage and settings
 

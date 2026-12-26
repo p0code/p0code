@@ -1,5 +1,5 @@
 // Node-native relay adapter has no Effect runtime; timers and clocks follow socket/token lifetimes.
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off extendsNativeError:off
+// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off globalConsole:off extendsNativeError:off
 import * as NodeNet from "node:net";
 import * as NodeHttp from "node:http";
 import * as NodeTls from "node:tls";
@@ -7,6 +7,7 @@ import { pageHeaders, setupPage } from "./setupPage.ts";
 import { WebSocketServer, type WebSocket } from "ws";
 import { HandshakeChallenge } from "@t3tools/relay-tunnel/auth";
 import {
+  negotiateWindow,
   parseHostLabel,
   StreamMultiplexer,
   websocketBytes,
@@ -16,9 +17,11 @@ import {
 } from "@t3tools/relay-tunnel/mux";
 import { readClientHello } from "@t3tools/relay-tunnel/sni";
 import { HttpChallengeStore } from "@t3tools/relay-tunnel/certificates";
+import { isRouter, readProxyHeader, routerAddresses } from "./proxyProtocol.ts";
 import {
   InvalidCredentialsError,
   LinkConflictError,
+  RelayBusyError,
   RelayState,
   UserExistsError,
 } from "./state.ts";
@@ -26,14 +29,14 @@ import {
 export interface RelayServerOptions {
   relayHost: string;
   state: RelayState;
-  getSecureContext: (hostname: string) => Promise<NodeTls.SecureContext>;
+  getSecureContext?: (hostname: string) => Promise<NodeTls.SecureContext>;
   challenges?: HttpChallengeStore;
   bindHost?: string;
   tlsPort?: number;
   httpPort?: number;
   maxStreams?: number;
   idleTimeoutMs?: number;
-  /** Idle timeout for visitor streams (port/name labels); the owner's `<slug>` keeps `idleTimeoutMs`. */
+  /** Idle timeout for visitor streams (port/name labels) the environment has not answered yet. */
   visitorIdleTimeoutMs?: number;
   /** Route `<name>-<slug>` public tunnel hostnames. Off by default: they are refused at SNI. */
   publicHosts?: boolean;
@@ -44,6 +47,24 @@ export interface RelayServerOptions {
   visitorLimits?: Partial<VisitorLimits>;
   /** Allow POST /_hhh/auth/register so anyone can create an account. Off by default. */
   allowSignup?: boolean;
+  /**
+   * Addresses or CIDR ranges of routers that send a PROXY protocol v2 header. Their connections
+   * must carry one; everyone else is read as a direct client. Empty by default.
+   */
+  proxyProtocolFrom?: readonly string[];
+  /**
+   * Accept plain HTTP/WebSocket traffic behind an external TLS-terminating reverse proxy
+   * (such as Nginx Proxy Manager, Caddy, or Traefik). Only the HTTP listener runs; the proxy
+   * terminates TLS for the relay host and its wildcard subdomains.
+   */
+  behindProxy?: boolean;
+  /**
+   * Addresses or CIDR ranges of trusted reverse proxies whose X-Forwarded-For headers may be
+   * used as the client address in behind-proxy mode. By default use the direct peer.
+   */
+  trustedProxies?: readonly string[];
+  /** Total lifetime of one request on the relay's own host. Tunnel upgrades are exempt. */
+  controlTimeoutMs?: number;
 }
 export interface VisitorLimits {
   /** New connections a visitor IP may open at once. */
@@ -56,8 +77,16 @@ export interface VisitorLimits {
 const DEFAULT_VISITOR_LIMITS: VisitorLimits = { burst: 100, perSecond: 20, concurrent: 64 };
 /** Mux streams kept free for the owner's own `<slug>` clients when visitors are busy. */
 const OWNER_RESERVED_STREAMS = 16;
-/** Quiet visitor streams are reaped after 15s; a silent drop has no FIN, only this timer. */
+/** Applies until the environment first answers; slow apps and quiet sockets get idleTimeoutMs. */
 const VISITOR_IDLE_TIMEOUT_MS = 15_000;
+const KEEPALIVE_DELAY_MS = 15_000;
+const CONTROL_TIMEOUT_MS = 15_000;
+/** Open requests to the relay's own host per source, tunnels excluded. */
+const CONTROL_CONCURRENT = 256;
+/** Tunnel upgrades per source, valid or not. High enough for a site reconnecting at once. */
+const UPGRADE_BURST = 120;
+const UPGRADE_REFILL_MS = 500;
+const TOKEN_PURGE_MS = 60_000;
 /** Source-address buckets kept before the least recently used one is evicted. */
 const BUCKET_LIMIT = 10_000;
 const HOSTNAME = /^[a-z0-9][a-z0-9.-]*[a-z0-9]$/;
@@ -125,6 +154,85 @@ export function sourceKey(address: string | undefined): string {
 function isVisitorLabel(metadata: StreamLabel): boolean {
   return metadata.port !== undefined || metadata.name !== undefined;
 }
+function normalizeHostHeader(header: string | undefined): string | undefined {
+  if (!header) return undefined;
+  const trimmed = header.trim().toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
+  return trimmed || undefined;
+}
+
+/** Extracts the real client IP from reverse-proxy headers without trusting spoofed left entries. */
+function forwardedClientAddress(
+  headerLines: readonly string[],
+  peerAddress: string | undefined,
+  trustedProxies: NodeNet.BlockList,
+): string | undefined {
+  if (!isRouter(trustedProxies, peerAddress)) return undefined;
+  const xff: string[] = [];
+  let realIp: string | undefined;
+  for (const line of headerLines) {
+    const colon = line.indexOf(":");
+    if (colon <= 0) continue;
+    const name = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+    if (name === "x-forwarded-for") {
+      for (const entry of value.split(",")) {
+        const ip = entry.trim();
+        if (NodeNet.isIP(ip)) xff.push(ip);
+      }
+    } else if (name === "x-real-ip" && NodeNet.isIP(value)) {
+      realIp = value;
+    }
+  }
+  if (xff.length > 0) {
+    for (let index = xff.length - 1; index >= 0; index--) {
+      if (!isRouter(trustedProxies, xff[index])) return xff[index];
+    }
+    return xff[0];
+  }
+  return realIp;
+}
+
+/**
+ * Prevents reverse proxies from reusing one backend TCP socket across different Host headers on
+ * non-upgrade HTTP requests, while preserving WebSocket Upgrade handshakes intact.
+ */
+function rewriteProxiedHttpHead(bytes: Buffer, headerEnd: number): Buffer {
+  const lines = bytes.subarray(0, headerEnd).toString("latin1").split("\r\n");
+  const requestLine = lines.shift() ?? "";
+  let hasUpgrade = false;
+  let hasConnectionUpgrade = false;
+  let hasForwardedProto = false;
+  for (const line of lines) {
+    const colon = line.indexOf(":");
+    if (colon <= 0) continue;
+    const name = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+    if (name === "upgrade" && value.length > 0) hasUpgrade = true;
+    else if (
+      name === "connection" &&
+      value
+        .split(",")
+        .map((token) => token.trim().toLowerCase())
+        .includes("upgrade")
+    )
+      hasConnectionUpgrade = true;
+    else if (name === "x-forwarded-proto") hasForwardedProto = true;
+  }
+  const isUpgrade = hasUpgrade && hasConnectionUpgrade;
+  if (isUpgrade && hasForwardedProto) return bytes;
+  const rewritten = isUpgrade
+    ? [...lines]
+    : lines.filter((line) => {
+        const colon = line.indexOf(":");
+        if (colon <= 0) return true;
+        const name = line.slice(0, colon).trim().toLowerCase();
+        return name !== "connection" && name !== "keep-alive";
+      });
+  if (!isUpgrade) rewritten.push("Connection: close");
+  if (!hasForwardedProto) rewritten.push("X-Forwarded-Proto: https");
+  const head = Buffer.from(`${requestLine}\r\n${rewritten.join("\r\n")}\r\n\r\n`, "latin1");
+  return headerEnd + 4 < bytes.length ? Buffer.concat([head, bytes.subarray(headerEnd + 4)]) : head;
+}
 interface Tunnel {
   ws: WebSocket;
   mux: StreamMultiplexer;
@@ -137,9 +245,15 @@ export class RelayServer {
     noServer: true,
     maxPayload: 64 * 1024,
     perMessageDeflate: false,
+    autoPong: false,
   });
   private readonly control = NodeHttp.createServer((request, response) => {
-    void this.handleControl(request, response);
+    // One request per connection, so the connection deadline never cuts a later request short.
+    response.shouldKeepAlive = false;
+    void this.handleControl(request, response).catch(() => {
+      if (!response.headersSent) response.writeHead(500);
+      response.end();
+    });
   });
   private readonly tls = NodeTls.createServer(
     {
@@ -152,6 +266,10 @@ export class RelayServer {
           return;
         }
 
+        if (!this.options.getSecureContext) {
+          callback(new Error("TLS context unavailable"));
+          return;
+        }
         void this.options.getSecureContext(hostname).then(
           (context) => callback(null, context),
           (error: unknown) => callback(error instanceof Error ? error : new Error(String(error))),
@@ -159,17 +277,71 @@ export class RelayServer {
       },
     },
     (socket) => {
-      this.control.emit("connection", socket);
+      this.acceptControl(socket);
     },
   );
-  private readonly httpsListener = NodeNet.createServer({ allowHalfOpen: true }, (socket) => {
-    this.track(socket);
-    void this.routeTls(socket).catch(() => socket.destroy());
-  });
-  private readonly httpListener = NodeNet.createServer({ allowHalfOpen: true }, (socket) => {
-    this.track(socket);
-    this.routeHttp(socket);
-  });
+  private readonly httpsListener = NodeNet.createServer(
+    { allowHalfOpen: true, noDelay: true },
+    (socket) => {
+      this.track(socket);
+      void this.identify(socket)
+        .then(() => this.routeTls(socket))
+        .catch(() => socket.destroy());
+    },
+  );
+  private readonly httpListener = NodeNet.createServer(
+    { allowHalfOpen: true, noDelay: true },
+    (socket) => {
+      this.track(socket);
+      void this.identify(socket)
+        .then(() => this.routeHttp(socket))
+        .catch(() => socket.destroy());
+    },
+  );
+  private readonly routers: NodeNet.BlockList;
+  private readonly trustedProxies: NodeNet.BlockList;
+  private readonly clientAddresses = new WeakMap<object, string>();
+  /** TLSSocket does not expose the socket it wraps, but both report the same remote port. */
+  private readonly routedPeers = new Map<string, string>();
+  private async identify(socket: NodeNet.Socket): Promise<void> {
+    if (!isRouter(this.routers, socket.remoteAddress)) return;
+    const peer = `${socket.remoteAddress} ${socket.remotePort}`;
+    const address = await readProxyHeader(socket);
+    if (address === null || socket.destroyed) return;
+    this.clientAddresses.set(socket, address);
+    this.routedPeers.set(peer, address);
+    socket.once("close", () => this.routedPeers.delete(peer));
+  }
+  private clientAddress(socket: NodeNet.Socket): string | undefined {
+    return this.clientAddresses.get(socket) ?? socket.remoteAddress;
+  }
+  private readonly controlRelease = new WeakMap<object, () => void>();
+  /**
+   * Node arms `headersTimeout` and `requestTimeout` only for a server that listens, and this one
+   * is handed its sockets, so each connection carries its own deadline.
+   */
+  private acceptControl(socket: NodeNet.Socket): void {
+    const routed = this.routedPeers.get(`${socket.remoteAddress} ${socket.remotePort}`);
+    if (!this.clientAddresses.has(socket) && routed !== undefined)
+      this.clientAddresses.set(socket, routed);
+    const key = `control ${sourceKey(this.clientAddress(socket))}`;
+    const drop = this.hold(key, CONTROL_CONCURRENT);
+    if (!drop) {
+      socket.destroy();
+      return;
+    }
+    const deadline = setTimeout(
+      () => socket.destroy(),
+      this.options.controlTimeoutMs ?? CONTROL_TIMEOUT_MS,
+    );
+    const release = (): void => {
+      clearTimeout(deadline);
+      drop();
+    };
+    this.controlRelease.set(socket, release);
+    socket.once("close", release);
+    this.control.emit("connection", socket);
+  }
   private readonly buckets = new Map<string, { tokens: number; at: number }>();
   /**
    * Stores a bucket and keeps the map bounded. Re-insertion keeps Map order least-recently-used
@@ -188,13 +360,26 @@ export class RelayServer {
       map.delete(oldest.value);
     }
   }
-  private allowAttempt(address: string | undefined): boolean {
-    const key = sourceKey(address);
+  private attemptsLeft(key: string): number {
     const now = Date.now();
     const prior = this.buckets.get(key) ?? { tokens: 10, at: now };
-    const tokens = Math.min(10, prior.tokens + (now - prior.at) / 6000);
-    this.rememberBucket(this.buckets, key, { tokens: Math.max(0, tokens - 1), at: now });
+    return Math.min(10, prior.tokens + (now - prior.at) / 6000);
+  }
+  private allowAttempt(address: string | undefined): boolean {
+    const key = sourceKey(address);
+    const tokens = this.attemptsLeft(key);
+    this.rememberBucket(this.buckets, key, { tokens: Math.max(0, tokens - 1), at: Date.now() });
     return tokens >= 1;
+  }
+  private readonly upgradeBuckets = new Map<string, { tokens: number; at: number }>();
+  /** Bounds handshakes per source; only failed authentication spends the attempt bucket. */
+  private allowUpgrade(address: string | undefined): boolean {
+    const key = sourceKey(address);
+    const now = Date.now();
+    const prior = this.upgradeBuckets.get(key) ?? { tokens: UPGRADE_BURST, at: now };
+    const tokens = Math.min(UPGRADE_BURST, prior.tokens + (now - prior.at) / UPGRADE_REFILL_MS);
+    this.rememberBucket(this.upgradeBuckets, key, { tokens: Math.max(0, tokens - 1), at: now });
+    return tokens >= 1 && this.attemptsLeft(key) >= 1;
   }
   private readonly visitorBuckets = new Map<string, { tokens: number; at: number }>();
   private readonly authBuckets = new Map<string, { tokens: number; at: number }>();
@@ -206,12 +391,25 @@ export class RelayServer {
     this.rememberBucket(this.authBuckets, key, { tokens: Math.max(0, tokens - 1), at: now });
     return tokens >= 1;
   }
-  private readonly visitorConnections = new Map<string, number>();
+  private readonly openConnections = new Map<string, number>();
+  /** Counts one connection against `key`; returns its idempotent release, or undefined at `limit`. */
+  private hold(key: string, limit: number): (() => void) | undefined {
+    const open = this.openConnections.get(key) ?? 0;
+    if (open >= limit) return undefined;
+    this.openConnections.set(key, open + 1);
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      const left = (this.openConnections.get(key) ?? 1) - 1;
+      if (left > 0) this.openConnections.set(key, left);
+      else this.openConnections.delete(key);
+    };
+  }
   private admitVisitor(socket: NodeNet.Socket): boolean {
     const limits = { ...DEFAULT_VISITOR_LIMITS, ...this.options.visitorLimits };
-    const key = sourceKey(socket.remoteAddress);
-    const open = this.visitorConnections.get(key) ?? 0;
-    if (open >= limits.concurrent) return false;
+    const key = sourceKey(this.clientAddress(socket));
+    if ((this.openConnections.get(key) ?? 0) >= limits.concurrent) return false;
     const now = Date.now();
     const prior = this.visitorBuckets.get(key);
     const tokens = Math.min(
@@ -220,13 +418,9 @@ export class RelayServer {
     );
     this.rememberBucket(this.visitorBuckets, key, { tokens: Math.max(0, tokens - 1), at: now });
     if (tokens < 1) return false;
-    this.visitorConnections.set(key, open + 1);
-    socket.once("close", () => {
-      const left = (this.visitorConnections.get(key) ?? 1) - 1;
-      if (left > 0) this.visitorConnections.set(key, left);
-      else this.visitorConnections.delete(key);
-    });
-    return true;
+    const release = this.hold(key, limits.concurrent);
+    if (release) socket.once("close", release);
+    return release !== undefined;
   }
   /** Every socket piped into a tunnel, by hostname label, so `block` can cut it. */
   private readonly bridged = new Map<NodeNet.Socket, string>();
@@ -234,6 +428,10 @@ export class RelayServer {
   private readonly options: RelayServerOptions;
   constructor(options: RelayServerOptions) {
     this.options = options;
+    this.routers = routerAddresses(options.proxyProtocolFrom ?? []);
+    this.trustedProxies = routerAddresses(options.trustedProxies ?? []);
+    if (!options.behindProxy && !options.getSecureContext)
+      throw new Error("getSecureContext is required unless behindProxy is enabled");
     if (!HOSTNAME.test(options.relayHost)) throw new Error("Invalid relay hostname");
     const publicDomain = options.publicDomain;
     if (publicDomain !== undefined) {
@@ -250,25 +448,28 @@ export class RelayServer {
     this.control.on("upgrade", (request, socket, head) => {
       if (
         request.url !== "/_hhh/tunnel" ||
-        request.headers.host?.split(":")[0] !== this.options.relayHost
+        normalizeHostHeader(request.headers.host) !== this.options.relayHost
       ) {
         socket.destroy();
         return;
       }
-      if (!this.allowAttempt(request.socket.remoteAddress ?? "unknown")) {
+      const address = this.clientAddress(request.socket);
+      if (!this.allowUpgrade(address)) {
         socket.end(
           "HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
         );
         return;
       }
-      this.webSockets.handleUpgrade(request, socket, head, (ws) => this.authenticate(ws));
+      this.webSockets.handleUpgrade(request, socket, head, (ws) => {
+        this.controlRelease.get(request.socket)?.();
+        this.authenticate(ws, address);
+      });
     });
-    this.control.headersTimeout = 10_000;
-    this.control.requestTimeout = 15_000;
   }
   private track(socket: NodeNet.Socket): void {
     this.sockets.add(socket);
     socket.on("error", () => {});
+    socket.setKeepAlive(true, KEEPALIVE_DELAY_MS);
     socket.once("close", () => this.sockets.delete(socket));
   }
   async start(): Promise<{ tlsPort: number; httpPort: number }> {
@@ -282,35 +483,48 @@ export class RelayServer {
       });
     try {
       await listen(this.httpListener, this.options.httpPort ?? 80);
-      await listen(this.httpsListener, this.options.tlsPort ?? 443);
+      if (!this.options.behindProxy) await listen(this.httpsListener, this.options.tlsPort ?? 443);
     } catch (error) {
       await this.close();
       throw error;
     }
     this.revocationTimer = setInterval(() => this.refreshRevocations(), 1000);
     this.revocationTimer.unref();
-    const tlsAddress = this.httpsListener.address();
     const httpAddress = this.httpListener.address();
-    if (
-      !tlsAddress ||
-      typeof tlsAddress === "string" ||
-      !httpAddress ||
-      typeof httpAddress === "string"
-    )
-      throw new Error("Listeners unavailable");
+    if (!httpAddress || typeof httpAddress === "string") throw new Error("Listeners unavailable");
+    if (this.options.behindProxy) return { tlsPort: 0, httpPort: httpAddress.port };
+    const tlsAddress = this.httpsListener.address();
+    if (!tlsAddress || typeof tlsAddress === "string") throw new Error("Listeners unavailable");
     return { tlsPort: tlsAddress.port, httpPort: httpAddress.port };
   }
+  private purgedAt = 0;
   refreshRevocations(): void {
-    this.options.state.purgeExpiredTokens();
+    if (Date.now() - this.purgedAt >= TOKEN_PURGE_MS) {
+      this.purgedAt = Date.now();
+      try {
+        this.options.state.purgeExpiredTokens();
+      } catch (error) {
+        console.error(`[relay] Could not remove expired tokens: ${String(error)}`);
+      }
+    }
     for (const [ip, bucket] of this.buckets)
       if (Date.now() - bucket.at > 60_000) this.buckets.delete(ip);
     for (const [ip, bucket] of this.visitorBuckets)
       if (Date.now() - bucket.at > 60_000) this.visitorBuckets.delete(ip);
     for (const [ip, bucket] of this.authBuckets)
       if (Date.now() - bucket.at > 60_000) this.authBuckets.delete(ip);
-    this.closeBlocked();
-    for (const [slug, tunnel] of this.tunnels) {
-      if (this.options.state.get(slug)?.publicKey !== tunnel.publicKey) tunnel.mux.close();
+    for (const [ip, bucket] of this.upgradeBuckets)
+      if (Date.now() - bucket.at > 60_000) this.upgradeBuckets.delete(ip);
+    try {
+      this.closeBlocked();
+      for (const [slug, tunnel] of this.tunnels) {
+        if (this.options.state.get(slug)?.publicKey !== tunnel.publicKey) tunnel.mux.close();
+      }
+    } catch (error) {
+      // Without the state file a revoked environment looks the same as a valid one.
+      if (this.tunnels.size)
+        console.error(`[relay] Closing tunnels, revocations are unreadable: ${String(error)}`);
+      for (const tunnel of this.tunnels.values()) tunnel.mux.close();
     }
   }
   /** Refuse one hostname label from now on and cut its live connections. */
@@ -333,7 +547,7 @@ export class RelayServer {
     request: NodeHttp.IncomingMessage,
     response: NodeHttp.ServerResponse,
   ): Promise<void> {
-    if (request.headers.host?.split(":")[0] !== this.options.relayHost) {
+    if (normalizeHostHeader(request.headers.host) !== this.options.relayHost) {
       response.writeHead(421).end();
       return;
     }
@@ -358,7 +572,9 @@ export class RelayServer {
       return;
     }
     if (request.method === "GET" && request.url === "/healthz") {
-      response.writeHead(200, { "content-type": "text/plain" }).end("ok\n");
+      response
+        .writeHead(200, { "content-type": "text/plain", "X-P0code-Relay": "health" })
+        .end("ok\n");
       return;
     }
     // An unconfigured relay has no accounts (and no signup): its auth endpoints read as absent.
@@ -366,7 +582,12 @@ export class RelayServer {
     const authConfigured = signup || this.options.state.userCount() > 0;
     if (path === "/_hhh/auth/config") {
       if (request.method !== "GET" || !authConfigured) response.writeHead(404).end();
-      else this.json(response, 200, { signup, password: true });
+      else
+        this.json(response, 200, {
+          signup,
+          password: true,
+          ...(this.options.behindProxy ? { behindProxy: true } : {}),
+        });
       return;
     }
     if (path === "/_hhh/auth/enroll" || path === "/_hhh/auth/register") {
@@ -378,7 +599,7 @@ export class RelayServer {
         response.writeHead(404).end();
         return;
       }
-      if (!this.allowAuthAttempt(request.socket.remoteAddress)) {
+      if (!this.allowAuthAttempt(this.clientAddress(request.socket))) {
         response.writeHead(429).end();
         return;
       }
@@ -394,15 +615,15 @@ export class RelayServer {
         }
         return;
       }
-      if (path === "/_hhh/auth/register") this.register(response, body);
-      else this.enrollForUser(response, body);
+      if (path === "/_hhh/auth/register") await this.register(response, body);
+      else await this.enrollForUser(response, body);
       return;
     }
     if (request.method !== "POST" || request.url !== "/_hhh/enroll") {
       response.writeHead(404).end();
       return;
     }
-    if (!this.allowAttempt(request.socket.remoteAddress ?? "unknown")) {
+    if (!this.allowAttempt(this.clientAddress(request.socket))) {
       response.writeHead(429).end();
       return;
     }
@@ -423,7 +644,11 @@ export class RelayServer {
         body.publicKey,
         "desiredSlug" in body ? (body.desiredSlug as string) : undefined,
       );
-      this.json(response, 201, { slug: env.slug, relayHost: this.options.relayHost });
+      this.json(response, 201, {
+        slug: env.slug,
+        relayHost: this.options.relayHost,
+        ...(this.options.behindProxy ? { behindProxy: true } : {}),
+      });
     } catch (error) {
       if (!response.headersSent) {
         if (error instanceof BodyTooLarge) {
@@ -450,7 +675,7 @@ export class RelayServer {
     }
     return JSON.parse(Buffer.concat(chunks).toString());
   }
-  private enrollForUser(response: NodeHttp.ServerResponse, body: unknown): void {
+  private async enrollForUser(response: NodeHttp.ServerResponse, body: unknown): Promise<void> {
     if (
       !body ||
       typeof body !== "object" ||
@@ -466,16 +691,21 @@ export class RelayServer {
       return;
     }
     try {
-      const env = this.options.state.enrollForUser({
+      const env = await this.options.state.enrollForUser({
         username: body.username,
         password: body.password,
         publicKey: body.publicKey,
         ...("desiredSlug" in body ? { desiredSlug: body.desiredSlug as string } : {}),
       });
-      this.json(response, 201, { slug: env.slug, relayHost: this.options.relayHost });
+      this.json(response, 201, {
+        slug: env.slug,
+        relayHost: this.options.relayHost,
+        ...(this.options.behindProxy ? { behindProxy: true } : {}),
+      });
     } catch (error) {
       if (error instanceof InvalidCredentialsError)
         response.writeHead(401).end("Invalid credentials");
+      else if (error instanceof RelayBusyError) response.writeHead(429).end();
       else if (error instanceof LinkConflictError) response.writeHead(409).end(error.message);
       else response.writeHead(400).end("Invalid request");
     }
@@ -484,7 +714,7 @@ export class RelayServer {
    * Creates an account when signup is on. A name that already exists answers like a new one and is
    * left untouched, so signup cannot be used to list accounts.
    */
-  private register(response: NodeHttp.ServerResponse, body: unknown): void {
+  private async register(response: NodeHttp.ServerResponse, body: unknown): Promise<void> {
     if (
       !body ||
       typeof body !== "object" ||
@@ -497,8 +727,12 @@ export class RelayServer {
       return;
     }
     try {
-      this.options.state.addUser(body.username, body.password);
+      await this.options.state.addUser(body.username, body.password);
     } catch (error) {
+      if (error instanceof RelayBusyError) {
+        response.writeHead(429).end();
+        return;
+      }
       if (!(error instanceof UserExistsError)) {
         response.writeHead(400).end("Registration failed");
         return;
@@ -506,11 +740,24 @@ export class RelayServer {
     }
     this.json(response, 201, { username: body.username.trim().toLowerCase() });
   }
-  private authenticate(ws: WebSocket): void {
+  private authenticate(ws: WebSocket, address: string | undefined): void {
     const challenge = new HandshakeChallenge(this.options.relayHost);
     const timeout = setTimeout(() => ws.terminate(), 10_000);
+    let authenticated = false;
     ws.on("error", () => {});
-    ws.once("close", () => clearTimeout(timeout));
+    ws.once("close", () => {
+      clearTimeout(timeout);
+      if (!authenticated) this.allowAttempt(address);
+    });
+    // ws would answer every ping, queueing replies for a peer that never reads them.
+    let ponging = false;
+    ws.on("ping", (data) => {
+      if (ponging || ws.readyState !== ws.OPEN) return;
+      ponging = true;
+      ws.pong(data, false, () => {
+        ponging = false;
+      });
+    });
     ws.send(JSON.stringify({ type: "challenge", nonce: challenge.nonce }));
     ws.once("message", (data, binary) => {
       try {
@@ -530,6 +777,7 @@ export class RelayServer {
         const env = this.options.state.get(body.slug);
         if (!env || !challenge.verify(env.publicKey, body.slug, body.signature))
           throw new Error("Auth rejected");
+        authenticated = true;
         clearTimeout(timeout);
         const peerLimit = "maxStreams" in body ? body.maxStreams : 128;
         if (
@@ -540,21 +788,27 @@ export class RelayServer {
         )
           throw new Error("Invalid stream limit");
         const maxStreams = Math.min(this.options.maxStreams ?? 128, peerLimit);
+        const maxWindow = negotiateWindow("maxWindow" in body ? body.maxWindow : undefined);
         ws.send(
           JSON.stringify({
             type: "authenticated",
             maxStreams,
+            maxWindow,
             peers: this.options.state.peersFor(env),
             deployOrigins: this.options.deployOrigins ?? [],
-            features: this.options.publicHosts ? ["public-hosts"] : [],
+            features: [
+              ...(this.options.publicHosts ? ["public-hosts"] : []),
+              ...(this.options.behindProxy ? ["behind-proxy"] : []),
+            ],
             ...(this.options.publicDomain ? { publicDomain: this.options.publicDomain } : {}),
           }),
         );
         const mux = new StreamMultiplexer(ws, {
           initiator: true,
           maxStreams,
-          idleTimeoutMs: (metadata) =>
-            isVisitorLabel(metadata)
+          maxWindow,
+          idleTimeoutMs: (metadata, replied) =>
+            isVisitorLabel(metadata) && !replied
               ? (this.options.visitorIdleTimeoutMs ?? VISITOR_IDLE_TIMEOUT_MS)
               : (this.options.idleTimeoutMs ?? 120_000),
         });
@@ -589,7 +843,7 @@ export class RelayServer {
   }
   private destination(
     hostname: string,
-    kind: "http" | "tls",
+    kind: "http" | "tls" | "http-proxy",
     remoteAddr?: string,
   ): { tunnel: Tunnel; metadata: StreamLabel } | undefined {
     const host = this.hostLabel(hostname);
@@ -609,9 +863,9 @@ export class RelayServer {
     };
   }
   /**
-   * Opens the mux stream for a routed socket. Every label keeps the owner's reserved streams free;
-   * port/name visitors are also admitted per IP. The relay cannot tell owner from visitor on a
-   * bare `<slug>`, so that label gets the same headroom cap without the per-IP visitor budget.
+   * Opens the mux stream for a routed socket. Visitors leave the reserved streams to the bare
+   * `<slug>`. The relay cannot tell the owner from a stranger there, so one source gets at most
+   * the unreserved share and cannot take the whole tunnel.
    */
   private openStream(
     socket: NodeNet.Socket,
@@ -619,8 +873,15 @@ export class RelayServer {
   ): MuxStream | undefined {
     const { maxStreams, streamCount } = tunnel.mux;
     const reserved = Math.min(OWNER_RESERVED_STREAMS, Math.floor(maxStreams / 2));
-    if (streamCount >= maxStreams - reserved) return undefined;
-    if (isVisitorLabel(metadata) && !this.admitVisitor(socket)) return undefined;
+    const shared = maxStreams - reserved;
+    if (isVisitorLabel(metadata)) {
+      if (streamCount >= shared || !this.admitVisitor(socket)) return undefined;
+    } else {
+      const source = sourceKey(this.clientAddress(socket));
+      const release = this.hold(`${metadata.label} ${source}`, shared);
+      if (!release) return undefined;
+      socket.once("close", release);
+    }
     let stream: MuxStream;
     try {
       stream = tunnel.mux.open(metadata);
@@ -650,7 +911,7 @@ export class RelayServer {
       this.tls.emit("connection", socket);
       return;
     }
-    const destination = this.destination(hello.servername, "tls", socket.remoteAddress);
+    const destination = this.destination(hello.servername, "tls", this.clientAddress(socket));
     const stream = destination && this.openStream(socket, destination);
     if (!stream) {
       socket.destroy();
@@ -663,6 +924,13 @@ export class RelayServer {
     const timer = setTimeout(() => socket.destroy(), 10_000);
     socket.once("close", () => clearTimeout(timer));
     const onData = (chunk: Buffer): void => {
+      try {
+        route(chunk);
+      } catch {
+        socket.destroy();
+      }
+    };
+    const route = (chunk: Buffer): void => {
       bytes = Buffer.concat([bytes, chunk]);
       if (bytes.length > 16 * 1024) {
         socket.destroy();
@@ -674,14 +942,51 @@ export class RelayServer {
       socket.pause();
       socket.off("data", onData);
       const lines = bytes.subarray(0, end).toString("latin1").split("\r\n");
-      const request = /^([A-Z]+) (\/[^\s]*) HTTP\/1\.[01]$/.exec(lines.shift() ?? "");
+      const request = /^([A-Z]+) (\/[^\s]*|\*) HTTP\/1\.[01]$/.exec(lines.shift() ?? "");
       const hosts = lines.filter((line) => /^host:/i.test(line));
-      const hostname =
-        hosts.length === 1
-          ? hosts[0]?.slice(5).trim().toLowerCase().replace(/:\d+$/, "")
-          : undefined;
+      const hostname = hosts.length === 1 ? normalizeHostHeader(hosts[0]?.slice(5)) : undefined;
       if (!request || !hostname || !/^[a-z0-9.-]+$/.test(hostname)) {
         socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        return;
+      }
+      if (this.options.behindProxy) {
+        const forwarded = forwardedClientAddress(
+          lines,
+          this.clientAddress(socket),
+          this.trustedProxies,
+        );
+        if (forwarded !== undefined) this.clientAddresses.set(socket, forwarded);
+        if (hostname === this.options.relayHost) {
+          this.acceptControl(socket);
+          if (!socket.destroyed) {
+            socket.unshift(bytes);
+            socket.resume();
+          }
+          return;
+        }
+        const ownDomain = (domain: string | undefined): boolean =>
+          domain !== undefined && (hostname === domain || hostname.endsWith(`.${domain}`));
+        if (!ownDomain(this.options.relayHost) && !ownDomain(this.options.publicDomain)) {
+          socket.end(
+            "HTTP/1.1 421 Misdirected Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+          );
+          return;
+        }
+        const destination = this.destination(hostname, "http-proxy", this.clientAddress(socket));
+        if (!destination) {
+          socket.end(
+            "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nX-P0code-Relay: proxy\r\nContent-Length: 0\r\n\r\n",
+          );
+          return;
+        }
+        const stream = this.openStream(socket, destination);
+        if (!stream) {
+          socket.end(
+            "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nX-P0code-Relay: proxy\r\nContent-Length: 0\r\n\r\n",
+          );
+          return;
+        }
+        this.bridge(socket, stream, rewriteProxiedHttpHead(bytes, end));
         return;
       }
       const ownDomain = (domain: string | undefined): boolean =>
@@ -703,7 +1008,7 @@ export class RelayServer {
           );
           return;
         }
-        const destination = this.destination(hostname, "http", socket.remoteAddress);
+        const destination = this.destination(hostname, "http", this.clientAddress(socket));
         const stream = destination && this.openStream(socket, destination);
         if (stream) {
           this.bridge(socket, stream, bytes);
@@ -711,7 +1016,9 @@ export class RelayServer {
         }
       }
       if (isChallenge) {
-        socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        socket.end(
+          "HTTP/1.1 404 Not Found\r\nX-P0code-Relay: http-01\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+        );
         return;
       }
       socket.end(
@@ -719,6 +1026,7 @@ export class RelayServer {
       );
     };
     socket.on("data", onData);
+    socket.resume();
   }
   async close(): Promise<void> {
     clearInterval(this.revocationTimer);

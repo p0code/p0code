@@ -79,6 +79,7 @@ const layerFor = (state: State) =>
               runs: [],
               runtimeRequests: [],
             } as never),
+          getWorkspaceMoveBlocker: () => Effect.succeed(null),
           dispatch: (command) =>
             Effect.suspend(() => {
               state.commands.push(command);

@@ -169,7 +169,7 @@ import {
   useProjects,
   useQuietThreadProjection,
   useServerConfigs,
-  useVisibleThreadShells,
+  useSteadyThreadShells,
   waitForProject,
 } from "../state/entities";
 import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
@@ -619,7 +619,7 @@ function OpenCommandPaletteDialog(props: {
     await copyThreadReference(activeThreadReferenceCopyTarget);
   };
   // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
-  const threads = useProfileThreads(filterSearchableThreads(useVisibleThreadShells()));
+  const threads = useProfileThreads(filterSearchableThreads(useSteadyThreadShells()));
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providersByEnvironment = useEnvironmentProviders();
   const activeThreadRefForSubagents = activeThread

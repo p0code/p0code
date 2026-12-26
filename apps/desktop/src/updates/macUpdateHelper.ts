@@ -43,7 +43,10 @@ fingerprint() {
 }
 if [ "\${1:-}" = prepare ]; then
   [ -w "$app" ] && [ -w "$(dirname "$app")" ] || { echo 'Install location is not writable. Move the app to a writable Applications folder.'; exit 1; }
-  [ ! -e "$backup" ] || { echo 'A previous update backup exists. Move it aside before retrying.'; exit 1; }
+  if [ -e "$backup" ]; then
+    codesign --verify --deep --strict "$app"
+    rm -rf "$backup"
+  fi
   actual=$(shasum -a 256 "$dmg" | cut -d ' ' -f 1)
   [ "$actual" = "$expected" ] || { echo 'SHA256 checksum mismatch.'; exit 1; }
   mkdir -p "$mount"

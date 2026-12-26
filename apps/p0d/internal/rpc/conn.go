@@ -3,6 +3,7 @@ package rpc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -83,6 +84,8 @@ type Conn struct {
 	split bool
 	// UpstreamIdle closes the legacy socket this long after its last request ends.
 	UpstreamIdle time.Duration
+	// Authorized is asked before each request; false closes the socket. nil allows everything.
+	Authorized func() bool
 
 	ctx     context.Context
 	writeMu sync.Mutex
@@ -136,10 +139,16 @@ func (c *Conn) Serve(ctx context.Context) error {
 			continue
 		}
 		for _, raw := range messages {
-			c.handle(raw)
+			if !c.handle(raw) {
+				c.Close(SessionEnded)
+				return errors.New(SessionEnded)
+			}
 		}
 	}
 }
+
+// SessionEnded is the close reason once the client's session is revoked or expired.
+const SessionEnded = "session ended"
 
 // Close ends the socket, e.g. when its session is revoked.
 func (c *Conn) Close(reason string) { c.ws.Close(websocket.StatusNormalClosure, reason) }
@@ -173,16 +182,20 @@ func (c *Conn) write(frame []byte) error {
 	return nil
 }
 
-func (c *Conn) handle(raw json.RawMessage) {
+// handle returns false when the client's session has ended.
+func (c *Conn) handle(raw json.RawMessage) bool {
 	var env envelope
 	if err := json.Unmarshal(raw, &env); err != nil {
 		c.write(defectFrame(map[string]string{"name": "SyntaxError", "message": err.Error()}))
-		return
+		return true
 	}
 	switch env.Tag {
 	case "Ping":
 		c.write(pongFrame)
 	case "Request":
+		if c.Authorized != nil && !c.Authorized() {
+			return false
+		}
 		c.request(raw, &env)
 	case "Ack", "Interrupt":
 		c.control(raw, &env)
@@ -190,6 +203,7 @@ func (c *Conn) handle(raw json.RawMessage) {
 	default:
 		c.write(defectFrame("Unknown request tag: " + env.Tag))
 	}
+	return true
 }
 
 func validID(id json.RawMessage) bool {

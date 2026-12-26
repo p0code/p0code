@@ -32,13 +32,28 @@ const certificateMocks = vi.hoisted(() => ({
     onSuccess?: (hostname: string) => void;
   }>,
 }));
+type MockTunnel = {
+  relayInfo: { features: string[]; publicDomain?: string };
+  readonly options: { allowLabel: (label: { port: number } | { name: string }) => boolean };
+  emit: (event: "connected") => boolean;
+};
+const tunnelMocks = vi.hoisted(() => ({
+  relayInfo: { features: [] } as MockTunnel["relayInfo"],
+  tunnels: [] as MockTunnel[],
+}));
 vi.mock("@t3tools/relay-tunnel/client", async () => {
   const { EventEmitter } = await import("node:events");
   return {
     RelayTunnelClient: class extends EventEmitter {
-      relayInfo = undefined;
+      relayInfo = tunnelMocks.relayInfo;
+      readonly options: MockTunnel["options"];
+      constructor(options: MockTunnel["options"]) {
+        super();
+        this.options = options;
+        tunnelMocks.tunnels.push(this);
+      }
       start(): void {
-        this.emit("connected", { features: [] });
+        this.emit("connected");
       }
       stop(): void {}
     },
@@ -328,6 +343,60 @@ it.live("links an account using the existing key and persists no password", () =
     yield* relay.unlink();
     expect((yield* relay.statusFor(http.url)).linked).toBe(false);
     expect((yield* relay.statusFor(http.url)).problem).toBeNull();
+  }).pipe(Effect.provide(makeLayer())),
+);
+
+it.live("keeps the public domain it linked with until the relay is linked again", () =>
+  Effect.gen(function* () {
+    const relay = yield* SelfRelay.SelfRelay;
+    const config = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const http = yield* httpRelay(200);
+    const account = { relayUrl: http.url, username: "howard", password: "secret-password" };
+    const storedDomain = fs
+      .readFileString(`${config.stateDir}/self-relay/link.json`)
+      .pipe(Effect.map((text) => (JSON.parse(text) as { publicDomain?: string }).publicDomain));
+    const reconnect = Effect.fnUntraced(function* (publicDomain: string) {
+      const tunnel = tunnelMocks.tunnels.at(-1)!;
+      tunnel.relayInfo = { features: ["public-hosts"], publicDomain };
+      tunnel.emit("connected");
+      // Saving the domain holds the same lock, so this returns after it.
+      yield* relay.unexposePort(1);
+      return tunnel;
+    });
+    yield* relay.attach(NodeHttp.createServer(), () => {});
+    yield* relay.attachPublicTunnels({
+      allowName: () => true,
+      activeNames: () => [],
+      accept: () => {},
+      closeSockets: () => {},
+    });
+    yield* relay.link(account);
+    expect(yield* storedDomain).toBeUndefined();
+
+    // A link without a saved domain adopts the first one it sees.
+    const adopted = yield* reconnect("first.example");
+    expect(yield* storedDomain).toBe("first.example");
+    expect(adopted.options.allowLabel({ name: "docs" })).toBe(true);
+    expect(yield* relay.status).toMatchObject({
+      publicHosts: true,
+      publicDomain: "first.example",
+    });
+
+    yield* relay.exposePort({ port: 3000, access: "link", expiresInSeconds: 3600 });
+    const moved = yield* reconnect("second.example");
+    expect(moved.options.allowLabel({ name: "docs" })).toBe(false);
+    expect(moved.options.allowLabel({ port: 3000 })).toBe(true);
+    const refused = yield* relay.status;
+    expect(refused).toMatchObject({ connected: true, publicHosts: false, publicDomain: null });
+    expect(refused.problem).toContain("link the relay again");
+    expect(yield* storedDomain).toBe("first.example");
+
+    const accepted = yield* relay.link(account);
+    expect(accepted).toMatchObject({ publicHosts: true, publicDomain: "second.example" });
+    expect(accepted.problem ?? "").not.toContain("link the relay again");
+    expect(yield* storedDomain).toBe("second.example");
+    expect(moved.options.allowLabel({ name: "docs" })).toBe(true);
   }).pipe(Effect.provide(makeLayer())),
 );
 

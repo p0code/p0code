@@ -45,19 +45,36 @@ export function splitSocketFrame(
   // UTF-8 spends at most 3 bytes on a UTF-16 code unit.
   if (frame.length * 3 <= partBytes) return [frame];
   const parts: Array<string> = [];
+  const payloadBytes = partBytes - PART_PREFIX.length;
+  // Browsers and React Native have no Buffer; they scan every code unit.
+  const byteLength = globalThis.Buffer?.byteLength;
   let start = 0;
-  let bytes = PART_PREFIX.length;
-  for (let index = 0; index < frame.length;) {
-    const code = frame.charCodeAt(index);
-    const pair = isSurrogatePairAt(frame, index, code);
-    const size = pair ? 4 : code < 0x80 ? 1 : code < 0x800 ? 2 : 3;
-    if (bytes + size > partBytes) {
-      parts.push(PART_PREFIX + frame.slice(start, index));
-      start = index;
-      bytes = PART_PREFIX.length;
+  while (true) {
+    let index = start;
+    let bytes = 0;
+    if (byteLength !== undefined) {
+      const chunk = frame.slice(start, start + payloadBytes);
+      const excess = byteLength(chunk) - payloadBytes;
+      if (start + chunk.length === frame.length && excess <= 0) break;
+      // A code unit takes at least a byte, so the chunk fits without its last `excess` units.
+      if (excess < chunk.length) {
+        index += chunk.length - excess;
+        if (isSurrogatePairAt(frame, index - 1, frame.charCodeAt(index - 1))) index -= 1;
+        bytes = excess === 0 ? payloadBytes : byteLength(frame.slice(start, index));
+      }
     }
-    bytes += size;
-    index += pair ? 2 : 1;
+    while (index < frame.length) {
+      const code = frame.charCodeAt(index);
+      const pair = isSurrogatePairAt(frame, index, code);
+      const size = pair ? 4 : code < 0x80 ? 1 : code < 0x800 ? 2 : 3;
+      // Every part after the first holds at least one character.
+      if (bytes + size > payloadBytes && (index > start || parts.length === 0)) break;
+      bytes += size;
+      index += pair ? 2 : 1;
+    }
+    if (index === frame.length) break;
+    parts.push(PART_PREFIX + frame.slice(start, index));
+    start = index;
   }
   return Arr.append(parts, frame.slice(start));
 }

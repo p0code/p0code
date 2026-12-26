@@ -376,6 +376,19 @@ function parseRemoteNames(stdout: string): ReadonlyArray<string> {
     .filter((name) => name.length > 0);
 }
 
+// Git fetches from the first configured URL; from Git 2.46 an empty value clears the ones before it.
+function configuredFetchUrl(urls: readonly string[], emptyResets: boolean): string | null {
+  const start = emptyResets ? urls.lastIndexOf("") + 1 : 0;
+  return urls[start]?.split("\n", 1)[0]?.trim() || null;
+}
+
+const gitResetsRemoteUrls = (versionOutput: string): boolean => {
+  const match = /^git version (\d+)\.(\d+)/.exec(versionOutput);
+  if (match === null) return false;
+  const major = Number(match[1]);
+  return major > 2 || (major === 2 && Number(match[2]) >= 46);
+};
+
 interface OpenPrInfo {
   number: number;
   title: string;
@@ -926,16 +939,36 @@ export const make = Effect.gen(function* () {
       ? yield* sourceControlProviders.get(parsed.definition.kind)
       : provider;
   });
-  // Git fetches from a remote's first URL; `config --get` returns the last of several.
+  let emptyRemoteUrlResets: boolean | undefined;
+  const fetchUrlFrom = Effect.fn("GitManager.fetchUrlFrom")(function* (
+    cwd: string,
+    urls: readonly string[],
+  ) {
+    if (!urls.includes("")) return configuredFetchUrl(urls, false);
+    if (emptyRemoteUrlResets === undefined) {
+      const version = yield* gitCore
+        .execute({ operation: "GitManager.gitVersion", cwd, args: ["version"] })
+        .pipe(Effect.option);
+      if (Option.isNone(version)) return configuredFetchUrl(urls, false);
+      emptyRemoteUrlResets = gitResetsRemoteUrls(version.value.stdout);
+    }
+    return configuredFetchUrl(urls, emptyRemoteUrlResets);
+  });
   const readRemoteUrl = (cwd: string, remoteName: string) =>
     gitCore
       .execute({
         operation: "GitManager.readRemoteUrl",
         cwd,
-        args: ["config", "--get-all", `remote.${remoteName}.url`],
+        args: ["config", "-z", "--get-all", `remote.${remoteName}.url`],
         allowNonZeroExit: true,
       })
-      .pipe(Effect.map((result) => result.stdout.split("\n", 1)[0]?.trim() || null));
+      .pipe(
+        Effect.flatMap((result) =>
+          result.stdoutTruncated
+            ? Effect.succeed(null)
+            : fetchUrlFrom(cwd, result.stdout.split("\0").slice(0, -1)),
+        ),
+      );
   const changeRequestTermsFor = Effect.fn("GitManager.changeRequestTermsFor")(function* (
     cwd: string,
   ) {
@@ -1180,7 +1213,15 @@ export const make = Effect.gen(function* () {
       .execute({
         operation: "GitManager.readRecentCommitSubjects",
         cwd,
-        args: ["log", "-n", "20", "--no-merges", "--no-show-signature", "--pretty=format:%s"],
+        args: [
+          "log",
+          "-n",
+          "20",
+          "--no-merges",
+          "--no-show-signature",
+          "--encoding=UTF-8",
+          "--pretty=format:%s",
+        ],
       })
       .pipe(
         Effect.map((result) =>
@@ -1607,6 +1648,7 @@ export const make = Effect.gen(function* () {
       hasPrimaryRemote: details.hasOriginRemote,
       isDefaultRef: details.isDefaultBranch,
       refName: details.branch,
+      ...(details.headSha ? { headSha: details.headSha } : {}),
       hasWorkingTreeChanges: details.hasWorkingTreeChanges,
       workingTree: details.workingTree,
       ...(details.branchChanges ? { branchChanges: details.branchChanges } : {}),
@@ -2151,8 +2193,9 @@ export const make = Effect.gen(function* () {
         );
         reads.configValues.set(branchKey, { readAtMs, value: remote || null });
         for (const name of new Set([remote || "origin", "origin"])) {
-          const url = entries.find(([key]) => key === `remote.${name}.url`)?.[1]?.split("\n", 1)[0];
-          reads.remoteUrls.set(name, { readAtMs, value: url?.trim() || null });
+          const urlKey = `remote.${name}.url`;
+          const urls = entries.filter(([key]) => key === urlKey).map(([, value]) => value ?? "");
+          reads.remoteUrls.set(name, { readAtMs, value: yield* fetchUrlFrom(cwd, urls) });
         }
       });
       return Effect.andThen(preload, resolveHostingProvider(cwd, branch)).pipe(
@@ -3070,7 +3113,7 @@ export const make = Effect.gen(function* () {
     cwd: string,
     fallbackBranch: string | null,
     emit: GitActionProgressEmitter,
-    pushRemoteRef: { readonly remoteName: string; readonly upstreamRef: string } | undefined,
+    push: GitVcsDriver.GitPushResult | null,
     requestedBase: string | undefined,
     draft: boolean,
     content: (input: {
@@ -3093,7 +3136,13 @@ export const make = Effect.gen(function* () {
         detail: "Cannot create a pull request from detached HEAD.",
       });
     }
-    if (!details.hasUpstream) {
+    // A single-branch fetch refspec can hide a freshly published upstream from git status.
+    // Only this operation's successful publish can supply the missing tracking ref.
+    const publishedRef =
+      push?.status === "pushed" && push.branch === branch && push.setUpstream
+        ? push.upstreamBranch
+        : undefined;
+    if (!details.hasUpstream && !publishedRef) {
       return yield* new GitManagerError({
         operation: "runPrStep",
         cwd,
@@ -3103,10 +3152,15 @@ export const make = Effect.gen(function* () {
 
     // A configured push remote receives the commits while the branch keeps
     // tracking its upstream, so the PR head is the push remote's branch.
-    const headContext = yield* resolveBranchHeadContext(
-      cwd,
-      pushRemoteRef ? { branch, ...pushRemoteRef } : { branch, upstreamRef: details.upstreamRef },
-    );
+    const pushRemoteRef =
+      push?.pushRemote && push.upstreamBranch
+        ? { remoteName: push.pushRemote, upstreamRef: push.upstreamBranch }
+        : undefined;
+    const headContext = yield* resolveBranchHeadContext(cwd, {
+      branch,
+      upstreamRef: details.upstreamRef ?? publishedRef ?? null,
+      ...pushRemoteRef,
+    });
 
     // A head can have open PRs into several bases; only one into the requested base is this PR.
     const existing = yield* findOpenPr(cwd, headContext, undefined, requestedBase);
@@ -3121,9 +3175,9 @@ export const make = Effect.gen(function* () {
       };
     }
 
-    // A PR opened from the remote branch would leave out commits not pushed yet. The ahead
-    // count is against the upstream, which a push to a separate push remote leaves behind.
-    if (!pushRemoteRef && details.aheadCount > 0) {
+    // Without a tracking ref the ahead count is against the base. A separate push remote
+    // also leaves the tracked upstream behind, so neither count measures unpushed commits.
+    if (details.hasUpstream && !pushRemoteRef && details.aheadCount > 0) {
       return yield* new GitManagerError({
         operation: "runPrStep",
         cwd,
@@ -3213,14 +3267,14 @@ export const make = Effect.gen(function* () {
     fallbackBranch: string | null,
     threadId: ThreadId | undefined,
     emit: GitActionProgressEmitter,
-    pushRemoteRef: { readonly remoteName: string; readonly upstreamRef: string } | undefined,
+    push: GitVcsDriver.GitPushResult | null,
     expectedBranch: string | undefined,
   ) =>
     openPrFromBranch(
       cwd,
       fallbackBranch,
       emit,
-      pushRemoteRef,
+      push,
       undefined,
       false,
       ({ provider, baseBranch, baseRef, headBranch }) =>
@@ -3470,9 +3524,7 @@ export const make = Effect.gen(function* () {
         input.cwd,
         null,
         () => Effect.void,
-        push && "pushRemote" in push && push.pushRemote && push.upstreamBranch
-          ? { remoteName: push.pushRemote, upstreamRef: push.upstreamBranch }
-          : undefined,
+        push,
         input.baseBranch,
         input.draft === true,
         () => Effect.succeed({ title: input.title, body: input.body }),
@@ -4968,9 +5020,7 @@ export const make = Effect.gen(function* () {
                     currentBranch,
                     input.threadId,
                     progress.emit,
-                    "pushRemote" in push && push.pushRemote && push.upstreamBranch
-                      ? { remoteName: push.pushRemote, upstreamRef: push.upstreamBranch }
-                      : undefined,
+                    push.status === "skipped_not_requested" ? null : push,
                     // The push sent this branch, so the request must not follow a later checkout.
                     currentBranch ?? undefined,
                   ),

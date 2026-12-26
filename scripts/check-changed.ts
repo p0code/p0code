@@ -339,16 +339,10 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const root = yield* path.fromFileUrl(new URL("..", import.meta.url));
   const inRoot = (file: string) => path.join(root, file);
 
-  // macOS counts its file cache as used, so available memory there would
-  // starve a large Mac. Elsewhere availableMemory() honors a cgroup limit.
   const platform = yield* HostProcess.Platform;
   const concurrency = Option.getOrElse(
     yield* override("concurrency", input.concurrency, "CHECK_CHANGED_CONCURRENCY"),
-    () =>
-      defaultConcurrency(
-        NodeOS.availableParallelism(),
-        platform === "darwin" ? NodeOS.totalmem() : process.availableMemory(),
-      ),
+    () => defaultConcurrency(NodeOS.availableParallelism(), process.availableMemory()),
   );
   const timeoutSeconds = Option.getOrElse(
     yield* override("timeout", input.timeout, "CHECK_CHANGED_TIMEOUT"),
@@ -513,8 +507,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     }
   }
   for (const test of docReaderTests(files)) tests.add(test);
-  // It reads files other than the ones beside it, so no changed file selects it.
-  if (affected.includes("p0")) tests.add("apps/server/src/provider/AgentContextBudget.test.ts");
+  // Keep the recurring budget check independent of the changing set of nearby tests.
+  const budgetTest = "src/provider/AgentContextBudget.test.ts";
+  const checkBudget = affected.includes("p0") && !tests.has(`apps/server/${budgetTest}`);
   const { vitestTests, nodeTests } = splitTests(tests);
 
   // React Compiler coverage compiles every client source file, so run only the
@@ -554,6 +549,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   // export, or dependency unused (removing the last import of a helper does), so
   // it runs whenever code or a manifest changes. It reparses only what changed
   // since its last run in this checkout.
+  const knipWorkers = Math.min(concurrency, 3);
   const runKnip = files.some(
     (file) => CODE.test(file) || path.basename(file) === "package.json" || file === "knip.jsonc",
   );
@@ -616,11 +612,14 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   ].filter((dir) => files.some((file) => file.startsWith(`${dir}/`)));
   // CI's Lint job checks the GT catalogs, which gt generates from these apps and the
   // packages they depend on.
-  const runI18n = ["@t3tools/desktop", "@t3tools/mobile", "@t3tools/web"].some((app) =>
+  const catalogApps = ["@t3tools/desktop", "@t3tools/mobile", "@t3tools/web"].filter((app) =>
     affected.includes(app),
   );
   const filters = (names: ReadonlyArray<string>) => names.flatMap((name) => ["--filter", name]);
   const typecheckWorkers = Math.min(concurrency, affected.length);
+  const testWorkers = Math.min(concurrency, vitestTests.length);
+  const nodeWorkers = Math.min(concurrency, nodeTests.length);
+  const compilerWorkers = Math.min(concurrency, compilerApps.length);
   const compilerFiles = compilerApps.reduce((count, app) => count + app.names.length, 0);
 
   const steps: Array<Step<never>> = [
@@ -631,11 +630,38 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     ...(code.length > 0
       ? [command("lint", ["lint", "--no-error-on-unmatched-pattern", ...code])]
       : []),
-    ...(runKnip ? [command("knip", ["run", "knip:check"])] : []),
+    ...(runKnip
+      ? [
+          {
+            ...command("knip", ["run", "knip:check", "--workers", String(knipWorkers)]),
+            weight: knipWorkers,
+          },
+        ]
+      : []),
     ...graphql.map((dir) =>
-      command(`graphql (${dir})`, ["run", "--filter", `./${dir}`, "generate", "--check"]),
+      command(`graphql (${dir})`, [
+        "run",
+        "--cache",
+        "--filter",
+        `./${dir}`,
+        "generate",
+        "--check",
+      ]),
     ),
-    ...(runI18n ? [command("i18n", ["run", "i18n:check"])] : []),
+    ...(catalogApps.length > 0
+      ? [
+          // Keep the three GT scans within this step's single worker slot.
+          command("i18n", [
+            "run",
+            "--cache",
+            "--concurrency-limit",
+            "1",
+            ...filters(catalogApps),
+            "i18n:generate",
+            "--check",
+          ]),
+        ]
+      : []),
     ...(affected.length > 0
       ? [
           {
@@ -662,7 +688,25 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
               "test",
               "run",
               "--passWithNoTests",
+              "--maxWorkers",
+              String(testWorkers),
               ...vitestTests,
+            ]),
+            weight: testWorkers,
+            serial: true,
+          },
+        ]
+      : []),
+    ...(checkBudget
+      ? [
+          {
+            ...command("agent context budget", [
+              "run",
+              "--cache",
+              "--filter",
+              "./apps/server",
+              "test",
+              budgetTest,
             ]),
             serial: true,
           },
@@ -670,12 +714,16 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       : []),
     ...(nodeTests.length > 0
       ? [
-          command(`node --test (${nodeTests.length} files)`, [
-            "exec",
-            "node",
-            "--test",
-            ...nodeTests,
-          ]),
+          {
+            ...command(`node --test (${nodeTests.length} files)`, [
+              "exec",
+              "node",
+              "--test",
+              `--test-concurrency=${nodeWorkers}`,
+              ...nodeTests,
+            ]),
+            weight: nodeWorkers,
+          },
         ]
       : []),
     ...(compilerApps.length > 0
@@ -684,10 +732,13 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
             ...command(`react compiler (${compilerFiles} files)`, [
               "test",
               "run",
+              "--maxWorkers",
+              String(compilerWorkers),
               ...compilerApps.map((app) => app.test),
               "-t",
               compilerApps.flatMap((app) => app.pattern).join("|"),
             ]),
+            weight: compilerWorkers,
             serial: true,
           },
         ]
@@ -754,7 +805,7 @@ export const checkChangedCommand = Command.make(
     ),
     concurrency: Flag.Int("concurrency").pipe(
       Flag.withDescription(
-        "Budget of parallel steps and typecheck workers; also CHECK_CHANGED_CONCURRENCY. Defaults to one per two cores and per 6 GiB of available memory.",
+        "Budget of parallel steps, typecheck workers and test workers. Can also be set with CHECK_CHANGED_CONCURRENCY. Defaults to one per two cores and per 6 GiB of available memory.",
       ),
       Flag.optional,
     ),

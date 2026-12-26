@@ -160,6 +160,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverRefreshUsageRates]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetUsageDetails]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetProjectCost]: AuthOrchestrationReadScope,
+  [WS_METHODS.serverReadAgentScreen]: AuthPreviewOperateScope,
   [WS_METHODS.serverGetWrappedYear]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverSignalProcess]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverReportClientActivity]: AuthOrchestrationReadScope,
@@ -392,6 +393,8 @@ export const requiredScopesForRpcCall = (
   method: string,
   payload: unknown,
 ): ReadonlyArray<AuthEnvironmentScope> => {
+  // A desktop may show other projects and apps. Limited sessions cannot view it.
+  if (method === WS_METHODS.serverReadAgentScreen) return AuthStandardClientScopes;
   if (method === WS_METHODS.serverRetryResourceTelemetry) {
     return [AuthEnvironmentMaintainScope, AuthDiagnosticsReadScope];
   }

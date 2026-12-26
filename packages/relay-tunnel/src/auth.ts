@@ -72,6 +72,7 @@ export class HandshakeChallenge {
 export interface Enrollment {
   slug: string;
   relayHost: string;
+  behindProxy?: boolean;
 }
 export type RelayEnrollmentFailure =
   | "url"
@@ -260,7 +261,13 @@ async function enrollment(
     typeof parsed.relayHost !== "string"
   )
     throw new RelayEnrollmentError("version", "Invalid enrollment response");
-  return { slug: parsed.slug, relayHost: parsed.relayHost.toLowerCase() };
+  const behindProxy =
+    "behindProxy" in parsed && typeof parsed.behindProxy === "boolean" && parsed.behindProxy;
+  return {
+    slug: parsed.slug,
+    relayHost: parsed.relayHost.toLowerCase(),
+    ...(behindProxy ? { behindProxy: true } : {}),
+  };
 }
 
 export function enrollEnvironment(

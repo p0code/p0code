@@ -32,7 +32,9 @@ func (s service) registerMcp(mux *http.ServeMux) {
 	server := s.mcpServer()
 	handler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return server },
-		&mcp.StreamableHTTPOptions{Stateless: true},
+		// Caddy forwards the public Host over loopback, which the SDK's rebinding check refuses.
+		// Every request needs a bearer token, so a rebound page gains nothing.
+		&mcp.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true},
 	)
 	mux.HandleFunc(mcpPath, func(w http.ResponseWriter, r *http.Request) {
 		// A tool call can pull an image for minutes; cap the body, not the work.
@@ -80,6 +82,7 @@ type mcpDeployInput struct {
 	HostPort      *int              `json:"hostPort,omitempty" jsonschema:"Loopback port to publish; omit to let Docker choose."`
 	Env           map[string]string `json:"env,omitempty" jsonschema:"Runtime environment variables."`
 	Subdomain     *string           `json:"subdomain,omitempty" jsonschema:"Subdomain such as web or api.shop; defaults to the app name."`
+	Storage       []string          `json:"storage,omitempty" jsonschema:"Folders inside the container, such as /data, whose files must survive deploys. Everything else is deleted on each deploy. Replaces the whole list; omit to keep the current folders."`
 	RequireSignIn *bool             `json:"requireSignIn,omitempty" jsonschema:"Require the server's sign-in for visitors."`
 }
 
@@ -145,6 +148,7 @@ func (s service) mcpServer() *mcp.Server {
 				HostPort:      input.HostPort,
 				Env:           input.Env,
 				Subdomain:     input.Subdomain,
+				Storage:       input.Storage,
 				RequireSignIn: input.RequireSignIn,
 			}); err != nil {
 				return err

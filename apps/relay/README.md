@@ -48,10 +48,11 @@ Compose pulls the image from GHCR. If the image is unavailable, Compose builds f
 docker compose config -q
 docker compose up -d
 docker compose ps
-docker compose exec relay node apps/relay/src/cli.ts user add alice
-docker compose exec relay node apps/relay/src/cli.ts enroll
-docker compose exec relay node apps/relay/src/cli.ts ls
-docker compose exec relay node apps/relay/src/cli.ts revoke abcdef
+docker compose exec relay p0relay user add alice
+docker compose exec relay p0relay enroll
+docker compose exec relay p0relay ls
+docker compose exec relay p0relay revoke abcdef
+docker compose exec relay p0relay doctor
 
 # or build locally
 docker compose -f docker-compose.yml -f compose.build.yml up -d --build
@@ -93,22 +94,23 @@ already taken, is refused with `409`.
 The token path is unchanged: `enroll` plus `POST /_hhh/enroll` remains the advanced/automation
 route for agents and CI.
 
-| Flag                | Environment variable       | Default                     |
-| ------------------- | -------------------------- | --------------------------- |
-| `--host`            | `RELAY_HOST`               | required for serve          |
-| `--state`           | `RELAY_STATE`              | `./relay-data/state.sqlite` |
-| `--bind-host`       | `RELAY_BIND_HOST`          | `0.0.0.0`                   |
-| `--tls-port`        | `RELAY_TLS_PORT`           | `443`                       |
-| `--http-port`       | `RELAY_HTTP_PORT`          | `80`                        |
-| `--cert-dir`        | `RELAY_CERT_DIR`           | `./relay-data/certs`        |
-| `--cert`, `--key`   | `RELAY_CERT`, `RELAY_KEY`  | ACME when omitted           |
-| `--email`           | `RELAY_ACME_EMAIL`         | optional ACME contact       |
-| `--directory-url`   | `RELAY_ACME_DIRECTORY_URL` | Let's Encrypt production    |
-| `--max-streams`     | `RELAY_MAX_STREAMS`        | `128` per tunnel            |
-| `--idle-timeout-ms` | `RELAY_IDLE_TIMEOUT_MS`    | `120000` per stream         |
-| `--public-hosts`    | `RELAY_PUBLIC_HOSTS=1`     | off                         |
-| `--public-domain`   | `RELAY_PUBLIC_DOMAIN`      | none (names use `--host`)   |
-| `--allow-signup`    | `RELAY_ALLOW_SIGNUP=1`     | off                         |
+| Flag                    | Environment variable        | Default                     |
+| ----------------------- | --------------------------- | --------------------------- |
+| `--host`                | `RELAY_HOST`                | required for serve          |
+| `--state`               | `RELAY_STATE`               | `./relay-data/state.sqlite` |
+| `--bind-host`           | `RELAY_BIND_HOST`           | `0.0.0.0`                   |
+| `--tls-port`            | `RELAY_TLS_PORT`            | `443`                       |
+| `--http-port`           | `RELAY_HTTP_PORT`           | `80`                        |
+| `--cert-dir`            | `RELAY_CERT_DIR`            | `./relay-data/certs`        |
+| `--cert`, `--key`       | `RELAY_CERT`, `RELAY_KEY`   | ACME when omitted           |
+| `--email`               | `RELAY_ACME_EMAIL`          | optional ACME contact       |
+| `--directory-url`       | `RELAY_ACME_DIRECTORY_URL`  | Let's Encrypt production    |
+| `--max-streams`         | `RELAY_MAX_STREAMS`         | `128` per tunnel            |
+| `--idle-timeout-ms`     | `RELAY_IDLE_TIMEOUT_MS`     | `120000` per stream         |
+| `--public-hosts`        | `RELAY_PUBLIC_HOSTS=1`      | off                         |
+| `--public-domain`       | `RELAY_PUBLIC_DOMAIN`       | none (names use `--host`)   |
+| `--allow-signup`        | `RELAY_ALLOW_SIGNUP=1`      | off                         |
+| `--proxy-protocol-from` | `RELAY_PROXY_PROTOCOL_FROM` | none; see the setup doc     |
 
 BYO certificate/key paths are PEM files covering the relay's own hostname. Mount them in Docker and set `RELAY_CERT` and `RELAY_KEY`. For Let's Encrypt staging use `https://acme-staging-v02.api.letsencrypt.org/directory`. ACME certificates and private keys are saved atomically and renewed at two thirds of their lifetime. Preserve the data volume across restarts. Run only one `serve` process per state file.
 
@@ -128,9 +130,9 @@ with the environment's own origin. With a public domain, names are routed only u
 
 Hosting public content is an abuse and phishing liability on a shared relay. Visitor connections
 (every label but an environment's own `<slug>`) are capped per source IP (burst 100, 20 new
-connections a second, 64 open; IPv6 clients share a /64) and quiet visitor streams are reaped after
-15s. Every label is refused once a tunnel has `min(16, maxStreams/2)` streams left, which stay free
-for the owner's own clients. `block <name-label>` refuses one public tunnel name (for example
+connections a second, 64 open; IPv6 clients share a /64). A visitor stream the environment has not
+answered closes after 15s. Visitors are refused once a tunnel has `min(16, maxStreams/2)` streams
+left, which stay free for the environment's own `<slug>`. `block <name-label>` refuses one public tunnel name (for example
 `docs-abcdef`) and cuts its live connections within a second, without revoking the environment;
 `unblock <name-label>` lifts it and `blocked` lists them. Bare `<slug>` and `<port>-<slug>` labels
 cannot be blocked; use `revoke <slug>` to cut an environment's own host.
@@ -179,19 +181,19 @@ The client emits `connected` (with the relay's `{ features, publicDomain? }`, al
 
 ## Wire protocol
 
-`wss://<relay>/_hhh/tunnel` starts with text JSON: relay `{type:"challenge",nonce}`, environment `{type:"authenticate",slug,signature}`, relay `{type:"authenticated",maxStreams,features,publicDomain?}`. The single-use nonce expires after ten seconds. The Ed25519 signature signs UTF-8 `hhh-relay/v1|<relayHost>|<slug>|<nonce>`; `relayHost` excludes the port. A new authenticated connection replaces the old one for that slug.
+`wss://<relay>/_hhh/tunnel` starts with text JSON: relay `{type:"challenge",nonce}`, environment `{type:"authenticate",slug,signature,maxStreams?,maxWindow?}`, relay `{type:"authenticated",maxStreams,maxWindow?,features,publicDomain?}`. The single-use nonce expires after ten seconds. The Ed25519 signature signs UTF-8 `hhh-relay/v1|<relayHost>|<slug>|<nonce>`; `relayHost` excludes the port. A new authenticated connection replaces the old one for that slug.
 
 After authentication each binary WebSocket message is one frame: **u8 type, u32 big-endian stream ID, payload**. WebSocket fragmentation is handled at message boundaries. Frame size is bounded to 64 KiB. Only the relay opens streams, using monotonically increasing nonzero IDs.
 
-| Type        | Value | Payload                                                   |
-| ----------- | ----- | --------------------------------------------------------- |
-| OPEN        | 1     | JSON `{label,kind:"tls"\|"http",remoteAddr?,port?,name?}` |
-| DATA        | 2     | Up to 16 KiB per sender chunk                             |
-| CLOSE       | 3     | byte `0`: half-close, byte `1`: reset both halves         |
-| WINDOW      | 4     | u32 big-endian bytes of new credit                        |
-| PING / PONG | 5 / 6 | Empty, stream ID 0                                        |
+| Type        | Value | Payload                                                                 |
+| ----------- | ----- | ----------------------------------------------------------------------- |
+| OPEN        | 1     | JSON `{label,kind:"tls"\|"http"\|"http-proxy",remoteAddr?,port?,name?}` |
+| DATA        | 2     | Up to 16 KiB per sender chunk                                           |
+| CLOSE       | 3     | byte `0`: half-close, byte `1`: reset both halves                       |
+| WINDOW      | 4     | u32 big-endian bytes of new credit                                      |
+| PING / PONG | 5 / 6 | Empty, stream ID 0                                                      |
 
-Each direction starts with 256 KiB credit per stream. A full reader stops returning credit; writers honor Node stream backpressure and WebSocket send completion. A stalled stream leaves other streams usable. PING/PONG detects dead tunnels. Streams have caps and idle timeouts; ClientHello parsing and authentication have separate size/deadline bounds.
+Each direction starts with 256 KiB credit per stream. When both ends send `maxWindow`, a receiver may grant credit past that, up to the smaller of the two values, on streams where the window limits throughput; growth is capped at 16 MiB per tunnel at each end. Without the field both ends stay at 256 KiB, so old and new versions interoperate. A full reader stops returning credit; writers honor Node stream backpressure and WebSocket send completion. A stalled stream leaves other streams usable. PING/PONG detects dead tunnels. Streams have caps and idle timeouts; ClientHello parsing and authentication have separate size/deadline bounds.
 
 On 443 the relay peeks and replays the full ClientHello, including fragmented TLS records. Its own SNI host serves `/healthz`, `/_hhh/enroll`, `/_hhh/auth/config`, `/_hhh/auth/enroll`, `/_hhh/auth/register`, and `/_hhh/tunnel`. `<slug>.<relay>` and `<port>-<slug>.<relay>` go untouched to the owning environment, and with public hosts on, `<name>-<slug>` under the public domain (or the relay host without one). `port` and `name` restate the label; the receiver refuses a stream when they disagree. Unknown SNI closes the connection. Port 80 forwards only HTTP-01 GET paths to environments (including names under the public domain) and serves the relay's own challenges locally; other requests get a 308 HTTPS redirect.
 
