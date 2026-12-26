@@ -9,7 +9,7 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { DialogDescription, DialogPopup, DialogTitle } from "../ui/dialog";
 
-export const STATE_DOT: Record<DeploymentState, string> = {
+const STATE_DOT: Record<DeploymentState, string> = {
   queued: "bg-muted-foreground",
   building: "bg-info",
   ready: "bg-success",

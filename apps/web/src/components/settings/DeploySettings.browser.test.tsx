@@ -101,6 +101,7 @@ const mocks = vi.hoisted(() => ({
   refreshCalls: [] as Array<string>,
   plugins: [] as ReadonlyArray<PluginInfo>,
   canManagePlugins: true,
+  updateError: null as string | null,
   setEnabledResponse: null as
     | { readonly _tag: "Success"; readonly value: { readonly plugins: ReadonlyArray<PluginInfo> } }
     | { readonly _tag: "Failure"; readonly cause: unknown }
@@ -299,6 +300,9 @@ vi.mock("../../state/use-atom-command", () => ({
     (cmd: { readonly __name?: string }) => async (arg: { readonly input: unknown }) => {
       const name = cmd.__name ?? "unknown";
       mocks.commandCalls.push({ name, input: arg.input });
+      if (name === "updateAccount" && mocks.updateError) {
+        return { _tag: "Failure", cause: Cause.fail(new Error(mocks.updateError)) };
+      }
       if (name === "start") return mocks.startResponse;
       if (name === "link") return mocks.linkResponse;
       if (name === "pluginsSetEnabled") {
@@ -388,6 +392,7 @@ function setup(overview: DeployOverview = OVERVIEW, overviewAll: DeployOverview 
   mocks.refreshCalls = [];
   mocks.plugins = [];
   mocks.canManagePlugins = true;
+  mocks.updateError = null;
   mocks.setEnabledResponse = null;
   mocks.linkResponse = {
     _tag: "Success",
@@ -1112,7 +1117,28 @@ describe("DeploySettingsPanel", () => {
       .element(page.getByRole("textbox", { name: "Display name for Business-A" }))
       .not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Manage Business-A" }));
-    await userEvent.click(page.getByRole("checkbox", { name: "Home", exact: true }));
+    const work = page.getByRole("checkbox", { name: "Work", exact: true });
+    const home = page.getByRole("checkbox", { name: "Home", exact: true });
+    const save = page.getByRole("button", { name: "Save changes", exact: true });
+    await userEvent.click(work);
+    await expect.element(save).toBeDisabled();
+    await userEvent.click(home);
+    await expect.element(page.getByText(/After saving, choose Show all/)).toBeVisible();
+    expect(mocks.commandCalls.filter(({ name }) => name === "updateAccount")).toHaveLength(1);
+    await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
+    await expect.element(work).toBeChecked();
+    await expect.element(home).not.toBeChecked();
+    await userEvent.click(home);
+    await expect
+      .element(page.getByRole("checkbox", { name: "Also allow future profiles" }))
+      .not.toBeChecked();
+    mocks.updateError = "Could not save profile access";
+    await userEvent.click(save);
+    await expect.element(page.getByText("Could not save profile access")).toBeVisible();
+    await expect.element(home).toBeChecked();
+    mocks.updateError = null;
+    await userEvent.click(save);
+    await expect.element(save).not.toBeInTheDocument();
     expect(mocks.commandCalls).toContainEqual({
       name: "updateAccount",
       input: { accountId: "acc-biz", profileIds: [WORK, HOME] },
@@ -1133,10 +1159,21 @@ describe("DeploySettingsPanel", () => {
     expect(enable.elements()).toHaveLength(0);
     await expect.element(page.getByText("Current profile: Home")).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Manage Legacy" }));
-    await userEvent.click(page.getByRole("radio", { name: "Only these profiles", exact: true }));
+    const future = page.getByRole("checkbox", { name: "Also allow future profiles" });
+    await expect.element(future).toBeChecked();
+    await userEvent.click(work);
+    await userEvent.click(save);
     expect(mocks.commandCalls).toContainEqual({
       name: "updateAccount",
       input: { accountId: "acc-old", profileIds: [HOME] },
+    });
+    await userEvent.click(work);
+    await expect.element(future).not.toBeChecked();
+    await userEvent.click(future);
+    await userEvent.click(save);
+    expect(mocks.commandCalls.at(-1)).toEqual({
+      name: "updateAccount",
+      input: { accountId: "acc-old", profileIds: [] },
     });
     mocks.overview = { ...mocks.overview!, otherProfileAccountCount: 1 };
     mocks.overviewAll = { ...mocks.overview, otherProfileAccounts: [OVERVIEW.accounts[0]!] };
@@ -1274,7 +1311,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(
       page.getByTestId("deploy-account-acc-hidden").getByRole("button", { name: "Manage Legacy" }),
     );
-    await expect.element(page.getByRole("radio", { name: "Only these profiles" })).toBeChecked();
+    await expect.element(page.getByText("Select at least one profile.")).toBeVisible();
     await expect
       .element(page.getByRole("checkbox", { name: "Work", exact: true }))
       .not.toBeChecked();

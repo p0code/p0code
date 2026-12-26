@@ -1,4 +1,3 @@
-import { BotsSettingsRow } from "./BotsSettingsRow";
 import { backgroundCompactionDescription } from "@t3tools/client-runtime/contract-labels";
 
 import { Link } from "@tanstack/react-router";
@@ -34,7 +33,7 @@ export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt`Beta`}>
-        <BotsSettingsRow />
+        <BotsRow />
         <BoringSidebarRow />
 
         <ThreadGroupsRow />
@@ -53,6 +52,27 @@ export function LabsSettingsPanel() {
         <ScreenShareSettingsRow />
       </SettingsSection>
     </SettingsPageContainer>
+  );
+}
+
+function BotsRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("bots")}
+      devicePreference
+      description={gt`Show a Bots section in settings to create and manage long-running agents. Turning this off only hides the section. Existing bots keep working.`}
+      control={
+        <Switch
+          checked={settings.botsEnabled}
+          onCheckedChange={(checked) => updateSettings({ botsEnabled: Boolean(checked) })}
+          aria-label={gt`Bots`}
+        />
+      }
+    />
   );
 }
 

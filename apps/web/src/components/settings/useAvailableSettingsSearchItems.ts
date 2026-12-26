@@ -3,6 +3,7 @@ import { AuthEnvironmentMaintainScope, AuthPluginsManageScope } from "@t3tools/c
 import { useMessages } from "gt-react";
 
 import { isElectron } from "~/env";
+import { useClientSettings } from "~/hooks/useSettings";
 import { isLocalEnvironmentDisabled } from "~/localEnvironment";
 import { desktopWslStateAtom } from "~/state/desktopWslState";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
@@ -66,6 +67,7 @@ export function useAvailableSettingsSearchItems() {
     ) === true;
   const hasSecretProvidersEnvironment = useHasSecretProvidersEnvironment();
   const hasPluginsEnvironment = useHasPluginsEnvironment();
+  const botsEnabled = useClientSettings((settings) => settings.botsEnabled);
   const catalogUnavailable = useSettingsCatalogUnavailable();
   const hasThreadAutoSettlement =
     getThreadAutoSettlementSearchAvailability(environments).eligibleEnvironmentIds.length > 0;
@@ -103,6 +105,7 @@ export function useAvailableSettingsSearchItems() {
     ),
     hasSecretProvidersEnvironment,
     hasPluginsEnvironment,
+    botsEnabled,
     catalogUnavailable,
   });
 }

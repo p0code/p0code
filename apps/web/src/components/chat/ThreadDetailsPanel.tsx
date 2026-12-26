@@ -17,7 +17,7 @@ import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
 import GitActionsControl from "../GitActionsControl";
 import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
-import { T } from "gt-react";
+import { ThreadDeployButton } from "./ThreadDeployButton";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
@@ -51,15 +51,8 @@ import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
-import { cn } from "../../lib/utils";
-import { SlidersHorizontalIcon } from "lucide-react";
-import { ThreadDetailsControl } from "./ThreadDetailsControl";
-import {
-  THREAD_DETAILS_PANEL_ICON_CLASS,
-  THREAD_DETAILS_PANEL_LABEL_CLASS,
-} from "./threadDetailsPanelStyles";
 import { ThreadDetailsSubagents } from "./ThreadDetailsSubagents";
-import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuPopup } from "../ui/menu";
 
 interface ThreadDetailsPanelProps extends Pick<
   ComponentProps<typeof ThreadDetailsCard>,
@@ -114,9 +107,7 @@ const selectScratchWorkspaceRoot = (config: ServerConfig | null) =>
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
-  const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | "trigger" | null>(
-    null,
-  );
+  const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
   const t3File = useT3ProjectFileState(
     props.environmentId,
     props.activeProjectScripts && visible.scripts ? props.gitCwd : null,
@@ -143,11 +134,11 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const folderIsRepo = props.isGitRepo && taskFolder?.projectIsWorktree !== false;
   // A No project thread's folder sits inside the shared scratch root, so it must never get git.
   // Until the config and project load, a No project thread looks like any other folder.
-  const offersGit =
-    props.gitCwd !== null &&
+  const hasProject =
     scratchWorkspaceRoot !== undefined &&
     project !== null &&
     !isScratchProject(project, scratchWorkspaceRoot);
+  const offersGit = props.gitCwd !== null && hasProject;
   const branchToolbarProps = {
     showGitControls: folderIsRepo,
     environmentId: props.environmentId,
@@ -245,6 +236,16 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               displayMode="panel"
             />
           ) : null,
+          deploy:
+            visible.deploy && props.isServerThread && !props.draftId && hasProject ? (
+              <ThreadDeployButton
+                key={JSON.stringify([props.environmentId, props.projectId, props.threadId])}
+                environmentId={props.environmentId}
+                projectId={props.projectId}
+                projectTitle={props.activeProjectName ?? project.title}
+                threadId={props.threadId}
+              />
+            ) : null,
           scripts:
             show.scripts && props.activeProjectScripts ? (
               <ProjectScriptsControl
@@ -362,23 +363,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
             <Menu
               open={menuPosition !== null}
-              onOpenChange={(open) => setMenuPosition(open ? "trigger" : null)}
+              onOpenChange={(open) => {
+                if (!open) setMenuPosition(null);
+              }}
             >
-              <div className="border-t border-border/65 px-2 py-1">
-                <MenuTrigger
-                  render={
-                    <ThreadDetailsControl size="xs" variant="ghost" part="row" tone="muted" />
-                  }
-                >
-                  <SlidersHorizontalIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-                  <span className={cn("ml-0.5 text-xs", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                    <T>Customize thread details</T>
-                  </span>
-                </MenuTrigger>
-              </div>
               <MenuPopup
                 anchor={
-                  menuPosition && menuPosition !== "trigger"
+                  menuPosition
                     ? {
                         getBoundingClientRect: () =>
                           new DOMRect(menuPosition.x, menuPosition.y, 0, 0),

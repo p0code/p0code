@@ -6,6 +6,7 @@ import {
   ArrowLeftIcon,
   BlocksIcon,
   BotIcon,
+  BotMessageSquareIcon,
   CalendarClockIcon,
   createLucideIcon,
   FileDiffIcon,
@@ -35,6 +36,7 @@ import {
 import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { Button } from "../ui/button";
@@ -98,6 +100,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/browser": GlobeIcon,
   "/settings/devices": SmartphoneIcon,
   "/settings/scheduled-tasks": CalendarClockIcon,
+  "/settings/bots": BotMessageSquareIcon,
   "/settings/source-control": GitBranchIcon,
   "/settings/worktrees": FolderTreeIcon,
   "/settings/connections": ServerIcon,
@@ -151,6 +154,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     useHasSecretProvidersEnvironment(),
     useHasPluginsEnvironment(),
     catalogUnavailable,
+    useClientSettings((settings) => settings.botsEnabled),
   );
   const results = searchSettings(query, searchableItems, m);
   const isSearching = query.trim().length > 0;

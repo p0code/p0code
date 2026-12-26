@@ -14,7 +14,6 @@ import {
   DeployLogViewer,
   FailureExcerpt,
   type LogSelection,
-  STATE_DOT,
   stateLabel,
 } from "../settings/DeployLogViewer";
 import { ProjectDomains } from "../settings/ProjectDomains";
@@ -23,6 +22,11 @@ import { deployEnvironment, useDeployOverview } from "../../state/deploy";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { cn } from "~/lib/utils";
+import { ThreadDetailsControl } from "./ThreadDetailsControl";
+import {
+  THREAD_DETAILS_PANEL_ICON_CLASS,
+  THREAD_DETAILS_PANEL_LABEL_CLASS,
+} from "./threadDetailsPanelStyles";
 import { deploymentMode } from "../settings/DeployDestination";
 import { DeployExistingTargets } from "../settings/DeployExistingTargets";
 import { Button } from "../ui/button";
@@ -207,7 +211,9 @@ export function ThreadDeployButton({
     <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
       <PopoverTrigger
         render={
-          <button
+          <ThreadDetailsControl
+            part="row"
+            variant="ghost"
             ref={triggerRef}
             type="button"
             data-testid="thread-deploy-button"
@@ -216,22 +222,23 @@ export function ThreadDeployButton({
                 ? gt`Deploy this project`
                 : gt`Deployment: ${{ state: stateLabel(gt, state) }}`
             }
-            className="relative inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground outline-hidden transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           />
         }
       >
-        <RocketIcon aria-hidden className="size-4" />
-        {state === null ? null : (
-          <span
-            aria-hidden
-            className={cn("absolute right-0.5 top-0.5 size-1.5 rounded-full", STATE_DOT[state])}
-          />
-        )}
+        <RocketIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+        <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
+          <T>Deploy</T>
+        </span>
+        {state ? (
+          <span className={cn("ms-auto truncate text-xs", STATE_TONE[state])}>
+            {stateLabel(gt, state)}
+          </span>
+        ) : null}
       </PopoverTrigger>
       <PopoverPopup
         width="md"
-        side="bottom"
-        align="end"
+        side="left"
+        align="start"
         hidden={panel !== null}
         finalFocus={panel === null}
       >

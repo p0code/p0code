@@ -304,7 +304,6 @@ import {
   type SidebarRouteReveal,
 } from "./sidebar/routeReveal";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
-import { ThreadDeployButton } from "./chat/ThreadDeployButton";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -3779,12 +3778,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     openCommandPalette({ open: "new-thread-in" });
   };
 
-  const deployThread = newThreadContext.activeThread;
-  const deployProjectKey = deployThread
-    ? (`${deployThread.environmentId}:${deployThread.projectId}` as const)
-    : null;
-  const deployProject = deployProjectKey ? projectByKey.get(deployProjectKey) : undefined;
-
   const newThreadShortcutLabel =
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (shouldCreateNewThreadInCurrentProject(false, scopeGroups.length, projectGroups.length)
@@ -3801,23 +3794,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
-              deploy={
-                deployThread && deployProject && !deployProject.isScratch && deployProjectKey ? (
-                  <ThreadDeployButton
-                    key={JSON.stringify([
-                      deployThread.environmentId,
-                      deployProject.id,
-                      deployThread.id,
-                    ])}
-                    environmentId={deployThread.environmentId}
-                    projectId={deployProject.id}
-                    projectTitle={
-                      projectDisplayNameByKey.get(deployProjectKey) ?? deployProject.title
-                    }
-                    threadId={deployThread.id}
-                  />
-                ) : null
-              }
               projectScope={
                 <Combobox
                   items={projectScopeItems}

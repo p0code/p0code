@@ -106,6 +106,31 @@ describe("searchSettings", () => {
     }
   });
 
+  it("shows the Bots section only while its Labs switch is on, and always finds the switch", () => {
+    const availability = {
+      hasCloudPublicConfig: false,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: false,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+    };
+    const paths = (botsEnabled: boolean) => ({
+      nav: settingsNavGroups(false, false, false, botsEnabled).flatMap((group) => group.paths),
+      search: searchSettings(
+        "bots",
+        filterAvailableSettingsSearchItems({ ...availability, botsEnabled }),
+      ).map((item) => item.to),
+    });
+    const off = paths(false);
+    expect(off.nav).not.toContain("/settings/bots");
+    expect(off.search).not.toContain("/settings/bots");
+    expect(off.search).toContain("/settings/labs");
+    const on = paths(true);
+    expect(on.nav).toContain("/settings/bots");
+    expect(on.search).toEqual(expect.arrayContaining(["/settings/bots", "/settings/labs"]));
+  });
+
   it("keeps the Secrets and Plugins rows disabled when the saved catalog did not load", () => {
     const availability = {
       hasCloudPublicConfig: false,

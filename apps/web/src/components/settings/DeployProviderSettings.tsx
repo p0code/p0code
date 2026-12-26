@@ -41,7 +41,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { ClaudeAI, OpenAI, CloudflareIcon, VercelIcon } from "../Icons";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
-import { Radio, RadioGroup } from "../ui/radio-group";
 import { useEnvironmentProviders } from "../../state/environments";
 import { Dialog } from "../ui/dialog";
 import { DraftInput } from "../ui/draft-input";
@@ -958,17 +957,14 @@ function DeployAccountRow({
   const gt = useGT();
   const canUpdate = useAtomValue(deployEnvironment.updateAccount.permissionAtom(environmentId));
   const canUnlink = useAtomValue(deployEnvironment.unlink.permissionAtom(environmentId));
-  const updateAccount = useAtomCommand(deployEnvironment.updateAccount);
+  const updateAccount = useAtomCommand(deployEnvironment.updateAccount, { reportFailure: false });
   const unlink = useAtomCommand(deployEnvironment.unlink);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<"manage" | "reconnect" | null>(null);
   const canLink = useAtomValue(deployEnvironment.link.permissionAtom(environmentId));
   const [error, setError] = useState<string | null>(null);
   const name = account.label ?? account.status.accountLabel ?? provider?.label ?? account.pluginId;
-  const validProfileIds = account.profileIds.filter((id) =>
-    profiles.some((profile) => profile.id === id),
-  );
-  const defaultProfile = profiles.find((profile) => profile.id === activeProfileId) ?? profiles[0];
+  const assignedProfiles = profiles.filter(({ id }) => account.profileIds.includes(id));
   const providerName = provider?.label ?? account.pluginId;
   const enabled = account.enabled !== false;
   const linked = account.status.state === "linked";
@@ -977,10 +973,7 @@ function DeployAccountRow({
   const scope =
     account.profileIds.length === 0
       ? gt`All profiles`
-      : profiles
-          .filter((profile) => validProfileIds.includes(profile.id))
-          .map((profile) => profile.name)
-          .join(", ") || gt`No matching profile`;
+      : assignedProfiles.map((profile) => profile.name).join(", ") || gt`No matching profile`;
   const problem = !running
     ? (provider?.unavailableReason ?? gt`Provider unavailable`)
     : linked
@@ -999,8 +992,17 @@ function DeployAccountRow({
 
   const update = async (patch: Omit<Parameters<typeof updateAccount>[0]["input"], "accountId">) => {
     setBusy(true);
-    await updateAccount({ environmentId, input: { accountId: account.id, ...patch } });
+    setError(null);
+    const result = await updateAccount({
+      environmentId,
+      input: { accountId: account.id, ...patch },
+    });
     setBusy(false);
+    if (result._tag === "Failure") {
+      setError(failureText(result, gt`The request failed.`));
+      return false;
+    }
+    return true;
   };
 
   const signOut = async () => {
@@ -1152,59 +1154,23 @@ function DeployAccountRow({
             }
           />
           {profiles.length > 0 ? (
-            <SettingsRow
-              title={gt`Profile access`}
-              description={gt`Choose which profiles can deploy with this account.`}
-              control={
-                <div className="space-y-2 py-1">
-                  <RadioGroup
-                    className="flex-row flex-wrap"
-                    aria-label={gt`Use this account in`}
-                    value={account.profileIds.length === 0 ? "all" : "selected"}
-                    disabled={!canUpdate || busy}
-                    onValueChange={(value) =>
-                      void update({
-                        profileIds:
-                          value === "all" ? [] : defaultProfile ? [defaultProfile.id] : [],
-                      })
-                    }
-                  >
-                    <label className="flex items-center gap-2 text-sm">
-                      <Radio value="all" />
-                      <T>All profiles</T>
-                    </label>
-                    <label className="flex items-center gap-2 text-sm">
-                      <Radio value="selected" />
-                      <T>Only these profiles</T>
-                    </label>
-                  </RadioGroup>
-                  {account.profileIds.length > 0 ? (
-                    <div className="flex flex-wrap gap-x-4 gap-y-2">
-                      {profiles.map((profile) => {
-                        const checked = validProfileIds.includes(profile.id);
-                        return (
-                          <label key={profile.id} className="flex items-center gap-2 text-sm">
-                            <Checkbox
-                              checked={checked}
-                              disabled={
-                                !canUpdate || busy || (checked && validProfileIds.length === 1)
-                              }
-                              onCheckedChange={(next) =>
-                                void update({
-                                  profileIds: next
-                                    ? [...validProfileIds, profile.id]
-                                    : validProfileIds.filter((id) => id !== profile.id),
-                                })
-                              }
-                            />
-                            {profile.name}
-                          </label>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                </div>
+            <DeployProfileAccess
+              key={JSON.stringify([
+                environmentId,
+                account.id,
+                account.profileIds,
+                profiles.map(({ id }) => id),
+                activeProfileId,
+                canUpdate,
+              ])}
+              profiles={profiles}
+              activeProfileId={activeProfileId}
+              initialIds={
+                account.profileIds.length === 0 ? null : assignedProfiles.map(({ id }) => id)
               }
+              disabled={!canUpdate || busy}
+              onSave={(profileIds) => update({ profileIds })}
+              onCancel={() => setError(null)}
             />
           ) : null}
           {canUnlink ? (
@@ -1228,5 +1194,112 @@ function DeployAccountRow({
         </div>
       ) : null}
     </div>
+  );
+}
+
+// The wire format uses [] for unrestricted access. Keep an empty selection distinct
+// until the user explicitly chooses to include future profiles.
+function DeployProfileAccess({
+  profiles,
+  activeProfileId,
+  initialIds,
+  disabled,
+  onSave,
+  onCancel,
+}: {
+  readonly profiles: ReadonlyArray<AccountProfile>;
+  readonly activeProfileId: AccountProfileId | null;
+  readonly initialIds: ReadonlyArray<AccountProfileId> | null;
+  readonly disabled: boolean;
+  readonly onSave: (ids: ReadonlyArray<AccountProfileId>) => Promise<boolean>;
+  readonly onCancel: () => void;
+}) {
+  const gt = useGT();
+  const [saved, setSaved] = useState(initialIds);
+  const [draft, setDraft] = useState(initialIds);
+  const selected = draft ?? profiles.map(({ id }) => id);
+  const dirty =
+    saved === null || draft === null
+      ? saved !== draft
+      : saved.length !== draft.length || draft.some((id) => !saved.includes(id));
+  const empty = selected.length === 0;
+  return (
+    <SettingsRow
+      title={gt`Profile access`}
+      description={gt`Choose which profiles can deploy with this account.`}
+    >
+      <fieldset
+        aria-label={gt`Profile access`}
+        className="mt-2 mb-3 min-w-0 divide-y divide-border/50 overflow-hidden rounded-lg border border-border/60"
+      >
+        {profiles.map((profile) => (
+          <label
+            key={profile.id}
+            className="flex min-h-9 items-center gap-2.5 px-3 py-2 text-sm has-enabled:cursor-pointer hover:bg-muted/40"
+          >
+            <Checkbox
+              checked={selected.includes(profile.id)}
+              aria-label={profile.name}
+              disabled={disabled}
+              onCheckedChange={(checked) =>
+                setDraft(
+                  checked ? [...selected, profile.id] : selected.filter((id) => id !== profile.id),
+                )
+              }
+            />
+            <span className="min-w-0 [overflow-wrap:anywhere]">{profile.name}</span>
+            {profile.id === activeProfileId ? (
+              <span className="ms-auto text-xs text-muted-foreground">{gt`Current`}</span>
+            ) : null}
+          </label>
+        ))}
+        {selected.length === profiles.length ? (
+          <label className="flex min-h-9 items-center gap-2.5 bg-muted/25 px-3 py-2 text-sm has-enabled:cursor-pointer hover:bg-muted/40">
+            <Checkbox
+              checked={draft === null}
+              disabled={disabled}
+              onCheckedChange={(checked) => setDraft(checked ? null : profiles.map(({ id }) => id))}
+            />
+            <T>Also allow future profiles</T>
+          </label>
+        ) : null}
+      </fieldset>
+      {empty ? (
+        <p
+          role="alert"
+          className="mb-2 text-xs text-destructive"
+        >{gt`Select at least one profile.`}</p>
+      ) : null}
+      {dirty ? (
+        <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
+          {activeProfileId !== null &&
+          !empty &&
+          (saved === null || saved.includes(activeProfileId)) &&
+          !selected.includes(activeProfileId) ? (
+            <p className="me-auto text-xs text-muted-foreground">{gt`After saving, choose Show all to find this account.`}</p>
+          ) : null}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={() => {
+              setDraft(saved);
+              onCancel();
+            }}
+          >
+            <T>Cancel</T>
+          </Button>
+          <Button
+            size="sm"
+            disabled={disabled || empty}
+            onClick={async () => {
+              if (!empty && (await onSave(draft ?? []))) setSaved(draft);
+            }}
+          >
+            <T>Save changes</T>
+          </Button>
+        </div>
+      ) : null}
+    </SettingsRow>
   );
 }

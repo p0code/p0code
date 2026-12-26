@@ -81,7 +81,7 @@ Dockerfile when you deploy it, like any other deploy provider.
 
 ## Deploy a project in one click
 
-With a project thread open, choose the rocket in the main sidebar to see the latest
+With a project thread open, choose **Deploy** in Thread details to see the latest
 deployment's state and URL. Choose **Deploy again**, **Logs** or **Roll back** without leaving
 the thread. Projects with no target yet can deploy to a linked p0server. Environments with an
 existing local Docker account also offer **Deploy with Docker**, which maps the project to an app

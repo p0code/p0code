@@ -16,6 +16,22 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
+vi.mock("./ThreadDeployButton", () => ({
+  ThreadDeployButton: ({
+    environmentId,
+    projectId,
+    threadId,
+  }: {
+    environmentId: string;
+    projectId: string;
+    threadId: string;
+  }) => (
+    <button>
+      {environmentId}/{projectId}/{threadId}
+    </button>
+  ),
+}));
+
 const decodeIssueLink = Schema.decodeUnknownSync(ThreadIssueLink);
 const SCRATCH_ROOT = "/home/user/.t3/scratch";
 
@@ -480,16 +496,20 @@ it("keeps git rows when the server has no scratch root", async () => {
   await expect.element(page.getByRole("button", { name: /^Changes/ })).toBeInTheDocument();
 });
 
-it("opens customization without right-clicking, and resets the subagents choice", async () => {
+it("shows Deploy for the open project and keeps customization in the context menu", async () => {
   using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
   await using _screen = await render(<Panel fixture={fixture} />);
-  const customize = page.getByRole("button", { name: "Customize thread details" });
-  await customize.click();
+  const deploy = page.getByRole("button", { name: "environment/project/thread" });
+  await expect.element(deploy).toBeVisible();
+  await deploy.click({ button: "right" });
   const subagents = page.getByRole("menuitemcheckbox", { name: "Subagents" });
   await expect.element(subagents).toHaveAttribute("aria-checked", "true");
   await subagents.click();
   await expect.element(subagents).toHaveAttribute("aria-checked", "false");
+  await page.getByRole("menuitemcheckbox", { name: "Deploy", exact: true }).click();
+  await expect.element(deploy).not.toBeInTheDocument();
   await page.getByRole("menuitem", { name: "Reset to default" }).click();
-  await customize.click();
+  await expect.element(deploy).toBeVisible();
+  await deploy.click({ button: "right" });
   await expect.element(subagents).toHaveAttribute("aria-checked", "true");
 });

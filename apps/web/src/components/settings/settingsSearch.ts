@@ -33,6 +33,7 @@ export type SettingsPath =
   | "/settings/browser"
   | "/settings/devices"
   | "/settings/scheduled-tasks"
+  | "/settings/bots"
   | "/settings/source-control"
   | "/settings/worktrees"
   | "/settings/connections"
@@ -67,6 +68,7 @@ export interface SettingsSearchItem {
   readonly releaseChannelOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
   readonly pluginsOnly?: boolean;
+  readonly botsOnly?: boolean;
   readonly selfRelayOnly?: boolean;
   readonly cloudOnly?: boolean;
   readonly environmentOnly?: boolean;
@@ -100,6 +102,7 @@ export interface SettingsSearchAvailability {
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
   readonly hasPluginsEnvironment?: boolean;
+  readonly botsEnabled?: boolean;
   readonly hasPrimarySelfRelay?: boolean;
   /** The saved catalog could not be read, so capabilities are unknown; keep the rows, disabled. */
   readonly catalogUnavailable?: boolean;
@@ -119,6 +122,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
+  "/settings/bots": msg("Bots"),
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
@@ -167,6 +171,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/tools",
       "/settings/plugins",
       "/settings/scheduled-tasks",
+      "/settings/bots",
     ],
   },
   {
@@ -200,22 +205,24 @@ const navGroupsCache = new Map<string, ReturnType<typeof navGroupsWithout>>();
 
 /**
  * Sidebar groups. Secrets and Plugins (with Deploy, whose providers are plugins) show only when
- * some environment's server offers them.
+ * some environment's server offers them. Bots shows only while its Labs switch is on.
  */
 export function settingsNavGroups(
   hasSecretProvidersEnvironment: boolean,
   hasPluginsEnvironment = false,
   catalogUnavailable = false,
+  botsEnabled = false,
 ) {
   // An unreadable catalog tells us nothing about capabilities, so keep the rows and say why they
   // are disabled instead of making settings the user used before vanish.
   const secrets = hasSecretProvidersEnvironment || catalogUnavailable;
   const plugins = hasPluginsEnvironment || catalogUnavailable;
-  const key = `${secrets ? 1 : 0}${plugins ? 1 : 0}`;
+  const key = `${secrets ? 1 : 0}${plugins ? 1 : 0}${botsEnabled ? 1 : 0}`;
   let groups = navGroupsCache.get(key);
   if (groups === undefined) {
     const hidden = new Set<string>();
     if (!secrets) hidden.add("/settings/secrets");
+    if (!botsEnabled) hidden.add("/settings/bots");
     if (!plugins) {
       hidden.add("/settings/plugins");
       hidden.add("/settings/deploy");
@@ -614,6 +621,14 @@ const SETTINGS_ROW_SEARCH_ITEMS = [
     title: msg("Bots"),
     to: "/settings/labs",
     searchTerms: [msg("agent persistent chat team share scheduled tasks")],
+  },
+  {
+    id: "manage-bots",
+    title: msg("Bots"),
+    to: "/settings/bots",
+    targetId: "",
+    searchTerms: [msg("agent persistent chat team share scheduled tasks")],
+    botsOnly: true,
   },
   {
     id: "boring-sidebar",
@@ -1854,6 +1869,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/plugins": null,
   "/settings/deploy": "environment",
   "/settings/scheduled-tasks": null,
+  "/settings/bots": null,
   "/settings/tools": null,
   "/settings/maintenance": null,
   "/settings/labs": null,
@@ -2000,6 +2016,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.secretProvidersOnly ||
         availability.hasSecretProvidersEnvironment === true ||
         availability.catalogUnavailable === true) &&
+      (!item.botsOnly || availability.botsEnabled === true) &&
       (!item.pluginsOnly ||
         availability.hasPluginsEnvironment === true ||
         availability.catalogUnavailable === true),

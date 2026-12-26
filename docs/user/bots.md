@@ -1,17 +1,21 @@
-# Bots in Labs
+# Bots
 
-Use **Settings → Labs → Bots** on web or desktop to give a recurring job a dedicated conversation. For example, keep a release reviewer in Personal and a study partner in School. Switch profiles to see that profile’s bots.
+Bots give a recurring job a dedicated conversation. They are in beta and off by default. On web or desktop, turn on **Settings → Labs → Beta → Bots**, then open **Settings → Bots**. The switch is saved on each device.
+
+Turning the switch off only hides the Bots section. Your bots, pinned threads, running turns and scheduled tasks carry on. If you made bots before this switch existed, turn it on to manage them again.
+
+Each bot belongs to a profile. For example, keep a release reviewer in Personal and a study partner in School. Switch profiles to see that profile’s bots.
 
 1. Choose **New bot**, an avatar, a name and a project on a connected machine. Pick a host that stays online. It needs long-running thread support and permission to update settings.
 2. Choose a provider and model. The picker includes configured accounts available to the project and profile, including Hermes Agent after you add it in Providers.
 3. Write starting instructions and choose **Create and open**. The bot uses the project folder directly. New bots request approval for actions by default.
 4. Check the model, access and draft before sending. Until you send it, the draft stays on this client. Sent instructions become part of the conversation and follow the model’s usual context limits.
 
-Return to a bot in Labs or open its thread in the sidebar or on a paired phone. Drop text, links or files onto a bot in Labs to open its draft. You can also choose **Attach files**. Text appends to the existing draft. Files follow the same size and format rules as other attachments. Review the draft and choose Send when ready.
+Return to a bot in **Settings → Bots** or open its thread in the sidebar or on a paired phone. Drop text, links or files onto a bot there to open its draft. You can also choose **Attach files**. Text appends to the existing draft. Files follow the same size and format rules as other attachments. Review the draft and choose Send when ready.
 
 ## Manage a bot
 
-Creating a bot or saving an earlier bot pins it as a regular long-running thread so compatible clients can find it under Pinned. Unpinning later keeps the bot in Labs. Renaming it keeps its profile and history. For a bot from an earlier version with a title like **🤖 Bot · Scout**, choose **Save bot to profile** before renaming it.
+Creating a bot or saving an earlier bot pins it as a regular long-running thread so compatible clients can find it under Pinned. Unpinning later keeps the bot in **Settings → Bots**. Renaming it keeps its profile and history. For a bot from an earlier version with a title like **🤖 Bot · Scout**, choose **Save bot to profile** before renaming it.
 
 - **Manage bot → Profile** moves just this bot to another profile that includes its machine. The project folder and history stay the same, so check the destination account before continuing. Moving turns off bot messages.
 - **Allow messages with other bots** lets two bots use thread messaging when both opt in and share a machine and profile. This starts off disabled. Profiles organize work and do not isolate files or credentials.

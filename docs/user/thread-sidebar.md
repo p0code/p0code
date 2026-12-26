@@ -294,9 +294,8 @@ Select a server to open it in the browser panel. **Stop** ends the server's job
 and keeps the agent, the terminal, and p0code running. Stop needs terminal
 access to the environment and is not available on Windows.
 
-Choose **Customize thread details** on the card to show or hide sections.
-Drag a section by its grip to change the order. You can also right-click
-the card or open **Settings → Appearance → Thread details**. Hidden rows keep their keyboard
+Right-click the card or open **Settings → Appearance → Thread details** to show or hide sections.
+Drag a section by its grip to change the order. Hidden rows keep their keyboard
 shortcuts, such as Open in editor and project scripts. **Reset to default** brings
 back the standard rows.
 
