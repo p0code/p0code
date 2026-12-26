@@ -513,8 +513,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     }
   }
   for (const test of docReaderTests(files)) tests.add(test);
-  // It reads files other than the ones beside it, so no changed file selects it.
-  if (affected.includes("p0")) tests.add("apps/server/src/provider/AgentContextBudget.test.ts");
+  // Keep the recurring budget check independent of the changing set of nearby tests.
+  const budgetTest = "src/provider/AgentContextBudget.test.ts";
+  const checkBudget = affected.includes("p0") && !tests.has(`apps/server/${budgetTest}`);
   const { vitestTests, nodeTests } = splitTests(tests);
 
   // React Compiler coverage compiles every client source file, so run only the
@@ -663,6 +664,21 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
               "run",
               "--passWithNoTests",
               ...vitestTests,
+            ]),
+            serial: true,
+          },
+        ]
+      : []),
+    ...(checkBudget
+      ? [
+          {
+            ...command("agent context budget", [
+              "run",
+              "--cache",
+              "--filter",
+              "./apps/server",
+              "test",
+              budgetTest,
             ]),
             serial: true,
           },
