@@ -302,6 +302,7 @@ vi.mock("../../state/use-atom-command", () => ({
 
 vi.mock("./SettingsScopeContext", () => ({
   useSettingsScope: () => ({
+    search: { project: "acme" },
     environment: {
       environmentId: ENV,
       connection: { phase: "connected" },
@@ -1297,20 +1298,112 @@ describe("DeploySettingsPanel", () => {
     await screen.rerender(
       <DeploySettingsPanel preselect={{ projectId: PROJECT, branch: "feature" }} />,
     );
-    await expect.element(dialog.getByRole("button", { name: "Deploy", exact: true })).toBeEnabled();
+    await expect
+      .element(dialog.getByRole("button", { name: "Deploy to production", exact: true }))
+      .toBeEnabled();
   });
 
-  it("finds projects directly in Deploy settings without starting a deploy", async () => {
-    setup({ ...OVERVIEW, mappings: {} });
+  it("keeps the account screen scoped to providers and links to project settings", async () => {
+    setup();
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-    await userEvent.click(page.getByRole("combobox", { name: "Choose project" }));
-    await expect.element(page.getByRole("option", { name: "No project" })).not.toBeInTheDocument();
-    await userEvent.click(page.getByRole("option", { name: "Acme Web" }));
-    await expect.element(page.getByTestId("deploy-existing-targets")).toBeVisible();
-    expect(mocks.commandCalls.map((call) => call.name)).not.toContain("start");
+    await expect
+      .element(page.getByRole("combobox", { name: "Choose project" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("combobox", { name: "Deploy target" }))
+      .not.toBeInTheDocument();
+    const link = page.getByRole("link", { name: "Project settings" });
+    await expect.element(link).toBeVisible();
+    const href = new URL(link.element().getAttribute("href")!, location.origin);
+    expect(href.pathname).toBe("/settings/projects");
+    expect(href.searchParams.get("project")).toBe("acme");
+    expect(href.searchParams.get("machine")).toBe(ENV);
   });
+
+  it("keeps the selected project and machine when linking an account", async () => {
+    setup({ ...OVERVIEW, accounts: [], mappings: {} });
+    await using _screen = await render(
+      <ProjectDeploySettings environmentId={ENV} projectId={PROJECT} projectTitle="Acme Web" />,
+      { router: "/settings/projects" },
+    );
+    const link = page.getByRole("link", { name: "Deploy settings" });
+    await expect.element(link).toBeVisible();
+    const href = new URL(link.element().getAttribute("href")!, location.origin);
+    expect(href.pathname).toBe("/settings/deploy");
+    expect(href.searchParams.get("project")).toBe("acme");
+    expect(href.searchParams.get("machine")).toBe(ENV);
+  });
+
+  it("saves the default without starting a deployment or dropping the folder", async () => {
+    const mapping = { ...OVERVIEW.mappings[PROJECT]!, directory: "apps/web" };
+    setup({ ...OVERVIEW, mappings: { [PROJECT]: mapping } });
+    await using _screen = await render(
+      <ProjectDeploySettings environmentId={ENV} projectId={PROJECT} projectTitle="Acme Web" />,
+      { router: "/settings/projects" },
+    );
+    await expect.element(page.getByRole("radio", { name: /Production/ })).toBeChecked();
+    await userEvent.click(page.getByRole("radio", { name: /Preview/ }));
+    expect(mocks.commandCalls).toEqual([
+      {
+        name: "mapProject",
+        input: {
+          projectId: PROJECT,
+          mapping: {
+            accountId: "acc-biz",
+            targetKind: "vercel-project",
+            targetId: "prj_1",
+            targetName: "acme-web",
+            defaultEnvironment: "preview",
+            directory: "apps/web",
+          },
+        },
+      },
+    ]);
+  });
+
+  it("overrides production for one preview without changing the project", async () => {
+    setup();
+    await using _screen = await render(<DeploySettingsPanel preselect={{ projectId: PROJECT }} />, {
+      router: "/settings/deploy",
+    });
+    const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByRole("radio", { name: /Preview/ }));
+    await userEvent.click(dialog.getByRole("button", { name: "Create preview" }));
+    expect(mocks.commandCalls).toEqual([
+      {
+        name: "start",
+        input: {
+          projectId: PROJECT,
+          accountId: "acc-biz",
+          environment: "preview",
+          sourceKind: "git",
+        },
+      },
+    ]);
+  });
+
+  it("never promises an isolated preview for an existing container", async () => {
+    const pluginId = PluginId.make("p0server");
+    setup({
+      ...OVERVIEW,
+      providers: [{ ...OVERVIEW.providers[0]!, pluginId, label: "p0server" }],
+      accounts: [{ ...OVERVIEW.accounts[0]!, pluginId }],
+      mappings: { [PROJECT]: { ...OVERVIEW.mappings[PROJECT]!, targetKind: "docker-app" } },
+    });
+    await using _screen = await render(
+      <ProjectDeploySettings environmentId={ENV} projectId={PROJECT} projectTitle="Acme Web" />,
+      { router: "/settings/projects" },
+    );
+    await expect.element(page.getByText(/There is no separate preview/)).toBeVisible();
+    await expect.element(page.getByRole("radio")).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Deploy", exact: true }));
+    await expect
+      .element(page.getByRole("dialog").getByText(/There is no separate preview/))
+      .toBeVisible();
+  });
+
   it("links an existing app it found without deploying", async () => {
     setup({ ...OVERVIEW, mappings: {} });
     await using _screen = await render(
@@ -1392,7 +1485,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(dialog.getByRole("checkbox"));
     await userEvent.click(source);
     await userEvent.click(page.getByRole("option", { name: "Git branch" }));
-    await userEvent.click(dialog.getByRole("button", { name: "Deploy" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Deploy to production" }));
     expect(mocks.commandCalls).toContainEqual({
       name: "start",
       input: {
@@ -1418,7 +1511,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(dialog.getByRole("combobox", { name: /Source/ }));
     await userEvent.click(page.getByRole("option", { name: "Local build" }));
     await userEvent.fill(dialog.getByPlaceholder("Project root"), "");
-    await userEvent.click(dialog.getByRole("button", { name: "Deploy" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Deploy to production" }));
     expect(mocks.commandCalls).toContainEqual({
       name: "start",
       input: {
@@ -1442,7 +1535,7 @@ describe("DeploySettingsPanel", () => {
 
     const dialog = page.getByRole("dialog");
     await expect.element(dialog).toBeVisible();
-    await userEvent.click(dialog.getByRole("button", { name: "Deploy" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Deploy to production" }));
 
     expect(mocks.commandCalls).toContainEqual({
       name: "start",

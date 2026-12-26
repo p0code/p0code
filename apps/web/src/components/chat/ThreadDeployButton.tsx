@@ -15,6 +15,7 @@ import { deployEnvironment, useDeployOverview } from "../../state/deploy";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { cn } from "~/lib/utils";
+import { deploymentMode } from "../settings/DeployDestination";
 import { DeployExistingTargets } from "../settings/DeployExistingTargets";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
@@ -227,7 +228,7 @@ export function ThreadDeployButton({
     }
     setNote(
       result.value._tag === "approval-required"
-        ? gt`This thread needs Full access, so the deploy waits for approval in Settings → Deploy.`
+        ? gt`This deployment needs approval in Project settings.`
         : gt`Deploy started.`,
     );
   };
@@ -248,7 +249,7 @@ export function ThreadDeployButton({
       result._tag === "failed"
         ? result.message
         : result._tag === "approval-required"
-          ? gt`This thread needs Full access, so the deploy waits for approval in Settings → Deploy.`
+          ? gt`This deployment needs approval in Project settings.`
           : gt`Deploy started.`,
     );
   };
@@ -290,8 +291,16 @@ export function ThreadDeployButton({
                 <Var>{summary.providerLabel}</Var> · <Var>{summary.accountName}</Var>
               </p>
               <p>
-                <Var>{summary.mapping.targetName}</Var> ·{" "}
-                <Var>{summary.mapping.defaultEnvironment}</Var>
+                <Var>{summary.mapping.targetName}</Var>
+                {deploymentMode(summary) !== "single" && (
+                  <>
+                    {" "}
+                    ·{" "}
+                    {summary.mapping.defaultEnvironment === "production"
+                      ? gt`Production`
+                      : gt`Preview`}
+                  </>
+                )}
                 {state === null ? null : (
                   <>
                     {" · "}
@@ -334,7 +343,17 @@ export function ThreadDeployButton({
                 onClick={() => void runStart(summary.mapping.accountId)}
               >
                 <RocketIcon />
-                {latest === null ? <T>Deploy</T> : <T>Deploy again</T>}
+                {deploymentMode(summary) === "vercel-project" ? (
+                  summary.mapping.defaultEnvironment === "production" ? (
+                    gt`Deploy to production`
+                  ) : (
+                    gt`Create preview`
+                  )
+                ) : latest === null ? (
+                  <T>Deploy</T>
+                ) : (
+                  <T>Deploy again</T>
+                )}
               </Button>
             ) : (
               <>

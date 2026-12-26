@@ -10,6 +10,7 @@ import type {
   DeployAccountSummary,
   DeployEnvironment,
   DeployEnvTarget,
+  DeployMappingTarget,
   DeployOverview,
   DeployPendingApproval,
   DeployRecord,
@@ -46,6 +47,7 @@ import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 
+import { DeployDestination, deploymentMode, deploymentModeFor } from "./DeployDestination";
 import { DeployExistingTargets } from "./DeployExistingTargets";
 import { DeployProviderSettings } from "./DeployProviderSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -61,19 +63,6 @@ interface DeployPreselection {
 const failureText = (result: Parameters<typeof squashAtomCommandFailure>[0], fallback: string) => {
   const error = squashAtomCommandFailure(result);
   return error instanceof Error ? error.message : fallback;
-};
-
-const targetKindLabel = (gt: ReturnType<typeof useGT>, kind: DeployTargetKind): string => {
-  switch (kind) {
-    case "pages":
-      return gt({ context: "deploy target kind" })`Pages`;
-    case "worker":
-      return gt({ context: "deploy target kind" })`Worker`;
-    case "vercel-project":
-      return gt({ context: "deploy target kind" })`Project`;
-    case "docker-app":
-      return gt({ context: "deploy target kind" })`App`;
-  }
 };
 
 export function DeploySettingsPanel({ preselect }: { readonly preselect: DeployPreselection }) {
@@ -122,9 +111,7 @@ function EnvironmentDeploy({
   const allProjects = useProfileProjects(useProjects()).filter(
     (p) => p.environmentId === environmentId && !p.archivedAt,
   );
-  const projects = allProjects.filter((p) => !p.isScratch);
-  const [chosen, setChosen] = useState<string | null>(preselect.projectId ?? null);
-  const selected = projects.find((p) => p.id === chosen);
+  const { search } = useSettingsScope();
   const project = allProjects.find(
     (p) => p.id === preselect.projectId && (!p.isScratch || preselect.threadId !== undefined),
   );
@@ -143,37 +130,22 @@ function EnvironmentDeploy({
   }
   return (
     <>
-      {projects.length > 0 && overview.accounts.length > 0 && (!project || closed) ? (
-        <SettingsSection title={gt`Project deployment`}>
-          <SettingsRow
-            title={gt`Project`}
-            description={gt`Choose a project to link an existing app or manage its deployment.`}
-            control={
-              <Select value={selected?.id ?? ""} onValueChange={(id) => setChosen(id)}>
-                <SelectTrigger size="sm" className="w-52" aria-label={gt`Choose project`}>
-                  <SelectValue>{selected?.title ?? gt`Choose project`}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  {projects.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.title}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            }
-          />
-          {selected && (
-            <ProjectRow
-              key={selected.id}
-              title={gt`Target`}
-              projectTitle={selected.title}
-              environmentId={environmentId}
-              projectId={selected.id}
-              overview={overview}
-            />
-          )}
-        </SettingsSection>
+      {allProjects.some((p) => !p.isScratch) &&
+      overview.accounts.length > 0 &&
+      (!project || closed) ? (
+        <p className="px-4 text-sm text-muted-foreground">
+          <T>
+            Choose an app and deployment defaults in{" "}
+            <Link
+              to="/settings/projects"
+              search={{ ...search, machine: environmentId }}
+              className="text-foreground underline underline-offset-2"
+            >
+              Project settings
+            </Link>
+            .
+          </T>
+        </p>
       ) : null}
       <DeployProviderSettings
         environmentId={environmentId}
@@ -222,7 +194,17 @@ export function ProjectDeploySettings({
   const query = useEnvironmentQuery(deployEnvironment.overview({ environmentId, input: {} }));
   const [dialog, setDialog] = useState<"deploy" | "env" | null>(null);
   const overview = query.data;
-  if (overview === null) return null;
+  if (overview === null)
+    return scratch ? null : (
+      <SettingsSection title={gt`Deploy`}>
+        <p
+          className="px-4 py-3 text-sm text-muted-foreground"
+          role={query.error ? "alert" : "status"}
+        >
+          {query.error ?? gt`Loading…`}
+        </p>
+      </SettingsSection>
+    );
 
   const approvals = overview.approvals.filter((approval) => approval.projectId === projectId);
   const deployments = overview.deployments.filter(
@@ -246,7 +228,7 @@ export function ProjectDeploySettings({
       {!scratch && (
         <SettingsSection title={gt`Deploy`}>
           <ProjectRow
-            title={gt`Target`}
+            title={gt`Linked app`}
             projectTitle={projectTitle}
             environmentId={environmentId}
             projectId={projectId}
@@ -393,7 +375,7 @@ function DeployDialog(props: ComponentProps<typeof DeployRunDialog>) {
             <ScratchDeploySetup {...props} />
           ) : (
             <ProjectRow
-              title={gt`Target`}
+              title={gt`Linked app`}
               projectTitle={props.projectTitle}
               environmentId={props.environmentId}
               projectId={props.projectId}
@@ -429,6 +411,7 @@ function ProjectRow({
   readonly onEditEnv?: () => void;
 }) {
   const gt = useGT();
+  const { search } = useSettingsScope();
   const canMap = useAtomValue(deployEnvironment.mapProject.permissionAtom(environmentId));
   const canDeploy = useAtomValue(deployEnvironment.start.permissionAtom(environmentId));
   const mapProject = useAtomCommand(deployEnvironment.mapProject);
@@ -469,18 +452,11 @@ function ProjectRow({
         <>
           {target ? (
             <>
-              <T>
-                Deploys to <Var>{target.mapping.targetName}</Var> (
-                <Var>{targetKindLabel(gt, target.mapping.targetKind)}</Var>) via{" "}
-                <Var>{target.accountName}</Var> on <Var>{target.providerLabel}</Var>
-              </T>
-              {targetReady ? (
-                <ProjectDomains environmentId={environmentId} projectId={projectId} />
-              ) : null}
+              {target.providerLabel} · {target.accountName}
             </>
           ) : readyAccounts.length > 0 ? (
             <>
-              <T>Not mapped to a deploy target.</T>
+              <T>Choose an app to link. This won’t deploy anything.</T>
               {canDiscoverDeployTargets(overview) ? (
                 <span className="mt-1 block">
                   <DeployExistingTargets
@@ -494,7 +470,11 @@ function ProjectRow({
           ) : (
             <T>
               Link or enable an account in{" "}
-              <Link to="/settings/deploy" search={{ environmentId }} className="underline">
+              <Link
+                to="/settings/deploy"
+                search={{ ...search, machine: environmentId, environmentId }}
+                className="underline"
+              >
                 Deploy settings
               </Link>
               .
@@ -504,7 +484,7 @@ function ProjectRow({
         </>
       }
       control={
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 @min-[32rem]/settings-row:w-auto">
           {target === null && dockerProvider !== undefined ? (
             <Button
               size="xs"
@@ -523,7 +503,7 @@ function ProjectRow({
                   result._tag === "failed"
                     ? result.message
                     : result._tag === "approval-required"
-                      ? gt`Waiting for approval in Deploy settings.`
+                      ? gt`Waiting for approval in Project settings.`
                       : gt`Deploy started.`,
                 );
               }}
@@ -536,11 +516,11 @@ function ProjectRow({
             value={value}
             disabled={!canMap || (readyAccounts.length === 0 && !target)}
             onValueChange={(next) => {
-              if (typeof next !== "string") return;
+              if (typeof next !== "string" || next === value) return;
               const mapping =
                 next === ""
                   ? null
-                  : (() => {
+                  : ((): DeployMappingTarget => {
                       const [accountId, targetKind, targetId, targetName] = JSON.parse(next) as [
                         string,
                         DeployTargetKind,
@@ -552,7 +532,14 @@ function ProjectRow({
                         targetKind,
                         targetId,
                         targetName,
-                        defaultEnvironment: target?.mapping.defaultEnvironment ?? "preview",
+                        defaultEnvironment:
+                          deploymentModeFor(
+                            readyAccounts.find((a) => a.id === accountId)?.pluginId,
+                            targetKind,
+                            targetId,
+                          ) === "single"
+                            ? "production"
+                            : "preview",
                         ...(target?.mapping.directory === undefined
                           ? {}
                           : { directory: target.mapping.directory }),
@@ -561,7 +548,11 @@ function ProjectRow({
               void mapProject({ environmentId, input: { projectId, mapping } });
             }}
           >
-            <SelectTrigger size="sm" className="w-52" aria-label={gt`Deploy target`}>
+            <SelectTrigger
+              size="sm"
+              className="w-full max-w-full @min-[32rem]/settings-row:w-56"
+              aria-label={gt`Deploy target`}
+            >
               <SelectValue>{target ? target.mapping.targetName : gt`Choose target`}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
@@ -581,46 +572,32 @@ function ProjectRow({
               })}
             </SelectPopup>
           </Select>
-          {target ? (
-            <>
-              <Select
-                value={target.mapping.defaultEnvironment}
-                disabled={!canMap || !targetReady}
-                onValueChange={(next) => {
-                  if (next !== "preview" && next !== "production") return;
-                  void mapProject({
-                    environmentId,
-                    input: {
-                      projectId,
-                      mapping: {
-                        accountId: target.mapping.accountId,
-                        targetKind: target.mapping.targetKind,
-                        targetId: target.mapping.targetId,
-                        targetName: target.mapping.targetName,
-                        defaultEnvironment: next,
-                        ...(target.mapping.directory === undefined
-                          ? {}
-                          : { directory: target.mapping.directory }),
-                      },
-                    },
-                  });
-                }}
-              >
-                <SelectTrigger size="sm" className="w-28" aria-label={gt`Default environment`}>
-                  <SelectValue>
-                    {target.mapping.defaultEnvironment === "production"
-                      ? gt`Production`
-                      : gt`Preview`}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value="preview">{gt`Preview`}</SelectItem>
-                  <SelectItem value="production">{gt`Production`}</SelectItem>
-                </SelectPopup>
-              </Select>
-              {onEditEnv ? (
+        </div>
+      }
+    >
+      {target ? (
+        <div className="@container space-y-3 pb-2 pt-3">
+          {targetReady ? (
+            <ProjectDomains environmentId={environmentId} projectId={projectId} />
+          ) : null}
+          <DeployDestination
+            target={target}
+            value={target.mapping.defaultEnvironment}
+            saveDefault
+            disabled={!canMap || !targetReady}
+            onChange={(defaultEnvironment) => {
+              const { projectId: mappedProjectId, ...mapping } = target.mapping;
+              void mapProject({
+                environmentId,
+                input: { projectId: mappedProjectId, mapping: { ...mapping, defaultEnvironment } },
+              });
+            }}
+          />
+          {onDeploy && (
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
+              {onEditEnv && (
                 <Button
-                  size="xs"
+                  size="sm"
                   variant="outline"
                   disabled={!canDeploy || !targetReady}
                   onClick={onEditEnv}
@@ -628,18 +605,16 @@ function ProjectRow({
                   <KeyRoundIcon />
                   <T>Env vars</T>
                 </Button>
-              ) : null}
-            </>
-          ) : null}
-          {onDeploy ? (
-            <Button size="xs" disabled={!canDeploy || !targetReady} onClick={onDeploy}>
-              <RocketIcon />
-              <T>Deploy</T>
-            </Button>
-          ) : null}
+              )}
+              <Button size="sm" disabled={!canDeploy || !targetReady} onClick={onDeploy}>
+                <RocketIcon />
+                <T>Deploy</T>
+              </Button>
+            </div>
+          )}
         </div>
-      }
-    />
+      ) : null}
+    </SettingsRow>
   );
 }
 
@@ -683,20 +658,25 @@ function ProjectDomains({
   const domains = query.data ?? [];
   if (domains.length === 0) return null;
   return (
-    <span className="mt-1 flex flex-wrap gap-1">
-      {domains.map((domain) => (
-        <a
-          key={JSON.stringify([domain.name, domain.url])}
-          href={domain.url ?? `https://${domain.name}`}
-          target="_blank"
-          rel="noreferrer"
-          className="font-mono text-xs underline"
-        >
-          {domain.name}
-          {domain.verified === false ? " ⚠" : ""}
-        </a>
-      ))}
-    </span>
+    <details className="text-xs text-muted-foreground">
+      <summary className="cursor-pointer w-fit hover:text-foreground">
+        <T>Domains</T> ({domains.length})
+      </summary>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {domains.map((domain) => (
+          <a
+            key={JSON.stringify([domain.name, domain.url])}
+            href={domain.url ?? `https://${domain.name}`}
+            target="_blank"
+            rel="noreferrer"
+            className="break-all rounded-md bg-muted px-2 py-1 font-mono text-xs hover:underline"
+          >
+            {domain.name}
+            {domain.verified === false ? " ⚠" : ""}
+          </a>
+        ))}
+      </div>
+    </details>
   );
 }
 
@@ -1062,36 +1042,30 @@ function DeployRunDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <div className="space-y-3">
+          <div className="@container space-y-3">
             {approval ? (
               <p className="text-sm">
                 <T>
                   This thread does not have Full access, so the deploy waits for your approval. It
                   will deploy <Var>{approval.branch ?? ""}</Var> to{" "}
-                  <Var>{approval.environment}</Var>.
+                  <Var>
+                    {target && deploymentMode(target) === "single"
+                      ? approval.targetName
+                      : approval.environment}
+                  </Var>
+                  .
                 </T>
               </p>
             ) : (
               <>
-                <label className="flex items-center justify-between gap-3 text-sm">
-                  <T>Environment</T>
-                  <Select
+                {target && (
+                  <DeployDestination
+                    target={target}
                     value={environment}
-                    onValueChange={(next) => {
-                      if (next === "preview" || next === "production") setEnvironment(next);
-                    }}
-                  >
-                    <SelectTrigger size="sm" className="w-40">
-                      <SelectValue>
-                        {environment === "production" ? gt`Production` : gt`Preview`}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectPopup>
-                      <SelectItem value="preview">{gt`Preview`}</SelectItem>
-                      <SelectItem value="production">{gt`Production`}</SelectItem>
-                    </SelectPopup>
-                  </Select>
-                </label>
+                    onChange={setEnvironment}
+                    disabled={busy}
+                  />
+                )}
                 <label className="flex items-center justify-between gap-3 text-sm">
                   <T>Source</T>
                   <Select
@@ -1174,7 +1148,11 @@ function DeployRunDialog({
               </Button>
               <Button disabled={busy || !canDeploy || !targetReady} onClick={() => void deploy()}>
                 <RocketIcon />
-                <T>Deploy</T>
+                {target && deploymentMode(target) === "vercel-project"
+                  ? environment === "preview"
+                    ? gt`Create preview`
+                    : gt`Deploy to production`
+                  : gt`Deploy`}
               </Button>
             </>
           )}

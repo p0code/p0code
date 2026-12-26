@@ -29,7 +29,7 @@ const shared = {
 };
 
 const projectId = ProjectId.annotate({
-  description: "The project to act on. Its deploy target is set in Settings → Deploy.",
+  description: "The project to act on. Choose its app in Project settings → Deploy.",
 });
 
 const DeployProjectTool = Tool.make("deploy_project", {
@@ -46,7 +46,8 @@ const DeployProjectTool = Tool.make("deploy_project", {
     ),
     environment: Schema.optional(
       DeployEnvironment.annotate({
-        description: "Preview or production; the project's default when omitted.",
+        description:
+          "Defaults to the project setting. On Vercel, preview creates a test URL and production updates live domains. A fixed container app always updates in place.",
       }),
     ),
     branch: Schema.optional(TrimmedNonEmptyString),
