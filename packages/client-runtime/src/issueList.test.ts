@@ -5,6 +5,7 @@ import type {
   IssueTrackerKind,
   IssueTrackerSummary,
   ProjectId,
+  SourceControlProviderKind,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -203,24 +204,83 @@ describe("issueFilterScopes", () => {
     scope: "ENG",
   });
 
-  it("offers a bound standalone tracker's scope, named by the rows it listed", () => {
-    const held = new Map([
+  const other = "env-2" as EnvironmentId;
+
+  it("deduplicates legacy rows per environment but keeps each named account scope", () => {
+    const legacy = answer({
+      trackers: [tracker({})],
+      entries: [linearRow, { ...linearRow, key: "ENG-2", host: "LINEAR.APP", scope: "eng" }],
+    });
+    const input = { projectId: api, tracker: linearRow.tracker, host: "linear.app", scope: "ENG" };
+    const held = holdIssuePages(
       [
-        environmentId,
-        hold(
-          answer({
-            trackers: [tracker({})],
-            entries: [linearRow, { ...linearRow, key: "ENG-2" }],
-          }),
-        ),
+        [environmentId, legacy],
+        [other, legacy],
       ],
-    ]);
+      new Map(),
+    );
     expect(issueFilterScopes(held, [])).toEqual([
-      {
-        environmentId,
-        input: { projectId: api, tracker: "linear", host: "linear.app", scope: "ENG" },
-      },
+      { environmentId, input },
+      { environmentId: other, input },
     ]);
+    const modern = answer({ trackers: [tracker({})], scopes: [input, { ...input }] });
+    expect(issueFilterScopes(holdIssuePages([[other, modern]], held), [])).toEqual([
+      { environmentId: other, input },
+      { environmentId: other, input },
+    ]);
+  });
+
+  it("matches project hosts exactly and repository answers case-insensitively until dropped", () => {
+    const github = tracker({ tracker: "github" as IssueTrackerKind, host: "github.com" });
+    const input = {
+      projectId: api,
+      tracker: github.tracker,
+      host: "GITHUB.COM",
+      scope: "ACME/API",
+    };
+    const page = answer({ trackers: [github], scopes: [input] });
+    const project = {
+      environmentId: other,
+      id: api,
+      title: "api",
+      workspaceRoot: "/api",
+      defaultModelSelection: null,
+      scripts: [],
+      createdAt: linearRow.createdAt,
+      updatedAt: linearRow.updatedAt,
+      repositoryIdentity: {
+        canonicalKey: "github.com/acme/api",
+        displayName: "acme/api",
+        provider: "github" as SourceControlProviderKind,
+        locator: {
+          source: "git-remote" as const,
+          remoteName: "origin",
+          remoteUrl: "https://github.com/acme/api.git",
+        },
+      },
+    };
+    const held = holdIssuePages(
+      [
+        [environmentId, page],
+        [other, page],
+      ],
+      new Map(),
+    );
+    expect(issueFilterScopes(held, [project])).toEqual([
+      { environmentId, input },
+      { environmentId: other, input: { ...input, host: "github.com", scope: "acme/api" } },
+    ]);
+    const reversed = holdIssuePages(
+      [
+        [other, page],
+        [environmentId, page],
+      ],
+      held,
+    );
+    expect(issueFilterScopes(reversed, [project])).toHaveLength(1);
+    expect(issueFilterScopes(holdIssuePages([[environmentId, page]], reversed), [project])).toEqual(
+      [{ environmentId, input }],
+    );
   });
 });
 
