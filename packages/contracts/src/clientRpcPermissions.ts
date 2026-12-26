@@ -3,6 +3,7 @@ import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./gi
 import {
   AuthDiagnosticsReadScope,
   AuthAccessWriteScope,
+  AuthStandardClientScopes,
   AuthDeployOperateScope,
   AuthFilesystemReadScope,
   AuthRelayReadScope,
@@ -205,6 +206,7 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === WS_METHODS.serverReadAgentScreen) return AuthStandardClientScopes;
   if (method === WS_METHODS.cloudAgentsLaunch || method === WS_METHODS.cloudAgentsFollowUp)
     return [AuthProvidersManageScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.serverRelayLink || method === WS_METHODS.serverRelayUnlink)

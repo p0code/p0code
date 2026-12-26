@@ -24006,5 +24006,13 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "6248fe0fd67f8a23": "Desktops",
+  "86b0a47139162485": "Live-Desktops der Agenten auf diesem Rechner ansehen.",
+  "91c9e13957fb68ab": "Zum Anzeigen der Desktops ist Vollzugriff auf diesen Rechner erforderlich.",
+  "a7176246592abe76": "Nur ansehen",
+  "201d23b39a70d0df": "Fortsetzen",
+  "434e56cd74e98446": "Pausieren",
+  "576ef1bc4da4c843": "Es sind keine Agenten-Desktops aktiv.",
+  "8239987e1a38a181": "Verbindung zu agent-screens fehlgeschlagen. Prüfe, ob der Adapter auf diesem Rechner läuft."
 }

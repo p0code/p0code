@@ -2346,6 +2346,13 @@ export default function ChatView(props: ChatViewProps) {
     project: activeProject,
     settings,
   });
+  const canViewDesktops = useAtomValue(
+    serverEnvironment.readAgentScreen.permissionAtom(activeThreadRef?.environmentId ?? null),
+  );
+  const addDesktops = useStableCallback(() => {
+    if (activeThreadRef && canViewDesktops)
+      useRightPanelStore.getState().open(activeThreadRef, "desktops");
+  });
   const canOperatePreview = useEnvironmentScope(
     activeThreadRef?.environmentId ?? null,
     AuthPreviewOperateScope,
@@ -4827,6 +4834,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
+          onAddDesktops={isServerThread && canViewDesktops ? addDesktops : undefined}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
           browserAvailable={canOperatePreview && browserAvailable}

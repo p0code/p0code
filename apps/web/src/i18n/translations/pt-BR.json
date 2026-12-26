@@ -23963,5 +23963,13 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
+  "6248fe0fd67f8a23": "Áreas de trabalho",
+  "86b0a47139162485": "Veja ao vivo as áreas de trabalho dos agentes nesta máquina.",
+  "91c9e13957fb68ab": "É preciso ter acesso total a esta máquina para ver as áreas de trabalho.",
+  "a7176246592abe76": "Somente leitura",
+  "201d23b39a70d0df": "Retomar",
+  "434e56cd74e98446": "Pausar",
+  "576ef1bc4da4c843": "Nenhuma área de trabalho de agente está ativa.",
+  "8239987e1a38a181": "Não foi possível acessar o agent-screens. Verifique se o adaptador está em execução nesta máquina."
 }

@@ -24051,5 +24051,13 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "6248fe0fd67f8a23": "Bureaux",
+  "86b0a47139162485": "Voir en direct les bureaux des agents sur cette machine.",
+  "91c9e13957fb68ab": "Un accès complet à cette machine est nécessaire pour afficher les bureaux.",
+  "a7176246592abe76": "Lecture seule",
+  "201d23b39a70d0df": "Reprendre",
+  "434e56cd74e98446": "Pause",
+  "576ef1bc4da4c843": "Aucun bureau d’agent actif.",
+  "8239987e1a38a181": "Impossible de joindre agent-screens. Vérifiez que l’adaptateur est en cours d’exécution sur cette machine."
 }
