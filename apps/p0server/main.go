@@ -377,6 +377,11 @@ func (s service) configCLI(args []string) error {
 			if !validDomain(value) {
 				return errors.New("invalid base domain")
 			}
+			for name, a := range st.Apps {
+				if host := cnameLabel + "." + value; value != st.Config.BaseDomain && slices.Contains(a.Domains, host) {
+					return fmt.Errorf("remove the custom domain %s from %s first: %w", host, name, errReserved)
+				}
+			}
 			st.Config.BaseDomain = value
 		case "tls":
 			if value != "on" && value != "off" {

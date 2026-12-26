@@ -129,6 +129,7 @@ const WORKERS = Math.min(3, NodeOS.availableParallelism());
 const PreprocessorOptions = Schema.Struct({
   // Unused exports are reported in these workspaces only.
   exportWorkspaces: Schema.optional(Schema.Array(Schema.String)),
+  workers: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   // Where schema verdicts are kept between runs.
   verdicts: Schema.optional(Schema.String),
 });
@@ -161,13 +162,14 @@ const EXPORT_CATEGORIES = [
 const checkProjects = (
   cwd: string,
   projects: Map<string | undefined, Map<string, Set<string>>>,
+  workerCount: number,
 ) => {
   // Deal the projects out largest first so the workers get similar shares.
-  const shares = Array.from({ length: WORKERS }, (): Array<Project> => []);
+  const shares = Array.from({ length: workerCount }, (): Array<Project> => []);
   [...projects]
     .sort(([, a], [, b]) => b.size - a.size)
     .forEach(([configPath, files], index) => {
-      shares[index % WORKERS]!.push({
+      shares[index % workerCount]!.push({
         cwd,
         configPath,
         files: [...files].map(([file, names]) => [file, [...names]]),
@@ -203,9 +205,11 @@ const dropSchemas = Effect.fn("knipSchemas.dropSchemas")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const digest = yield* Digest.Digest;
-  const { exportWorkspaces, verdicts: verdictsPath } = options.preprocessorOptions
-    ? yield* decodeOptions(options.preprocessorOptions)
-    : {};
+  const {
+    exportWorkspaces,
+    verdicts: verdictsPath,
+    workers = WORKERS,
+  } = options.preprocessorOptions ? yield* decodeOptions(options.preprocessorOptions) : {};
 
   if (exportWorkspaces) {
     for (const category of EXPORT_CATEGORIES) {
@@ -282,7 +286,9 @@ const dropSchemas = Effect.fn("knipSchemas.dropSchemas")(function* (
 
   if (projects.size > 0) {
     const asked = new Map([...projects.values()].flatMap((files) => [...files]));
-    const results = yield* Effect.promise(() => checkProjects(options.cwd, projects));
+    const results = yield* Effect.promise(() =>
+      checkProjects(options.cwd, projects, Math.min(workers, WORKERS)),
+    );
     yield* hashAll(results.flatMap((result) => result.sources));
     for (const result of results) {
       schemas.push(...result.files);

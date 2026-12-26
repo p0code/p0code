@@ -53,6 +53,15 @@ type envBody struct {
 	Env map[string]string `json:"env"`
 }
 
+type storageBody struct {
+	Storage []string `json:"storage"`
+}
+
+type storageView struct {
+	Path   string `json:"path"`
+	Volume string `json:"volume"`
+}
+
 type okBody struct {
 	OK bool `json:"ok"`
 }
@@ -220,7 +229,11 @@ func (s service) registerPortal(mux *http.ServeMux) {
 		if history == nil {
 			history = []event{}
 		}
-		return map[string]any{"env": env, "history": history}, nil
+		storage := []storageView{}
+		for _, p := range a.Storage {
+			storage = append(storage, storageView{p, volumeName(s.store.dir, r.PathValue("name"), p)})
+		}
+		return map[string]any{"env": env, "history": history, "storage": storage}, nil
 	})
 	s.portalRoute(mux, "POST /api/portal/apps/{name}/env", func(ctx context.Context, w http.ResponseWriter, r *http.Request, _ state) (any, error) {
 		var body envBody
@@ -231,6 +244,17 @@ func (s service) registerPortal(mux *http.ServeMux) {
 			return nil, errors.New("env is required")
 		}
 		err := s.store.access(func(st *state) error { return s.setEnv(ctx, st, r.PathValue("name"), body.Env) })
+		return okBody{err == nil}, err
+	})
+	s.portalRoute(mux, "POST /api/portal/apps/{name}/storage", func(ctx context.Context, w http.ResponseWriter, r *http.Request, _ state) (any, error) {
+		var body storageBody
+		if err := decode(w, r, &body); err != nil {
+			return nil, err
+		}
+		if body.Storage == nil {
+			return nil, errors.New("storage is required")
+		}
+		err := s.store.access(func(st *state) error { return s.setStorage(ctx, st, r.PathValue("name"), body.Storage) })
 		return okBody{err == nil}, err
 	})
 }

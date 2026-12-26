@@ -11,6 +11,7 @@ import {
   projectChangeRequestUrl,
   resolveChangeRequestLinkTarget,
   resolvePullRequestPreviewTarget,
+  resolvePullRequestSearchTarget,
 } from "./changeRequestLinks.ts";
 
 describe("findProjectOnChangeRequestHost", () => {
@@ -61,6 +62,23 @@ describe("resolveChangeRequestLinkTarget", () => {
   const projects = [mirrored, sibling, elsewhere];
   const loaded = () => true;
   const url = "https://github.com/acme/app/pull/7";
+
+  it("keeps anchored search links in the selected list even with duplicate checkouts", () => {
+    const duplicate = project("duplicate", local, "github.com/acme/app");
+    const input = {
+      url: url + "#discussion_r123",
+      projects: [duplicate, elsewhere],
+      primaryEnvironmentId: local,
+      includesEnvironment: (id: EnvironmentId) => id === remote,
+    };
+    expect(resolvePullRequestSearchTarget(input)?.project).toBe(elsewhere);
+    expect(resolvePullRequestSearchTarget({ ...input, projectId: duplicate.id })).toBeNull();
+    expect(resolvePullRequestSearchTarget({ ...input, projects: [duplicate] })).toBeNull();
+    expect(resolvePullRequestSearchTarget({ ...input, url: "ordinary query" })).toBeNull();
+    expect(
+      resolvePullRequestSearchTarget({ ...input, projects: [{ ...elsewhere, isScratch: true }] }),
+    ).toBeNull();
+  });
 
   it("opens a mirror's link in its own environment under a project on the link's host", () => {
     expect(

@@ -38,14 +38,18 @@ model, such as Haiku for Claude or Luna for Codex.
 
 Call `preview_status`. If no tab can be automated, call `preview_open`, including
 when status reports `available: false` or `tabId: null`. Status can report
-unavailable simply because no tab exists yet; opening a tab needs no user action.
-Stop verification and explain the blocker only if the tools are absent or
-`preview_open` reports unavailable or fails.
+unavailable simply because no tab exists yet. Omit `url` for a blank tab.
+If opening the dev server fails, check the runner's readiness, protocol and
+port. Check `preview_status` again in case opening the tab succeeded but
+navigation failed. Retry once on that tab if possible. Stop and report the
+error if the tools are missing, the client is unsupported or the retry fails.
 
 Navigate to the complete startup pairing URL once with
 `preview_navigate`, then use `preview_snapshot` and T3's interaction tools.
 If the token was consumed or expired, run `node apps/server/src/bin.ts pair`
-for a fresh one. Keep using the same tab.
+for a fresh one. Keep using the same tab. After navigation, a stale locator
+or an ambiguous match, take a new snapshot and target the intended element
+with its current `aria-ref`.
 
 ## Verify and retain
 

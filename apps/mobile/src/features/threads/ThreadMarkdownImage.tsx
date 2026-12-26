@@ -50,9 +50,10 @@ async function readSvgXml(uri: string, signal: AbortSignal): Promise<string> {
     const content = uri.slice(comma + 1);
     if (!SVG_BASE64_MARKER.test(uri.slice(0, comma))) return decodeDataUriComponent(content);
     const base64 = decodeURIComponent(content.split("#", 1)[0]!);
-    return new TextDecoder().decode(
-      Uint8Array.from(atob(base64), (character) => character.charCodeAt(0)),
-    );
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return new TextDecoder().decode(bytes);
   }
   // expo/fetch, not the runtime HttpClient: it is the one that reads file:// URIs.
   const response = await fetch(uri, { signal });

@@ -11730,7 +11730,10 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
         title: "Repair",
         workspaceRoot: missing,
       });
-      const createThread = (suffix: string) =>
+      const createThread = (
+        suffix: string,
+        launch: { readonly workspacePreparation?: { type: "worktree"; baseRef: string } } = {},
+      ) =>
         orchestrator
           .dispatch({
             type: "thread.create",
@@ -11745,10 +11748,14 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
             interactionMode: "default",
             branch: null,
             worktreePath: null,
+            ...launch,
           })
           .pipe(Effect.as(ThreadId.make(`${prefix}-${suffix}`)));
       const failed = yield* createThread("failed");
       const idle = yield* createThread("idle");
+      const awaitingWorktree = yield* createThread("awaiting-worktree", {
+        workspacePreparation: { type: "worktree", baseRef: "main" },
+      });
       const providerSessionId = ProviderSessionId.make(`${prefix}-session`);
       yield* orchestrator.dispatch({
         type: "message.dispatch",
@@ -11879,6 +11886,21 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
       });
       assert.equal((yield* root).workspaceRoot, replacement);
       assert.isUndefined(yield* session);
+
+      const refused = yield* Effect.flip(
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${prefix}-awaiting-send`),
+          threadId: awaitingWorktree,
+          messageId: MessageId.make(`${prefix}-awaiting-send`),
+          text: "Work in the worktree.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        }),
+      );
+      assert.match(String(refused.cause), /worktree was not created/);
     }).pipe(Effect.scoped),
   );
 

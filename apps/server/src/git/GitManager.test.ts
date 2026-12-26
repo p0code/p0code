@@ -3706,6 +3706,34 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       }),
   );
 
+  it.effect("opens a PR after publishing outside a single-branch clone's fetch refspec", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      const remoteDir = yield* createBareRemote();
+      yield* runGit(repoDir, ["remote", "add", "-t", "main", "origin", remoteDir]);
+      yield* runGit(repoDir, ["push", "-u", "origin", "main"]);
+      yield* runGit(repoDir, ["checkout", "-b", "feature/narrow"]);
+      yield* runGit(repoDir, ["commit", "--allow-empty", "-m", "Feature"]);
+      const { manager, providerCalls } = yield* makeManager({
+        providerScenario: { prListSequence: [[], []] },
+      });
+      yield* manager.createPullRequest({
+        cwd: repoDir,
+        projectId: ProjectId.make("project-1"),
+        title: "Feature",
+        body: "Body",
+      });
+      const remote = yield* runGit(repoDir, ["ls-remote", "origin", "refs/heads/feature/narrow"]);
+      expect(remote.stdout.split("\t")[0]).toBe(
+        (yield* runGit(repoDir, ["rev-parse", "HEAD"])).stdout.trim(),
+      );
+      expect(created(providerCalls)).toMatchObject([
+        { headSelector: "feature/narrow", baseRefName: "main" },
+      ]);
+    }),
+  );
+
   it.effect("createPullRequest pushes the branch before opening its PR", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");

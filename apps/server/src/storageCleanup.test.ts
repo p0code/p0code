@@ -802,6 +802,10 @@ describe("checkpoint ref cleanup", () => {
         yield* command(repo, ["update-ref", retained.at(-1)!, "HEAD"]);
         yield* command(repo, ["pack-refs", "--all"]);
         yield* command(repo, ["worktree", "remove", worktree]);
+        // Nobody asked for the sweep, so it runs none of the repository's hooks.
+        const hook = `${repo}/.git/hooks/reference-transaction`;
+        yield* fs.writeFileString(hook, "#!/bin/sh\nexit 1\n");
+        yield* fs.chmod(hook, 0o755);
         yield* service.runNow;
         expect(yield* listRefs()).toEqual(retained.sort());
         // A deleted thread's capture index goes with its refs; a live thread keeps its own.
