@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { findErrorTraceId } from "./errorTrace.ts";
 import { safeErrorLogAttributes } from "./safeLog.ts";
+
+it("finds a trace beyond a cyclic cause in an aggregate error", () => {
+  const cycle = new Error("cycle");
+  cycle.cause = cycle;
+  expect(findErrorTraceId(new AggregateError([cycle, { traceId: "trace-1" }]))).toBe("trace-1");
+});
 
 describe("safeErrorLogAttributes", () => {
   it("keeps correlation and stack frames without serializing messages or nested causes", () => {

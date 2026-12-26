@@ -612,7 +612,7 @@ export const layerDesktopReadinessProofRoute = HttpRouter.add(
 
 // p0d stops an idle sidecar only when no client is connected; it asks here first so a turn
 // that outlives its starting request is not killed (apps/p0d/internal/sidecar).
-export const P0D_BUSY_PATH = "/api/p0d/busy";
+const P0D_BUSY_PATH = "/api/p0d/busy";
 export const layerP0dBusyRoute = HttpRouter.add(
   "GET",
   P0D_BUSY_PATH,
