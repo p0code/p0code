@@ -181,7 +181,7 @@ with Full access, because containers run outside its sandbox and their logs can 
 access. Reaching a Docker app through Settings → Deploy needs `deploy:operate` too.
 
 Any mapped provider can also be deployed from a thread: `deploy_project` deploys the project to the
-target in Settings → Deploy (with an approval request when the thread is below Full access),
+app linked in **Project settings → Deploy** (with an approval request when the thread is below Full access),
 `deploy_status` reports the newest deployment and its live URL, `deploy_logs` returns its log lines
 (Full access only, for the calling thread's own project), and `deploy_rollback` restores an earlier
 deployment (also held for approval below Full access). Tell the agent "deploy this" and it can use

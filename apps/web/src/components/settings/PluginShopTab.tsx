@@ -580,11 +580,9 @@ function BundledPluginDetail({
         </div>
         <p className="text-xs text-muted-foreground">
           {plugin.state === "running" ? (
-            <T>Turned on. Set up opens Settings → Deploy, where its accounts and targets live.</T>
+            <T>Turned on. Set up opens Settings → Deploy, where you can link an account.</T>
           ) : (
-            <T>
-              Set up turns it on and opens Settings → Deploy, where its accounts and targets live.
-            </T>
+            <T>Set up turns it on and opens Settings → Deploy, where you can link an account.</T>
           )}
         </p>
       </div>

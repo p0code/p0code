@@ -140,7 +140,7 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
       const mapping = overview.mappings[input.projectId];
       if (mapping === undefined) {
         return yield* notMapped(
-          "This project has no deploy target. Choose one in Settings → Deploy (or link your server there), then ask again.",
+          "This project has no deploy target. Choose an app in Project settings → Deploy. Link a provider account in Settings → Deploy first if needed.",
         );
       }
       const account = overview.accounts.find((candidate) => candidate.id === mapping.accountId);

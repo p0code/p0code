@@ -2,7 +2,7 @@
 
 Enable **Dokploy** in Settings → Plugins, then open Settings → Deploy and add a Dokploy account. Enter the origin of your server (for example `https://dokploy.example.com`) and an API key generated in Dokploy Settings → API / Profile. Use HTTPS; HTTP is accepted only for localhost. The key stays in p0code's secret storage on the machine running your environment.
 
-In **Settings → Deploy**, choose a project under **Project deployment**. For Dokploy and Vercel, choose **Link** next to a suggested match, or use **Choose target** to select an app with a different name. Linking saves the target without starting a deployment.
+Open the project's menu and choose **Project settings → Deploy**. For Dokploy and Vercel, choose **Link** next to a suggested match, or use **Choose target** to select an app with a different name. Linking saves the target without starting a deployment.
 
 Map your p0code project to **Create an application for this project**, or select an existing Dokploy application. Choose **local-build** as the source, then deploy from the thread's rocket menu. The name of the original project folder becomes the Dokploy project and application name, including when deploying a thread's worktree. Preview uploads use a separate application with a `-preview` suffix when p0code creates it; a mapping to an existing application always updates that application. Subsequent uploads reuse the same application. If an unrelated Dokploy project already has that name, select its application explicitly or rename your local project. If creation was interrupted, finish the application setup in Dokploy and select it here.
 

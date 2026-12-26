@@ -1313,7 +1313,7 @@ const make = Effect.gen(function* () {
           return existing;
         return yield* fail(
           "account-mismatch",
-          `This project already deploys to ${existing.targetName}. Choose No target in Settings → Deploy first to change it.`,
+          `This project already deploys to ${existing.targetName}. Choose No target in Project settings → Deploy first to change it.`,
         );
       }
       const projects = yield* provider.listProjects(ref).pipe(Effect.mapError(providerFailed()));
@@ -1482,7 +1482,7 @@ const make = Effect.gen(function* () {
           const approval = yield* holdRollback(input, input.threadId, mapping, account);
           return yield* fail(
             "approval-required",
-            `This thread does not have Full access, so the rollback waits for approval in Settings → Deploy (${approval.id}).`,
+            `This thread does not have Full access, so the rollback waits for approval in ${threadScoped ? "Settings → Deploy" : "Project settings → Deploy"} (${approval.id}).`,
           );
         }
       }
