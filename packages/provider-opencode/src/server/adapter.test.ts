@@ -2,6 +2,7 @@
 import * as NodeHttp from "node:http";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { exactAutoShellCommand } from "./autoReview.ts";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -5406,6 +5407,25 @@ describe("OpenCodeAdapterV2", () => {
       ),
     ),
   );
+
+  it("requires effective Auto mode and an exact bash input for review", () => {
+    const check = (
+      policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+      input: Record<string, unknown>,
+    ) => exactAutoShellCommand(policy, "bash", ["git status"], { name: "bash", input });
+    const auto = runtimePolicy("auto");
+    const input = { command: "git status", description: "Check changes" };
+    assert.deepEqual(
+      openCodePermissionRules(auto),
+      openCodePermissionRules(runtimePolicy("approval-required")),
+    );
+    assert.isTrue(check(auto, input));
+    assert.isFalse(check(auto, { ...input, workdir: "elsewhere" }));
+    assert.isFalse(check(auto, { command: "git status > output" }));
+    assert.isFalse(check(runtimePolicy("auto", { interactionMode: "plan" }), input));
+    assert.isFalse(check(runtimePolicy("auto", { approvalPolicy: "always" }), input));
+    assert.isFalse(check(runtimePolicy("auto", { maxRuntimeMode: "approval-required" }), input));
+  });
 
   it("maps runtime modes to safe OpenCode permission rules", () => {
     const approvalRequired = openCodePermissionRules(runtimePolicy("approval-required"));

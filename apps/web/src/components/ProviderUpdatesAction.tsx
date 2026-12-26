@@ -94,9 +94,12 @@ export function useProviderUpdates() {
       : [];
   });
 
-  const updateAll = async ({ quiet = false }: { readonly quiet?: boolean } = {}) => {
+  const updateAll = async ({
+    quiet = false,
+    targets = machines,
+  }: { readonly quiet?: boolean; readonly targets?: typeof machines } = {}) => {
     const runs = await Promise.all(
-      machines.flatMap(({ environmentId, label, candidates }) =>
+      targets.flatMap(({ environmentId, label, candidates }) =>
         candidates.map(async (candidate): Promise<ProviderUpdateRun> => ({
           environmentId,
           machineLabel: label,

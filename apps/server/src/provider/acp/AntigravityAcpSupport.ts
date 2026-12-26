@@ -410,20 +410,6 @@ export const applyAntigravityAcpModelSelection = Effect.fn("applyAntigravityAcpM
 );
 
 const IMAGE_MIME_TYPES = new Set(["image/bmp", "image/jpeg", "image/png", "image/webp"]);
-const AUDIO_MIME_TYPES = new Set([
-  "audio/aac",
-  "audio/flac",
-  "audio/mp3",
-  "audio/mpeg",
-  "audio/mp4",
-  "audio/m4a",
-  "audio/x-m4a",
-  "audio/ogg",
-  "audio/wav",
-  "audio/x-wav",
-  "audio/webm",
-]);
-const ANTIGRAVITY_MAX_AUDIO_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 const TEXT_MIME_TYPES = new Set([
   "application/json",
   "application/ld+json",
@@ -513,7 +499,8 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
     // The text already carries the path; keep folded pastes lazy so agents can search without embedding the whole file.
     const mimeType = attachment.mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
     const image = attachment.type === "image" && IMAGE_MIME_TYPES.has(mimeType);
-    const audio = attachment.type === "file" && AUDIO_MIME_TYPES.has(mimeType);
+    // Only the shared ACP adapter handles explicitly selected audio prompts.
+    if (mimeType.startsWith("audio/")) continue;
     const pdf = attachment.type === "file" && mimeType === "application/pdf";
     const textFile =
       attachment.type === "file" &&
@@ -523,10 +510,7 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
     const isPathOnly =
       (attachment.type === "image" && (!image || input.promptCapabilities?.image !== true)) ||
       (attachment.type === "file" &&
-        (isPastedText ||
-          (audio
-            ? input.promptCapabilities?.audio !== true
-            : !(pdf || textFile) || input.promptCapabilities?.embeddedContext !== true)));
+        (isPastedText || !(pdf || textFile) || input.promptCapabilities?.embeddedContext !== true));
     const attachmentPath = input.resolveAttachmentPath(attachment);
     if (!attachmentPath) {
       return yield* EffectAcpErrors.AcpRequestError.invalidParams(
@@ -551,11 +535,9 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
     const size = Number(info.size);
     const limit = image
       ? PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
-      : audio
-        ? ANTIGRAVITY_MAX_AUDIO_ATTACHMENT_BYTES
-        : pdf
-          ? MAX_TOTAL_ATTACHMENT_BYTES
-          : ANTIGRAVITY_MAX_TEXT_ATTACHMENT_BYTES;
+      : pdf
+        ? MAX_TOTAL_ATTACHMENT_BYTES
+        : ANTIGRAVITY_MAX_TEXT_ATTACHMENT_BYTES;
     if (
       attachment.type === "file" &&
       (size > limit || totalBytes + size > MAX_TOTAL_ATTACHMENT_BYTES)
@@ -599,8 +581,6 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
         data: Buffer.from(bytes).toString("base64"),
         mimeType: imageMimeTypeFromBytes(bytes) ?? mimeType,
       });
-    } else if (audio) {
-      blocks.push({ type: "audio", data: Buffer.from(bytes).toString("base64"), mimeType });
     } else {
       const encoding =
         bytes[0] === 0xff && bytes[1] === 0xfe

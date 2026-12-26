@@ -187,6 +187,8 @@ export interface ThreadPanelVisibility {
 
 interface RightPanelStoreState {
   byThreadKey: Record<string, ThreadRightPanelState>;
+  desktopLaunch: { threadKey: string; id: number; pending: boolean } | null;
+  consumeDesktopLaunch: (ref: ScopedThreadRef) => boolean;
   pendingMaximizeThreadKey: string | null;
   requestMaximize: (ref: ScopedThreadRef) => void;
   consumeMaximizeRequest: (ref: ScopedThreadRef) => boolean;
@@ -1032,6 +1034,13 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
   persist(
     (set, get) => ({
       byThreadKey: {},
+      desktopLaunch: null,
+      consumeDesktopLaunch: (ref) => {
+        const launch = get().desktopLaunch;
+        if (!launch?.pending || launch.threadKey !== scopedThreadKey(ref)) return false;
+        set({ desktopLaunch: { ...launch, pending: false } });
+        return true;
+      },
       pendingMaximizeThreadKey: null,
       requestMaximize: (ref) => set({ pendingMaximizeThreadKey: scopedThreadKey(ref) }),
       consumeMaximizeRequest: (ref) => {
@@ -1119,15 +1128,25 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         return opened;
       },
       open: (ref, kind) =>
-        set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => {
+        set((state) => {
+          const updated = userAction(state, scopedThreadKey(ref), (current) => {
             if (kind === "preview") {
               const existing = current.surfaces.find((surface) => surface.kind === "preview");
               return upsertSurface(current, existing ?? browserSurface(null));
             }
             return upsertSurface(current, singletonSurface(kind));
-          }),
-        ),
+          });
+          if (kind !== "desktops") return updated;
+          // A picker action may start a desktop. Restoring saved tabs and resuming polling may only read.
+          return {
+            ...updated,
+            desktopLaunch: {
+              threadKey: scopedThreadKey(rightPanelHostRef(ref)),
+              id: (state.desktopLaunch?.id ?? 0) + 1,
+              pending: true,
+            },
+          };
+        }),
       openDevice: (ref, target, automatic = false) =>
         set((state) =>
           (automatic ? automaticUpdate : userAction)(state, scopedThreadKey(ref), (current) => {

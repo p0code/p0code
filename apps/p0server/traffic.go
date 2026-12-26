@@ -36,6 +36,40 @@ func writeTrafficLog(out *strings.Builder, listen string) {
 `, listen)
 }
 
+func (c config) crowdSecHandlers() string {
+	switch c.CrowdSec {
+	case "ip":
+		return "  crowdsec\n"
+	case "appsec":
+		return "  crowdsec\n  appsec\n"
+	default:
+		return ""
+	}
+}
+
+// Without an AppSec URL the Caddy handler silently skips inspection.
+// Require a body limit because this route also receives source archives.
+type crowdSecConfig struct {
+	API       string `json:"api_url"`
+	AppSec    string `json:"appsec_url"`
+	BodyLimit int    `json:"appsec_max_body_bytes"`
+}
+
+func (c *crowdSecConfig) validate(mode string) error {
+	local := func(endpoint string) bool {
+		address, ok := strings.CutPrefix(strings.TrimSuffix(endpoint, "/"), "http://")
+		host, err := netip.ParseAddrPort(address)
+		return ok && err == nil && host.Addr().IsLoopback() && host.Addr().Zone() == "" && host.Port() != 0
+	}
+	if c == nil || !local(c.API) {
+		return errors.New("configure a global CrowdSec block with a numeric loopback http:// api_url in Caddy")
+	}
+	if mode == "appsec" && (!local(c.AppSec) || c.BodyLimit <= 0) {
+		return errors.New("configure CrowdSec with a numeric loopback http:// appsec_url and positive appsec_max_body_bytes in Caddy")
+	}
+	return nil
+}
+
 func writeWAF(out *strings.Builder, blocked []string) {
 	out.WriteString(`  @private_files path /.env /.env.* /.git /.git/* /.svn /.svn/* /.aws /.aws/* /.ssh /.ssh/* /.htpasswd
   respond @private_files 403
@@ -142,6 +176,7 @@ type trafficView struct {
 	Available  bool      `json:"available"`
 	Geo        bool      `json:"geo"`
 	WAF        bool      `json:"waf"`
+	CrowdSec   string    `json:"crowdsec,omitempty"`
 	BlockedIPs []string  `json:"blockedIps"`
 	Requests   int       `json:"requests"`
 	Unique     int       `json:"unique"`
@@ -155,7 +190,7 @@ func (t *trafficBuffer) view(st *state, name string) (trafficView, error) {
 	if !ok {
 		return trafficView{}, errMissing
 	}
-	v := trafficView{Analytics: !a.AnalyticsSince.IsZero(), Available: t != nil && t.conn != nil, Geo: t != nil && t.db != nil, WAF: a.WAF, BlockedIPs: append([]string{}, a.BlockedIPs...), Top: []visitor{}}
+	v := trafficView{Analytics: !a.AnalyticsSince.IsZero(), Available: t != nil && t.conn != nil, Geo: t != nil && t.db != nil, WAF: a.WAF, CrowdSec: st.Config.CrowdSec, BlockedIPs: append([]string{}, a.BlockedIPs...), Top: []visitor{}}
 	if t == nil || !v.Analytics {
 		return v, nil
 	}

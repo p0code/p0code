@@ -267,7 +267,7 @@ snooze limit stops by default. Providers without a reset time offer manual
 retry and the normal snooze choices.
 
 On web and desktop, follow work delegated to subagents from its conversation
-card, **Lineage**, or the right panel's **Subagents** tab. The tab opens on its
+card, **Subagents** in thread details, **Lineage**, or the right panel's **Subagents** tab. The tab opens on its
 own when proactive panels are on; once you close it, it stays closed for the same
 subagents until a new one starts, and you can always open it yourself. Click a
 subagent to open it in the right panel, beside the thread you are in. See
@@ -294,8 +294,9 @@ Select a server to open it in the browser panel. **Stop** ends the server's job
 and keeps the agent, the terminal, and p0code running. Stop needs terminal
 access to the environment and is not available on Windows.
 
-To choose what the thread details card shows, right-click the card or open
-**Settings → Appearance → Thread details**. Hidden rows keep their keyboard
+Choose **Customize thread details** on the card to show or hide sections.
+Drag a section by its grip to change the order. You can also right-click
+the card or open **Settings → Appearance → Thread details**. Hidden rows keep their keyboard
 shortcuts, such as Open in editor and project scripts. **Reset to default** brings
 back the standard rows.
 

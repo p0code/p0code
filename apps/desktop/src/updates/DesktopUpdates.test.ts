@@ -565,6 +565,8 @@ describe("DesktopUpdates", () => {
 
   it.effect("keeps windows and restarts backends when quitAndInstall fails", () => {
     const harness = makeHarness({
+      platform: "linux",
+      packageType: "rpm",
       quitAndInstall: Effect.fail(
         new ElectronUpdater.ElectronUpdaterQuitAndInstallError({
           channel: "latest",
@@ -585,6 +587,10 @@ describe("DesktopUpdates", () => {
 
         const result = yield* updates.install;
         assert.isTrue(result.accepted);
+        assert.equal(result.state.downloadedVersion, "1.2.4");
+        assert.equal(result.state.errorContext, "install");
+        assert.include(result.state.message ?? "", "installer refused");
+        assert.isTrue(result.state.canRetry);
         assert.isFalse(yield* Ref.get(desktopState.quitting));
         assert.deepEqual(harness.installSteps, [
           "closeSshTunnels",

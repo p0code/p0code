@@ -149,7 +149,9 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
     const local = yield* LocalSpeechSynthesis.LocalSpeechSynthesis;
     // Estimated words can be timed on this environment once its word timing model is installed.
     const withWordTiming = Effect.fnUntraced(function* (catalog: SpeechSynthesisCatalog) {
-      if (catalog.wordTimings === "provider") return catalog;
+      // Voxtral returns compressed audio only. The local aligner requires raw PCM.
+      if (catalog.wordTimings === "provider" || catalog.apiKeyProvider === "mistral")
+        return catalog;
       const wordTimingModel = yield* local.wordTiming;
       return wordTimingModel ? { ...catalog, wordTimingModel } : catalog;
     });

@@ -125,8 +125,9 @@ Trust model, plainly: this is the upstream design, not the fork's.
   Whoever controls the relay's mint key controls who connects while the bridge is on. Proofs are
   checked for issuer, audience, linked account, scope, lifetime, and replay (in memory; a proof
   lives at most five minutes).
-- **Coexists with the self-hosted relay.** The bridge never touches `PublicOrigin`: pairing URLs,
-  guest links and forwarded ports keep using the self-hosted relay's origin.
+- **Coexists with the self-hosted relay.** The bridge never changes `PublicOrigin`. Only guest
+  links fall back to the connected bridge when that origin is absent. The linked environment ID
+  must match and the connector must route the assigned HTTPS host to this bridge's local ingress.
 - **Nothing else phones home.** The only outbound calls are sign-in (Clerk), the relay API, the
   pinned cloudflared download from GitHub, and the tunnel itself; upstream's relay tracing and
   OTLP export were not ported.

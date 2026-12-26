@@ -479,3 +479,17 @@ it("keeps git rows when the server has no scratch root", async () => {
 
   await expect.element(page.getByRole("button", { name: /^Changes/ })).toBeInTheDocument();
 });
+
+it("opens customization without right-clicking, and resets the subagents choice", async () => {
+  using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
+  await using _screen = await render(<Panel fixture={fixture} />);
+  const customize = page.getByRole("button", { name: "Customize thread details" });
+  await customize.click();
+  const subagents = page.getByRole("menuitemcheckbox", { name: "Subagents" });
+  await expect.element(subagents).toHaveAttribute("aria-checked", "true");
+  await subagents.click();
+  await expect.element(subagents).toHaveAttribute("aria-checked", "false");
+  await page.getByRole("menuitem", { name: "Reset to default" }).click();
+  await customize.click();
+  await expect.element(subagents).toHaveAttribute("aria-checked", "true");
+});

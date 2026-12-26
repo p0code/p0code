@@ -133,10 +133,37 @@ const decodeElevenLabsVoices = Schema.decodeUnknownEffect(
 
 const endpoints = {
   openai: { url: "https://api.openai.com/v1/audio/transcriptions", model: "gpt-transcribe" },
+  mistral: {
+    url: "https://api.mistral.ai/v1/audio/transcriptions",
+    model: "voxtral-mini-transcribe-3-0",
+  },
   xai: { url: "https://api.x.ai/v1/stt", model: "grok-voice-transcribe-2.0" },
   openrouter: { url: "https://openrouter.ai/api/v1/audio/transcriptions" },
   elevenlabs: { url: "https://api.elevenlabs.io/v1/speech-to-text", model: "scribe_v3" },
 };
+const MISTRAL_TTS_MODEL = "voxtral-mini-tts-3-0";
+// Presets avoid a separate catalog request and never enumerate a workspace’s cloned voices.
+const mistralVoices = {
+  voice_478: "Sheila · en-US",
+  voice_485: "Rob · en-US",
+  voice_1787: "Mary · en-GB",
+  voice_3147: "Howard · en-GB",
+  voice_3142: "Mei · zh",
+  voice_3133: "Haruto · ja",
+  voice_3136: "Sung · ko",
+  voice_592: "Marie · fr",
+  voice_483: "Elena · es",
+  voice_481: "Heidi · de",
+  voice_482: "Lorenzo · it",
+  voice_480: "Gabriela · pt",
+  voice_479: "Maryam · ar",
+  voice_3139: "Ananya · hi",
+};
+const decodeMistralAudio = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({ audio_data: Schema.Uint8ArrayFromBase64.check(Schema.isMinLength(1)) }),
+  ),
+);
 const ELEVENLABS_API = "https://api.elevenlabs.io";
 const ELEVENLABS_DEFAULT_MODEL = "eleven_v4_turbo";
 // George, a premade voice every account has, as in ElevenLabs' own examples.
@@ -244,8 +271,8 @@ type SynthesisBackend = {
     input: SpeechSynthesisRequest,
   ) => { readonly rate: number; readonly channels: number } | undefined;
   errorReason: (status: number) => SpeechSynthesisError["reason"];
-  /** Responses that interleave audio with timings for each character of the request text. */
-  alignedAudio?: (
+  /** Decode provider JSON into MP3 bytes, with per-character timings when available. */
+  decodeAudio?: (
     response: HttpClientResponse.HttpClientResponse,
   ) => Stream.Stream<
     { readonly audio: Uint8Array; readonly alignment: CharacterAlignment | null },
@@ -323,7 +350,7 @@ function elevenLabsAudioBody(
 }
 
 function audioBody(
-  provider: "openai" | "xai",
+  provider: "openai" | "xai" | "mistral",
   audio: ArrayBuffer,
   language: string,
   options: SpeechTranscriptionOptions,
@@ -331,12 +358,13 @@ function audioBody(
   const form = new FormData();
   form.set("model", endpoints[provider].model);
   if (language !== "auto") form.set(provider === "openai" ? "languages[]" : "language", language);
+  const termField = { openai: "keywords[]", xai: "keyterm", mistral: "context_bias" }[provider];
   for (const term of speechRecognitionWords(
     options.speechHints,
     options.speechCustomWords.map(({ term }) => term),
   )) {
     if (provider === "openai" && /[<>\r\n]/.test(term)) continue;
-    form.append(provider === "openai" ? "keywords[]" : "keyterm", term);
+    form.append(termField, term);
   }
   if (provider === "xai") {
     if (language !== "auto") form.set("format", "true");
@@ -409,11 +437,12 @@ export const layer = Layer.effect(
       return key;
     });
     const configured = credentials.pipe(
-      Effect.map(({ openai, xai, openrouter, elevenlabs }) => ({
+      Effect.map(({ openai, xai, openrouter, elevenlabs, mistral }) => ({
         openai: Boolean(openai),
         xai: Boolean(xai),
         openrouter: Boolean(openrouter),
         elevenlabs: Boolean(elevenlabs),
+        mistral: Boolean(mistral),
       })),
     );
     const execute = (request: HttpClientRequest.HttpClientRequest) =>
@@ -623,6 +652,57 @@ export const layer = Layer.effect(
         },
         errorReason: synthesisErrorReason,
       },
+      mistral: {
+        catalog: {
+          defaultModel: MISTRAL_TTS_MODEL,
+          apiKeyProvider: "mistral",
+          supportsModelSelection: false,
+          supportsVoiceSelection: true,
+          speedAppliedByProvider: CLOUD_SPEECH_APPLIES_SPEED.mistral,
+        },
+        models: Effect.succeed({
+          models: [
+            {
+              id: MISTRAL_TTS_MODEL,
+              name: "Voxtral TTS 3",
+              voices: Object.keys(mistralVoices),
+              voiceNames: mistralVoices,
+            },
+          ],
+        }),
+        request: (input) => {
+          const voice = input.voice || "voice_478";
+          if (
+            (input.model && input.model !== MISTRAL_TTS_MODEL) ||
+            !Object.hasOwn(mistralVoices, voice)
+          ) {
+            return Effect.fail(
+              new SpeechSynthesisError({ provider: "mistral", reason: "model-unavailable" }),
+            );
+          }
+          return Effect.succeed(
+            HttpClientRequest.post("https://api.mistral.ai/v1/audio/speech").pipe(
+              HttpClientRequest.bodyJsonUnsafe({
+                model: MISTRAL_TTS_MODEL,
+                input: input.text,
+                voice_id: voice,
+                response_format: "mp3",
+              }),
+            ),
+          );
+        },
+        errorReason: synthesisErrorReason,
+        decodeAudio: (response) =>
+          Stream.fromEffect(
+            readSynthesisBody(response, "mistral", 8 * 1024 * 1024).pipe(
+              Effect.flatMap((bytes) => decodeMistralAudio(new TextDecoder().decode(bytes))),
+              Effect.map(({ audio_data }) => ({ audio: audio_data, alignment: null })),
+              Effect.mapError(
+                () => new SpeechSynthesisError({ provider: "mistral", reason: "unavailable" }),
+              ),
+            ),
+          ),
+      },
       elevenlabs: {
         catalog: {
           defaultModel: ELEVENLABS_DEFAULT_MODEL,
@@ -649,7 +729,7 @@ export const layer = Layer.effect(
           ),
         errorReason: synthesisErrorReason,
         // One JSON object per line; the alignment of a chunk arrives with or before its audio.
-        alignedAudio: (response) =>
+        decodeAudio: (response) =>
           response.stream.pipe(
             Stream.decodeText(),
             Stream.splitLines,
@@ -667,7 +747,7 @@ export const layer = Layer.effect(
     const synthesisModels = Effect.fn("CloudSpeech.synthesisCatalog")(function* (
       provider: CloudSpeechSynthesisProvider,
     ) {
-      const backend = synthesisBackends[provider];
+      const backend: SynthesisBackend = synthesisBackends[provider];
       return yield* backend.models.pipe(
         Effect.map(({ models }) => ({
           ...backend.catalog,
@@ -760,8 +840,8 @@ export const layer = Layer.effect(
           );
         }
         const words = alignedWords(input.text);
-        const parts: Stream.Stream<SpeechSynthesisPart, unknown> = backend.alignedAudio
-          ? backend.alignedAudio(response).pipe(
+        const parts: Stream.Stream<SpeechSynthesisPart, unknown> = backend.decodeAudio
+          ? backend.decodeAudio(response).pipe(
               Stream.flatMap(({ audio, alignment }) => {
                 const spoken = alignment ? words.push(alignment) : [];
                 return Stream.fromIterable<SpeechSynthesisPart>(

@@ -50,7 +50,7 @@ links) is the only authority. Setup lives in the [relay runbook](../operations/0
 
 - The environment derives its `publicOrigin` from the relay link it is currently serving (or an
   explicit override for a user-managed reverse proxy). Pairing URLs, guest links, and forwarded
-  ports are minted from it.
+  ports use it. Only guest links can fall back to the [T3 Connect bridge](./18_plugins.md#unofficial-t3-connect-bridge).
 - Guest links stay bound to the host they were minted for and are rechecked against the host the
   environment currently serves, so unlinking or changing the relay revokes them. Never trust the
   request `Host` header alone.

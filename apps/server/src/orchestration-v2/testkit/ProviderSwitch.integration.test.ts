@@ -2979,7 +2979,10 @@ describe("orchestration v2 provider switching", () => {
         makeTestAdapter({
           instanceId: CLAUDE_MODEL_SELECTION.instanceId,
           driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
+          capabilities: {
+            ...ClaudeProviderCapabilitiesV2,
+            turns: { ...ClaudeProviderCapabilitiesV2.turns, supportsAudioPrompts: true },
+          },
           modelSelection: CLAUDE_MODEL_SELECTION,
           responseByRunOrdinal: {},
           capturedTurns,
@@ -3000,6 +3003,14 @@ describe("orchestration v2 provider switching", () => {
           mimeType: "image/png",
           sizeBytes: 100_000,
         };
+        const missedAudio: ChatAttachment = {
+          type: "file",
+          id: "refused-start-clip",
+          name: "voice.wav",
+          mimeType: "audio/wav",
+          sizeBytes: 4,
+          audioPrompt: { threadId, providerInstanceId: CLAUDE_MODEL_SELECTION.instanceId },
+        };
         const run = Effect.fn("run")(function* (ordinal: number) {
           yield* orchestrator.dispatch({
             type: "message.dispatch",
@@ -3009,7 +3020,7 @@ describe("orchestration v2 provider switching", () => {
             createdBy: "user",
             creationSource: "web",
             text: `Request ${ordinal}`,
-            attachments: ordinal === 2 ? [missedImage] : [],
+            attachments: ordinal === 2 ? [missedImage, missedAudio] : [],
             modelSelection: CLAUDE_MODEL_SELECTION,
             dispatchMode: { type: "start_immediately" },
           });

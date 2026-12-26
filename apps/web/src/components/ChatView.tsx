@@ -725,6 +725,13 @@ export default function ChatView(props: ChatViewProps) {
   const activeProviderThread = serverProjection?.providerThreads.find(
     (thread) => thread.id === serverProjection.thread.activeProviderThreadId,
   );
+  const audioPromptSession = serverProjection?.providerSessions.find(
+    (session) =>
+      session.id === activeProviderThread?.providerSessionId &&
+      session.status !== "stopped" &&
+      session.status !== "error" &&
+      session.capabilities.turns.supportsAudioPrompts === true,
+  );
   const activeThreadLiveTokenUsage = latestProviderTurnTokenUsage(
     serverProjection ? keptProviderTurns(serverProjection) : [],
     serverProjection,
@@ -2418,7 +2425,10 @@ export default function ChatView(props: ChatViewProps) {
     childSubagentShells,
     reopenedRemoteTaskIds: reopenedRemoteTasks,
   });
-  const subagentsSurfaceAvailable =
+  // Opening the panel fetches family rows that the shell can omit (for example, idle
+  // delegated threads). Only the contextual Back action needs evidence of a child.
+  const subagentsSurfaceAvailable = isServerThread && activeThreadId !== null;
+  const hasKnownSubagents =
     isServerThread &&
     activeThreadId !== null &&
     (pendingSubagentTasks.length > 0 ||
@@ -3944,7 +3954,7 @@ export default function ChatView(props: ChatViewProps) {
       onSendAnnotation={sendPreviewAnnotationStable}
       onCloseSurface={closeRightPanelSurface}
       sideChatParentPanel={sideChatParentPanel}
-      onBackToSubagents={subagentsSurfaceAvailable ? addSubagentsSurfaceStable : undefined}
+      onBackToSubagents={hasKnownSubagents ? addSubagentsSurfaceStable : undefined}
       onOpenInMainView={openSurfaceInMainView}
       terminal={{
         launchContext: activeTerminalLaunchContext ?? null,
@@ -4399,6 +4409,7 @@ export default function ChatView(props: ChatViewProps) {
                                 attachmentUploadsCapabilityKnown={attachmentUploadsCapabilityKnown}
                                 supportsAttachmentUploads={supportsAttachmentUploads}
                                 supportsQuestionAttachments={supportsQuestionAttachments}
+                                audioPromptProvider={audioPromptSession?.providerInstanceId}
                                 maxFileAttachmentBytes={maxFileAttachmentBytes}
                                 routeKind={routeKind}
                                 routeThreadRef={routeThreadRef}

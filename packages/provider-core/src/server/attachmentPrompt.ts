@@ -1,6 +1,7 @@
 import {
   type ChatAttachment,
   type ChatImageAttachment,
+  isAgentAudioAttachment,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type SnapShotAccessibility,
@@ -170,6 +171,7 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
   let text = input.text;
   // The text-input budget must never hide the existence of an attachment.
   for (const attachment of input.attachments) {
+    if (isAgentAudioAttachment(attachment)) continue;
     const path = input.resolveAttachmentPath(attachment);
     const extracted =
       path === null || !input.resolveExtractedTextPath

@@ -14,7 +14,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { resolveLocalFilePath } from "../chat/folderDrop";
 import { Button } from "../ui/button";
-import { RefreshCwIcon, UploadIcon } from "lucide-react";
+import { RefreshCwIcon } from "lucide-react";
 import { InstalledPluginsList } from "./InstalledPluginsList";
 import {
   Dialog,
@@ -39,11 +39,15 @@ export function PluginInstaller({
   environmentId,
   nativeTarget = null,
   plugins,
+  initialOpenId,
+  onBrowse,
   onChange,
 }: {
   readonly environmentId: EnvironmentId;
   readonly plugins?: readonly PluginInfo[] | undefined;
   readonly nativeTarget?: string | null;
+  readonly initialOpenId?: string | null;
+  readonly onBrowse?: () => void;
   readonly onChange?: () => void;
 }) {
   const gt = useGT();
@@ -150,6 +154,28 @@ export function PluginInstaller({
     }
     await uploadDrop(transfer.files);
   };
+  const alerts = [
+    installations.error ? (
+      <p key="query" role="alert">
+        {m(pluginInstallError(installations.failure ?? installations.error))}
+      </p>
+    ) : null,
+    error && !dialogOpen ? (
+      <p key="action" role="alert" className="text-destructive">
+        {error}
+      </p>
+    ) : null,
+    notice && !dialogOpen ? (
+      <p key="notice" role="status" className="text-muted-foreground">
+        {notice}
+      </p>
+    ) : null,
+    busy && !dialogOpen ? (
+      <p key="busy" role="status" className="text-muted-foreground">
+        <T>Working…</T>
+      </p>
+    ) : null,
+  ].filter((alert) => alert !== null);
   return (
     <>
       <div
@@ -205,32 +231,10 @@ export function PluginInstaller({
             </Button>
           }
         >
-          <div className="space-y-4 px-4 py-3 text-sm">
-            {installations.error ? (
-              <p role="alert">
-                {m(pluginInstallError(installations.failure ?? installations.error))}
-              </p>
-            ) : null}
-            {error && !dialogOpen ? (
-              <p role="alert" className="text-destructive">
-                {error}
-              </p>
-            ) : null}
-            {notice && !dialogOpen ? (
-              <p role="status" className="text-muted-foreground">
-                {notice}
-              </p>
-            ) : null}
-            <p className="flex items-center gap-2 text-xs text-muted-foreground">
-              <UploadIcon aria-hidden className="size-3.5 shrink-0" />
-              <T>Drop a plugin folder or .zip here to add it.</T>
-            </p>
-            {busy && !dialogOpen ? (
-              <p role="status">
-                <T>Working…</T>
-              </p>
-            ) : null}
-
+          {alerts.length > 0 ? (
+            <div className="space-y-2 px-3 py-3 text-sm sm:px-4">{alerts}</div>
+          ) : null}
+          <div className="text-sm">
             {installed ? (
               <InstalledPluginsList
                 environmentId={environmentId}
@@ -239,6 +243,8 @@ export function PluginInstaller({
                 catalog={shopState.data}
                 catalogError={shopState.error !== null}
                 disabled={!allowed || busy}
+                initialOpenId={initialOpenId}
+                onBrowse={onBrowse}
                 sourceText={sourceText}
                 onReview={(record, manifest) => {
                   setError(null);
@@ -282,7 +288,7 @@ export function PluginInstaller({
                 }}
               />
             ) : installations.isPending ? (
-              <p role="status">
+              <p role="status" className="px-3 py-3 text-muted-foreground sm:px-4">
                 <T>Loading plugins…</T>
               </p>
             ) : null}

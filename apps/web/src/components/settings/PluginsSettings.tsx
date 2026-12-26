@@ -1,43 +1,30 @@
-import { BACKUP_PLUGIN_ID } from "@t3tools/plugin-backup/actions";
-import { BackupDisclosure, BackupPanel } from "./BackupPanel";
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigate } from "@tanstack/react-router";
 import type { EnvironmentId, PluginInfo } from "@t3tools/contracts";
-import { OBSIDIAN_SHARED_MEMORY_ID } from "@t3tools/plugin-obsidian-shared-memory/actions";
 import { T, useGT, useMessages } from "gt-react";
-import { type ComponentType, useState } from "react";
+import { PuzzleIcon, RocketIcon } from "lucide-react";
+import { useState } from "react";
 
-import { useEnvironmentQuery, useEnvironmentQueryData } from "../../state/query";
+import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { desktopLocalBackendId } from "../../connection/desktopLocal";
+import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
 import {
-  ObsidianSharedMemoryDisclosure,
-  ObsidianSharedMemoryPanel,
-} from "./ObsidianSharedMemoryPanel";
-import { pluginCapabilityCopy } from "./pluginCapabilityCopy";
+  SettingsPageContainer,
+  SettingsSection,
+  useSettingsSearchTargetId,
+} from "./settingsLayout";
+import { PluginEnableDialog } from "./PluginEnableDialog";
 import { PluginInstaller } from "./PluginInstaller";
+import { PluginConfigureButton, PluginMessage, PluginPermissionList, PluginRow } from "./PluginRow";
 import { PluginSignInPanel } from "./PluginSignInPanel";
 import { PluginShopTab } from "./PluginShopTab";
 import { pluginInstallError } from "./pluginInstall.logic";
-
-interface PluginPanel {
-  /** Shown whether or not the plugin runs, so nobody turns it on unwarned. */
-  readonly Disclosure?: ComponentType;
-  readonly Panel?: ComponentType<{ readonly environmentId: EnvironmentId }>;
-}
-
-/** Settings panels for bundled plugins, by plugin id. */
-const PLUGIN_PANELS: Readonly<Record<string, PluginPanel>> = {
-  [BACKUP_PLUGIN_ID]: { Disclosure: BackupDisclosure, Panel: BackupPanel },
-  [OBSIDIAN_SHARED_MEMORY_ID]: {
-    Disclosure: ObsidianSharedMemoryDisclosure,
-    Panel: ObsidianSharedMemoryPanel,
-  },
-};
+import { PLUGIN_PANELS, pluginConfiguration } from "./pluginPanels";
 
 export function PluginsSettingsPanel() {
   const gt = useGT();
@@ -95,18 +82,38 @@ function EnvironmentPlugins({
   const gt = useGT();
   const snapshot = useEnvironmentQuery(serverEnvironment.plugins({ environmentId, input: {} }));
   const m = useMessages();
+  const navigate = useNavigate();
   const [tab, setTab] = useState<"installed" | "shop">("installed");
-  const installed = useEnvironmentQueryData(
+  const targetId = useSettingsSearchTargetId();
+  const [seenTargetId, setSeenTargetId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  // The page clears the link's hash once it scrolls to the row; the row stays open.
+  if (targetId !== seenTargetId) {
+    setSeenTargetId(targetId);
+    if (targetId?.startsWith("plugin-")) {
+      setTab("installed");
+      setOpenId(targetId.slice("plugin-".length));
+    }
+  }
+  const installed = useEnvironmentQuery(
     tab === "installed"
       ? serverEnvironment.pluginsInstalledList({ environmentId, input: {} })
       : null,
   );
   const managed = new Set(
-    installed?.installations.filter((item) => item.versions.length).map((item) => item.id),
+    installed.data?.installations.filter((item) => item.versions.length).map((item) => item.id),
   );
+  const plugins = snapshot.data?.plugins ?? [];
+  const bundled = plugins.filter((plugin) => plugin.origin === "bundled");
+  const unmanaged =
+    installed.isPending && !installed.data
+      ? []
+      : plugins.filter(
+          (plugin) => plugin.origin === "installed" && !managed.has(plugin.manifest.id),
+        );
   return (
     <>
-      <div className="px-4">
+      <div className="px-3 sm:px-4">
         <ToggleGroup
           aria-label={gt`Plugins view`}
           variant="segmented"
@@ -124,105 +131,166 @@ function EnvironmentPlugins({
         </ToggleGroup>
       </div>
       {tab === "installed" ? (
-        <PluginInstaller
-          plugins={snapshot.data?.plugins}
-          environmentId={environmentId}
-          nativeTarget={nativeTarget}
-          onChange={snapshot.refresh}
-        />
+        <>
+          <PluginInstaller
+            plugins={snapshot.data?.plugins}
+            environmentId={environmentId}
+            nativeTarget={nativeTarget}
+            initialOpenId={openId}
+            onBrowse={() => setTab("shop")}
+            onChange={snapshot.refresh}
+          />
+          {snapshot.error ? (
+            <p role="alert" className="px-3 text-sm text-destructive sm:px-4">
+              {m(pluginInstallError(snapshot.failure ?? snapshot.error))}
+            </p>
+          ) : null}
+          {unmanaged.length > 0 ? (
+            <SettingsSection title={gt`Other plugins`}>
+              <PluginRows
+                environmentId={environmentId}
+                plugins={unmanaged}
+                openId={openId}
+                onOpenIdChange={setOpenId}
+              />
+            </SettingsSection>
+          ) : null}
+          {bundled.length > 0 ? (
+            <SettingsSection title={gt`Included with p0code`}>
+              <PluginRows
+                environmentId={environmentId}
+                plugins={bundled}
+                openId={openId}
+                onOpenIdChange={setOpenId}
+              />
+            </SettingsSection>
+          ) : null}
+        </>
       ) : (
         <PluginShopTab
           environmentId={environmentId}
           nativeTarget={nativeTarget}
           onChange={snapshot.refresh}
+          onManage={(id) =>
+            void navigate({
+              hash: `plugin-${id}`,
+              replace: true,
+              resetScroll: false,
+              hashScrollIntoView: false,
+            })
+          }
         />
       )}
-      {tab === "installed" ? (
-        <>
-          {snapshot.error ? (
-            <p role="alert">{m(pluginInstallError(snapshot.failure ?? snapshot.error))}</p>
-          ) : null}
-          {snapshot.data?.plugins
-            .filter((plugin) => plugin.origin === "bundled" || !managed.has(plugin.manifest.id))
-            .map((plugin) => (
-              <PluginSection
-                key={plugin.manifest.id}
-                environmentId={environmentId}
-                plugin={plugin}
-              />
-            ))}
-        </>
-      ) : null}
     </>
   );
 }
 
-function PluginSection({
+/** Plugins without an install record: nothing to update, roll back or remove. */
+function PluginRows({
   environmentId,
-  plugin,
+  plugins,
+  openId,
+  onOpenIdChange,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly plugin: PluginInfo;
+  readonly plugins: ReadonlyArray<PluginInfo>;
+  readonly openId: string | null;
+  readonly onOpenIdChange: (id: string | null) => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const canManage = useAtomValue(serverEnvironment.pluginsSetEnabled.permissionAtom(environmentId));
   const setEnabled = useAtomCommand(serverEnvironment.pluginsSetEnabled);
-  const panel = PLUGIN_PANELS[plugin.manifest.id];
-  const status =
-    plugin.state === "failed"
-      ? m(pluginInstallError(plugin.message))
-      : plugin.state === "starting"
-        ? gt`Starting…`
-        : plugin.state === "running"
-          ? plugin.message
-          : null;
+  const [enabling, setEnabling] = useState<PluginInfo | null>(null);
   return (
-    <SettingsSection
-      id={`plugin-${plugin.manifest.id}`}
-      title={plugin.manifest.name}
-      headerAction={
-        <Switch
-          checked={plugin.enabled}
-          disabled={!canManage || plugin.state === "starting"}
-          aria-label={plugin.manifest.name}
-          onCheckedChange={(enabled) =>
-            void setEnabled({ environmentId, input: { pluginId: plugin.manifest.id, enabled } })
-          }
-        />
-      }
-    >
-      <div className="space-y-3 px-3 py-3 text-sm sm:px-4">
-        <p className="font-mono text-xs text-muted-foreground">
-          {plugin.manifest.id} · {plugin.manifest.version}
-        </p>
-        {panel?.Disclosure ? <panel.Disclosure /> : <p>{plugin.manifest.description}</p>}
-        {plugin.manifest.capabilities.length > 0 ? (
-          <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
-            {plugin.manifest.capabilities.map((capability) => (
-              <li key={capability}>{m(pluginCapabilityCopy[capability])}</li>
-            ))}
-          </ul>
-        ) : null}
-        {status && !(plugin.state === "running" && panel?.Panel) ? (
-          <p
-            role={plugin.state === "failed" ? "alert" : "status"}
-            className={plugin.state === "failed" ? "text-destructive" : "text-muted-foreground"}
-          >
-            {status}
-          </p>
-        ) : null}
-        {plugin.state === "running" && panel?.Panel ? (
-          <panel.Panel environmentId={environmentId} />
-        ) : null}
-        {plugin.state === "running" && !panel?.Panel && plugin.manifest.signIn ? (
-          <PluginSignInPanel
-            key={plugin.message ?? ""}
-            environmentId={environmentId}
-            pluginId={plugin.manifest.id}
-          />
-        ) : null}
+    <>
+      <div className="divide-y divide-border/50">
+        {plugins.map((plugin) => {
+          const { manifest } = plugin;
+          const open = openId === manifest.id;
+          const Panel = plugin.state === "running" ? PLUGIN_PANELS[manifest.id]?.Panel : undefined;
+          return (
+            <PluginRow
+              key={manifest.id}
+              id={manifest.id}
+              icon={manifest.capabilities.includes("deploy:provider") ? RocketIcon : PuzzleIcon}
+              name={manifest.name}
+              status={plugin.state}
+              meta={<span className="font-mono wrap-anywhere">{manifest.version}</span>}
+              description={manifest.description}
+              permissions={plugin.enabled ? [] : manifest.capabilities}
+              open={open}
+              onOpenChange={(next) => onOpenIdChange(next ? manifest.id : null)}
+              actions={
+                <>
+                  {plugin.state === "failed" && plugin.enabled ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!canManage}
+                      aria-label={gt`Retry ${{ name: manifest.name }}`}
+                      onClick={() =>
+                        void setEnabled({
+                          environmentId,
+                          input: { pluginId: manifest.id, enabled: true },
+                        })
+                      }
+                    >
+                      <T>Retry</T>
+                    </Button>
+                  ) : null}
+                  {open && pluginConfiguration(plugin) === "row" ? null : (
+                    <PluginConfigureButton
+                      environmentId={environmentId}
+                      plugin={plugin}
+                      onOpenRow={() => onOpenIdChange(manifest.id)}
+                    />
+                  )}
+                  <Switch
+                    checked={plugin.enabled}
+                    disabled={!canManage || plugin.state === "starting"}
+                    aria-label={manifest.name}
+                    onCheckedChange={(enabled) => {
+                      if (enabled) setEnabling(plugin);
+                      else
+                        void setEnabled({
+                          environmentId,
+                          input: { pluginId: manifest.id, enabled },
+                        });
+                    }}
+                  />
+                </>
+              }
+              details={
+                <>
+                  {Panel ? (
+                    <Panel environmentId={environmentId} />
+                  ) : plugin.state === "running" && manifest.signIn ? (
+                    <PluginSignInPanel
+                      key={plugin.message ?? ""}
+                      environmentId={environmentId}
+                      pluginId={manifest.id}
+                    />
+                  ) : null}
+                  <PluginPermissionList
+                    capabilities={manifest.capabilities}
+                    externalServices={manifest.externalServices}
+                  />
+                </>
+              }
+            >
+              {open && Panel ? null : <PluginMessage plugin={plugin} />}
+            </PluginRow>
+          );
+        })}
       </div>
-    </SettingsSection>
+      <PluginEnableDialog
+        environmentId={environmentId}
+        plugin={enabling}
+        onClose={() => setEnabling(null)}
+        onEnabled={(plugin) => {
+          if (pluginConfiguration(plugin) === "row") onOpenIdChange(plugin.manifest.id);
+        }}
+      />
+    </>
   );
 }

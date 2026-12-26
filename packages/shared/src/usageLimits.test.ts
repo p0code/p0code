@@ -1575,6 +1575,47 @@ describe("Antigravity window attribution", () => {
     },
   );
 
+  it("bridges a fingerprint-only report to a unique login across machines without guessing the workspace", () => {
+    const host = (label: string, email?: string, workspaceId?: string) =>
+      [
+        EnvironmentId.make(label),
+        {
+          entry: { target: { label } },
+          serverConfig: {
+            providers: [
+              provider({
+                driver: antigravity,
+                instanceId: ProviderInstanceId.make("antigravity"),
+                auth: {
+                  status: "authenticated",
+                  ...(email ? { email } : {}),
+                  ...(workspaceId ? { workspaceId } : {}),
+                },
+                usageLimits: {
+                  checkedAt: email ? checkedAt : "2026-09-03T11:02:00.000Z",
+                  credentialFingerprint: "shared",
+                  windows: [{ ...rollingWindow, usedPercent: email ? 40 : 41 }],
+                },
+              }),
+            ],
+          },
+        },
+      ] as const;
+    const anonymous = host("Laptop");
+    const named = host("Desktop", "Work@example.com", "one");
+    const deduped = collectLimitAccounts(new Map([anonymous, named]));
+    expect(deduped).toHaveLength(1);
+    expect(deduped[0]?.email).toBe("Work@example.com");
+    expect(deduped[0]?.environments.map(({ label }) => label)).toEqual(["Laptop", "Desktop"]);
+    expect(deduped[0]?.limits.windows[0]?.usedPercent).toBe(41);
+    for (const other of [
+      host("Other", "personal@example.com"),
+      host("Other", "work@example.com", "two"),
+    ]) {
+      expect(collectLimitAccounts(new Map([named, other, anonymous]))).toHaveLength(3);
+    }
+  });
+
   it("renders one rolling and one weekly row, not one row per model", () => {
     const [pool] = collectLimitPools(
       [

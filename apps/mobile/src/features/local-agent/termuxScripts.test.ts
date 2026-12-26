@@ -1,6 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import {
   PAIR_SCRIPT,
+  PAIR_RELAY_HOST_SCRIPT,
   START_SCRIPT,
   STATUS_SCRIPT,
   STOP_SCRIPT,
@@ -18,6 +19,11 @@ it("keeps the local server on loopback and tracks it by pid", () => {
   }
   expect(PAIR_SCRIPT).toContain("/proc/$pid/cmdline");
   expect(PAIR_SCRIPT).toContain("auth pairing create --json --ttl 5m");
+  expect(PAIR_SCRIPT).not.toContain("relay:configure");
+  for (const scope of ["access:write", "relay:write", "relay:configure", "orchestration:operate"]) {
+    expect(PAIR_RELAY_HOST_SCRIPT).toContain(`--scope ${scope}`);
+  }
+  expect(PAIR_RELAY_HOST_SCRIPT).not.toContain("plugins:manage");
 });
 
 it("reads the credential from `p0 auth pairing create --json`", () => {

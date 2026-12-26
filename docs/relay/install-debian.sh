@@ -322,6 +322,7 @@ cat <<EOF
   Logs:      journalctl -u $SERVICE -f
   Doctor:    p0relay doctor
   Update:    p0code-relay-update
+  Link:      p0relay connect   (one machine, valid for one hour, keep private)
   Accounts:  p0relay user add <name>   ·   p0relay enroll   ·   p0relay ls
 EOF
 if [[ "${RELAY_BEHIND_PROXY:-}" =~ ^(1|true|yes|on|TRUE|YES|ON)$ ]]; then
@@ -331,9 +332,10 @@ Next steps (behind-proxy mode):
   1. Point DNS for $RELAY_HOST and *.$RELAY_HOST at your reverse proxy.
   2. In your reverse proxy (NPM / NPMplus / Caddy / Traefik), add a Proxy Host for BOTH
      $RELAY_HOST and *.$RELAY_HOST → http://${addresses%% *}:${RELAY_HTTP_PORT:-8080}
-     with WebSockets enabled and a wildcard TLS certificate.
+     with WebSockets Support and Force SSL enabled. Attach a certificate for both names.
+     Keep the HTTP port private and accessible only to the proxy.
   3. Verify with: p0relay doctor
-  4. In p0code: Settings → Sharing & access → Self-hosted relay → https://$RELAY_HOST
+  4. Paste the link from p0relay connect into Settings → Sharing & access → Self-hosted relay.
 EOF
 else
   cat <<EOF
@@ -343,6 +345,6 @@ Next steps (direct E2E mode):
   2. Router: forward TCP 80 and 443 to this machine (${addresses:-its LAN address}).
   3. Once forwarding is active, retry ACME immediately and verify:
      systemctl reload $SERVICE && p0relay doctor
-  4. In p0code: Settings → Sharing & access → Self-hosted relay → https://$RELAY_HOST
+  4. Paste the link from p0relay connect into Settings → Sharing & access → Self-hosted relay.
 EOF
 fi

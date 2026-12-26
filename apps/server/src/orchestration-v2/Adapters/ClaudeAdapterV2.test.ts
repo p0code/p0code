@@ -87,6 +87,7 @@ import * as ServerConfig from "../../config.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
+  T3_CODE_COMPUTER_USE_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -829,6 +830,7 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
 
   it("leaves the device and browser blocks out without that access or without T3 tools", () => {
     const withoutAccess = append({ mcp: true, deviceToolsAvailable: false });
+    assert.include(withoutAccess, "`computer_use`");
     assert.notInclude(withoutAccess, "## p0code devices");
     assert.notInclude(withoutAccess, "## p0code browser");
     const withoutMcp = append({
@@ -837,6 +839,7 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
       browserToolsAvailable: true,
     });
     assert.notInclude(withoutMcp, "## p0code devices");
+    assert.notInclude(withoutMcp, "`computer_use`");
     assert.notInclude(withoutMcp, "## p0code browser");
   });
 
@@ -865,7 +868,10 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
       {
         hookSpecificOutput: {
           hookEventName: "SubagentStart",
-          additionalContext: T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
+          additionalContext: [
+            T3_CODE_COMPUTER_USE_INSTRUCTIONS,
+            T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
+          ].join("\n\n"),
         },
       },
     ]);
@@ -880,6 +886,7 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
           hookSpecificOutput: {
             hookEventName: "SubagentStart",
             additionalContext: [
+              T3_CODE_COMPUTER_USE_INSTRUCTIONS,
               `${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()} ${NOT_INSTALLED_BROWSER_RULE}`,
               ...(deviceToolsAvailable ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH] : []),
             ].join("\n\n"),
@@ -887,7 +894,14 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
         },
       ]);
     }
-    assert.deepEqual(await subagentContext({ mcp: true, deviceToolsAvailable: false }), []);
+    assert.deepEqual(await subagentContext({ mcp: true, deviceToolsAvailable: false }), [
+      {
+        hookSpecificOutput: {
+          hookEventName: "SubagentStart",
+          additionalContext: T3_CODE_COMPUTER_USE_INSTRUCTIONS,
+        },
+      },
+    ]);
     assert.deepEqual(
       await subagentContext({
         mcp: false,

@@ -3,6 +3,7 @@
 import * as NodeNet from "node:net";
 import * as NodeHttp from "node:http";
 import * as NodeTls from "node:tls";
+import { machinesPage, portalHeaders, signInPage } from "./portalPage.ts";
 import { pageHeaders, setupPage } from "./setupPage.ts";
 import { WebSocketServer, type WebSocket } from "ws";
 import { HandshakeChallenge } from "@t3tools/relay-tunnel/auth";
@@ -21,6 +22,7 @@ import { isRouter, readProxyHeader, routerAddresses } from "./proxyProtocol.ts";
 import {
   InvalidCredentialsError,
   LinkConflictError,
+  PORTAL_SESSION_SECONDS,
   RelayBusyError,
   RelayState,
   UserExistsError,
@@ -560,6 +562,7 @@ export class RelayServer {
             setupPage(
               this.options.relayHost,
               this.options.allowSignup === true || this.options.state.userCount() > 0,
+              this.options.behindProxy === true,
             ),
           );
         return;
@@ -580,6 +583,9 @@ export class RelayServer {
     // An unconfigured relay has no accounts (and no signup): its auth endpoints read as absent.
     const signup = this.options.allowSignup === true;
     const authConfigured = signup || this.options.state.userCount() > 0;
+    if (path === "/portal" || path.startsWith("/portal/")) {
+      return this.handlePortal(request, response, path, authConfigured);
+    }
     if (path === "/_hhh/auth/config") {
       if (request.method !== "GET" || !authConfigured) response.writeHead(404).end();
       else
@@ -654,9 +660,101 @@ export class RelayServer {
         if (error instanceof BodyTooLarge) {
           response.writeHead(413, { connection: "close" }).end("Enrollment rejected");
           request.destroy();
-        } else response.writeHead(400).end("Enrollment rejected");
+        } else if (error instanceof LinkConflictError)
+          response.writeHead(409).end("Enrollment conflict");
+        else response.writeHead(400).end("Enrollment rejected");
       }
     }
+  }
+  private async handlePortal(
+    request: NodeHttp.IncomingMessage,
+    response: NodeHttp.ServerResponse,
+    path: string,
+    accounts: boolean,
+  ): Promise<void> {
+    const { state, relayHost } = this.options;
+    const token = request.headers.cookie?.match(
+      /(?:^|;\s*)__Host-p0relay=([A-Za-z0-9_-]{43})(?:;|$)/,
+    )?.[1];
+    const operator = path === "/portal/operator";
+    const signIn = (status: number, error?: string) => {
+      response.writeHead(status, portalHeaders).end(signInPage(accounts, error, operator));
+    };
+    const redirect = (session?: string) => {
+      if (session !== undefined) {
+        if (token) state.signOut(token);
+        response.setHeader(
+          "Set-Cookie",
+          `__Host-p0relay=${session}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${session ? PORTAL_SESSION_SECONDS : 0}`,
+        );
+      }
+      response.writeHead(303, { location: "/portal", "cache-control": "no-store" }).end();
+    };
+    if (request.method === "GET" && path === "/portal") {
+      const viewer = token && state.portalSession(token);
+      if (!viewer) return signIn(200);
+      const admin = viewer.role === "operator";
+      const environments = admin ? state.list() : viewer.environments;
+      const machines = environments.map((env) => ({
+        slug: env.slug,
+        online: this.tunnels.get(env.slug)?.publicKey === env.publicKey,
+        owner: env.userId,
+      }));
+      response
+        .writeHead(200, portalHeaders)
+        .end(machinesPage(relayHost, machines, admin ? { users: state.listUsers() } : viewer));
+      return;
+    }
+    if (
+      request.method !== "POST" ||
+      !["/portal/login", "/portal/operator", "/portal/logout", "/portal/revoke"].includes(path)
+    ) {
+      response.writeHead(404).end();
+      return;
+    }
+    // Sibling environment origins are same-site, but must never control the relay.
+    if (
+      request.headers.origin !== "https://" + relayHost ||
+      request.headers["content-type"]?.split(";")[0] !== "application/x-www-form-urlencoded"
+    ) {
+      response.writeHead(403).end();
+      return;
+    }
+    if (path === "/portal/logout") return redirect("");
+    const login = operator || path === "/portal/login";
+    if (login && !this.allowAuthAttempt(this.clientAddress(request.socket))) {
+      return signIn(429, "Too many sign-in attempts. Try again in a minute.");
+    }
+    let form: URLSearchParams;
+    try {
+      form = new URLSearchParams(await this.readBody(request));
+    } catch (error) {
+      response.writeHead(error instanceof BodyTooLarge ? 413 : 400).end();
+      return;
+    }
+    if (login) {
+      try {
+        const session = operator
+          ? state.signInOperator(form.get("code")?.trim() ?? "")
+          : accounts &&
+            (await state.signInAccount(form.get("username") ?? "", form.get("password") ?? ""));
+        if (!session)
+          return signIn(
+            401,
+            operator ? "Invalid or expired operator code." : "Invalid username or password.",
+          );
+        return redirect(session);
+      } catch (error) {
+        if (error instanceof RelayBusyError) return signIn(429, "Relay busy. Try again shortly.");
+        throw error;
+      }
+    }
+    if (!token || state.portalSession(token)?.role !== "operator") {
+      response.writeHead(403).end();
+      return;
+    }
+    this.revoke(form.get("slug") ?? "");
+    redirect();
   }
   private json(response: NodeHttp.ServerResponse, status: number, value: unknown): void {
     response
@@ -665,6 +763,9 @@ export class RelayServer {
   }
   /** Reads one small JSON body; passwords and hashes never reach a log line here. */
   private async readJsonBody(request: NodeHttp.IncomingMessage): Promise<unknown> {
+    return JSON.parse(await this.readBody(request));
+  }
+  private async readBody(request: NodeHttp.IncomingMessage): Promise<string> {
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const part of request) {
@@ -673,7 +774,7 @@ export class RelayServer {
       if (size > AUTH_BODY_LIMIT) throw new BodyTooLarge();
       chunks.push(chunk);
     }
-    return JSON.parse(Buffer.concat(chunks).toString());
+    return Buffer.concat(chunks).toString();
   }
   private async enrollForUser(response: NodeHttp.ServerResponse, body: unknown): Promise<void> {
     if (

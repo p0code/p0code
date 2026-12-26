@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Runs the same shell command electron-updater would, without blocking.
+// @effect-diagnostics nodeBuiltinImport:off -- Run the native package installer without blocking Electron.
+// @effect-diagnostics globalTimers:off -- The RPM deadline bounds the wait without killing a package transaction.
 import * as NodeChildProcess from "node:child_process";
 
 import * as Context from "effect/Context";
@@ -43,7 +44,10 @@ const relaunchWithoutInheritedDescriptors = (updater: AppImageUpdater) => {
 
 interface LinuxUpdaterInternals {
   readonly installerPath: string | null;
-  readonly downloadedUpdateHelper: { readonly downloadedFileInfo: unknown } | null;
+  readonly downloadedUpdateHelper: {
+    readonly file: string | null;
+    readonly downloadedFileInfo: unknown;
+  } | null;
   quitAndInstallCalled: boolean;
   readonly app: { relaunch: () => void };
   readonly _logger: {
@@ -59,7 +63,7 @@ interface LinuxUpdaterInternals {
   doInstall: (options: { readonly isForceRunAfter: boolean }) => boolean;
 }
 
-// LinuxUpdater runs pkexec/sudo and the installer through spawnSync, which freezes the main thread for the
+// DebUpdater runs pkexec/sudo and the installer through spawnSync, which freezes the main thread for the
 // whole polkit prompt and install. This resolves the exact command it would run (sudo choice,
 // quoting, PATH sanitizing) and runs it asynchronously instead.
 const runWithSudoInBackground = (
@@ -99,42 +103,97 @@ const runWithSudoInBackground = (
   });
 };
 
-const installLinuxPackageInBackground = async (
-  packageUpdater: DebUpdater | RpmUpdater,
-  isSilent: boolean,
-  isForceRunAfter: boolean,
-) => {
-  const updater = packageUpdater as unknown as LinuxUpdaterInternals;
-  if (updater.quitAndInstallCalled) return;
-  const installerPath = updater.installerPath;
-  if (installerPath === null || updater.downloadedUpdateHelper?.downloadedFileInfo == null) {
-    throw new Error("No update filepath provided, can't quit and install");
+// Use the already downloaded RPM without waiting for a repository refresh. Keep the
+// package manager's signature and dependency checks, including for a local package.
+const rpmInstallArgs = (updater: LinuxUpdaterInternals, file: string) => {
+  switch (updater.detectPackageManager(["zypper", "dnf5", "dnf", "yum", "rpm"])) {
+    case "dnf5":
+      return ["/usr/bin/dnf5", "--disable-repo=*", "install", "-y", file];
+    case "dnf":
+      return ["/usr/bin/dnf", "--disablerepo=*", "install", "-y", file];
+    case "yum":
+      return ["/usr/bin/yum", "--disablerepo=*", "install", "-y", file];
+    case "zypper":
+      return ["/usr/bin/zypper", "--non-interactive", "--no-refresh", "install", file];
+    case "rpm":
+      return ["/usr/bin/rpm", "--upgrade", file];
+    default:
+      throw new Error("Unsupported RPM package manager. Install the release RPM manually.");
+  }
+};
+
+const RPM_STILL_RUNNING =
+  "The RPM installer is still running. Finish or dismiss the system prompt, then restart p0code to check the installed version.";
+let activeRpmInstaller: NodeChildProcess.ChildProcess | undefined;
+
+const installRpmInBackground = (updater: LinuxUpdaterInternals, file: string) => {
+  if (activeRpmInstaller) throw new Error(RPM_STILL_RUNNING);
+  if (!file.startsWith("/") || !file.endsWith(".rpm")) {
+    throw new Error("Invalid RPM download path. Download the release RPM again.");
+  }
+  const args = rpmInstallArgs(updater, file);
+  return new Promise<void>((resolve, reject) => {
+    const child = NodeChildProcess.spawn("/usr/bin/pkexec", ["--disable-internal-agent", ...args], {
+      shell: false,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    activeRpmInstaller = child;
+    // If polkit or the package manager stalls, recover the app but never interrupt
+    // a transaction, start a second one, or relaunch on a late success.
+    const deadline = setTimeout(() => reject(new Error(RPM_STILL_RUNNING)), 5 * 60_000);
+    const cleanup = () => {
+      clearTimeout(deadline);
+      if (activeRpmInstaller === child) activeRpmInstaller = undefined;
+    };
+    let stderr = "";
+    child.stderr.on("data", (chunk) => {
+      stderr = (stderr + String(chunk)).slice(-2048);
+    });
+    child.once("error", (error) => {
+      cleanup();
+      reject(
+        new Error(`Cannot run pkexec. Install polkit or update the RPM manually. ${error.message}`),
+      );
+    });
+    // A package script can leave stderr open in a descendant after the installer exits.
+    child.once("exit", (status, signal) => {
+      cleanup();
+      if (status === 0) return resolve();
+      if (status === 126) {
+        return reject(new Error("RPM update authorization was cancelled. Retry to authorize it."));
+      }
+      if (status === 127) {
+        return reject(
+          new Error(
+            "RPM update authorization failed. Check your desktop's polkit agent and administrator permissions, or update the RPM manually.",
+          ),
+        );
+      }
+      const detail = stderr.trim().split(/\r?\n/).at(-1) ?? "";
+      reject(
+        new Error(
+          `RPM update failed (${signal ?? status}). Open the release RPM in your software manager. ${detail}`,
+        ),
+      );
+    });
+  });
+};
+
+const installDebInBackground = async (updater: LinuxUpdaterInternals, installerPath: string) => {
+  if (!updater.hasCommand("dpkg") && !updater.hasCommand("apt")) {
+    throw new Error("Neither dpkg nor apt command found. Cannot install .deb package.");
   }
   // The upstream runner is synchronous, so handle dpkg's failure asynchronously below.
   let install: Array<string> | undefined;
-  const recordInstall = (command: Array<string>) => {
-    install = command;
-  };
-  if (packageUpdater instanceof RpmUpdater) {
-    RpmUpdater.installWithCommandRunner(
-      updater.detectPackageManager(["zypper", "dnf", "yum", "rpm"]),
-      installerPath,
-      recordInstall,
-      updater._logger,
-    );
-  } else {
-    if (!updater.hasCommand("dpkg") && !updater.hasCommand("apt")) {
-      throw new Error("Neither dpkg nor apt command found. Cannot install .deb package.");
-    }
-    DebUpdater.installWithCommandRunner(
-      updater.detectPackageManager(["dpkg", "apt"]),
-      installerPath,
-      recordInstall,
-      updater._logger,
-    );
-  }
+  DebUpdater.installWithCommandRunner(
+    updater.detectPackageManager(["dpkg", "apt"]),
+    installerPath,
+    (command) => {
+      install = command;
+    },
+    updater._logger,
+  );
   if (!install) throw new Error("No package install command provided");
-  updater.quitAndInstallCalled = true;
   try {
     await runWithSudoInBackground(updater, install);
   } catch (error) {
@@ -144,6 +203,27 @@ const installLinuxPackageInBackground = async (
       "dpkg installation failed, trying to fix broken dependencies with apt-get",
     );
     await runWithSudoInBackground(updater, ["apt-get", "install", "-f", "-y"]);
+  }
+};
+
+const installLinuxPackageInBackground = async (
+  packageUpdater: DebUpdater | RpmUpdater,
+  isSilent: boolean,
+  isForceRunAfter: boolean,
+) => {
+  const updater = packageUpdater as unknown as LinuxUpdaterInternals;
+  if (updater.quitAndInstallCalled) return;
+  // LinuxUpdater.installerPath is shell-escaped. pkexec takes the raw path as one argument.
+  const download = updater.downloadedUpdateHelper;
+  const installerPath =
+    packageUpdater instanceof RpmUpdater ? download?.file : updater.installerPath;
+  if (installerPath == null || download?.downloadedFileInfo == null) {
+    throw new Error("No update filepath provided, can't quit and install");
+  }
+  updater.quitAndInstallCalled = true;
+  try {
+    if (packageUpdater instanceof RpmUpdater) await installRpmInBackground(updater, installerPath);
+    else await installDebInBackground(updater, installerPath);
   } finally {
     updater.quitAndInstallCalled = false;
   }

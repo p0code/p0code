@@ -301,15 +301,36 @@ function usageWindowsIdentity(limits?: ServerProviderUsageLimits): string | null
 // Include every enabled login, even unreadable workspaces.
 function accountKeyResolver(reports: Iterable<AccountReport>) {
   const allReports = [...reports];
+  // Antigravity can read a credential on one machine without also reading the account email.
+  // Only bridge those identities when every named report for the credential agrees.
+  const emailsByCredential = new Map<string, Set<string>>();
+  for (const report of allReports) {
+    if (report.driver !== "antigravity") continue;
+    const fingerprint = report.usageLimits?.credentialFingerprint;
+    const email = report.email?.trim().toLowerCase();
+    if (email && fingerprint) {
+      const emails = emailsByCredential.get(fingerprint) ?? new Set<string>();
+      emails.add(email);
+      emailsByCredential.set(fingerprint, emails);
+    }
+  }
+  const reportKey = (report: AccountReport) => {
+    const fingerprint = report.usageLimits?.credentialFingerprint;
+    if (report.driver === "antigravity" && !report.email?.trim() && fingerprint) {
+      const emails = emailsByCredential.get(fingerprint);
+      if (emails?.size === 1) return accountKey(report.driver, [...emails][0], report.usageLimits);
+    }
+    return accountKey(report.driver, report.email, report.usageLimits);
+  };
   const workspaces = new Map<string, Set<string>>();
   for (const report of allReports) {
-    const key = accountKey(report.driver, report.email, report.usageLimits);
+    const key = reportKey(report);
     if (key && report.workspaceId) {
       workspaces.set(key, (workspaces.get(key) ?? new Set()).add(report.workspaceId));
     }
   }
   const resolveAccountKey = (report: AccountReport): string | null => {
-    const key = accountKey(report.driver, report.email, report.usageLimits);
+    const key = reportKey(report);
     if (!key) return null;
     if (report.workspaceId) return `${key}:${report.workspaceId}`;
     const known = workspaces.get(key);
@@ -331,7 +352,7 @@ function accountKeyResolver(reports: Iterable<AccountReport>) {
     // A keyed login whose workspace stays ambiguous must not fall through to its windows.
     // A hub row without any identity can still be the same Go plan as a local read, so only
     // its windows can say so.
-    if (accountKey(report.driver, report.email, report.usageLimits) || report.workspaceId) {
+    if (reportKey(report) || report.workspaceId) {
       return null;
     }
     const windows = usageWindowsIdentity(report.usageLimits);
@@ -496,6 +517,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
     const displayName = previous.displayName ?? next.displayName;
     accounts.set(key, {
       ...previous,
+      email: previous.email ?? next.email,
       displayName:
         hubEmail &&
         displayName?.toLowerCase() === PROVIDER_DISPLAY_NAMES[previous.driver]?.toLowerCase()

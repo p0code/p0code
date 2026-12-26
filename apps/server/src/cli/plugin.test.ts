@@ -73,15 +73,16 @@ it.live(
             );
           }),
       );
-      const cli = (args: ReadonlyArray<string>) =>
+      const cli = (args: ReadonlyArray<string>, input = "") =>
         Effect.promise(
           () =>
             new Promise<string>((resolve, reject) => {
               const child = NodeChildProcess.spawn(
                 process.execPath,
                 [entry, "plugin", ...args, "--base-dir", root],
-                { cwd: serverDir, env, stdio: ["ignore", "pipe", "pipe"] },
+                { cwd: serverDir, env, stdio: ["pipe", "pipe", "pipe"] },
               );
+              child.stdin.end(input);
               let stdout = "";
               let stderr = "";
               child.stdout.on("data", (chunk: Buffer) => {
@@ -118,7 +119,7 @@ it.live(
           await NodeFSP.writeFile(NodePath.join(dir, "manifest.json"), JSON.stringify(manifest));
           await NodeFSP.writeFile(
             NodePath.join(dir, "plugin.mjs"),
-            `import * as Effect from 'effect/Effect'; import { PluginContext } from '@t3tools/plugin-api'; export default { manifest: ${JSON.stringify(manifest)}, start: Effect.gen(function* () { const context = yield* PluginContext; yield* context.storage.set('token', 'retained-secret'); return { invoke: () => Effect.succeed(${JSON.stringify(version)}), routes: new Map([['/api/cli-fixture/ping', () => Effect.succeed({ status: 200, body: ${JSON.stringify(version)} })]]) }; }) };`,
+            `import * as Effect from 'effect/Effect'; import { PluginContext } from '@t3tools/plugin-api'; export default { manifest: ${JSON.stringify(manifest)}, start: Effect.gen(function* () { const context = yield* PluginContext; yield* context.storage.set('token', 'retained-secret'); return { invoke: (name,input) => Effect.succeed(name === "roundtrip" ? input : ${JSON.stringify(version)}), routes: new Map([['/api/cli-fixture/ping', () => Effect.succeed({ status: 200, body: ${JSON.stringify(version)} })]]) }; }) };`,
           );
           return dir;
         });
@@ -136,6 +137,10 @@ it.live(
           }),
         );
       assert.equal(yield* invoke(), "1.0.0");
+      assert.equal(
+        (yield* cli(["invoke", "cli-fixture", "roundtrip"], '{"scope":"models"}')).trim(),
+        '{"scope":"models"}',
+      );
       const paths = yield* deriveServerPaths(root, undefined, { baseDirIsExplicit: true });
       const state = yield* readLiveServerRuntimeState(paths.serverRuntimeStatePath);
       assert.isTrue(Option.isSome(state));

@@ -39,6 +39,7 @@ function setup() {
     close: vi.fn(),
   };
   const host = {
+    accessibilityGranted: vi.fn(() => true),
     find: async () => app,
     bar: vi.fn((_title: string, _stop: () => void, _threadId: string) => bar),
     cursor: vi.fn((_name: string) => cursor),
@@ -71,6 +72,22 @@ it("does not read the app before consent", async () => {
   confirm.mockResolvedValueOnce(false);
   expect((await start()).ok).toBe(false);
   expect(app.children).not.toHaveBeenCalled();
+});
+it("ends the grant if Accessibility is revoked during local approval", async () => {
+  const { call, start, host, confirm, control, bar } = setup();
+  await start();
+  confirm.mockImplementationOnce(async () => {
+    host.accessibilityGranted.mockReturnValue(false);
+    return true;
+  });
+  expect(await call({ action: "press", ref: "c1" })).toMatchObject({
+    ok: false,
+    message: expect.stringContaining("Accessibility"),
+  });
+  expect(control.press).not.toHaveBeenCalled();
+  expect(bar.close).toHaveBeenCalledOnce();
+  host.accessibilityGranted.mockReturnValue(true);
+  expect((await call({ action: "snapshot" })).ok).toBe(false);
 });
 it("isolates provider, thread and session, filters labels and consumes each ref once", async () => {
   const { call, start, bar, control } = setup();

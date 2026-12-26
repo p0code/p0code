@@ -1,5 +1,5 @@
 import type { PluginManifest } from "@t3tools/contracts";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 
 import { Button } from "../ui/button";
 import {
@@ -11,7 +11,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
-import { pluginCapabilityCopy, pluginCapabilityLabel } from "./pluginCapabilityCopy";
+import { PluginPermissionList } from "./PluginRow";
 
 /** The one consent dialog every install path shows before plugin code can run. */
 export function PluginConsentDialog({
@@ -35,7 +35,6 @@ export function PluginConsentDialog({
   readonly onConfirm: () => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
   return (
     <Dialog
       open={open}
@@ -59,9 +58,12 @@ export function PluginConsentDialog({
         <DialogPanel>
           {manifest ? (
             <div className="space-y-3 text-sm">
-              <p className="font-mono">
-                {manifest.id} · {manifest.version}
-              </p>
+              <div>
+                <p className="font-medium wrap-anywhere">{manifest.name}</p>
+                <p className="font-mono text-xs wrap-anywhere text-muted-foreground">
+                  {manifest.id} · {manifest.version}
+                </p>
+              </div>
               {source ? (
                 <p className="break-all">
                   <T>
@@ -76,16 +78,7 @@ export function PluginConsentDialog({
                   <Var>{manifest.externalServices.join(", ") || gt`None declared`}</Var>
                 </T>
               </p>
-              <ul className="space-y-2 text-muted-foreground">
-                {manifest.capabilities.map((capability) => (
-                  <li key={capability}>
-                    <p className="font-medium text-foreground">
-                      {m(pluginCapabilityLabel[capability])}
-                    </p>
-                    <p className="mt-0.5">{m(pluginCapabilityCopy[capability])}</p>
-                  </li>
-                ))}
-              </ul>
+              <PluginPermissionList capabilities={manifest.capabilities} />
             </div>
           ) : null}
           {error ? (

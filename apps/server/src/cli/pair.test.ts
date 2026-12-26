@@ -44,7 +44,7 @@ import {
   type PersistedServerRuntimeState,
 } from "../serverRuntimeState.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
-import { ServePortOccupiedError } from "./pair.ts";
+import { ServePortOccupiedError, verifyCloudflarePairingBase } from "./pair.ts";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { buildPairingAppLink } from "@t3tools/shared/remote";
@@ -132,6 +132,37 @@ const withDescriptorServer = <A, E, R>(
   );
 
 describe("p0 pair", () => {
+  it.effect(
+    "verifies the active Cloudflare hostname without credentials or redirects before pairing",
+    () =>
+      Effect.gen(function* () {
+        const status = { hostname: "p0.example.com", running: true };
+        const calls: Array<string> = [];
+        const check = (value: unknown, response: Response) =>
+          verifyCloudflarePairingBase(value, testDescriptor.environmentId).pipe(
+            Effect.provideService(FetchHttpClient.Fetch, async (url, init) => {
+              calls.push(String(url));
+              expect(init?.redirect).toBe("error");
+              expect(init?.credentials).toBe("omit");
+              expect(new Headers(init?.headers).has("authorization")).toBe(false);
+              return response;
+            }),
+          );
+        yield* Effect.flip(check({ ...status, running: false }, Response.json(testDescriptor)));
+        yield* Effect.flip(
+          check({ ...status, hostname: "127.0.0.1" }, Response.json(testDescriptor)),
+        );
+        expect(calls).toHaveLength(0);
+        yield* Effect.flip(check(status, Response.redirect("https://other.example.com", 302)));
+        yield* Effect.flip(
+          check(status, Response.json({ ...testDescriptor, environmentId: "other" })),
+        );
+        expect(yield* check(status, Response.json(testDescriptor))).toBe("https://p0.example.com");
+        expect(calls).toEqual(
+          Array(3).fill("https://p0.example.com" + ENVIRONMENT_DESCRIPTOR_PATH),
+        );
+      }).pipe(Effect.provide(FetchHttpClient.layer)),
+  );
   it.effect("publishes an IPv6-only server through Tailscale Serve when pairing", () =>
     withDescriptorServer(
       (origin) =>

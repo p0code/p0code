@@ -3,6 +3,7 @@ import * as Cause from "effect/Cause";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import {
   AccountProfileId,
+  type DeployDomain,
   type DeployOverview,
   type DeployCliStatus,
   type DeployCliLoginEvent,
@@ -43,7 +44,10 @@ const OVERVIEW: DeployOverview = {
         state: "linked",
         accountLabel: "acme-team",
         message: null,
-        warnings: [{ code: "scope", message: "Token lacks the domains scope." }],
+        warnings: [
+          { code: "scope", message: "Token lacks the domains scope." },
+          { code: "team-scope", message: "Requests are limited to Vercel team team_a." },
+        ],
       },
     },
     {
@@ -90,6 +94,7 @@ const mocks = vi.hoisted(() => ({
   agentInstances: null as ReadonlyArray<ServerProvider> | null,
   cliStatus: null as DeployCliStatus | null,
   cliLogin: null as DeployCliLoginEvent | null,
+  domains: [] as DeployDomain[],
   cliStatusInputs: [] as Array<unknown>,
   cliLoginInputs: [] as Array<unknown>,
   commandCalls: [] as Array<{ readonly name: string; readonly input: unknown }>,
@@ -268,7 +273,13 @@ vi.mock("../../state/query", () => ({
       };
     }
     if (atom?.__query === "domains") {
-      return { data: [], error: null, isPending: false, isSuccess: true, refresh: () => {} };
+      return {
+        data: mocks.domains,
+        error: null,
+        isPending: false,
+        isSuccess: true,
+        refresh: () => {},
+      };
     }
     if (atom?.__query === "logs") {
       return {
@@ -365,6 +376,7 @@ vi.mock("../../hooks/useSettings", () => ({
 }));
 
 function setup(overview: DeployOverview = OVERVIEW, overviewAll: DeployOverview | null = null) {
+  mocks.domains = [];
   mocks.overview = overview;
   mocks.overviewAll = overviewAll;
   mocks.agentInstances = null;
@@ -449,7 +461,7 @@ describe("DeploySettingsPanel", () => {
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Your server (p0server)" }));
     await userEvent.click(dialog.getByRole("button", { name: /^Next with/ }));
@@ -474,7 +486,7 @@ describe("DeploySettingsPanel", () => {
     expect(page.getByText("Docker on this machine").elements()).toHaveLength(0);
     expect(page.getByText("Acme Web").elements()).toHaveLength(0);
 
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
     await expect.element(dialog.getByRole("radio", { name: "Vercel" })).toBeDisabled();
     await expect.element(dialog.getByRole("radio", { name: "Cloudflare" })).toBeDisabled();
@@ -518,7 +530,7 @@ describe("DeploySettingsPanel", () => {
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
     await expect.element(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
     const radios = dialog.getByRole("radio").elements();
@@ -579,7 +591,7 @@ describe("DeploySettingsPanel", () => {
     await userEvent.click(page.getByRole("button", { name: "Show all", exact: true }));
     await expect.element(page.getByTestId("deploy-account-acc-biz")).toBeVisible();
 
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
     const radios = dialog.getByRole("radio").elements();
     const indexOf = (text: string) =>
@@ -600,7 +612,7 @@ describe("DeploySettingsPanel", () => {
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
     await expect.element(dialog.getByText("Turned off. Select it to turn it on.")).toBeVisible();
     await userEvent.click(dialog.getByRole("radio", { name: /Dokploy/ }));
@@ -623,7 +635,7 @@ describe("DeploySettingsPanel", () => {
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
     await userEvent.click(dialog.getByRole("radio", { name: /Dokploy/ }));
     await userEvent.click(dialog.getByRole("button", { name: "Turn on Dokploy" }));
@@ -638,7 +650,7 @@ describe("DeploySettingsPanel", () => {
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
     await expect.element(dialog.getByRole("radio", { name: /Dokploy/ })).toBeDisabled();
     await expect
@@ -653,7 +665,7 @@ describe("DeploySettingsPanel", () => {
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
     await userEvent.click(dialog.getByRole("radio", { name: /Docker/ }));
     await expect.element(dialog.getByRole("button", { name: "Turn on Docker" })).toBeVisible();
@@ -668,7 +680,7 @@ describe("DeploySettingsPanel", () => {
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
     await userEvent.click(dialog.getByRole("radio", { name: /Docker/ }));
     await userEvent.click(dialog.getByRole("button", { name: /^Next with Docker/ }));
@@ -690,7 +702,7 @@ describe("DeploySettingsPanel", () => {
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog", { name: "Add deploy provider" });
     await userEvent.click(dialog.getByRole("radio", { name: /Docker/ }));
     await userEvent.click(dialog.getByRole("button", { name: /^Next with Docker/ }));
@@ -720,7 +732,7 @@ describe("DeploySettingsPanel", () => {
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Dokploy" }));
     await userEvent.click(dialog.getByRole("button", { name: /^Next with Dokploy/ }));
@@ -770,7 +782,7 @@ describe("DeploySettingsPanel", () => {
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Dokploy" }));
     await userEvent.click(dialog.getByRole("button", { name: /^Next with Dokploy/ }));
@@ -808,7 +820,7 @@ describe("DeploySettingsPanel", () => {
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-    await userEvent.click(page.getByRole("button", { name: "Advanced", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Reconnect", exact: true }));
     await expect
       .element(page.getByRole("textbox", { name: "Dokploy URL" }))
       .toHaveValue("https://dokploy.example.com");
@@ -831,7 +843,7 @@ describe("DeploySettingsPanel", () => {
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Cloudflare" }));
     await userEvent.click(dialog.getByRole("button", { name: /^Next with Cloudflare/ }));
@@ -876,7 +888,7 @@ describe("DeploySettingsPanel", () => {
       router: "/settings/deploy",
     });
 
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Vercel" }));
     await userEvent.click(dialog.getByRole("button", { name: /^Next with Vercel/ }));
@@ -909,7 +921,7 @@ describe("DeploySettingsPanel", () => {
       router: "/settings/deploy",
     });
 
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Vercel" }));
     await userEvent.click(dialog.getByRole("button", { name: /^Next with Vercel/ }));
@@ -932,7 +944,7 @@ describe("DeploySettingsPanel", () => {
     await screen.rerender(<DeploySettingsPanel preselect={{}} />);
     await userEvent.click(dialog.getByRole("button", { name: "Done" }));
     await expect.element(page.getByText("Signed in as acme-team")).toBeVisible();
-    await expect.element(page.getByText("Team: team_a")).toBeVisible();
+    await expect.element(page.getByText(/team_a/)).not.toBeInTheDocument();
     await expect.element(page.getByRole("switch", { name: "Enable Business-A" })).toBeChecked();
   });
 
@@ -954,7 +966,7 @@ describe("DeploySettingsPanel", () => {
       router: "/settings/deploy",
     });
 
-    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Add deploy provider" }));
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("radio", { name: "Vercel" }));
     await userEvent.click(dialog.getByRole("button", { name: /^Next with Vercel/ }));
@@ -993,6 +1005,7 @@ describe("DeploySettingsPanel", () => {
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
+    await userEvent.click(page.getByRole("button", { name: "Reconnect", exact: true }));
     await expect
       .element(page.getByText("The vercel CLI is signed in as hwtw on the deploy host."))
       .toBeVisible();
@@ -1018,6 +1031,7 @@ describe("DeploySettingsPanel", () => {
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
+    await userEvent.click(page.getByRole("button", { name: "Reconnect", exact: true }));
     await expect
       .element(page.getByText("The vercel CLI is signed in as hwtw, not the account linked here."))
       .toBeVisible();
@@ -1053,6 +1067,7 @@ describe("DeploySettingsPanel", () => {
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
+    await userEvent.click(page.getByRole("button", { name: "Reconnect", exact: true }));
     await userEvent.click(page.getByRole("button", { name: "Add as separate account" }));
     expect(mocks.commandCalls).toContainEqual({
       name: "link",
@@ -1070,19 +1085,21 @@ describe("DeploySettingsPanel", () => {
     expect(mocks.commandCalls.some((call) => call.name === "mapProject")).toBe(false);
   });
 
-  it("lists each account beside its settings and supports enablement, profiles, rename and sign-out", async () => {
+  it("keeps account settings collapsed and supports enablement, profiles, rename and sign-out", async () => {
     setup();
     await using screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
     });
-    await expect.element(page.getByRole("listbox", { name: "Deploy accounts" })).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Deploy accounts" })).toBeVisible();
     expect(page.getByRole("button", { name: "Deploy", exact: true }).elements()).toHaveLength(0);
     await expect.element(page.getByText("Signed in as acme-team")).toBeVisible();
     await expect.element(page.getByText("Sign-in expired")).toBeVisible();
     await expect.element(page.getByText("Token lacks the domains scope.")).toBeVisible();
     await expect
-      .element(page.getByText("Current profile: Work. Includes accounts used in all profiles."))
+      .element(page.getByText("The access token must allow deployments to this Vercel team."))
       .toBeVisible();
+    await expect.element(page.getByText(/team_a/)).not.toBeInTheDocument();
+    await expect.element(page.getByText("Current profile: Work")).toBeVisible();
 
     const enable = page.getByRole("switch", { name: "Enable Business-A" });
     await userEvent.click(enable);
@@ -1091,6 +1108,10 @@ describe("DeploySettingsPanel", () => {
       input: { accountId: "acc-biz", enabled: false },
     });
 
+    await expect
+      .element(page.getByRole("textbox", { name: "Display name for Business-A" }))
+      .not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Manage Business-A" }));
     await userEvent.click(page.getByRole("checkbox", { name: "Home", exact: true }));
     expect(mocks.commandCalls).toContainEqual({
       name: "updateAccount",
@@ -1105,15 +1126,13 @@ describe("DeploySettingsPanel", () => {
       input: { accountId: "acc-biz", label: "Business Primary" },
     });
 
-    await userEvent.click(page.getByRole("button", { name: "Manage Business-A" }));
-    await userEvent.click(page.getByRole("menuitem", { name: "Sign out" }));
+    await userEvent.click(page.getByRole("button", { name: "Sign out" }));
     expect(mocks.commandCalls).toContainEqual({ name: "unlink", input: { accountId: "acc-biz" } });
     mocks.overview = { ...OVERVIEW, activeProfileId: HOME, accounts: [OVERVIEW.accounts[1]!] };
     await screen.rerender(<DeploySettingsPanel preselect={{}} />);
     expect(enable.elements()).toHaveLength(0);
-    await expect
-      .element(page.getByText("Current profile: Home. Includes accounts used in all profiles."))
-      .toBeVisible();
+    await expect.element(page.getByText("Current profile: Home")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Manage Legacy" }));
     await userEvent.click(page.getByRole("radio", { name: "Only these profiles", exact: true }));
     expect(mocks.commandCalls).toContainEqual({
       name: "updateAccount",
@@ -1128,9 +1147,7 @@ describe("DeploySettingsPanel", () => {
     mocks.overviewAll = mocks.overview;
     await screen.rerender(<DeploySettingsPanel preselect={{}} />);
     await userEvent.click(page.getByRole("button", { name: "Show current profile", exact: true }));
-    await expect
-      .element(page.getByText("Current profile: Home. Includes accounts used in all profiles."))
-      .toBeVisible();
+    await expect.element(page.getByText("Current profile: Home")).toBeVisible();
   });
 
   it("re-pins a publishing account whose instance is gone without signing out", async () => {
@@ -1254,7 +1271,9 @@ describe("DeploySettingsPanel", () => {
       { router: "/settings/deploy" },
     );
     await userEvent.click(page.getByRole("button", { name: "Show all", exact: true }));
-    await userEvent.click(page.getByTestId("deploy-account-acc-hidden"));
+    await userEvent.click(
+      page.getByTestId("deploy-account-acc-hidden").getByRole("button", { name: "Manage Legacy" }),
+    );
     await expect.element(page.getByRole("radio", { name: "Only these profiles" })).toBeChecked();
     await expect
       .element(page.getByRole("checkbox", { name: "Work", exact: true }))
@@ -1263,9 +1282,7 @@ describe("DeploySettingsPanel", () => {
     await act(() => registry.set(allowLink, false));
     expect(page.getByTestId("deploy-account-acc-hidden").elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: "Show all", exact: true }).elements()).toHaveLength(0);
-    await expect
-      .element(page.getByText("Current profile: Work. Includes accounts used in all profiles."))
-      .toBeVisible();
+    await expect.element(page.getByText("Current profile: Work")).toBeVisible();
   });
 
   it("offers the target picker in the selected project's Deploy dialog", async () => {
@@ -1382,6 +1399,38 @@ describe("DeploySettingsPanel", () => {
         },
       },
     ]);
+  });
+
+  it("points to the signed-in app page and distinguishes DNS instructions from attached domains", async () => {
+    const pluginId = PluginId.make("p0server");
+    setup({
+      ...OVERVIEW,
+      providers: [{ ...OVERVIEW.providers[0]!, pluginId, label: "p0server" }],
+      accounts: [{ ...OVERVIEW.accounts[0]!, pluginId }],
+      mappings: { [PROJECT]: { ...OVERVIEW.mappings[PROJECT]!, targetKind: "docker-app" } },
+    });
+    const settingsUrl = "https://admin.example.org/#/apps/shop/settings";
+    mocks.domains = [
+      {
+        kind: "generated",
+        name: "shop.apps.example.org",
+        url: "https://shop.apps.example.org",
+        settingsUrl,
+        cnameTarget: "cname.apps.example.org",
+      },
+      { kind: "custom", name: "shop.example.org" },
+    ];
+    await using _screen = await render(
+      <ProjectDeploySettings environmentId={ENV} projectId={PROJECT} projectTitle="Shop" />,
+      { router: "/settings/projects" },
+    );
+    await expect
+      .element(page.getByRole("link", { name: "Manage in p0server" }))
+      .toHaveAttribute("href", settingsUrl);
+    await expect.element(page.getByText("cname.apps.example.org")).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "shop.example.org" }))
+      .toHaveAttribute("href", "https://shop.example.org");
   });
 
   it("never promises an isolated preview for an existing container", async () => {
@@ -1553,6 +1602,20 @@ describe("DeploySettingsPanel", () => {
 
   it("shows scratch approvals and rolls back only the deployment’s own thread", async () => {
     const scratch = ProjectId.make("scratch");
+    const deployment: DeployOverview["deployments"][number] = {
+      pluginId: PluginId.make("p0server"),
+      accountId: "acc-biz",
+      deploymentId: "dpl-1",
+      projectId: scratch,
+      threadId: THREAD,
+      targetKind: "docker-app",
+      targetName: "acme-web",
+      environment: "production",
+      branch: "main",
+      url: "https://acme.vercel.app",
+      state: "ready",
+      createdAt: "2026-11-27T01:00:00.000Z",
+    };
     setup({
       ...OVERVIEW,
       mappings: {
@@ -1579,22 +1642,7 @@ describe("DeploySettingsPanel", () => {
           requestedAt: "2026-11-27T02:00:00.000Z",
         },
       ],
-      deployments: [
-        {
-          pluginId: PluginId.make("p0server"),
-          accountId: "acc-biz",
-          deploymentId: "dpl-1",
-          projectId: scratch,
-          threadId: THREAD,
-          targetKind: "docker-app",
-          targetName: "acme-web",
-          environment: "production",
-          branch: "main",
-          url: "https://acme.vercel.app",
-          state: "ready",
-          createdAt: "2026-11-27T01:00:00.000Z",
-        },
-      ],
+      deployments: [deployment, { ...deployment, accountId: "acc-old", deploymentId: "dpl-old" }],
     });
     await using _screen = await render(<DeploySettingsPanel preselect={{}} />, {
       router: "/settings/deploy",
@@ -1612,7 +1660,17 @@ describe("DeploySettingsPanel", () => {
       input: { projectId: scratch, threadId: THREAD },
     });
 
-    await userEvent.click(page.getByRole("button", { name: "Logs" }));
+    // A deployment from a previous account must not show the current account’s domains.
+    mocks.domains = [
+      {
+        name: "acme.example.org",
+        kind: "custom",
+        settingsUrl: "https://portal.example.org/#/apps/acme-web/settings",
+      },
+    ];
+    await userEvent.click(page.getByRole("button", { name: "Domains", exact: true }));
+    await expect.element(page.getByRole("link", { name: "acme.example.org" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Logs" }).first());
     await expect.element(page.getByText(/Deployment ready/)).toBeVisible();
   });
 

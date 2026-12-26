@@ -5,12 +5,15 @@ import { useEffect, useRef, useState } from "react";
 import { Linking, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import type { LocalAgentPairingProps } from "./LocalAgentPairing";
 import {
   CHECK_INSTALLED_SCRIPT,
   LOCAL_ORIGIN,
   IDENTITY_SCRIPT,
   PAIR_SCRIPT,
+  PAIR_RELAY_HOST_SCRIPT,
+  SAVED_ID_SCRIPT,
   SETUP_SCRIPT,
   START_SCRIPT,
   STATUS_SCRIPT,
@@ -39,31 +42,34 @@ const READY_TIMEOUT_MS = 120_000;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+async function readServerId(): Promise<string | null> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 3_000);
+  try {
+    const response = await fetch(LOCAL_ORIGIN + "/.well-known/t3/environment", {
+      signal: abort.signal,
+    });
+    if (!response.ok || response.redirected) return null;
+    const descriptor: unknown = await response.json();
+    return descriptor &&
+      typeof descriptor === "object" &&
+      "environmentId" in descriptor &&
+      typeof descriptor.environmentId === "string"
+      ? descriptor.environmentId
+      : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function waitForServer(isCurrent: () => boolean): Promise<string | null> {
   const deadline = Date.now() + READY_TIMEOUT_MS;
   while (Date.now() < deadline && isCurrent()) {
-    const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(), 3_000);
-    try {
-      const response = await fetch(LOCAL_ORIGIN + "/.well-known/t3/environment", {
-        signal: abort.signal,
-      });
-      if (response.ok && !response.redirected) {
-        const descriptor: unknown = await response.json();
-        if (
-          descriptor &&
-          typeof descriptor === "object" &&
-          "environmentId" in descriptor &&
-          typeof descriptor.environmentId === "string"
-        )
-          return descriptor.environmentId;
-      }
-      await sleep(1500);
-    } catch {
-      await sleep(1_500);
-    } finally {
-      clearTimeout(timer);
-    }
+    const id = await readServerId();
+    if (id) return id;
+    await sleep(1_500);
   }
   return null;
 }
@@ -72,7 +78,10 @@ function describeFailure(result: RunResult): string {
   return (result.error ?? result.stderr.trim().split("\n").slice(-3).join("\n")).trim();
 }
 
-export function LocalAgentPairing({ disabled, onPair }: LocalAgentPairingProps) {
+export function LocalAgentPairing(props: LocalAgentPairingProps) {
+  const { disabled } = props;
+  const saved = "environmentId" in props ? props : null;
+  const [allowRelay, setAllowRelay] = useState(false);
   const gt = useGT();
   const agent = requireOptionalNativeModule<LocalAgent>("P0LocalAgent");
   const attempt = useRef(0);
@@ -80,7 +89,7 @@ export function LocalAgentPairing({ disabled, onPair }: LocalAgentPairingProps) 
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [permission, setPermission] = useState(() => agent?.hasPermission() ?? false);
-  const [running, setRunning] = useState(false);
+  const [verifiedId, setVerifiedId] = useState<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drop a pending start when the screen goes away; the server keeps running in Termux
   useEffect(
     () => () => {
@@ -113,9 +122,17 @@ export function LocalAgentPairing({ disabled, onPair }: LocalAgentPairingProps) 
   const start = () =>
     step(gt`Starting the server in Termux…`, async (isCurrent) => {
       const installed = await agent.run(CHECK_INSTALLED_SCRIPT, "p0code: check setup", 30_000);
+      if (!isCurrent()) return;
       if (installed.error) return setMessage(describeFailure(installed));
-      if (!installed.stdout.includes("installed")) {
+      if (installed.exitCode !== 0 || !installed.stdout.includes("installed")) {
         return setMessage(gt`p0 is not installed in Termux yet. Run the setup command first.`);
+      }
+      if (saved) {
+        const stored = await agent.run(SAVED_ID_SCRIPT, "p0code: verify saved server", 30_000);
+        if (!isCurrent()) return;
+        if (stored.error || stored.exitCode !== 0 || stored.stdout.trim() !== saved.environmentId) {
+          return setMessage(gt`This Termux installation does not match the saved environment.`);
+        }
       }
       const status = await agent.run(STATUS_SCRIPT, "p0code: status", 60_000);
       if (!isCurrent()) return;
@@ -131,27 +148,60 @@ export function LocalAgentPairing({ disabled, onPair }: LocalAgentPairingProps) 
         return;
       }
       if (!isCurrent()) return;
-      const identity = await agent.run(IDENTITY_SCRIPT, "p0code: verify local server", 30000);
+      const identity = await agent.run(IDENTITY_SCRIPT, "p0code: verify local server", 30_000);
       if (!isCurrent()) return;
-      if (identity.error || identity.exitCode !== 0 || identity.stdout.trim() !== environmentId) {
+      if (
+        identity.error ||
+        identity.exitCode !== 0 ||
+        identity.stdout.trim() !== environmentId ||
+        (saved && environmentId !== saved.environmentId)
+      ) {
         return setMessage(gt`The server on port 3773 does not match this Termux installation.`);
       }
-      setRunning(true);
-      const pairing = await agent.run(PAIR_SCRIPT, "p0code: pair this phone", 60_000);
+      if ("environmentId" in props) {
+        await props.onResume();
+        return;
+      }
+      setVerifiedId(environmentId);
+      const pairing = await agent.run(
+        allowRelay ? PAIR_RELAY_HOST_SCRIPT : PAIR_SCRIPT,
+        "p0code: pair this phone",
+        60_000,
+      );
       const code = parsePairingCredential(pairing.stdout);
       if (pairing.error || pairing.exitCode !== 0 || !code)
         return setMessage(describeFailure(pairing) || gt`Could not create a pairing code.`);
       if (!isCurrent()) return;
       // The shared form shows the server's error when connecting fails.
-      await onPair(LOCAL_ORIGIN, code);
+      await props.onPair(LOCAL_ORIGIN, code);
     });
 
   const stop = () =>
-    step(gt`Stopping…`, async () => {
+    step(gt`Stopping…`, async (isCurrent) => {
+      const expectedId = saved?.environmentId ?? verifiedId;
+      if (!expectedId) return;
+      const [identity, listener] = await Promise.all([
+        agent.run(IDENTITY_SCRIPT, "p0code: verify local server", 30_000),
+        readServerId(),
+      ]);
+      if (!isCurrent()) return;
+      if (
+        identity.error ||
+        identity.exitCode !== 0 ||
+        listener !== expectedId ||
+        identity.stdout.trim() !== expectedId
+      ) {
+        return setMessage(gt`No running Termux server matches this saved environment.`);
+      }
       const result = await agent.run(STOP_SCRIPT, "p0code: stop server", 60_000);
       if (result.error || result.exitCode !== 0)
         return setMessage(describeFailure(result) || gt`No running p0code server found.`);
-      setRunning(false);
+      if (!isCurrent()) return;
+      setVerifiedId(null);
+      if (saved) {
+        await saved.onStop();
+        setMessage(gt`Local server stopped.`);
+      }
     });
 
   const copySetup = () =>
@@ -166,16 +216,23 @@ export function LocalAgentPairing({ disabled, onPair }: LocalAgentPairingProps) 
   return (
     <View className="gap-3 rounded-[26px] bg-grouped-card p-4">
       <Text className="font-p0-medium text-foreground">
-        <T>Run agents on this phone</T>
+        {saved ? gt`Local server on this phone` : gt`Run agents on this phone`}
       </Text>
       <Text className="text-sm text-foreground-muted">
-        <T>
-          Experimental. Runs the p0code server and its agents inside Termux, in a Debian system from
-          proot-distro. Agents get what Termux can reach, not this app. The server only listens on
-          this phone.
-        </T>
+        {saved ? (
+          <T>
+            Resume with your saved connection. Stopping the server interrupts agents and disconnects
+            every device.
+          </T>
+        ) : (
+          <T>
+            Experimental. Runs the p0code server and its agents inside Termux, in a Debian system
+            from proot-distro. Agents get what Termux can reach, not this app. The server only
+            listens on this phone.
+          </T>
+        )}
       </Text>
-      {!open ? (
+      {!saved && !open ? (
         <Button fullWidth disabled={disabled} label={gt`Set up`} onPress={() => setOpen(true)} />
       ) : !installed ? (
         <>
@@ -190,37 +247,41 @@ export function LocalAgentPairing({ disabled, onPair }: LocalAgentPairingProps) 
         </>
       ) : (
         <>
-          <Text className="text-sm text-foreground">
-            <T>
-              1. Copy the setup command, paste it into Termux, and let it finish. It installs Debian
-              and p0, and enables external commands for apps with Termux permission. Sign in to your
-              provider inside Debian with proot-distro login p0code.
-            </T>
-          </Text>
-          <View className="flex-row gap-2">
-            <View className="flex-1">
-              <Button
-                fullWidth
-                tone="secondary"
-                disabled={locked}
-                label={gt`Copy setup`}
-                onPress={() => void copySetup()}
-              />
-            </View>
-            <View className="flex-1">
-              <Button
-                fullWidth
-                tone="secondary"
-                disabled={locked}
-                label={gt`Open Termux`}
-                onPress={() => void agent.openTermux()}
-              />
-            </View>
-          </View>
+          {!saved ? (
+            <>
+              <Text className="text-sm text-foreground">
+                <T>
+                  1. Copy the setup command, paste it into Termux, and let it finish. It installs
+                  Debian and p0, and enables external commands for apps with Termux permission. Sign
+                  in to your provider inside Debian with proot-distro login p0code.
+                </T>
+              </Text>
+              <View className="flex-row gap-2">
+                <View className="flex-1">
+                  <Button
+                    fullWidth
+                    tone="secondary"
+                    disabled={locked}
+                    label={gt`Copy setup`}
+                    onPress={() => void copySetup()}
+                  />
+                </View>
+                <View className="flex-1">
+                  <Button
+                    fullWidth
+                    tone="secondary"
+                    disabled={locked}
+                    label={gt`Open Termux`}
+                    onPress={() => void agent.openTermux()}
+                  />
+                </View>
+              </View>
+            </>
+          ) : null}
           {!permission ? (
             <>
               <Text className="text-sm text-foreground">
-                <T>2. Allow p0code to run commands in Termux.</T>
+                <T>Allow p0code to run commands in Termux.</T>
               </Text>
               <Button
                 fullWidth
@@ -231,20 +292,33 @@ export function LocalAgentPairing({ disabled, onPair }: LocalAgentPairingProps) 
             </>
           ) : (
             <>
+              {!saved ? (
+                <ListToggleRow
+                  label={gt`Allow relay setup`}
+                  description={gt`Let this phone configure a self-hosted relay so you can control its agents from another device. Link the relay later in Settings → Environments.`}
+                  disabled={locked}
+                  value={allowRelay}
+                  onValueChange={setAllowRelay}
+                />
+              ) : null}
               <Button
                 fullWidth
                 tone="primary"
                 disabled={locked}
-                label={running ? gt`Connect` : gt`Start and connect`}
+                label={
+                  saved ? gt`Start or resume` : verifiedId ? gt`Connect` : gt`Start and connect`
+                }
                 onPress={() => void start()}
               />
-              <Button
-                fullWidth
-                tone="text"
-                disabled={locked}
-                label={gt`Stop local server`}
-                onPress={() => void stop()}
-              />
+              {saved || verifiedId ? (
+                <Button
+                  fullWidth
+                  tone="text"
+                  disabled={locked}
+                  label={gt`Stop local server`}
+                  onPress={() => void stop()}
+                />
+              ) : null}
             </>
           )}
         </>

@@ -65,7 +65,7 @@ No. p0code is a serious developer tool. Locally runnable models are not capable 
 
 ## Does my code go to T3 servers?
 
-No. Your code and prompts go from your machine to your provider (Anthropic, OpenAI, etc.), not to us. With the self-hosted relay, traffic stays encrypted end to end and the environment authorizes each device. This fork does not send product analytics.
+No. Your code and prompts go from your machine to your provider (Anthropic, OpenAI, etc.), not to us. With the self-hosted relay, traffic stays encrypted end to end and the environment authorizes each device. p0code sends no product analytics unless you turn on the optional [T3 analytics](./analytics.md) plugin, which never includes code or prompts.
 
 ## Worktrees are eating my disk. How do I clean them up?
 

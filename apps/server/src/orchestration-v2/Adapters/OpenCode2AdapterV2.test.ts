@@ -246,7 +246,7 @@ const directoryModels = (directory: string): ReadonlyArray<ProviderReplayEntry> 
 ];
 
 const bigPickle: ModelSelection = { instanceId, model: "opencode/big-pickle" };
-const policy = (runtimeMode: "full-access" | "approval-required" = "full-access") => ({
+const policy = (runtimeMode: "full-access" | "approval-required" | "auto" = "full-access") => ({
   runtimeMode,
   interactionMode: "default" as const,
   cwd: WORK,
@@ -273,7 +273,7 @@ const providerThread = (now: DateTime.Utc): OrchestrationV2ProviderThread => ({
 const turnInput = (
   thread: OrchestrationV2ProviderThread,
   modelSelection: ModelSelection = bigPickle,
-  runtimeMode: "full-access" | "approval-required" = "full-access",
+  runtimeMode: "full-access" | "approval-required" | "auto" = "full-access",
 ) => ({
   appThread: {
     title: TITLE,
@@ -2223,6 +2223,65 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
     }),
   );
 
+  it.effect.each([
+    { command: "git status", mode: "auto", exact: true },
+    { command: "git status && echo more", mode: "auto", exact: false },
+    { command: "git status", mode: "approval-required", exact: false },
+  ] as const)(
+    "marks shell command $command for model review only with exact input in $mode",
+    (sample) =>
+      Effect.gen(function* () {
+        const { source, ...ask } = shellAsk.data;
+        const tool = { sessionID: SESSION, assistantMessageID: source.messageID, id: source.id };
+        const { runtime, thread } = yield* resumed(
+          [
+            out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+            promptAccepted,
+            event("session.execution.started", { sessionID: SESSION }),
+            event("session.tool.input.started", { ...tool, name: "shell" }),
+            event("session.tool.called", {
+              ...tool,
+              name: "shell",
+              input: { command: sample.command },
+              executed: false,
+            }),
+            event("permission.asked", { ...ask, source, resources: ["git status"] }),
+            out("permission.reply", { sessionID: SESSION, requestID: ask.id, decision: "once" }),
+            reply("permission.reply", null),
+            event("session.execution.succeeded", { sessionID: SESSION }),
+          ],
+          { supervised: true },
+        );
+        const approvals: Array<boolean> = [];
+        const requested = yield* Deferred.make<RuntimeRequestId>();
+        const terminal = yield* runtime.events.pipe(
+          Stream.tap((e) =>
+            Effect.gen(function* () {
+              if (
+                e.type === "turn_item.updated" &&
+                e.turnItem.type === "approval_request" &&
+                e.turnItem.status === "waiting"
+              ) {
+                approvals.push(e.turnItem.exactAutoShellCommand === true);
+              }
+              if (e.type === "runtime_request.updated" && e.runtimeRequest.status === "pending") {
+                yield* Deferred.succeed(requested, e.runtimeRequest.id);
+              }
+            }),
+          ),
+          Stream.filter((e) => e.type === "turn.terminal"),
+          Stream.runHead,
+          Effect.map(Option.getOrUndefined),
+          Effect.forkScoped,
+        );
+        yield* runtime.startTurn(turnInput(thread, bigPickle, sample.mode));
+        const requestId = yield* Deferred.await(requested);
+        assert.deepEqual(approvals, [sample.exact]);
+        yield* runtime.respondToRuntimeRequest({ requestId, decision: "accept" });
+        assert.equal((yield* Fiber.join(terminal))?.status, "completed");
+      }),
+  );
+
   it.effect("keeps 'allow this session' in the session's rules, not OpenCode's saved grants", () =>
     Effect.gen(function* () {
       const { runtime, thread } = yield* resumed(
@@ -3637,6 +3696,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         ],
         { onPrompt: (input) => prompts.push(input) },
       );
+      assert.isTrue(runtime.providerSession.capabilities.tools.supportsMcpTools);
       for (let index = 0; index < 2; index++) {
         const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
         const started = yield* runtime.startTurn(turnInput(thread)).pipe(Effect.forkScoped);

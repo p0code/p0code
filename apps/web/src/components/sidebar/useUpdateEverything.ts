@@ -33,6 +33,10 @@ import {
   collectServerUpdateTargets,
   collectUpdateEverythingResult,
   describeUpdateEverything,
+  localAppKey,
+  serverUpdateKey,
+  deployUpdateKey,
+  providerUpdateKey,
   describeDeployServer,
   deduplicateDeployServers,
   resolveFleetTargetVersion,
@@ -174,11 +178,11 @@ export function useUpdateEverything(
       ? resolve(msg`Servers stay on ${{ version: APP_VERSION }} until this app updates.`)
       : null,
   ].filter((notice): notice is string => notice !== null);
-  const { targets: servers, skipped } = channelSwitch
+  const { targets: allServers, skipped } = channelSwitch
     ? collectChannelSwitchTargets(machines, channelSwitch, resolve)
     : collectServerUpdateTargets(machines, targetVersion, resolve);
   // Track-only hosts save a setting and restart nothing, so they are neither listed nor counted.
-  const moving = servers.filter((server) => server.trackOnly !== true);
+  const moving = allServers.filter((server) => server.trackOnly !== true);
   const restarts = collectRestartingMachines(machines, moving, localUpdateVersion !== null);
   const providerUpdates = useProviderUpdates();
   // A track switch moves app and servers only; provider updates stay a separate choice.
@@ -201,9 +205,10 @@ export function useUpdateEverything(
       providerMachines: providers.machines.map((machine) => ({
         environmentId: machine.environmentId,
         label: machine.label,
-        providers: machine.candidates.map(
-          (candidate) => PROVIDER_DISPLAY_NAMES[candidate.driver] ?? candidate.driver,
-        ),
+        providers: machine.candidates.map((candidate) => ({
+          key: providerUpdateKey(machine.environmentId, candidate),
+          label: PROVIDER_DISPLAY_NAMES[candidate.driver] ?? candidate.driver,
+        })),
       })),
     },
     resolve,
@@ -211,7 +216,7 @@ export function useUpdateEverything(
 
   return {
     hasUpdates:
-      servers.length > 0 ||
+      allServers.length > 0 ||
       providers.machines.length > 0 ||
       deployServers.some((host) => host.skipped === null),
     checkingDeployServers,
@@ -221,19 +226,47 @@ export function useUpdateEverything(
     notices,
     restarts,
     run: async ({
-      downloadLocal,
-      installLocal,
+      downloadLocal: download,
+      installLocal: install,
+      selection,
     }: {
+      selection?: ReadonlySet<string>;
       downloadLocal?: (reportError: ReportLocalUpdateError) => Promise<boolean>;
       installLocal?: (reportError: ReportLocalUpdateError) => Promise<boolean>;
     }) => {
+      // Snapshot before any asynchronous staging or downloads. A later discovery cannot
+      // join this run. Track switches pass no selection and still include track-only hosts.
+      const selected = (key: string) => selection === undefined || selection.has(key);
+      const downloadLocal = selected(localAppKey) ? download : undefined;
+      const installLocal = selected(localAppKey) ? install : undefined;
+      const servers = allServers.filter((server) =>
+        selected(serverUpdateKey(server.environmentId)),
+      );
+      const deployTargets = deployServers.filter(
+        (host) => host.skipped === null && selected(deployUpdateKey(host)),
+      );
+      const providerTargets = providers.machines.flatMap((machine) => {
+        const candidates = machine.candidates.filter((candidate) =>
+          selected(providerUpdateKey(machine.environmentId, candidate)),
+        );
+        return candidates.length ? [{ ...machine, candidates }] : [];
+      });
+      if (
+        selection &&
+        !installLocal &&
+        !downloadLocal &&
+        !servers.length &&
+        !deployTargets.length &&
+        !providerTargets.length
+      )
+        return;
       const localFailures: Array<string> = [];
       const reportLocalError: ReportLocalUpdateError = (title, description) => {
         localFailures.push(`${title}: ${description}`);
       };
       const startedAt = Date.now();
       const machinesById = new Map<UpdateRunMachine["environmentId"], UpdateRunMachine>();
-      for (const machine of providers.machines) {
+      for (const machine of providerTargets) {
         machinesById.set(machine.environmentId, {
           environmentId: machine.environmentId,
           label: machine.label,
@@ -261,7 +294,6 @@ export function useUpdateEverything(
         });
       }
       const localVersion = installLocal ? localUpdateVersion : null;
-      const deployTargets = deployServers.filter((host) => host.skipped === null);
       setUpdateEverythingRun(() => ({
         ...(channelSwitch ? { trackSwitch: true } : {}),
         localVersion,
@@ -336,7 +368,9 @@ export function useUpdateEverything(
             );
           },
           updateProviders: async () => {
-            const runs = await providers.updateAll({ quiet: true });
+            const runs = providerTargets.length
+              ? await providers.updateAll({ quiet: true, targets: providerTargets })
+              : [];
             const outcomes = runs.map((run) => {
               const runOutcome = getProviderUpdateRunOutcome(run);
               if (runOutcome.status !== "updated") {
@@ -370,7 +404,7 @@ export function useUpdateEverything(
             );
             return outcomes;
           },
-          ...(providers.machines.length > 0
+          ...(providerTargets.length > 0
             ? {
                 stageServers: () =>
                   new Map(

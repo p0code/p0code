@@ -129,6 +129,8 @@ export async function sendComposerToBox(
   draft: ComposerThreadDraftState,
   attempt: BoxLaunchAttempt,
 ) {
+  if (draft.files.some((file) => file.audioPrompt))
+    throw new Error(m(msg("Remove the audio prompt before sending to another agent.")));
   const environment = readEnvironment(environmentId);
   if (environment?.connection.phase !== "connected" || !environment.serverConfig)
     throw new Error(m(msg("Environment disconnected")));

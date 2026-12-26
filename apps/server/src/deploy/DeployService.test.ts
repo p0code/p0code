@@ -2797,7 +2797,7 @@ describe("DeployService", () => {
       p0serverRollbacks.push(input);
       return Effect.succeed({ deploymentId: `p0s-build/${input.target.id}:previous` });
     },
-    listDomains: () => Effect.succeed([]),
+    listDomains: ({ target }) => Effect.succeed([{ name: target.id + ".example.com" }]),
     setEnv: () => Effect.void,
   };
   const p0serverBuiltin: BuiltinDeployProvider = {
@@ -2884,6 +2884,18 @@ describe("DeployService", () => {
           threads[SCRATCH_B]!.runtimeMode = "full-access";
           const targetA = startedA.deployment.targetName;
           assert.strictEqual(targetA, "gb10");
+          assert.deepStrictEqual(yield* deploy.domains(SCRATCH_PROJECT, SCRATCH_A), [
+            { name: "gb10.example.com" },
+          ]);
+          assert.strictEqual(
+            yield* reasonOf(deploy.domains(SCRATCH_PROJECT, FULL)),
+            "unknown-project",
+          );
+          assert.strictEqual(
+            yield* reasonOf(deploy.domains(SCRATCH_PROJECT, SCRATCH_B)),
+            "not-mapped",
+          );
+          assert.isNull(yield* store.getThreadTarget(accountId, SCRATCH_B));
           assert.strictEqual(
             yield* reasonOf(deploy.start({ ...request, appName: "different" })),
             "not-mapped",

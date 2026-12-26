@@ -136,20 +136,22 @@ To count only some models, or to leave some out, add `usageModelFilter` to the s
 
 **Usage → Limits** pools every subscription account it can see per provider, so with several Codex
 or Claude accounts across your enabled environments and hubs you read one number per window rather than a
-list. Each window card shows how much of the pool is left and a bar with one segment per account,
-kept in the same column across windows. Accounts are ordered by their next 5-hour refill, soonest
+list. Each window card shows how much of the pool is left. On web and desktop each account has
+a separate bar labelled with its machine or hub. Account numbers match across windows.
+Accounts are ordered by their next 5-hour refill, soonest
 first. For an account with no weekly quota left, this is when its session becomes usable again.
-The first available window is used when no account reports a 5-hour limit. A gap means the
-account does not report that window. When the provider reports reset times, the card also says
-when the next reset lands and how much it hands back. The hatched
-part of a segment is what that reset restores. Tap a segment or account row for the account's plan,
+The first available window is used when no account reports a 5-hour limit.
+Accounts only show a bar for windows they report. When the provider reports reset times, the
+card shows when the next reset lands. The hatched part of each bar shows how much quota
+the reset restores. Tap a bar or account row for the account's plan,
 where it is signed in, and its reset time. On web, you can hover too. Codex and Claude accounts
 with banked reset credits show a ticket count and the **Use reset** action in the account details.
 Claude resets are not available when the server runs on macOS, where Claude keeps its login in the
-Keychain. On narrow screens, numbered rows below
-the bar show each account's quota, countdown, and credits. Tap a row to open its details.
+Keychain. On narrow screens, the bars stack so you can still read each countdown.
 
-The same account signed in on more than one environment, or reported by a hub as well, counts once.
+The same account signed in on more than one environment, or reported by a hub as well, counts once
+when the provider identifies it. Matching Antigravity percentages and reset times alone don’t
+identify a login, so unrecognized accounts stay separate.
 Filter with the environment dropdown to see what a single machine has.
 
 When a Claude or Codex account has no overall weekly quota left, its pooled session contribution
@@ -349,3 +351,15 @@ Use `Ctrl+Shift+1/2/3/4/5` (`Cmd+Shift+1/2/3/4/5` on macOS) for the past
 24 hours, 7 days, 30 days, 90 days, or 365 days. Period shortcuts do nothing on Limits.
 Press `Escape` to return to the previous page. Customize these shortcuts in
 **Settings → Keybindings**.
+
+## Apply expiring reset credits automatically
+
+**Settings → Labs → Auto reset applier** is off by default. Turn it on for the machine that manages your accounts. Changing it requires permission to manage providers. A reset spends a credit without asking again and cannot be undone.
+
+Keep that machine’s p0code server running. If the desktop app hosts it, keep the app open. The Usage page and other clients can close. The server checks reported credits about every 30 seconds and tries to apply a pass only during its final five minutes, before it expires.
+
+- Direct Codex and Claude accounts need **Usage access** enabled in the account’s provider settings. The server refreshes the account and verifies the specific pass before redemption.
+- Enabled CLI Proxy connections can redeem named Codex credits through the hub. A matching hub account takes priority so a successful reset can also clear its routing cooldown.
+- Credits without a known expiry or a specific pass ID stay manual. A sleeping or disconnected machine, missing usage data, or a provider refusal can prevent a reset.
+
+The server remembers attempts until expiry while it stays running. If the same account is connected on several machines, enable the feature on just one. You can still use **Usage → Limits** to apply credits manually.

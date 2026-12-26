@@ -8,11 +8,12 @@ import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 import { useUpdateEverything } from "./useUpdateEverything";
 import { setUpdateEverythingRun, useUpdateEverythingRun } from "./updateEverythingRun";
 
@@ -23,6 +24,8 @@ const mocks = vi.hoisted(() => ({
   environments: [] as ReadonlyArray<unknown>,
   updateServer: vi.fn(),
   updateDeploy: vi.fn(),
+  providerMachines: [] as ReadonlyArray<unknown>,
+  updateProviders: vi.fn(),
   atoms: {} as Record<string, unknown>,
 }));
 
@@ -58,7 +61,10 @@ vi.mock("~/state/deploy", () => ({
   deployEnvironment: { updateServerHost: "deploy-update" },
 }));
 vi.mock("../ProviderUpdatesAction", () => ({
-  useProviderUpdates: () => ({ machines: [], updateAll: async () => [] }),
+  useProviderUpdates: () => ({
+    machines: mocks.providerMachines,
+    updateAll: mocks.updateProviders,
+  }),
 }));
 vi.mock("../ServerUpdateAction", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../ServerUpdateAction")>()),
@@ -124,9 +130,88 @@ function setup() {
   mocks.atoms.command = vi.fn(async () => ({ _tag: "Success" as const, value: {} }));
   mocks.atoms.deployHosts = Atom.make([]);
   mocks.updateDeploy = vi.fn();
+  mocks.providerMachines = [];
+  mocks.updateProviders = vi.fn(async () => []);
 }
 
 describe("useUpdateEverything from a browser client", () => {
+  it("only runs reviewed targets, even as providers arrive on an excluded machine", async () => {
+    setup();
+    const first = EnvironmentId.make("remoteTasker4");
+    const second = EnvironmentId.make("howard-acer");
+    const codex = { driver: "codex", instanceId: "team" };
+    const other = { driver: "claudeAgent", instanceId: "other" };
+    const machine = { environmentId: first, label: first, candidates: [codex, other] };
+    mocks.providerMachines = [machine];
+    mocks.atoms.deployHosts = Atom.make([
+      {
+        environmentId: second,
+        canUpdate: true,
+        result: AsyncResult.success([
+          {
+            accountId: DeployAccountId.make("server"),
+            label: "server",
+            host: "deploy.example.com",
+            version: mocks.appVersion,
+            canUpdate: true,
+          },
+        ]),
+      },
+    ]);
+    const downloadLocal = vi.fn(async () => true);
+    const installLocal = vi.fn(async () => true);
+    const finished = Promise.withResolvers<void>();
+    function Review() {
+      const updates = useUpdateEverything(mocks.newest);
+      return (
+        <UpdateEverythingDialog
+          open
+          onOpenChange={() => {}}
+          rows={updates.rows}
+          version={updates.version}
+          restarts={updates.restarts}
+          onConfirm={(selection) =>
+            void updates
+              .run({ selection, downloadLocal, installLocal })
+              .then(finished.resolve, finished.reject)
+          }
+        />
+      );
+    }
+    await using screen = await render(<Review />);
+    const check = (name: string) => page.getByRole("checkbox", { name, exact: true });
+    await userEvent.click(check(second));
+    await expect.element(check("deploy.example.com")).not.toBeChecked();
+    await userEvent.click(check("p0code"));
+    await expect.element(page.getByText(/This app will stay/)).toBeVisible();
+    await userEvent.click(check("Codex"));
+    await expect.element(check(first)).toHaveAttribute("aria-checked", "mixed");
+    await userEvent.click(check(first));
+    await expect.element(check("Codex")).toBeChecked();
+    await userEvent.click(check(first));
+    const update = page.getByRole("button", { name: "Update", exact: true });
+    await expect.element(update).toBeDisabled();
+    mocks.providerMachines = [
+      machine,
+      { environmentId: second, label: second, candidates: [codex] },
+    ];
+    await screen.rerender(<Review />);
+    await expect.element(update).toBeDisabled();
+    await userEvent.click(check("Codex").first());
+    await expect.element(page.getByText("1 provider update")).toBeVisible();
+    await userEvent.click(update);
+    await finished.promise;
+    expect(mocks.updateProviders).toHaveBeenCalledWith({
+      quiet: true,
+      targets: [{ ...machine, candidates: [codex] }],
+    });
+    expect(mocks.updateServer).not.toHaveBeenCalled();
+    expect(mocks.updateDeploy).not.toHaveBeenCalled();
+    expect(downloadLocal).not.toHaveBeenCalled();
+    expect(installLocal).not.toHaveBeenCalled();
+    expect(mocks.atoms.command).not.toHaveBeenCalled();
+  });
+
   it("finishes every deploy server before restarting a p0code server, even when one fails", async () => {
     setup();
     const environmentId = EnvironmentId.make("remoteTasker4");

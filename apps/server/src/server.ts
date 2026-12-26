@@ -252,6 +252,7 @@ import { ScheduledTaskWebhookOrigin } from "./scheduledTasks/ScheduledTaskServic
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as GuestHttp from "./guest/http.ts";
+import * as GuestShareService from "./guest/GuestShareService.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as DesktopAppUpdate from "./desktopUpdate/DesktopAppUpdate.ts";
@@ -1253,6 +1254,7 @@ const layerMakeServer = Layer.unwrap(
           ),
         ),
         Layer.provide(PluginShop.layer),
+        Layer.provide(GuestShareService.layer),
         Layer.provideMerge(
           Layer.merge(
             layerPluginHost,

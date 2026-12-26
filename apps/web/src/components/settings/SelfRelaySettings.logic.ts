@@ -1,5 +1,45 @@
 import { msg } from "gt-react";
+import type { SelfRelayStatus } from "@t3tools/contracts";
 import { m, type MessageResolver } from "~/i18n/messages";
+
+export { parseRelaySetupInput, relayWorking } from "@t3tools/shared/relaySetup";
+
+export type RelayCheck = {
+  readonly id: "linked" | "tunnel" | "certificate";
+  readonly state: "ok" | "waiting" | "failed";
+  readonly label: string;
+};
+
+export function relayChecks(
+  status: SelfRelayStatus,
+  resolve: MessageResolver = m,
+): readonly RelayCheck[] {
+  return [
+    {
+      id: "linked",
+      state: status.linked ? "ok" : "waiting",
+      label: status.linked
+        ? resolve(msg`Linked to ${{ relayUrl: status.relayUrl ?? "" }}`)
+        : resolve(msg("Waiting to link")),
+    },
+    {
+      id: "tunnel",
+      ...(status.connected
+        ? { state: "ok", label: resolve(msg("Tunnel connected")) }
+        : status.problem
+          ? { state: "failed", label: resolve(msg("Tunnel connection failed")) }
+          : { state: "waiting", label: resolve(msg("Tunnel reconnecting")) }),
+    },
+    {
+      id: "certificate",
+      ...(status.certificate === "ready"
+        ? { state: "ok", label: resolve(msg("HTTPS ready for the tunnel")) }
+        : status.certificate === "error"
+          ? { state: "failed", label: resolve(msg("HTTPS certificate failed")) }
+          : { state: "waiting", label: resolve(msg("HTTPS certificate pending")) }),
+    },
+  ];
+}
 
 export type RelayLinkFormState = {
   readonly advanced: boolean;

@@ -1,3 +1,4 @@
+import "~/index.css";
 import { useEffect } from "react";
 import {
   EnvironmentId,
@@ -10,7 +11,9 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { makeThreadRequestsResolvedAnnouncer } from "@t3tools/client-runtime/state/thread-requests";
 import { PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES } from "@t3tools/client-runtime/text-paste";
 import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
+import { AgentAudioDialog } from "./AgentAudioDialog";
 import {
   type ComposerImageAttachment,
   DraftId,
@@ -359,6 +362,56 @@ function oversizedFile(name: string, sizeBytes: number, type = "application/x-7z
   Object.defineProperty(file, "size", { value: sizeBytes });
   return file;
 }
+
+it("keeps an audio selection local until explicit confirmation and discards cancelled capture", async () => {
+  const onAttach = vi.fn();
+  const onClose = vi.fn();
+  const stop = vi.fn();
+  const getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop }] }));
+  const devices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { getUserMedia, enumerateDevices: async () => [] },
+  });
+  vi.stubGlobal(
+    "MediaRecorder",
+    class {
+      start() {}
+    },
+  );
+  try {
+    {
+      await using _screen = await render(
+        <AgentAudioDialog maxBytes={8} onAttach={onAttach} onClose={onClose} />,
+      );
+      const input = document.querySelector<HTMLInputElement>('input[accept="audio/*"]')!;
+      const submit = page.getByRole("button", { name: "Attach audio prompt" });
+      await userEvent.upload(input, new File(["too large"], "long.wav", { type: "audio/wav" }));
+      await expect.element(submit).toBeDisabled();
+      await userEvent.upload(input, new File(["clip"], "clip.wav", { type: "audio/wav" }));
+      await expect.element(submit).toBeEnabled();
+      expect(getUserMedia).not.toHaveBeenCalled();
+      expect(onAttach).not.toHaveBeenCalled();
+      await submit.click();
+      expect(onAttach).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ name: "clip.wav", size: 4 }),
+      );
+    }
+    {
+      await using _screen = await render(
+        <AgentAudioDialog maxBytes={8} onAttach={onAttach} onClose={onClose} />,
+      );
+      await page.getByRole("button", { name: "Record up to 1 minute" }).click();
+      await expect.element(page.getByRole("button", { name: "Stop recording" })).toBeVisible();
+    }
+    expect(stop).toHaveBeenCalledOnce();
+    expect(onAttach).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+    if (devices) Object.defineProperty(navigator, "mediaDevices", devices);
+    else Reflect.deleteProperty(navigator, "mediaDevices");
+  }
+});
 
 it("falls back to local file paths when files exceed attachment limits", async () => {
   const target = DraftId.make("intake-local-path-fallback");

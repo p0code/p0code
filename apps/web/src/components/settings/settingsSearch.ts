@@ -57,6 +57,7 @@ export interface SettingsSearchItem {
   readonly id: string;
   readonly title: string | Msg;
   readonly to: SettingsPath;
+  /** An empty hash opens the section itself. */
   readonly targetId?: string;
   readonly searchTerms?: ReadonlyArray<string>;
   readonly scope?: SettingsSearchScope;
@@ -66,6 +67,7 @@ export interface SettingsSearchItem {
   readonly releaseChannelOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
   readonly pluginsOnly?: boolean;
+  readonly selfRelayOnly?: boolean;
   readonly cloudOnly?: boolean;
   readonly environmentOnly?: boolean;
   readonly providerSettingsOnly?: boolean;
@@ -98,6 +100,7 @@ export interface SettingsSearchAvailability {
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
   readonly hasPluginsEnvironment?: boolean;
+  readonly hasPrimarySelfRelay?: boolean;
   /** The saved catalog could not be read, so capabilities are unknown; keep the rows, disabled. */
   readonly catalogUnavailable?: boolean;
 }
@@ -134,26 +137,23 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
 /** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
 export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string | Msg>> = {
   ...SETTINGS_SECTION_LABELS,
+  "/settings/providers": msg("Providers & accounts"),
   "/settings/source-control": msg({ context: "settings navigation item" })`Source control & issues`,
   "/settings/access": msg({ context: "settings navigation item" })`Sharing & access`,
 };
 
 type SettingsNavGroup = {
   readonly heading: string;
-  readonly headingHidden?: true;
   readonly paths: ReadonlyArray<SettingsPath>;
 };
 
-/** Sidebar order. A group with a hidden heading is set apart on screen by space alone. */
 const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
     heading: msg("Preferences"),
-    headingHidden: true,
     paths: [
       "/settings/general",
       "/settings/appearance",
       "/settings/chat",
-      "/settings/diffs",
       "/settings/keybindings",
       "/settings/voice",
       "/settings/snap-shot",
@@ -163,30 +163,31 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     heading: msg("Agents"),
     paths: [
       "/settings/providers",
-      "/settings/tools",
       "/settings/threads",
-      "/settings/browser",
-      "/settings/devices",
+      "/settings/tools",
+      "/settings/plugins",
       "/settings/scheduled-tasks",
     ],
   },
   {
-    heading: msg("Code"),
+    heading: msg("Workspace"),
     paths: [
       "/settings/projects",
       "/settings/source-control",
+      "/settings/diffs",
       "/settings/worktrees",
+      "/settings/browser",
+      "/settings/devices",
       "/settings/deploy",
     ],
   },
   {
     heading: msg("Connections"),
-    paths: ["/settings/connections", "/settings/access", "/settings/secrets", "/settings/plugins"],
+    paths: ["/settings/connections", "/settings/access", "/settings/secrets"],
   },
   {
-    heading: msg("More"),
-    headingHidden: true,
-    paths: ["/settings/maintenance", "/settings/labs", "/settings/about", "/settings/archived"],
+    heading: msg("System"),
+    paths: ["/settings/archived", "/settings/maintenance", "/settings/labs", "/settings/about"],
   },
 ];
 
@@ -300,7 +301,7 @@ const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
   .flatMap((definition) => [definition.label, ...(definition.searchKeywords ?? [])])
   .join(" ");
 
-const SETTINGS_SEARCH_ITEMS = [
+const SETTINGS_ROW_SEARCH_ITEMS = [
   {
     id: "storage-worktree-keep-when",
     targetId: "storage-worktrees",
@@ -367,6 +368,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Project overview"),
     to: "/settings/projects",
     searchTerms: [
+      msg("Project settings"),
       msg("Pin"),
       msg("Pinned projects come first in project pickers."),
       msg("name icon emoji image checkout remove delete"),
@@ -407,7 +409,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "theme",
     title: msg("Themes"),
     to: "/settings/appearance",
-    searchTerms: [msg("appearance colors palette custom import")],
+    searchTerms: [msg("appearance colors palette custom import"), msg("theme store")],
     targetId: "appearance",
   },
   {
@@ -608,10 +610,23 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
   },
   {
+    id: "bots",
+    title: msg("Bots"),
+    to: "/settings/labs",
+    searchTerms: [msg("agent persistent chat team share scheduled tasks")],
+  },
+  {
     id: "boring-sidebar",
     title: msg("Boring sidebar (group by project)"),
     to: "/settings/labs",
     searchTerms: [msg("beta folders project tree classic sidebar")],
+  },
+  {
+    id: "auto-reset-applier",
+    title: msg("Auto reset applier"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("usage limits expiring banked reset credits passes")],
   },
   {
     id: "agent-account-switching",
@@ -765,7 +780,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/voice",
     searchTerms: [
       msg(
-        "send microphone audio dictation destination speech voice stt transcription environment machine consent privacy cloud OpenAI Grok OpenRouter",
+        "send microphone audio dictation destination speech voice stt transcription environment machine consent privacy cloud OpenAI Grok OpenRouter ElevenLabs Mistral Voxtral",
       ),
     ],
   },
@@ -774,7 +789,9 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Read aloud"),
     to: "/settings/voice",
     searchTerms: [
-      msg("tts text to speech speak read aloud Grok OpenRouter ElevenLabs voice playback"),
+      msg(
+        "tts text to speech speak read aloud Grok OpenRouter ElevenLabs Mistral Voxtral voice playback",
+      ),
     ],
   },
   {
@@ -1712,6 +1729,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("link peer another machine vps agents work there handoff pairing code")],
   },
   {
+    id: "self-relay",
+    title: msg("Self-hosted relay"),
+    to: "/settings/connections",
+    selfRelayOnly: true,
+    searchTerms: [msg("remote access setup link docker")],
+  },
+  {
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",
@@ -1751,6 +1775,14 @@ const SETTINGS_SEARCH_ITEMS = [
     secretProvidersOnly: true,
   },
   {
+    id: "deploy",
+    title: msg("Deploy"),
+    to: "/settings/deploy",
+    targetId: "",
+    searchTerms: [msg("deployment accounts providers hosting vercel cloudflare docker")],
+    pluginsOnly: true,
+  },
+  {
     id: "plugins",
     title: msg("Plugins"),
     to: "/settings/plugins",
@@ -1765,9 +1797,33 @@ const SETTINGS_SEARCH_ITEMS = [
   },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
-export type SettingsSearchItemId = (typeof SETTINGS_SEARCH_ITEMS)[number]["id"];
+export type SettingsSearchItemId = (typeof SETTINGS_ROW_SEARCH_ITEMS)[number]["id"];
 
-const SEARCH_ITEMS_BY_ID = new Map(SETTINGS_SEARCH_ITEMS.map((item) => [item.id, item] as const));
+const SEARCH_ITEMS_BY_ID = new Map(
+  SETTINGS_ROW_SEARCH_ITEMS.map((item) => [item.id, item] as const),
+);
+
+// Keep existing anchors when a page already has a result with its name.
+const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
+  ...ALL_SETTINGS_NAV_GROUPS.flatMap(({ paths }) =>
+    paths
+      .filter(
+        (to) =>
+          !SETTINGS_ROW_SEARCH_ITEMS.some(
+            (item) => item.to === to && item.title === SETTINGS_SECTION_LABELS[to],
+          ),
+      )
+      .map((to) => ({
+        id: `section-${to.slice("/settings/".length)}`,
+        title: SETTINGS_SECTION_LABELS[to],
+        to,
+        targetId: "",
+        secretProvidersOnly: to === "/settings/secrets",
+        pluginsOnly: to === "/settings/plugins" || to === "/settings/deploy",
+      })),
+  ),
+  ...SETTINGS_ROW_SEARCH_ITEMS,
+];
 
 const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScope | null>> = {
   "/settings/diagnostics": "environment",
@@ -1830,6 +1886,7 @@ export function movedSettingsPath(pathname: string, hash: string): SettingsPath 
 }
 
 export function getSettingsSearchTargetScope(targetId: string) {
+  if (!targetId) return null;
   const items: readonly SettingsSearchItem[] = SETTINGS_SEARCH_ITEMS;
   const item =
     items.find((candidate) => candidate.id === targetId) ??
@@ -1929,6 +1986,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.requiresThreadAutoSettlement || availability.hasThreadAutoSettlement) &&
       (!item.managedTunnelOnly || availability.managedTunnelActive === true) &&
       (!item.peerLinksOnly || availability.hasPeerLinkHost === true) &&
+      (!item.selfRelayOnly || availability.hasPrimarySelfRelay === true) &&
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
@@ -1977,13 +2035,15 @@ export function searchSettings(
       // The title as displayed, so search also works in the active language.
       const displayedTitle = normalizeSearchText(translate(item.title));
       const navLabel = SETTINGS_NAV_LABELS[item.to];
-      const displayedNavLabel = translate(navLabel);
+      const displayedNavLabel = normalizeSearchText(translate(navLabel));
+      const englishNavLabel = normalizeSearchText(mFallback(navLabel));
       const fields = [
         title,
         normalizeSearchText(SETTINGS_SECTION_LABELS[item.to]),
         displayedTitle,
         normalizeSearchText(translate(SETTINGS_SECTION_LABELS[item.to])),
-        normalizeSearchText(displayedNavLabel),
+        displayedNavLabel,
+        englishNavLabel,
         ...(item.searchTerms ?? []).map(normalizeSearchText),
         ...(item.searchTerms ?? []).map((term) => normalizeSearchText(translate(term))),
       ];
@@ -1992,6 +2052,12 @@ export function searchSettings(
       const rank = Math.max(
         titleMatchRank(title, normalizedQuery, queryTokens),
         titleMatchRank(displayedTitle, normalizedQuery, queryTokens),
+        item.title === SETTINGS_SECTION_LABELS[item.to]
+          ? Math.max(
+              titleMatchRank(displayedNavLabel, normalizedQuery, queryTokens),
+              titleMatchRank(englishNavLabel, normalizedQuery, queryTokens),
+            )
+          : 0,
         fields.some((field) => field.includes(normalizedQuery)) ? 1 : 0,
       );
       return [{ item, index, rank }];

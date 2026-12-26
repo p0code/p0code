@@ -9,7 +9,7 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { RefreshCwIcon } from "lucide-react";
+import { EllipsisIcon, RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
 
 import { connectPairing } from "~/connection/onboarding";
@@ -19,6 +19,7 @@ import { hostOf, useT3ConnectDevices } from "~/state/t3Connect";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { toastManager } from "../ui/toast";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { EnvironmentRow } from "./EnvironmentRow";
 
@@ -87,59 +88,83 @@ export function T3ConnectDeviceRows({
   }
   return devices
     .filter((device) => !device.current && !savedEnvironmentIds.has(device.environmentId))
-    .map((device) => (
-      <EnvironmentRow
-        key={device.environmentId}
-        kind={resolveEnvironmentMachineKind(null)}
-        label={device.label}
-        dimmed={!device.online}
-        detail={
-          failures.has(device.environmentId) && (
-            <p role="alert" className="mt-1 text-xs text-muted-foreground">
-              {failures.get(device.environmentId)}
-            </p>
-          )
-        }
-        subtitle={
-          <span className="min-w-0 truncate">
-            {[
-              hostOf(device.httpBaseUrl),
-              device.online ? gt`Online` : gt`Offline`,
-              gt`T3 Connect`,
-            ].join(" · ")}
-          </span>
-        }
-      >
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={connecting !== null}
-          onClick={() =>
-            onPair({
-              environmentId: device.environmentId,
-              label: device.label,
-              host: device.httpBaseUrl,
-            })
+    .map((device) => {
+      const failure = failures.get(device.environmentId);
+      const busy = connecting !== null;
+      const isConnecting = connecting === device.environmentId;
+      const showManual = failure !== undefined || bridgeEnvironmentId === null || !device.online;
+      const pairWithCode = () =>
+        onPair({
+          environmentId: device.environmentId,
+          label: device.label,
+          host: device.httpBaseUrl,
+        });
+
+      return (
+        <EnvironmentRow
+          key={device.environmentId}
+          kind={resolveEnvironmentMachineKind(null)}
+          label={device.label}
+          dimmed={!device.online}
+          detail={
+            failure !== undefined && (
+              <p role="alert" className="mt-1 text-xs text-muted-foreground">
+                {failure}
+              </p>
+            )
+          }
+          subtitle={
+            <span className="min-w-0 truncate">
+              {[
+                hostOf(device.httpBaseUrl),
+                device.online ? gt`Online` : gt`Offline`,
+                gt`T3 Connect`,
+              ].join(" · ")}
+            </span>
           }
         >
-          {gt`Pair with code`}
-        </Button>
-        <Button
-          size="xs"
-          variant={failures.has(device.environmentId) ? "ghost-muted" : "outline"}
-          disabled={connecting !== null || bridgeEnvironmentId === null}
-          onClick={() => void connect(device)}
-        >
-          {connecting === device.environmentId ? (
-            <Spinner size="sm" />
-          ) : failures.has(device.environmentId) ? (
-            gt`Retry`
-          ) : (
-            gt`Connect`
+          {bridgeEnvironmentId !== null && (
+            <Button
+              size="xs"
+              variant={showManual ? "ghost-muted" : "default"}
+              disabled={busy}
+              onClick={() => void connect(device)}
+            >
+              {isConnecting ? (
+                <Spinner size="sm" />
+              ) : failure !== undefined ? (
+                gt`Retry`
+              ) : (
+                gt`Connect`
+              )}
+            </Button>
           )}
-        </Button>
-      </EnvironmentRow>
-    ));
+          {showManual ? (
+            <Button size="xs" disabled={busy} onClick={pairWithCode}>
+              {gt`Pair with code`}
+            </Button>
+          ) : (
+            <Menu>
+              <MenuTrigger
+                disabled={busy}
+                render={
+                  <Button
+                    variant="ghost-muted"
+                    size="icon-xs"
+                    aria-label={gt`More actions for ${{ label: device.label }}`}
+                  />
+                }
+              >
+                <EllipsisIcon className="size-3.5" />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                <MenuItem disabled={busy} onClick={pairWithCode}>{gt`Pair with code`}</MenuItem>
+              </MenuPopup>
+            </Menu>
+          )}
+        </EnvironmentRow>
+      );
+    });
 }
 
 export function T3ConnectRefreshButton() {

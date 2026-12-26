@@ -11,7 +11,7 @@ export interface EnrolledEnvironment {
   slug: string;
   publicKey: string;
   createdAt: number;
-  /** The account that owns this environment, or null for a token-enrolled one. */
+  /** The account that owns this environment, or null for accountless enrollment. */
   userId: string | null;
 }
 export interface RelayUser {
@@ -49,6 +49,7 @@ export class UserExistsError extends Error {
 }
 /** Signup and CLI passwords must be at least this long. */
 export const MIN_PASSWORD_LENGTH = 12;
+export const PORTAL_SESSION_SECONDS = 15 * 60;
 const SCRYPT = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 } as const;
 /** scrypt runs on libuv's pool of four threads, which DNS and file access also need. */
 const HASH_CONCURRENCY = 2;
@@ -68,26 +69,49 @@ export class RelayState {
     this.db = new NodeSqlite.DatabaseSync(path);
     this.db.exec(`PRAGMA busy_timeout=1000; PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS environments (slug TEXT PRIMARY KEY, publicKey TEXT NOT NULL, createdAt INTEGER NOT NULL, userId TEXT);
-      CREATE TABLE IF NOT EXISTS tokens (hash TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS tokens (hash TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL, userId TEXT);
+      CREATE TABLE IF NOT EXISTS operator_codes (hash TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS portal_sessions (hash TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL, userId TEXT, userSalt TEXT);
       CREATE TABLE IF NOT EXISTS blocked_labels (label TEXT PRIMARY KEY, createdAt INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS retired_slugs (slug TEXT PRIMARY KEY, publicKey TEXT NOT NULL, retiredAt INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, salt TEXT NOT NULL, hash TEXT NOT NULL, createdAt INTEGER NOT NULL, disabled INTEGER NOT NULL DEFAULT 0);`);
     this.migrate();
   }
-  /** Databases predate accounts, so `environments` may not have `userId` yet. */
+  /** Existing environments and unused tokens keep their original ownership. */
   private migrate(): void {
     const columns = this.db.prepare("PRAGMA table_info(environments)").all() as { name: string }[];
     if (!columns.some((column) => column.name === "userId"))
       this.db.exec("ALTER TABLE environments ADD COLUMN userId TEXT");
     this.db.exec("CREATE INDEX IF NOT EXISTS environments_userId ON environments(userId)");
+    const tokenColumns = this.db.prepare("PRAGMA table_info(tokens)").all() as { name: string }[];
+    if (!tokenColumns.some((column) => column.name === "userId"))
+      this.db.exec("ALTER TABLE tokens ADD COLUMN userId TEXT");
   }
   purgeExpiredTokens(): void {
-    this.db.prepare("DELETE FROM tokens WHERE expiresAt <= ?").run(Date.now());
+    const now = Date.now();
+    this.db.prepare("DELETE FROM tokens WHERE expiresAt <= ?").run(now);
+    this.db.prepare("DELETE FROM operator_codes WHERE expiresAt <= ?").run(now);
+    this.db.prepare("DELETE FROM portal_sessions WHERE expiresAt <= ?").run(now);
   }
-  issueToken(ttlMs = 60 * 60 * 1000): string {
+  /**
+   * Mints a one-time enrollment token. With `username`, the environment that redeems it is owned by
+   * that account, exactly as if it had signed in with the account's password.
+   */
+  issueToken(ttlMs = 60 * 60 * 1000, username?: string): string {
     if (!Number.isFinite(ttlMs) || ttlMs <= 0) throw new Error("Token TTL must be positive");
     const token = NodeCrypto.randomBytes(32).toString("base64url");
-    this.db.prepare("INSERT INTO tokens VALUES (?, ?)").run(this.hash(token), Date.now() + ttlMs);
+    const hash = this.hash(token);
+    const expiresAt = Date.now() + ttlMs;
+    if (username === undefined) {
+      this.db.prepare("INSERT INTO tokens (hash, expiresAt) VALUES (?, ?)").run(hash, expiresAt);
+    } else {
+      const result = this.db
+        .prepare(
+          "INSERT INTO tokens (hash, expiresAt, userId) SELECT ?, ?, username FROM users WHERE username = ? AND disabled = 0",
+        )
+        .run(hash, expiresAt, username.trim().toLowerCase());
+      if (!result.changes) throw new Error(`Unknown user: ${username}`);
+    }
     return token;
   }
   private hash(token: string): string {
@@ -164,8 +188,8 @@ export class RelayState {
     );
   }
   /**
-   * Removes the account and revokes every environment it owns, so their tunnels close. Environments
-   * enrolled with a token have no user and are untouched.
+   * Removes the account and revokes every environment it owns, so their tunnels close. Unused setup
+   * links are invalidated as part of the same transaction.
    */
   removeUser(username: string): { removed: boolean; revoked: string[] } {
     const name = username.trim().toLowerCase();
@@ -182,6 +206,7 @@ export class RelayState {
         }[]
       ).map((row) => row.slug);
       for (const slug of revoked) this.retire(slug);
+      this.db.prepare("DELETE FROM tokens WHERE userId = ?").run(name);
       this.db.prepare("DELETE FROM users WHERE username = ?").run(name);
       this.db.exec("COMMIT");
       return { removed: true, revoked };
@@ -202,27 +227,80 @@ export class RelayState {
     const equal = expected.length === actual.length && NodeCrypto.timingSafeEqual(expected, actual);
     return equal && user !== undefined && user.disabled === 0;
   }
+  issueOperatorCode(): string {
+    const code = NodeCrypto.randomBytes(32).toString("base64url");
+    this.db
+      .prepare("INSERT INTO operator_codes VALUES (?, ?)")
+      .run(this.hash(code), Date.now() + 300_000);
+    return code;
+  }
+  signInOperator(code: string): string | undefined {
+    const result = this.db
+      .prepare("DELETE FROM operator_codes WHERE hash = ? AND expiresAt > ?")
+      .run(this.hash(code), Date.now());
+    return result.changes ? this.createPortalSession(null) : undefined;
+  }
+  async signInAccount(username: string, password: string): Promise<string | undefined> {
+    const user = this.userRow(username);
+    if (!(await this.verifyPassword(user, password)) || !user) return undefined;
+    return this.createPortalSession(user);
+  }
+  private createPortalSession(user: UserRow | null): string {
+    const token = NodeCrypto.randomBytes(32).toString("base64url");
+    this.db
+      .prepare("INSERT INTO portal_sessions VALUES (?, ?, ?, ?)")
+      .run(
+        this.hash(token),
+        Date.now() + PORTAL_SESSION_SECONDS * 1000,
+        user?.username ?? null,
+        user?.salt ?? null,
+      );
+    return token;
+  }
+  signOut(token: string): void {
+    this.db.prepare("DELETE FROM portal_sessions WHERE hash = ?").run(this.hash(token));
+  }
+  portalSession(token: string) {
+    const row = this.db
+      .prepare("SELECT userId, userSalt FROM portal_sessions WHERE hash = ? AND expiresAt > ?")
+      .get(this.hash(token), Date.now());
+    if (!row) return undefined;
+    if (row.userId === null) return { role: "operator" as const };
+    const { userId, userSalt } = row;
+    if (typeof userId !== "string" || typeof userSalt !== "string") return undefined;
+    // A password reset or re-created account gets a new salt. Check it in the same
+    // snapshot as the ownership lookup, even if the CLI changed it during sign-in.
+    const rows = this.db
+      .prepare(`SELECT e.slug, e.publicKey FROM users u
+      LEFT JOIN environments e ON e.userId = u.username
+      WHERE u.username = ? AND u.salt = ? AND u.disabled = 0 ORDER BY e.slug`)
+      .all(userId, userSalt);
+    if (!rows.length) return undefined;
+    return {
+      role: "account" as const,
+      username: userId,
+      environments: rows.flatMap(({ slug, publicKey }) =>
+        slug === null ? [] : [{ slug: String(slug), publicKey: String(publicKey), userId }],
+      ),
+    };
+  }
   enroll(token: string, publicKey: string, desiredSlug?: string): EnrolledEnvironment {
     validatePublicKey(publicKey);
-    const slug = desiredSlug ?? `e${NodeCrypto.randomBytes(5).toString("hex")}`;
-    if (!SLUG.test(slug))
-      throw new Error("Slug must be 6–32 lowercase letters/digits, starting with a letter");
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      const result = this.db
-        .prepare("DELETE FROM tokens WHERE hash = ? AND expiresAt > ?")
-        .run(this.hash(token), Date.now());
-      if (result.changes !== 1) throw new Error("Invalid or expired enrollment token");
-      if (this.retiredByOther(slug, publicKey)) throw new Error("That slug is reserved");
-      const createdAt = Date.now();
-      this.db
-        .prepare(
-          "INSERT INTO environments (slug, publicKey, createdAt, userId) VALUES (?, ?, ?, NULL)",
-        )
-        .run(slug, publicKey, createdAt);
-      this.release(slug);
+      const row = this.db
+        .prepare("DELETE FROM tokens WHERE hash = ? AND expiresAt > ? RETURNING userId")
+        .get(this.hash(token), Date.now()) as { userId: string | null } | undefined;
+      if (row === undefined) throw new Error("Invalid or expired enrollment token");
+      const owner = row.userId;
+      if (owner !== null) {
+        // The account may have been disabled since the token was minted.
+        const user = this.userRow(owner);
+        if (!user || user.disabled !== 0) throw new Error("Invalid or expired enrollment token");
+      }
+      const environment = this.linkEnvironment(owner, publicKey, desiredSlug);
       this.db.exec("COMMIT");
-      return { slug, publicKey, createdAt, userId: null };
+      return environment;
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
@@ -250,38 +328,46 @@ export class RelayState {
       const current = this.userRow(owner);
       if (current?.hash !== user.hash || current.disabled !== 0)
         throw new InvalidCredentialsError();
-      const byKey = this.db
-        .prepare("SELECT * FROM environments WHERE publicKey = ? ORDER BY createdAt")
-        .all(input.publicKey) as unknown as EnvironmentRow[];
-      const owned = byKey.find((environment) => environment.userId === owner);
-      if (owned) {
-        this.db.exec("ROLLBACK");
-        return { ...owned };
-      }
-      if (byKey.length) throw new LinkConflictError("This environment is already linked");
-      if (input.desiredSlug !== undefined && !SLUG.test(input.desiredSlug))
-        throw new Error("Slug must be 6–32 lowercase letters/digits, starting with a letter");
-      let slug = input.desiredSlug;
-      if (slug === undefined) {
-        do {
-          slug = `e${NodeCrypto.randomBytes(5).toString("hex")}`;
-        } while (this.get(slug) !== undefined || this.retiredByOther(slug, input.publicKey));
-      } else if (this.get(slug) || this.retiredByOther(slug, input.publicKey)) {
-        throw new LinkConflictError("That slug is already in use");
-      }
-      const createdAt = Date.now();
-      this.db
-        .prepare(
-          "INSERT INTO environments (slug, publicKey, createdAt, userId) VALUES (?, ?, ?, ?)",
-        )
-        .run(slug, input.publicKey, createdAt, owner);
-      this.release(slug);
+      const environment = this.linkEnvironment(owner, input.publicKey, input.desiredSlug);
       this.db.exec("COMMIT");
-      return { slug, publicKey: input.publicKey, createdAt, userId: owner };
+      return environment;
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
     }
+  }
+  // Run inside the enrollment transaction so a rejected link leaves its token unused.
+  private linkEnvironment(
+    owner: string | null,
+    publicKey: string,
+    desiredSlug?: string,
+  ): EnrolledEnvironment {
+    if (owner !== null) {
+      const byKey = this.db
+        .prepare("SELECT * FROM environments WHERE publicKey = ? ORDER BY createdAt")
+        .all(publicKey) as unknown as EnvironmentRow[];
+      const owned = byKey.find((environment) => environment.userId === owner);
+      if (owned) return { ...owned };
+      if (byKey.length) throw new LinkConflictError("This environment is already linked");
+    }
+    let slug = desiredSlug;
+    if (slug === undefined) {
+      do {
+        slug = `e${NodeCrypto.randomBytes(5).toString("hex")}`;
+      } while (this.get(slug) || this.retiredByOther(slug, publicKey));
+    } else {
+      if (!SLUG.test(slug))
+        throw new Error("Slug must be 6–32 lowercase letters/digits, starting with a letter");
+      if (this.get(slug)) throw new LinkConflictError("That slug is already in use");
+      if (this.retiredByOther(slug, publicKey))
+        throw new LinkConflictError("That slug is reserved");
+    }
+    const createdAt = Date.now();
+    this.db
+      .prepare("INSERT INTO environments (slug, publicKey, createdAt, userId) VALUES (?, ?, ?, ?)")
+      .run(slug, publicKey, createdAt, owner);
+    this.release(slug);
+    return { slug, publicKey, createdAt, userId: owner };
   }
   get(slug: string): EnrolledEnvironment | undefined {
     return this.db.prepare("SELECT * FROM environments WHERE slug = ?").get(slug) as

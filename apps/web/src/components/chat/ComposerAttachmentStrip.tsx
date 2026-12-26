@@ -13,6 +13,7 @@ import {
   FileIcon,
   FolderIcon,
   ImageIcon,
+  AudioLinesIcon,
   PaperclipIcon,
   PlayIcon,
   XIcon,
@@ -774,15 +775,18 @@ export function ComposerAttachInput({
 export function ComposerAttachButton({
   onOpenPicker,
   onPickFolder,
+  onAudioPrompt,
 }: {
+  readonly onAudioPrompt?: (() => void) | undefined;
   readonly onOpenPicker: () => void;
   /** Present when a folder can be attached; the button then opens a Files / Folder menu. */
   readonly onPickFolder?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const label = onPickFolder ? gt`Attach files or a folder` : gt`Attach files`;
   // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
   const icon = <PaperclipIcon className="translate-y-px" />;
-  if (onPickFolder === undefined) {
+  if (onPickFolder === undefined && !onAudioPrompt) {
     return (
       <SharedTooltipTrigger
         render={
@@ -810,21 +814,10 @@ export function ComposerAttachButton({
       <SharedTooltipTrigger
         render={
           <MenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={gt`Attach files or a folder`}
-              />
-            }
+            render={<Button type="button" variant="ghost" size="icon-sm" aria-label={label} />}
           />
         }
-        label={
-          <>
-            <T>Attach files or a folder</T>
-          </>
-        }
+        label={label}
       >
         {icon}
       </SharedTooltipTrigger>
@@ -833,10 +826,18 @@ export function ComposerAttachButton({
           <FileIcon />
           <T context="attach menu item, opens a file picker">Files…</T>
         </MenuItem>
-        <MenuItem onClick={onPickFolder}>
-          <FolderIcon />
-          <T context="attach menu item, opens a folder picker">Folder…</T>
-        </MenuItem>
+        {onPickFolder && (
+          <MenuItem onClick={onPickFolder}>
+            <FolderIcon />
+            <T context="attach menu item, opens a folder picker">Folder…</T>
+          </MenuItem>
+        )}
+        {onAudioPrompt && (
+          <MenuItem onClick={onAudioPrompt}>
+            <AudioLinesIcon />
+            <T>Audio prompt…</T>
+          </MenuItem>
+        )}
       </MenuPopup>
     </Menu>
   );

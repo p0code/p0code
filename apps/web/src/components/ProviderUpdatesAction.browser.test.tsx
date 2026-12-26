@@ -154,6 +154,10 @@ it("provider updates and checks exclude connections without a confirmed manageme
   });
   expect(state.requests).toEqual([writableId]);
   await act(async () => {
+    await updates.updateAll({ quiet: true, targets: [] });
+  });
+  expect(state.requests).toEqual([writableId]);
+  await act(async () => {
     await check();
   });
   // A model refresh always drops the server's cached latest provider versions.

@@ -104,7 +104,21 @@ const layerFor = (
         }),
         Layer.mock(PluginInstaller.PluginInstaller)({}),
         Layer.mock(PluginHost)({
-          invoke: () => Effect.succeed({ ids: [123], cores: 1, memoryMiB: 512, diskGiB: 4 }),
+          invoke: ({ pluginId, input }) =>
+            pluginId === "test-vms"
+              ? Effect.succeed({
+                  status:
+                    typeof input === "object" &&
+                    input !== null &&
+                    "threadId" in input &&
+                    input.threadId === threadId
+                      ? "running"
+                      : "wrong-owner",
+                  id: 44,
+                  ipv4: "192.0.2.3",
+                  expiresAt: null,
+                })
+              : Effect.succeed({ ids: [123], cores: 1, memoryMiB: 512, diskGiB: 4 }),
         }),
         Layer.mock(PublicTunnels.PublicTunnels)({
           allowName: () => false,
@@ -177,7 +191,7 @@ it.live("returns the API declarations from p0.help", () =>
     expect(result).toEqual({
       result: [
         declarationsFor(P0_NAMESPACES, "cost"),
-        "No p0 API matches. Namespaces: usage, tunnels, plugins, proxmox.",
+        "No p0 API matches. Namespaces: usage, tunnels, plugins, proxmox, testVm, regions.",
       ],
     });
   }),
@@ -257,5 +271,23 @@ it.live("exposes the enabled Proxmox plugin to local full-access threads", () =>
       { client: { access: "read-only" } as McpInvocationContext.McpInvocationScope["client"] },
     );
     expect(JSON.stringify(denied)).toContain("read-only");
+  }),
+);
+
+it.live("binds paid VM requests to the active local thread and enforces its access ceiling", () =>
+  Effect.gen(function* () {
+    expect(declarationsFor(P0_NAMESPACES, "VM")).toContain("acceptCharges: true");
+    const create =
+      'return await p0.testVm.create({acceptCharges:true, threadId:"not-the-caller"});';
+    expect(yield* callTool(create)).toMatchObject({ result: { status: "running", id: 44 } });
+    expect(yield* callTool("return await p0.testVm.create({});")).toMatchObject({
+      code: "invalid_request",
+    });
+    for (const scope of [
+      { runtimeModeCeiling: "auto" as const },
+      { client: { sessionId: "outside", label: "Outside", access: "full-access" as const } },
+    ]) {
+      expect(yield* callTool(create, scope)).toMatchObject({ code: "invalid_request" });
+    }
   }),
 );

@@ -1,6 +1,11 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { ORCHESTRATION_V2_WS_METHODS, ThreadId, WS_METHODS } from "@t3tools/contracts";
+import {
+  type AgentDesktopInput,
+  ORCHESTRATION_V2_WS_METHODS,
+  ThreadId,
+  WS_METHODS,
+} from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
@@ -16,6 +21,7 @@ import "~/components/ChatView";
 import { DraftId, readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { chooseAudioDestination } from "~/speech/voiceConsent";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
@@ -964,4 +970,48 @@ it("a sent message keeps its prompt in the saved draft until its file finishes u
   window.dispatchEvent(new Event("beforeunload"));
   await useComposerDraftStore.persist.rehydrate();
   expect(readComposerDraftPrompt(threadRef)).toContain("Summarise the slowest steps");
+});
+
+it("opens an agent desktop from the surface launcher by click and shortcut", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("desktop-picker", 1);
+  const ref = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread]);
+  const calls: AgentDesktopInput[] = [];
+  const jpeg = document.createElement("canvas").toDataURL("image/jpeg").split(",")[1]!;
+  using _screens = answerRpc(WS_METHODS.serverReadAgentScreen, (input: AgentDesktopInput) => {
+    calls.push(input);
+    return Effect.succeed(
+      input.screenId
+        ? { status: "frame", jpeg }
+        : { status: "ready", screens: [{ id: "3", label: "Workbench" }] },
+    );
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  // AppRoot brings its own router.
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const panel = useRightPanelStore.getState();
+  for (const action of ["click", "shortcut"]) {
+    await act(() => panel.show(ref));
+    const desktops = page.getByRole("button", { name: /Desktops/ });
+    await expect.element(desktops).toBeVisible();
+    if (action === "click") await userEvent.click(desktops);
+    else await userEvent.keyboard("v");
+    await expect.element(page.getByRole("img", { name: "Workbench" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Stop desktop" }))
+      .not.toBeInTheDocument();
+    expect(calls.slice(0, 2)).toEqual([{ launchIfEmpty: true }, { screenId: "3" }]);
+    expect(calls.filter((call) => call.launchIfEmpty)).toHaveLength(1);
+    await act(() => panel.closeSurface(ref, "desktops"));
+    calls.length = 0;
+  }
 });

@@ -1,5 +1,4 @@
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
-import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import * as ReviewerProcess from "../processRunner.ts";
 import * as PermissionReviewer from "./PermissionReviewer.ts";
@@ -479,9 +478,6 @@ export const layerProduction = Layer.mergeAll(
   layerThreadProjectMoveProvided,
   layerSecretRequestsProvided,
 
-  GuestShareService.layer.pipe(
-    Layer.provide(Layer.merge(layerOrchestratorProvided, layerCommandOutputHubProvided)),
-  ),
   UsageLimitRecoveryWorker.layer.pipe(
     Layer.provide(
       Layer.mergeAll(

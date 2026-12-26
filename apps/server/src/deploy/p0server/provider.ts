@@ -6,6 +6,7 @@
  */
 import {
   type DeployAccountRef,
+  type DeployDomain,
   type DeploymentState,
   DeployServerUpdateAttempt,
   type DeployServerUpdateResult,
@@ -134,7 +135,14 @@ const encodeEnvJson = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
 );
 
+const isHostname = (value: string) =>
+  value.length <= 253 &&
+  /[a-z]/.test(value.slice(value.lastIndexOf(".") + 1)) &&
+  value.split(".").every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
+
 const AppView = Schema.Struct({
+  domains: Schema.optionalKey(Schema.Array(Schema.String)),
+  subdomain: Schema.optionalKey(Schema.String),
   oomKilled: Schema.optionalKey(Schema.Boolean),
   name: Schema.String,
   image: Schema.String,
@@ -712,7 +720,52 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
       );
       return { deploymentId: app.image, ...(app.url === "" ? {} : { url: app.url }) };
     }),
-    listDomains: () => Effect.succeed([]),
+    listDomains: Effect.fn("P0ServerDeployProvider.listDomains")(function* (input) {
+      const name = yield* requireName(input.target.id);
+      const connection = yield* readConnection(input.account);
+      const detail = yield* appOf(connection, name);
+      if (Option.isNone(detail) || detail.value.name !== name) {
+        return yield* new PluginError({
+          message: `Could not find the app "${name}" on this server.`,
+        });
+      }
+      const app = detail.value;
+      const settingsUrl = `${connection.url}/#/apps/${encodeURIComponent(name)}/settings`;
+      const domains: DeployDomain[] = [];
+      if (app.url !== "") {
+        const url = URL.parse(app.url);
+        if (
+          !url ||
+          !["https:", "http:"].includes(url.protocol) ||
+          url.origin !== app.url ||
+          !isHostname(url.hostname)
+        ) {
+          return yield* new PluginError({ message: "The server returned an invalid app address." });
+        }
+        // A subdomain can have two labels. Never guess the base from the app name or portal host.
+        const prefix =
+          app.subdomain && app.subdomain.split(".").length <= 2 ? app.subdomain + "." : "";
+        const base =
+          prefix && url.hostname.startsWith(prefix) ? url.hostname.slice(prefix.length) : "";
+        domains.push({
+          name: url.hostname,
+          kind: "generated",
+          url: app.url,
+          settingsUrl,
+          ...(url.protocol === "https:" && base.includes(".") && isHostname("cname." + base)
+            ? { cnameTarget: "cname." + base }
+            : {}),
+        });
+      }
+      for (const host of app.domains ?? []) {
+        if (!isHostname(host))
+          return yield* new PluginError({
+            message: "The server returned an invalid custom domain.",
+          });
+        domains.push({ name: host, kind: "custom", url: "https://" + host, settingsUrl });
+      }
+      return domains;
+    }, Effect.mapError(toPluginError)),
     setEnv: () =>
       Effect.fail(
         new PluginError({

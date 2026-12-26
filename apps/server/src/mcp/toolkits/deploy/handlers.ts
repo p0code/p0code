@@ -1,4 +1,5 @@
 import {
+  DEPLOY_DISCOVERY_PROVIDER_IDS,
   DOCKER_DEPLOY_PROVIDER_ID,
   DeployError,
   type DeployOverview,
@@ -21,7 +22,9 @@ const notMapped = (message: string): Effect.Effect<never, DeployError> =>
   Effect.fail(new DeployError({ reason: "not-mapped", message }));
 
 /** These tools act on the calling thread's own project, never another one's. */
-const callerProject = Effect.fn("DeployToolkit.callerProject")(function* (projectId: ProjectId) {
+const callerProject = Effect.fn("DeployToolkit.callerProject")(function* (
+  projectId: ProjectId | undefined,
+) {
   const scope = yield* McpInvocationContext.McpInvocationContext;
   const threadId = scope.thread?.threadId;
   if (threadId === undefined) {
@@ -40,7 +43,7 @@ const callerProject = Effect.fn("DeployToolkit.callerProject")(function* (projec
         }),
     ),
   );
-  if (shell === null || shell.projectId !== projectId) {
+  if (shell === null || (projectId !== undefined && shell.projectId !== projectId)) {
     return yield* new DeployError({
       reason: "unknown-project",
       message: "This tool only works on the calling thread's project.",
@@ -52,7 +55,7 @@ const callerProject = Effect.fn("DeployToolkit.callerProject")(function* (projec
       message: "This thread was started to publish a site; it cannot deploy.",
     });
   }
-  return { threadId, title: shell.title };
+  return { threadId, title: shell.title, projectId: shell.projectId };
 });
 
 /** An app name from the folder name that fits `[a-z0-9-]{1,48}` and no other project uses. */
@@ -78,6 +81,13 @@ const serverAppName = (
   }
 };
 
+const localFilesOnly = () =>
+  new DeployError({
+    reason: "provider-failed",
+    message:
+      "This provider deploys local files only. Verify the checkout matches the requested branch, then omit branch.",
+  });
+
 const linkedTarget = (overview: DeployOverview, scratch: boolean) => {
   const linked = (pluginId: string) =>
     overview.accounts.filter(
@@ -102,13 +112,17 @@ const linkedTarget = (overview: DeployOverview, scratch: boolean) => {
 const mapToLinkedServer = Effect.fn("DeployToolkit.mapToLinkedServer")(function* (
   projectId: ProjectId,
   thread: { readonly threadId: ThreadId; readonly title: string },
+  branch: string | undefined,
 ) {
   const deploy = yield* DeployService;
   const overview = yield* deploy.overview;
+  if (overview.mappings[projectId] !== undefined) return true;
   const isScratch = yield* deploy.isScratchProject(projectId);
   const account = linkedTarget(overview, isScratch);
+  if (account === undefined) return false;
+  if (branch !== undefined) return yield* localFilesOnly();
   const root = yield* deploy.projectRoot(projectId);
-  if (account === undefined || root === null) return false;
+  if (root === null) return false;
   const folder = root.split(/[\\/]/).findLast((part) => part !== "") ?? "app";
   const taken = new Set(Object.values(overview.mappings).map((mapping) => mapping.targetId));
   const targetId = isScratch
@@ -128,19 +142,76 @@ const mapToLinkedServer = Effect.fn("DeployToolkit.mapToLinkedServer")(function*
   return true;
 });
 
+const discover = Effect.fn("DeployToolkit.discover")(function* (projectId: ProjectId) {
+  const deploy = yield* DeployService;
+  if (yield* deploy.isScratchProject(projectId)) {
+    return yield* notMapped(
+      "No project threads use separate apps. Check deploy_status for this thread’s destination.",
+    );
+  }
+  return yield* deploy.discover(projectId);
+});
+
+const unmappedHint = (overview: DeployOverview, scratch: boolean) => {
+  const automatic = linkedTarget(overview, scratch);
+  if (automatic) {
+    return `deploy_project defaults to production on ${automatic.pluginId}. Proceed only if intended.${scratch ? " This thread gets its own app." : " For an existing Vercel or Dokploy app, use deploy_discover first."}`;
+  }
+  if (
+    !scratch &&
+    overview.accounts.some(
+      (account) =>
+        DEPLOY_DISCOVERY_PROVIDER_IDS.includes(account.pluginId) &&
+        account.enabled !== false &&
+        account.status.state === "linked",
+    )
+  ) {
+    return "With Full access, use deploy_discover and deploy_link_existing for an intended match. Otherwise choose the target in Project settings → Deploy.";
+  }
+  return scratch
+    ? "Choose a Docker or p0server account in this thread’s Deploy menu. Connect one in Settings → Deploy if needed."
+    : overview.accounts.length === 0
+      ? "Connect a provider for the active profile in Settings → Deploy."
+      : "Choose an app in Project settings → Deploy. Check the account in Settings → Deploy if unavailable.";
+};
+
 export const layer = McpToolAccess.toLayer(DeployToolkit, {
+  deploy_discover: McpToolAccess.reachesHost("find existing deploy targets", (input) =>
+    Effect.gen(function* () {
+      const caller = yield* callerProject(input.projectId);
+      return yield* discover(caller.projectId);
+    }),
+  ),
+  deploy_link_existing: McpToolAccess.reachesHost("link a deploy target", (input) =>
+    Effect.gen(function* () {
+      const { projectId } = yield* callerProject(input.projectId);
+      const { targets } = yield* discover(projectId);
+      const match = targets.find(
+        (target) => target.accountId === input.accountId && target.project.id === input.targetId,
+      );
+      if (!match)
+        return yield* notMapped("That app is not a current match. Refresh with deploy_discover.");
+      const deploy = yield* DeployService;
+      return yield* deploy.linkExisting({
+        projectId,
+        accountId: match.accountId,
+        targetId: match.project.id,
+      });
+    }),
+  ),
   deploy_project: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const caller = yield* callerProject(input.projectId);
       const deploy = yield* DeployService;
       let overview = yield* deploy.overview;
-      if (overview.mappings[input.projectId] === undefined) {
-        if (yield* mapToLinkedServer(input.projectId, caller)) overview = yield* deploy.overview;
+      if (overview.mappings[caller.projectId] === undefined) {
+        if (yield* mapToLinkedServer(caller.projectId, caller, input.branch))
+          overview = yield* deploy.overview;
       }
-      const mapping = overview.mappings[input.projectId];
+      const mapping = overview.mappings[caller.projectId];
       if (mapping === undefined) {
         return yield* notMapped(
-          "This project has no deploy target. Choose an app in Project settings → Deploy. Link a provider account in Settings → Deploy first if needed.",
+          unmappedHint(overview, yield* deploy.isScratchProject(caller.projectId)),
         );
       }
       const account = overview.accounts.find((candidate) => candidate.id === mapping.accountId);
@@ -150,11 +221,16 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
       const kinds = overview.providers.find(
         (candidate) => candidate.pluginId === account.pluginId,
       )?.supportedSourceKinds;
-      // Deploy the working tree when the provider can take it; otherwise its Git connection.
-      const sourceKind = kinds?.includes("local-build") === false ? "git" : "local-build";
+      if (input.branch !== undefined && kinds?.includes("git") === false) {
+        return yield* localFilesOnly();
+      }
+      const sourceKind =
+        input.branch !== undefined || kinds?.includes("local-build") === false
+          ? "git"
+          : "local-build";
       return yield* deploy.start({
         ...(input.appName === undefined ? {} : { appName: input.appName }),
-        projectId: input.projectId,
+        projectId: caller.projectId,
         accountId: mapping.accountId,
         ...(input.environment === undefined ? {} : { environment: input.environment }),
         sourceKind,
@@ -170,11 +246,11 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
       const caller = yield* callerProject(input.projectId);
       const deploy = yield* DeployService;
       const overview = yield* deploy.overview;
-      const isScratch = yield* deploy.isScratchProject(input.projectId);
-      const mapping = overview.mappings[input.projectId];
+      const isScratch = yield* deploy.isScratchProject(caller.projectId);
+      const mapping = overview.mappings[caller.projectId];
       const deployments = overview.deployments.filter(
         (record) =>
-          record.projectId === input.projectId &&
+          record.projectId === caller.projectId &&
           (!isScratch || record.threadId === caller.threadId),
       );
       const latest = deployments[0];
@@ -195,7 +271,37 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
         (account?.pluginId === "p0server" || account?.pluginId === DOCKER_DEPLOY_PROVIDER_ID)
           ? yield* deploy.getThreadTarget(mapping.accountId, caller.threadId)
           : mapping?.targetName;
+      const pending = overview.approvals.some(
+        (approval) =>
+          approval.projectId === caller.projectId && approval.threadId === caller.threadId,
+      );
+      const next = () => {
+        if (pending)
+          return `Waiting for approval in ${isScratch ? "Settings → Deploy" : "Project settings → Deploy"}. Do not submit again.`;
+        if (mapping === undefined) return unmappedHint(overview, isScratch);
+        if (account?.enabled === false || account?.status.state !== "linked") {
+          return "Check the mapped account in Settings → Deploy before deploying.";
+        }
+        if (threadTarget === null)
+          return `If requested, deploy_project creates a separate app for this thread on ${account.pluginId}.`;
+        if (live?.state === "error")
+          return "Diagnose the failed deployment with deploy_logs (Full access).";
+        if (live?.state === "building" || live?.state === "queued") {
+          return "Deployment in progress. Check deploy_status again before reporting success.";
+        }
+        if (
+          overview.providers.some(
+            (provider) => provider.pluginId === account.pluginId && provider.agentDriver,
+          )
+        ) {
+          return "This publishes a public static site through a Full access agent. No server code, database or runtime variables.";
+        }
+        if (account.pluginId === "p0server")
+          return "For custom domains or TLS errors, use deploy_domains to find the app’s p0server portal settings. Deploy only when asked.";
+        return "Use deploy_project only for a requested deployment to this target.";
+      };
       return {
+        next: next(),
         target:
           mapping === undefined || threadTarget === null
             ? null
@@ -210,14 +316,46 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
       };
     }),
   ),
+  deploy_domains: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const caller = yield* callerProject(input.projectId);
+      const deploy = yield* DeployService;
+      const domains = yield* deploy.domains(caller.projectId, caller.threadId);
+      const generated = domains.find((domain) => domain.kind === "generated");
+      if (!domains.some((domain) => domain.settingsUrl)) {
+        return {
+          domains,
+          next: "Check the mapped provider’s app settings. For p0server, confirm the base domain and TLS are configured in the portal. An empty list does not establish DNS or TLS status.",
+        };
+      }
+      if (generated?.url?.startsWith("http://")) {
+        return {
+          domains,
+          next: "Custom domains require HTTPS. Ask the server operator to enable TLS before adding a hostname in the p0server portal.",
+        };
+      }
+      const dns = generated?.cnameTarget
+        ? `If a DNS record is needed, use request_user_input or request_user_input_async when available to ask the user to check or create a CNAME at their DNS provider. Include the exact requested hostname and target ${generated.cnameTarget}. Confirm the hostname first if unclear.`
+        : "Confirm the DNS target in the portal before asking the user to create a record. Do not guess.";
+      return {
+        domains,
+        next: [
+          "Compare the requested hostname with the custom rows. If missing, share settingsUrl and ask the user to sign in to the p0server portal and choose Custom domains → Add domain. Only a signed-in user can do this. p0code Settings → Deploy manages connections.",
+          "Attachment does not verify DNS or TLS. Check existing records first. Never change DNS automatically.",
+          dns,
+          "Cloudflare 525 means the origin TLS handshake failed. Check the hostname, origin settings and certificate without weakening protections.",
+        ].join(" "),
+      };
+    }),
+  ),
   deploy_logs: McpToolAccess.reachesHost("read deployment logs", (input) =>
     Effect.gen(function* () {
       const caller = yield* callerProject(input.projectId);
       const deploy = yield* DeployService;
       const overview = yield* deploy.overview;
-      const isScratch = yield* deploy.isScratchProject(input.projectId);
+      const isScratch = yield* deploy.isScratchProject(caller.projectId);
       const mine = (candidate: (typeof overview.deployments)[number]) =>
-        candidate.projectId === input.projectId &&
+        candidate.projectId === caller.projectId &&
         (!isScratch || candidate.threadId === caller.threadId);
       const record =
         input.deploymentId === undefined
@@ -242,11 +380,11 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
     Effect.gen(function* () {
       const caller = yield* callerProject(input.projectId);
       const deploy = yield* DeployService;
-      if (input.deploymentId !== undefined && (yield* deploy.isScratchProject(input.projectId))) {
+      if (input.deploymentId !== undefined && (yield* deploy.isScratchProject(caller.projectId))) {
         const overview = yield* deploy.overview;
         const record = overview.deployments.find(
           (candidate) =>
-            candidate.projectId === input.projectId &&
+            candidate.projectId === caller.projectId &&
             candidate.deploymentId === input.deploymentId &&
             candidate.threadId === caller.threadId,
         );
@@ -255,7 +393,7 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
         }
       }
       return yield* deploy.rollback({
-        projectId: input.projectId,
+        projectId: caller.projectId,
         ...(input.deploymentId === undefined ? {} : { deploymentId: input.deploymentId }),
         threadId: caller.threadId,
       });

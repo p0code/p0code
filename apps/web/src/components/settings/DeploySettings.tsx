@@ -22,7 +22,7 @@ import type {
 import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { ExternalLinkIcon, KeyRoundIcon, RocketIcon } from "lucide-react";
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, useRef, useState } from "react";
 
 import { deployEnvironment } from "../../state/deploy";
 import { useProjects, useProfileProjects } from "../../state/entities";
@@ -43,7 +43,8 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
+import { DeployLogViewer } from "./DeployLogViewer";
+import { ProjectDomains } from "./ProjectDomains";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 
@@ -130,12 +131,17 @@ function EnvironmentDeploy({
   }
   return (
     <>
+      <DeployProviderSettings
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        overview={overview}
+      />
       {allProjects.some((p) => !p.isScratch) &&
       overview.accounts.length > 0 &&
       (!project || closed) ? (
-        <p className="px-4 text-sm text-muted-foreground">
+        <p className="px-4 text-xs text-muted-foreground">
           <T>
-            Choose an app and deployment defaults in{" "}
+            Choose the target app and default environment for each project in{" "}
             <Link
               to="/settings/projects"
               search={{ ...search, machine: environmentId }}
@@ -147,11 +153,6 @@ function EnvironmentDeploy({
           </T>
         </p>
       ) : null}
-      <DeployProviderSettings
-        environmentId={environmentId}
-        environmentLabel={environmentLabel}
-        overview={overview}
-      />
       {allProjects
         .filter((p) => p.isScratch)
         .map((p) => (
@@ -259,6 +260,13 @@ export function ProjectDeploySettings({
               environmentId={environmentId}
               deployment={deployment}
               scratch={scratch}
+              showThreadDomains={
+                scratch &&
+                deployment.pluginId === "p0server" &&
+                deployment.threadId !== null &&
+                deployment.targetName !== "scratch" &&
+                mappedAccount?.id === deployment.accountId
+              }
               supportsRollback={
                 (!scratch ||
                   (deployment.threadId !== null &&
@@ -645,41 +653,6 @@ function AccountProjectItems({
   ));
 }
 
-function ProjectDomains({
-  environmentId,
-  projectId,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly projectId: ProjectId;
-}) {
-  const query = useEnvironmentQuery(
-    deployEnvironment.domains({ environmentId, input: { projectId } }),
-  );
-  const domains = query.data ?? [];
-  if (domains.length === 0) return null;
-  return (
-    <details className="text-xs text-muted-foreground">
-      <summary className="cursor-pointer w-fit hover:text-foreground">
-        <T>Domains</T> ({domains.length})
-      </summary>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {domains.map((domain) => (
-          <a
-            key={JSON.stringify([domain.name, domain.url])}
-            href={domain.url ?? `https://${domain.name}`}
-            target="_blank"
-            rel="noreferrer"
-            className="break-all rounded-md bg-muted px-2 py-1 font-mono text-xs hover:underline"
-          >
-            {domain.name}
-            {domain.verified === false ? " ⚠" : ""}
-          </a>
-        ))}
-      </div>
-    </details>
-  );
-}
-
 function ApprovalRow({
   environmentId,
   approval,
@@ -768,8 +741,10 @@ function DeploymentRow({
   accountName,
   supportsRollback,
   scratch,
+  showThreadDomains,
 }: {
   readonly scratch: boolean;
+  readonly showThreadDomains: boolean;
   readonly environmentId: EnvironmentId;
   readonly deployment: DeployRecord;
   readonly projectTitle: string;
@@ -785,7 +760,9 @@ function DeploymentRow({
   );
   const canRollback = useAtomValue(deployEnvironment.rollback.permissionAtom(environmentId));
   const rollback = useAtomCommand(deployEnvironment.rollback);
+  const logsTrigger = useRef<HTMLButtonElement>(null);
   const [logsOpen, setLogsOpen] = useState(false);
+  const [domainsOpen, setDomainsOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const state = status.data?.state ?? deployment.state;
   const url = status.data?.url ?? deployment.url;
@@ -822,17 +799,37 @@ function DeploymentRow({
           ) : null}
           {statusMessage ? <span className="block">{statusMessage}</span> : null}
           {note ? <span className="block">{note}</span> : null}
-          <DeployLogsSheet
-            open={logsOpen}
-            onClose={() => setLogsOpen(false)}
-            environmentId={environmentId}
-            deployment={deployment}
-          />
+          {logsOpen ? (
+            <Dialog open onOpenChange={setLogsOpen}>
+              <DeployLogViewer
+                environmentId={environmentId}
+                deployment={deployment}
+                accountName={accountName}
+                triggerRef={logsTrigger}
+              />
+            </Dialog>
+          ) : null}
         </>
       }
       control={
         <div className="flex gap-2">
-          <Button size="xs" variant="outline" onClick={() => setLogsOpen(true)}>
+          {showThreadDomains ? (
+            <Button
+              size="xs"
+              variant="outline"
+              aria-expanded={domainsOpen}
+              onClick={() => setDomainsOpen((open) => !open)}
+            >
+              <T>Domains</T>
+            </Button>
+          ) : null}
+          <Button
+            ref={logsTrigger}
+            aria-haspopup="dialog"
+            size="xs"
+            variant="outline"
+            onClick={() => setLogsOpen(true)}
+          >
             <T>Logs</T>
           </Button>
           {supportsRollback ? (
@@ -863,7 +860,15 @@ function DeploymentRow({
           ) : null}
         </div>
       }
-    />
+    >
+      {showThreadDomains && domainsOpen && deployment.threadId ? (
+        <ProjectDomains
+          environmentId={environmentId}
+          projectId={deployment.projectId}
+          threadId={deployment.threadId}
+        />
+      ) : null}
+    </SettingsRow>
   );
 }
 
@@ -881,59 +886,6 @@ function DeploymentStateBadge({ state }: { readonly state: DeployRecord["state"]
     case "canceled":
       return <Badge variant="outline">{gt`Canceled`}</Badge>;
   }
-}
-
-function DeployLogsSheet({
-  open,
-  onClose,
-  environmentId,
-  deployment,
-}: {
-  readonly open: boolean;
-  readonly onClose: () => void;
-  readonly environmentId: EnvironmentId;
-  readonly deployment: DeployRecord;
-}) {
-  return (
-    <Sheet open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
-      <SheetPopup side="right" className="w-[min(90vw,40rem)]">
-        <SheetHeader>
-          <SheetTitle>
-            <T>
-              Logs for <Var>{deployment.deploymentId}</Var>
-            </T>
-          </SheetTitle>
-        </SheetHeader>
-        {open ? <DeployLogLines environmentId={environmentId} deployment={deployment} /> : null}
-      </SheetPopup>
-    </Sheet>
-  );
-}
-
-function DeployLogLines({
-  environmentId,
-  deployment,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly deployment: DeployRecord;
-}) {
-  const gt = useGT();
-  const logs = useEnvironmentQuery(
-    deployEnvironment.logs({
-      environmentId,
-      input: {
-        accountId: deployment.accountId,
-        deploymentId: deployment.deploymentId,
-        follow: true,
-      },
-    }),
-  );
-  const lines = logs.data ?? [];
-  return (
-    <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap px-4 pb-4 font-mono text-xs">
-      {lines.length > 0 ? lines.join("\n") : (logs.error ?? gt`Waiting for log lines…`)}
-    </pre>
-  );
 }
 
 function DeployRunDialog({

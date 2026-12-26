@@ -8,7 +8,7 @@ Configure the default for new threads in **Settings → Threads → New threads 
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Supervised**        | Requests approval for commands and file changes.                                                                                            |
 | **Auto-accept edits** | Approves file edits automatically; commands and other actions may still ask. In ACP agents, OpenCode and Pi, changes inside `.git` ask too. |
-| **Auto**              | Uses the provider's automatic review to approve routine actions and ask about risky ones.                                                   |
+| **Auto**              | Uses automatic review where available to approve routine actions and ask about risky ones.                                                  |
 | **Full access**       | Runs commands and edits without approval prompts.                                                                                           |
 
 Permission modes never stop an agent from asking clarifying questions. Subagent approval requests appear in the parent conversation with the subagent's name so you can approve without switching threads.
@@ -25,7 +25,7 @@ When an agent below **Full access** opens a PR using T3 Code's built-in pull req
 
 Providers enforce permissions differently, and some read-only actions proceed even in **Supervised**:
 
-- **Auto mode**: Supported by Codex, Claude, Grok Build, Antigravity (account-dependent; falls back to Supervised if unavailable), Muse Code, and fx. Providers without an equivalent (including OpenCode) fall back to asking.
+- **Auto mode**: Supported by Codex, Claude, Grok Build, Antigravity (account-dependent; falls back to Supervised if unavailable), Muse Code, and fx. OpenCode asks unless you enable a [model reviewer](#use-a-model-to-review-opencode-commands) or a [custom executable](#bring-your-own-permission-reviewer). Other providers without an equivalent fall back to asking.
 - **Claude**: In **Auto**, asks about actions its review leaves open (unavailable if disabled in Claude settings or by the model). In **Full access**, Claude's own settings can still require approval or block dangerous removals. While an approval is pending, typing a reply declines it with feedback directly to that agent or subagent.
 - **Codex**: In **Full access**, skips dangerous-command prompts, though managed network restrictions can still prompt unless commands were allowed for the session.
 - **Grok Build**: Restricted modes enable the SDK sandbox where supported. See the [Windows permission limits](./providers-grok.md#capabilities-and-limits).
@@ -66,6 +66,28 @@ Kiro offers only **Supervised** and **Full access**. In **Supervised** Kiro also
 review a turn's file changes. See [Kiro permissions](./providers-kiro.md#permission-modes).
 
 See the [provider guides](./install.md#providers) for setup and provider-specific limits.
+
+## Use a model to review OpenCode commands
+
+OpenCode sends approval requests in **Auto** much as it does in **Supervised**. You can let a separate model review routine inspection commands. The reviewer is off by default. Use a trusted OpenAI-compatible Chat Completions endpoint on the machine running p0code or an HTTPS gateway. To use Sonnet, choose the exact model ID your gateway lists for it. The reviewer model is independent of the thread’s coding model.
+
+1. Configure the p0code server and restart it. For example, for a loopback service, replace the model name and port below with your installed model and service port.
+
+   ```sh
+   P0CODE_PERMISSION_REVIEWER=opencode-model \
+   P0CODE_PERMISSION_REVIEWER_URL=http://127.0.0.1:11434/v1/chat/completions \
+   P0CODE_PERMISSION_REVIEWER_MODEL=your-model-id \
+   p0 serve
+   ```
+
+   Use the full endpoint URL. HTTP works only on `127.0.0.1` or `[::1]`. Redirects, URL credentials and query strings are rejected. If the gateway requires a Bearer token, set `P0CODE_PERMISSION_REVIEWER_KEY_FILE` to the absolute path of a protected file containing the token. Keep it outside the workspace and out of settings. Only use this on machines where you trust processes that can read the file.
+
+2. On desktop or mobile, select this machine in **Settings → Threads → Approvals** and turn on **Custom permission reviewer**. The switch covers every Auto thread on that machine. If replacing an executable reviewer, turn it off before switching configurations.
+3. Choose **Auto** in your OpenCode thread. To stop reviews, turn off the switch. Unset `P0CODE_PERMISSION_REVIEWER` and restart the server to remove the reviewer.
+
+p0code sends only the candidate command and a safety instruction to the configured model. It considers simple inspection commands such as `pwd`, `ls -la`, `rg --files`, `git status` and `git diff --stat`. The approval must match the shell tool’s original input. OpenCode versions or sessions that provide only summaries still ask. Edits, commands with redirects or multiple steps, unrecognized commands, Plan mode and explicit manual checks always stay manual when they reach p0code.
+
+Only one completed assistant response containing exactly `allow-once` approves the pending action. No session or workspace permission is saved. An uncertain answer, failed request, response over 4 KiB or 15-second timeout leaves the prompt open. A model can make mistakes. Use **Supervised** for untrusted projects. Actions that OpenCode runs without asking never reach this reviewer.
 
 ## Bring your own permission reviewer
 

@@ -74,6 +74,9 @@ vi.mock("../../localApi", () => ({
   readLocalApi: () => ({ dialogs: { pickFolder: state.pickFolder } }),
 }));
 vi.mock("./settingsLayout", () => ({
+  SettingsSearchTarget: ({ children, id }: { children: ReactNode; id: string }) => (
+    <div id={id}>{children}</div>
+  ),
   SettingsSection: ({
     title,
     children,
@@ -481,9 +484,7 @@ it("hides Update on a catalog plugin the catalog says is up to date", async () =
     <PluginInstaller environmentId={EnvironmentId.make("local")} />,
   );
   await screen.getByRole("button", { name: "Disabled 1", exact: true }).click();
-  await expect
-    .element(screen.getByText("Can connect to external services and send data from the server."))
-    .toBeVisible();
+  await expect.element(screen.getByText("Connect to external services")).toBeVisible();
   await screen.getByRole("switch", { name: "Fixture" }).click();
   expect(state.commands.pluginsSetEnabled).toHaveBeenCalledWith({
     environmentId: "local",

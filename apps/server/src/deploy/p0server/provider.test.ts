@@ -321,7 +321,8 @@ const fakeServer = () => {
     layer: Layer.mergeAll(NodeServices.layer, Layer.succeed(HttpClient.HttpClient, client)),
     requests,
     setBuild: (next: Record<string, unknown>) => void (build = next),
-    setApp: (next: typeof app & { oomKilled?: boolean }) => void (app = next),
+    setApp: (next: typeof app & { oomKilled?: boolean; subdomain?: string; domains?: string[] }) =>
+      void (app = next),
     failUpload: (status: number, body: unknown) => void (uploadFailure = { status, body }),
   };
 };
@@ -619,6 +620,47 @@ describe("p0server provider", () => {
       });
       // A newer deploy took over, and an unknown build (server restarted) falls back to the app.
       assert.strictEqual((yield* status("p0s-build/web:0")).state, "canceled");
+    }).pipe(Effect.provide(server.layer));
+  });
+
+  it.effect("reads attached hosts without inferring DNS or TLS verification", () => {
+    const server = fakeServer();
+    const { storage } = fakeStorage();
+    return Effect.gen(function* () {
+      const provider = yield* makeP0ServerDeployProvider(storage);
+      yield* provider.link({ account: ACCOUNT, token: LINE });
+      const list = (id = "web") =>
+        provider.listDomains({ account: ACCOUNT, target: { kind: "docker-app", id } });
+      const settingsUrl = "https://p0s.example.com/#/apps/web/settings";
+      const app = {
+        name: "web",
+        image: "p0s-build/web:1",
+        state: "running",
+        health: "none",
+        url: "https://api.shop.apps.example.com",
+      };
+      server.setApp({ ...app, subdomain: "api.shop", domains: ["shop.example.org"] });
+      assert.deepStrictEqual(yield* list(), [
+        {
+          kind: "generated",
+          name: "api.shop.apps.example.com",
+          url: app.url,
+          settingsUrl,
+          cnameTarget: "cname.apps.example.com",
+        },
+        { kind: "custom", name: "shop.example.org", url: "https://shop.example.org", settingsUrl },
+      ]);
+      assert.strictEqual(server.requests.at(-1)?.url.pathname, "/api/deploy/docker/apps/web");
+      server.setApp(app);
+      assert.notProperty((yield* list())[0], "cnameTarget");
+      server.setApp({ ...app, subdomain: "wrong" });
+      assert.notProperty((yield* list())[0], "cnameTarget");
+      server.setApp({ ...app, url: "http://web.apps.example.com", subdomain: "web" });
+      assert.notProperty((yield* list())[0], "cnameTarget");
+      server.setApp({ ...app, url: "https://secret@example.org" });
+      yield* list().pipe(Effect.flip, Effect.asVoid);
+      yield* list("missing").pipe(Effect.flip, Effect.asVoid);
+      assert.isTrue(server.requests.every((request) => request.method === "GET"));
     }).pipe(Effect.provide(server.layer));
   });
 

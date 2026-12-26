@@ -15,8 +15,7 @@ const state = vi.hoisted(() => ({
   } | null,
 }));
 vi.mock("../../state/query", () => ({
-  useEnvironmentQueryData: () => ({ installations: [] }),
-  useEnvironmentQuery: () => ({ data: { plugins: state.plugins } }),
+  useEnvironmentQuery: () => ({ data: { plugins: state.plugins, installations: [] } }),
 }));
 vi.mock("../../state/server", async () => {
   const { Atom } = await import("effect/reactivity");
@@ -54,35 +53,48 @@ vi.mock("./PluginShopTab", () => ({
     return <div data-testid="plugin-shop-tab">Shop view</div>;
   },
 }));
-vi.mock("./BackupPanel", () => ({ BackupDisclosure: () => null, BackupPanel: () => null }));
+vi.mock("./BackupPanel", () => ({
+  BackupDisclosure: () => <p>Only your passphrase opens a backup.</p>,
+  BackupPanel: () => <p>Backup settings</p>,
+}));
 vi.mock("./ObsidianSharedMemoryPanel", () => ({
   ObsidianSharedMemoryDisclosure: () => null,
   ObsidianSharedMemoryPanel: () => null,
 }));
 
-vi.mock("./settingsLayout", () => ({
-  SettingsPageContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  SettingsSection: ({
-    title,
-    headerAction,
-    children,
-  }: {
-    title: string;
-    headerAction: ReactNode;
-    children: ReactNode;
-  }) => (
-    <section>
-      <h2>{title}</h2>
-      {headerAction}
-      {children}
-    </section>
-  ),
-}));
+vi.mock("./settingsLayout", async () => {
+  const { useLocation } = await import("@tanstack/react-router");
+  return {
+    useSettingsSearchTargetId: () => useLocation({ select: ({ hash }) => hash || null }),
+    SettingsSearchTarget: ({ children, id }: { children: ReactNode; id: string }) => (
+      <div id={id}>{children}</div>
+    ),
+    SettingsPageContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    SettingsSection: ({
+      title,
+      headerAction,
+      children,
+    }: {
+      title: string;
+      headerAction: ReactNode;
+      children: ReactNode;
+    }) => (
+      <section>
+        <h2>{title}</h2>
+        {headerAction}
+        {children}
+      </section>
+    ),
+  };
+});
 
 import { PluginsSettingsPanel } from "./PluginsSettings";
 
-it("shows host disclosures for disabled plugins before allowing enable", async () => {
-  state.setEnabled = vi.fn();
+it("shows every permission before a bundled plugin is turned on", async () => {
+  state.setEnabled = vi.fn(async () => ({
+    _tag: "Success",
+    value: { plugins: state.plugins.map((plugin) => ({ ...plugin, state: "running" })) },
+  }));
   state.plugins = [
     {
       manifest: {
@@ -111,6 +123,10 @@ it("shows host disclosures for disabled plugins before allowing enable", async (
     },
   ];
   await using screen = await render(<PluginsSettingsPanel />);
+  const toggle = screen.getByRole("switch", { name: "Test reader" });
+  await expect.element(toggle).not.toBeChecked();
+  await toggle.click();
+  const dialog = screen.getByRole("dialog", { name: "Turn on Test reader?" });
   await expect
     .element(
       screen.getByText(
@@ -128,15 +144,60 @@ it("shows host disclosures for disabled plugins before allowing enable", async (
   await expect
     .element(screen.getByText("Can pair devices that stay signed in until you disable the plugin."))
     .toBeVisible();
-  expect(screen.getByRole("listitem").elements()).toHaveLength(8);
-  const toggle = screen.getByRole("switch", { name: "Test reader" });
-  await expect.element(toggle).not.toBeChecked();
+  expect(dialog.getByRole("listitem").elements()).toHaveLength(8);
   expect(state.setEnabled).not.toHaveBeenCalled();
-  await toggle.click();
+  await dialog.getByRole("button", { name: "Turn on" }).click();
   expect(state.setEnabled).toHaveBeenCalledWith({
     environmentId: EnvironmentId.make("local"),
     input: { pluginId: "test-reader", enabled: true },
   });
+});
+
+const backup = (enabled: boolean): PluginInfo => ({
+  manifest: {
+    id: "backup",
+    name: "Backups",
+    description: "Backs up your chats.",
+    version: "1.0.0",
+    unofficial: false,
+    externalServices: [],
+    httpRoutes: [],
+    capabilities: ["data:backup"],
+  },
+  origin: "bundled",
+  enabled,
+  state: enabled ? "running" : "disabled",
+  message: null,
+});
+
+it("warns before Backups is turned on, then opens its settings", async () => {
+  state.plugins = [backup(false)];
+  state.setEnabled = vi.fn(async ({ input }: { input: { enabled: boolean } }) => {
+    state.plugins = [backup(input.enabled)];
+    return { _tag: "Success", value: { plugins: state.plugins } };
+  });
+  await using screen = await render(<PluginsSettingsPanel />);
+  await screen.getByRole("switch", { name: "Backups" }).click();
+  await expect.element(screen.getByText("Only your passphrase opens a backup.")).toBeVisible();
+  await screen.getByRole("button", { name: "Turn on" }).click();
+  await expect.element(screen.getByText("Backup settings")).toBeVisible();
+
+  await screen.getByRole("switch", { name: "Backups" }).click();
+  expect(state.setEnabled).toHaveBeenLastCalledWith({
+    environmentId: "local",
+    input: { pluginId: "backup", enabled: false },
+  });
+});
+
+it("opens the plugin a settings link points at, from either view", async () => {
+  state.plugins = [backup(true)];
+  await using screen = await render(<PluginsSettingsPanel />);
+  await screen.getByRole("button", { name: "Shop" }).click();
+  await expect.element(screen.getByTestId("plugin-shop-tab")).toBeVisible();
+  await screen.router?.navigate({ to: ".", hash: "plugin-backup" });
+  await expect.element(screen.getByText("Backup settings")).toBeVisible();
+  await screen.router?.navigate({ to: ".", hash: "" });
+  await expect.element(screen.getByText("Backup settings")).toBeVisible();
 });
 
 it("explains that owner access is required without subscribing when plugins:manage is missing", async () => {

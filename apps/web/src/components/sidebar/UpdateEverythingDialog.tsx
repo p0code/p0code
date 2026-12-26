@@ -9,7 +9,7 @@ import {
   LoaderCircleIcon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, Var } from "gt-react";
-import { Fragment, type RefObject, useRef } from "react";
+import { Fragment, type RefObject, useRef, useState } from "react";
 
 import { environmentThreadShells } from "~/state/threads";
 import {
@@ -22,11 +22,15 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { SkillManager } from "../settings/SkillManager";
+import { Checkbox } from "../ui/checkbox";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { ScrollArea } from "../ui/scroll-area";
 import {
   deployServerKey,
+  deployUpdateKey,
+  localAppKey,
+  serverUpdateKey,
   isSkippedUpdateRow,
   type RestartingMachine,
   type UpdateEverythingRow,
@@ -55,12 +59,9 @@ interface UpdateEverythingDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly version: string | null;
-  /** `version` is where servers move to; this app has no update in this run. */
-  readonly serversOnly?: boolean;
-  readonly providerCount: number;
   readonly rows: ReadonlyArray<UpdateEverythingRow>;
   readonly restarts: ReadonlyArray<RestartingMachine>;
-  readonly onConfirm: () => void;
+  readonly onConfirm: (selection: ReadonlySet<string>) => void;
   /** Overrides the "Update N machines?" title, for an update-track switch. */
   readonly title?: string;
   readonly confirmLabel?: string;
@@ -107,12 +108,18 @@ const APP_LABELS = {
   "desktop-app": msg("Desktop app"),
 } as const;
 
+const appKey = (row: UpdateEverythingRow) =>
+  row.app === "this-app" ? localAppKey : serverUpdateKey(row.environmentId);
+
+interface MachineChoice {
+  readonly defaultOn: boolean;
+  readonly overrides: ReadonlyMap<string, boolean>;
+}
+
 function UpdateEverythingDialogContent({
-  version,
-  serversOnly = false,
-  providerCount,
+  version: offeredVersion,
   rows,
-  restarts,
+  restarts: possibleRestarts,
   onConfirm,
   cancelRef,
   title,
@@ -125,6 +132,69 @@ function UpdateEverythingDialogContent({
 }: UpdateEverythingDialogContentProps) {
   const gt = useGT();
   const m = useMessages();
+  // Track switches are a single operation, including hosts that only save a setting.
+  const selectable = title === undefined;
+  const [choices, setChoices] = useState<ReadonlyMap<EnvironmentId | null, MachineChoice>>(
+    new Map(),
+  );
+  const [localChoice, setLocalChoice] = useState<boolean>();
+  const updating = rows.filter((row) => row.app !== null || row.providers.length > 0);
+  const deployServers = rows.flatMap((row) => (row.deployServer ? [row.deployServer] : []));
+  const ownerLabels = new Map(updating.map((row) => [row.environmentId, row.label]));
+  const availableHosts = deployServers.filter((host) => host.skipped === null);
+  const defaultOn = (id: EnvironmentId | null) => choices.get(id)?.defaultOn ?? true;
+  // A single desktop install restarts every locally hosted environment together.
+  const localSelected =
+    localChoice ?? updating.every((row) => row.app !== "this-app" || defaultOn(row.environmentId));
+  const selected = new Set<string>();
+  const machineItems = new Map<EnvironmentId | null, string[]>();
+  const include = (id: EnvironmentId | null, key: string) => {
+    const keys = machineItems.get(id) ?? [];
+    keys.push(key);
+    machineItems.set(id, keys);
+    const checked =
+      key === localAppKey ? localSelected : (choices.get(id)?.overrides.get(key) ?? defaultOn(id));
+    if (checked) selected.add(key);
+  };
+  let providerCount = 0;
+  for (const row of updating) {
+    if (row.app) include(row.environmentId, appKey(row));
+    for (const provider of row.providers) {
+      include(row.environmentId, provider.key);
+      if (selected.has(provider.key)) providerCount++;
+    }
+  }
+  for (const host of availableHosts) include(host.environmentId, deployUpdateKey(host));
+  const checkbox = (id: EnvironmentId | null, key: string, label: string) =>
+    selectable ? (
+      <Checkbox
+        aria-label={label}
+        checked={selected.has(key)}
+        disabled={busy}
+        onCheckedChange={(checked) => {
+          if (key === localAppKey) {
+            setLocalChoice(checked);
+            return;
+          }
+          const overrides = new Map(choices.get(id)?.overrides).set(key, checked);
+          setChoices(new Map(choices).set(id, { defaultOn: defaultOn(id), overrides }));
+        }}
+      />
+    ) : null;
+  const appSelected = (row: UpdateEverythingRow) => row.app !== null && selected.has(appKey(row));
+  const restarts = possibleRestarts.filter((machine) =>
+    updating.some((row) => row.environmentId === machine.environmentId && appSelected(row)),
+  );
+  const serversOnly = selectable && !selected.has(localAppKey);
+  const selectedHosts = availableHosts.filter((host) => selected.has(deployUpdateKey(host)));
+  const selectedServer = updating.find((row) => row.app === "server" && appSelected(row));
+  const version =
+    !selectable || !serversOnly
+      ? offeredVersion
+      : (selectedServer?.targetVersion ?? selectedHosts[0]?.targetVersion ?? null);
+  const selectedMachineCount = updating.filter((row) =>
+    machineItems.get(row.environmentId)?.some((key) => selected.has(key)),
+  ).length;
   const stopped = useAtomValue(
     runningThreadCountAtom(
       restarts
@@ -143,13 +213,10 @@ function UpdateEverythingDialogContent({
   );
   const running = stopped + continuing;
   const restarting = new Set(restarts.map((machine) => machine.environmentId));
-  const updating = rows.filter((row) => row.app !== null || row.providers.length > 0);
-  const deployServers = rows.flatMap((row) => (row.deployServer ? [row.deployServer] : []));
   const deployServersLabel = gt`Deploy servers`;
-  const updateCount =
-    updating.length + deployServers.filter((host) => host.skipped === null).length;
+  const updateCount = selectedMachineCount + selectedHosts.length;
   const skipped = rows.filter((row) => row.skipped !== null && row.deployServer === undefined);
-  const hasNothingToUpdate = title === undefined && updateCount === 0;
+  const hasNothingToUpdate = selectable && updating.length === 0 && availableHosts.length === 0;
   const hasBody = notes.length > 0 || rows.length > 0;
 
   return (
@@ -157,13 +224,13 @@ function UpdateEverythingDialogContent({
       <AlertDialogHeader className="shrink-0">
         <AlertDialogTitle>
           {title ??
-            (updateCount === 0
+            (hasNothingToUpdate
               ? checking
                 ? gt`Checking for updates…`
                 : rows.some(isSkippedUpdateRow)
                   ? gt`Nothing to update`
                   : gt`Up to date`
-              : deployServers.some((host) => host.skipped === null)
+              : availableHosts.length > 0 || updateCount === 0
                 ? gt`Review updates`
                 : gt`${plural(
                     { count: updateCount },
@@ -175,6 +242,7 @@ function UpdateEverythingDialogContent({
         </AlertDialogTitle>
         {!hasNothingToUpdate ? (
           <AlertDialogDescription>
+            {selectable && !selected.size ? gt`Select updates to install.` : null}
             {version === null ? null : serversOnly ? (
               // The release servers move to; this app is not updating in this run, and a desktop
               // host installs its own track's newest, so it is left out of this version.
@@ -199,8 +267,17 @@ function UpdateEverythingDialogContent({
                   },
                 )}`
               : null}
+            {selectable &&
+            serversOnly &&
+            updating.some((row) => row.app === "this-app") &&
+            (selectedHosts.length > 0 || updating.some(appSelected)) ? (
+              <span role="status" className="mt-1 block text-xs text-warning">
+                {gt`This app will stay on its current version. Updated servers may require a newer app.`}
+              </span>
+            ) : null}
             {checking ? (
-              <span role="status" className="mt-1 flex items-center gap-1.5 text-xs">
+              // The turning icon's corners reach past this row; unclipped, they flash the header's scrollbar.
+              <span role="status" className="mt-1 flex items-center gap-1.5 overflow-clip text-xs">
                 <LoaderCircleIcon aria-hidden className="size-3 motion-safe:animate-spin" />
                 {gt`Checking for more…`}
               </span>
@@ -219,16 +296,39 @@ function UpdateEverythingDialogContent({
             {updating.length > 0 ? (
               <section>
                 <h3 className="mb-1 text-xs font-medium text-muted-foreground">
-                  <T>Machines</T> · {updating.length}
+                  <T>Machines</T> · {selectedMachineCount}
                 </h3>
                 <ul className="divide-y divide-border/60">
                   {updating.map((row) => {
+                    const keys = machineItems.get(row.environmentId) ?? [];
+                    const count = keys.filter((key) => selected.has(key)).length;
+                    const appName = row.app ? m(APP_LABELS[row.app]) : null;
+                    const appLabel = row.label === appName ? "p0code" : appName;
                     const Icon = row.app === "server" ? ServerIcon : MonitorIcon;
                     return (
                       <li
                         key={row.environmentId ?? "this-app"}
                         className="flex items-start gap-3 py-3"
                       >
+                        {selectable ? (
+                          <Checkbox
+                            aria-label={row.label}
+                            className="mt-0.5"
+                            disabled={busy}
+                            checked={count === keys.length}
+                            indeterminate={count > 0 && count < keys.length}
+                            onCheckedChange={(checked) => {
+                              // Reset even temporarily missing targets. Later discoveries inherit this machine's choice.
+                              setChoices(
+                                new Map(choices).set(row.environmentId, {
+                                  defaultOn: checked,
+                                  overrides: new Map(),
+                                }),
+                              );
+                              if (row.app === "this-app") setLocalChoice(checked);
+                            }}
+                          />
+                        ) : null}
                         <Icon
                           aria-hidden
                           className="mt-0.5 size-4 shrink-0 text-muted-foreground"
@@ -236,12 +336,16 @@ function UpdateEverythingDialogContent({
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                             <span className="min-w-0 font-medium wrap-anywhere">{row.label}</span>
-                            {row.app !== null ? (
-                              <span className="text-xs text-primary">
-                                {row.label === m(APP_LABELS[row.app])
-                                  ? "p0code"
-                                  : m(APP_LABELS[row.app])}
-                                {row.app === "this-app" ? (
+                            {row.environmentId !== null && restarting.has(row.environmentId) ? (
+                              <RunningThreads environmentId={row.environmentId} />
+                            ) : null}
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-2">
+                            {appLabel !== null ? (
+                              <label className="inline-flex items-center gap-1.5 text-xs text-primary">
+                                {checkbox(row.environmentId, appKey(row), appLabel)}
+                                {appLabel}
+                                {row.app === "this-app" && selected.has(localAppKey) ? (
                                   <>
                                     {" "}
                                     ·{" "}
@@ -250,31 +354,28 @@ function UpdateEverythingDialogContent({
                                     </span>
                                   </>
                                 ) : null}
-                              </span>
+                              </label>
                             ) : row.skipped !== null ? (
                               <span className="text-xs text-muted-foreground">
                                 {"p0code"} · <T>Skipped</T>
                               </span>
                             ) : null}
-                            {row.environmentId !== null && restarting.has(row.environmentId) ? (
-                              <RunningThreads environmentId={row.environmentId} />
+                            {row.providers.length ? (
+                              <ul
+                                aria-label={gt`Providers`}
+                                className="flex flex-wrap gap-x-3 gap-y-2 text-xs text-muted-foreground"
+                              >
+                                {row.providers.map((provider) => (
+                                  <li key={provider.key} className="wrap-anywhere">
+                                    <label className="flex items-center gap-1.5">
+                                      {checkbox(row.environmentId, provider.key, provider.label)}
+                                      {provider.label}
+                                    </label>
+                                  </li>
+                                ))}
+                              </ul>
                             ) : null}
                           </div>
-                          {row.providers.length ? (
-                            <ul
-                              aria-label={gt`Providers`}
-                              className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground"
-                            >
-                              {row.providers.map((provider) => (
-                                <li
-                                  key={provider}
-                                  className="wrap-anywhere border-l border-border pl-2 first:border-0 first:pl-0"
-                                >
-                                  {provider}
-                                </li>
-                              ))}
-                            </ul>
-                          ) : null}
                         </div>
                       </li>
                     );
@@ -297,7 +398,17 @@ function UpdateEverythingDialogContent({
                         aria-hidden
                         className="absolute left-0 top-3.5 size-4 text-muted-foreground"
                       />
-                      <p className="wrap-anywhere text-sm font-medium">{host.host}</p>
+                      <label className="flex items-center gap-2 wrap-anywhere text-sm font-medium">
+                        {host.skipped === null
+                          ? checkbox(host.environmentId, deployUpdateKey(host), host.host)
+                          : null}
+                        {host.host}
+                      </label>
+                      {host.skipped === null && ownerLabels.has(host.environmentId) ? (
+                        <span className="text-xs text-muted-foreground">
+                          {ownerLabels.get(host.environmentId)}
+                        </span>
+                      ) : null}
                       <p className="mt-1 flex flex-wrap items-baseline gap-x-2 wrap-anywhere font-mono text-xs text-muted-foreground">
                         <span>{host.version ?? gt`Unknown`}</span>
                         <span>→</span>
@@ -395,8 +506,10 @@ function UpdateEverythingDialogContent({
           <T>Cancel</T>
         </AlertDialogClose>
         <Button
-          disabled={disabledReason !== null || busy || confirmDisabled || hasNothingToUpdate}
-          onClick={onConfirm}
+          disabled={
+            disabledReason !== null || busy || confirmDisabled || (selectable && !selected.size)
+          }
+          onClick={() => onConfirm(selected)}
         >
           {confirmLabel ?? gt({ context: "verb, confirms the update" })`Update`}
         </Button>

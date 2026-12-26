@@ -28,6 +28,10 @@ Turn on **Settings → Appearance → Render math** (per device) to render LaTeX
 
 Sidebars, the right panel, and the terminal drawer open immediately by default. Adjust **Settings → Appearance → Panel animations** (0–400 ms) to enable transitions, unless OS reduced motion is enabled.
 
+## Theme store
+
+On web and desktop, open **Settings → Appearance → Theme store**. Search by name or color and preview the light and dark versions. **Save** adds a theme to your local library. **Apply theme** also switches to it and keeps your current light, dark or system mode. Choose **Revert** before leaving Appearance to restore your previous combination. All six themes are bundled with the app and work offline.
+
 ## Custom themes
 
 On web and desktop, choose **Create theme** to adjust a palette, or import a p0code or VS Code

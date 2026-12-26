@@ -3,6 +3,7 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
+  agentAudioPromptError,
   isOrchestrationV2WorkActive,
   ModelSelection,
   type OrchestrationV2AppThread,
@@ -2936,6 +2937,24 @@ export const layerWithOptions = (
               modelFamily: normalizeModelMetricLabel(model),
             },
           });
+        // Queued messages can change providers before delivery. Never downgrade audio to a file.
+        const checkAudioPrompt = Effect.fnUntraced(function* (
+          input:
+            | ProviderAdapter.ProviderAdapterV2TurnInput
+            | ProviderAdapter.ProviderAdapterV2SteerInput,
+        ) {
+          const detail = agentAudioPromptError(
+            input.message.attachments,
+            { threadId: input.threadId, providerInstanceId: runtime.instanceId },
+            input.message.createdBy === "user" &&
+              runtime.providerSession.capabilities.turns.supportsAudioPrompts === true,
+          );
+          if (detail)
+            return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+              driver: runtime.driver,
+              detail,
+            });
+        });
         // A start, continuation or compaction keeps the session busy until its turn.terminal.
         const busyTurn = <E>(
           input: Pick<
@@ -3142,7 +3161,10 @@ export const layerWithOptions = (
             ),
           startTurn: (input) =>
             busyTurn(input, () =>
-              runtime.startTurn(input).pipe(turnMetrics("send", input.modelSelection.model)),
+              checkAudioPrompt(input).pipe(
+                Effect.andThen(() => runtime.startTurn(input)),
+                turnMetrics("send", input.modelSelection.model),
+              ),
             ),
           ...(runtime.resumeTurn === undefined
             ? {}
@@ -3166,7 +3188,8 @@ export const layerWithOptions = (
               }),
           steerTurn: (input) =>
             observeActivity(providerSessionId, touchActivity(providerSessionId)).pipe(
-              Effect.andThen(runtime.steerTurn(input).pipe(turnMetrics("steer"))),
+              Effect.andThen(checkAudioPrompt(input)),
+              Effect.andThen(() => runtime.steerTurn(input).pipe(turnMetrics("steer"))),
             ),
           ...(runtime.retractSteer === undefined ? {} : { retractSteer: runtime.retractSteer }),
           // A provider starved of memory can stop answering, so no caller may wait on it unbounded.

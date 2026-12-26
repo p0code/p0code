@@ -58,7 +58,8 @@ import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
 } from "./threadDetailsPanelStyles";
-import { Menu, MenuPopup } from "../ui/menu";
+import { ThreadDetailsSubagents } from "./ThreadDetailsSubagents";
+import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 
 interface ThreadDetailsPanelProps extends Pick<
   ComponentProps<typeof ThreadDetailsCard>,
@@ -113,7 +114,9 @@ const selectScratchWorkspaceRoot = (config: ServerConfig | null) =>
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
-  const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
+  const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | "trigger" | null>(
+    null,
+  );
   const t3File = useT3ProjectFileState(
     props.environmentId,
     props.activeProjectScripts && visible.scripts ? props.gitCwd : null,
@@ -307,6 +310,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             density === "full" && !props.draftId && visible.servers ? (
               <ThreadServersPanel environmentId={props.environmentId} threadId={props.threadId} />
             ) : null,
+          subagents:
+            props.isServerThread && !props.draftId && visible.subagents ? (
+              <ThreadDetailsSubagents threadRef={activeThreadRef} compact={density !== "full"} />
+            ) : null,
           automations:
             density === "full" && !props.draftId && visible.automations ? (
               <ThreadAutomationsPanel
@@ -320,6 +327,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 environmentId={props.environmentId}
                 threadId={props.threadId}
                 showLineage={visible.lineage}
+                separateSubagents={visible.subagents}
                 showSideChats={visible.sideChats}
               />
             ) : null,
@@ -351,36 +359,26 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         };
         return (
           <>
-            <div className="group/details-items">
-              <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
-
-              {/* Shown only when no section above has content, so an emptied card can be refilled. */}
-              <div className="p-2 group-has-[[data-thread-details-block]:not(:empty)]/details-items:hidden">
-                <ThreadDetailsControl
-                  size="xs"
-                  variant="ghost"
-                  part="row"
-                  panel
-                  onClick={(event) => {
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    setMenuPosition({ x: rect.left, y: rect.bottom });
-                  }}
-                >
-                  <SlidersHorizontalIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-                  <span className={cn("ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                    <T>Choose what to show</T>
-                  </span>
-                </ThreadDetailsControl>
-              </div>
-            </div>
-
+            <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
             <Menu
               open={menuPosition !== null}
-              onOpenChange={(open) => !open && setMenuPosition(null)}
+              onOpenChange={(open) => setMenuPosition(open ? "trigger" : null)}
             >
+              <div className="border-t border-border/65 px-2 py-1">
+                <MenuTrigger
+                  render={
+                    <ThreadDetailsControl size="xs" variant="ghost" part="row" tone="muted" />
+                  }
+                >
+                  <SlidersHorizontalIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+                  <span className={cn("ml-0.5 text-xs", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+                    <T>Customize thread details</T>
+                  </span>
+                </MenuTrigger>
+              </div>
               <MenuPopup
                 anchor={
-                  menuPosition
+                  menuPosition && menuPosition !== "trigger"
                     ? {
                         getBoundingClientRect: () =>
                           new DOMRect(menuPosition.x, menuPosition.y, 0, 0),

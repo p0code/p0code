@@ -2,6 +2,8 @@
 // The server is the official linux-arm64 `p0` release inside a proot-distro Debian: the release is
 // a glibc executable, and Termux itself is bionic.
 
+import { AuthRelayConfigureScope, AuthStandardClientScopes } from "@t3tools/contracts";
+
 export const LOCAL_PORT = 3773;
 export const LOCAL_ORIGIN = `http://127.0.0.1:${LOCAL_PORT}`;
 
@@ -37,14 +39,20 @@ export const START_SCRIPT = `exec ${inDebian(
   `${IS_RUNNING} && exit 0; umask 077; echo $$ > ${PID_FILE} && exec ${P0} ${SERVER_ARGS}`,
 )} > "$TMPDIR/p0-local.log" 2>&1`;
 
-export const IDENTITY_SCRIPT = inDebian(
-  `${IS_RUNNING} && cat /root/.p0code/userdata/environment-id`,
-);
+const READ_ID = "cat /root/.p0code/userdata/environment-id";
+export const SAVED_ID_SCRIPT = inDebian(READ_ID);
+export const IDENTITY_SCRIPT = inDebian(`${IS_RUNNING} && ${READ_ID}`);
 export const STOP_SCRIPT = inDebian(`${IS_RUNNING} && kill "$pid"`);
 
 /** Mints a five-minute one-time pairing code for this phone. */
-export const PAIR_SCRIPT = inDebian(
-  `${IS_RUNNING} && exec ${P0} auth pairing create --json --ttl 5m --label "This phone"`,
+const PAIR = `${IS_RUNNING} && exec ${P0} auth pairing create --json --ttl 5m --label "This phone"`;
+export const PAIR_SCRIPT = inDebian(PAIR);
+// --scope replaces the default grant. Only the phone hosting the server can opt into relay setup.
+export const PAIR_RELAY_HOST_SCRIPT = inDebian(
+  [
+    PAIR,
+    ...[...AuthStandardClientScopes, AuthRelayConfigureScope].map((scope) => `--scope ${scope}`),
+  ].join(" "),
 );
 
 export function parsePairingCredential(stdout: string): string | null {

@@ -51,15 +51,18 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
   const workspace = useWorkspaceTabControls();
   const keyboardVisible = useSoftKeyboardShowing();
   const scrollState = useRef({ anchor: 0, expanded: true });
-  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-    const next = updateFabScroll(
-      scrollState.current,
-      contentOffset.y,
-      contentSize.height - layoutMeasurement.height,
-    );
+  const recordScroll = (offset: number, maxOffset: number) => {
+    const next = updateFabScroll(scrollState.current, offset, maxOffset);
     if (next.expanded !== scrollState.current.expanded) setExpanded(next.expanded);
     scrollState.current = next;
+  };
+
+  const fabScroll = {
+    onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+      recordScroll(contentOffset.y, contentSize.height - layoutMeasurement.height);
+    },
+    reset: () => recordScroll(0, 0),
   };
 
   const parentAcquireSuppression = use(FabSuppressionContext);
@@ -106,7 +109,9 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
   return (
     <View className="flex-1" onLayout={(event) => setLayoutWidth(event.nativeEvent.layout.width)}>
       <WorkspaceTabsContext value={context}>
-        <FabScrollContext value={onScroll}>
+        <FabScrollContext
+          value={active && !floatingTabsEnabled && !props.sidebar ? fabScroll : undefined}
+        >
           <FabTopContext value={fabTop}>
             <FabSuppressionContext value={suppressionContext}>
               <SafeAreaInsetsContext value={contentInsets}>{props.children}</SafeAreaInsetsContext>

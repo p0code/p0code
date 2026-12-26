@@ -82,15 +82,22 @@ func TestTrafficRoutes(t *testing.T) {
 	a := st.Apps["one"]
 	a.ID = strings.Repeat("a", 64)
 	a.Current.Port = 80
+	a.Domains = []string{"shop.example.test"}
 	st.Apps["one"] = a
 	s := service{listen: defaultListen, store: store{dir: t.TempDir()}, docker: docker{run: func(_ context.Context, _ string, _ ...string) ([]byte, error) {
 		return []byte(`[{"Id":"` + a.ID + `","State":{"Status":"running"},"Config":{"Labels":{"dev.p0code.deploy.app":"one"}},"NetworkSettings":{"Ports":{"80/tcp":[{"HostIp":"127.0.0.1","HostPort":"32000"}]}}}]`), nil
 	}}}
 	ctx := context.Background()
 	off := string(s.snippet(ctx, &st, ""))
-	if strings.Contains(off, "output net") || strings.Contains(off, "@private_files") {
+	if strings.Contains(off, "output net") || strings.Contains(off, "@private_files") || strings.Contains(off, "crowdsec") || strings.Contains(off, "appsec") {
 		t.Fatal("not opt-in")
 	}
+	st.Config.CrowdSec = "ip"
+	ip := string(s.snippet(ctx, &st, ""))
+	if strings.Count(ip, "  crowdsec\n") != 2 || strings.Contains(ip, "appsec") || strings.Contains(ip, "@private_files") {
+		t.Fatalf("expected IP checks on the admin and running app only: %s", ip)
+	}
+	st.Config.CrowdSec = "appsec"
 	a.WAF = true
 	a.AnalyticsSince = time.Now()
 	a.BlockedIPs = []string{"192.0.2.0/24"}
@@ -103,6 +110,18 @@ func TestTrafficRoutes(t *testing.T) {
 	}
 	if strings.Index(on, "@private_files") > strings.Index(on, "forward_auth") {
 		t.Fatal("wrong auth order")
+	}
+	for _, want := range []string{
+		"admin.apps.example.test {\n route {\n  crowdsec\n  appsec\n reverse_proxy " + defaultListen,
+		"one.apps.example.test, shop.example.test {",
+		"  respond @blocked 403\n  crowdsec\n  appsec\n  @sign_in",
+	} {
+		if !strings.Contains(on, want) {
+			t.Fatalf("missing %q: %s", want, on)
+		}
+	}
+	if v, err := s.traffic.view(&st, "one"); err != nil || v.CrowdSec != "appsec" || !v.WAF {
+		t.Fatalf("unexpected traffic policy %+v: %v", v, err)
 	}
 	if err := s.store.save(&st); err != nil {
 		t.Fatal(err)
@@ -178,4 +197,95 @@ func TestTrafficTools(t *testing.T) {
 			t.Fatalf("%v %+v %s", err, v, snippet)
 		}
 	}
+}
+
+func TestCrowdSecConfig(t *testing.T) {
+	dir := t.TempDir()
+	st := state{
+		Config:    config{BaseDomain: "apps.example.test", TLS: true, Admin: "admin"},
+		AuthEpoch: "initial",
+		Tokens:    []credential{{ID: "session", Session: true}},
+		Snippet:   filepath.Join(dir, "p0server.caddy"),
+	}
+	if err := os.WriteFile(st.Snippet, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := service{store: store{dir: dir}, listen: defaultListen}
+	if err := s.store.save(&st); err != nil {
+		t.Fatal(err)
+	}
+	const ip = `{"api_url":"http://127.0.0.1:8080/","api_key":"test-sentinel"}`
+	const appsec = `{"api_url":"http://127.0.0.1:8080/","api_key":"test-sentinel","appsec_url":"http://[::1]:7422","appsec_max_body_bytes":65536}`
+	settings := ip
+	failValidation := false
+	reloads := 0
+	s.run = func(_ context.Context, bin string, args ...string) ([]byte, error) {
+		if bin != "caddy" {
+			t.Fatalf("unexpected command %s", bin)
+		}
+		switch args[0] {
+		case "adapt":
+			return fmt.Appendf(nil, `{"apps":{"crowdsec":%s,"http":{"servers":{"test":{"routes":[{"match":[{"host":["admin.apps.example.test"]}]},{"match":[{"host":["admin.apps.example.test"]}]}]}}}}}`, settings), nil
+		case "validate":
+			if failValidation {
+				return []byte("test-sentinel"), fmt.Errorf("validation failed")
+			}
+		case "reload":
+			reloads++
+		default:
+			t.Fatalf("unexpected caddy action %v", args)
+		}
+		return nil, nil
+	}
+	set := func(mode string) error { return s.configCLI([]string{"set", "crowdsec", mode}) }
+	check := func(mode string, count int) {
+		t.Helper()
+		saved, err := s.store.read()
+		if err != nil || saved.Config.CrowdSec != mode || reloads != count || saved.AuthEpoch != "initial" || len(saved.Tokens) != 1 {
+			t.Fatalf("expected mode %q with sessions intact and %d reloads, got %+v after %d reloads: %v", mode, count, saved, reloads, err)
+		}
+		for _, path := range []string{st.Snippet, filepath.Join(dir, "state.json")} {
+			data, err := os.ReadFile(path)
+			if err != nil || strings.Contains(string(data), "test-sentinel") {
+				t.Fatalf("failed key isolation for %s: %v", path, err)
+			}
+			if path == st.Snippet && (strings.Contains(string(data), "crowdsec") != (mode != "") || strings.Contains(string(data), "appsec") != (mode == "appsec")) {
+				t.Fatalf("wrong routes for %q: %s", mode, data)
+			}
+		}
+	}
+	if err := set("ip"); err != nil {
+		t.Fatal(err)
+	}
+	check("ip", 1)
+	if err := set("bad"); err == nil {
+		t.Fatal("accepted invalid policy")
+	}
+	for _, bad := range []string{
+		"null", ip,
+		strings.Replace(appsec, "127.0.0.1", "192.0.2.10", 1),
+		strings.Replace(appsec, "[::1]", "example.test", 1),
+		strings.Replace(appsec, "65536", "0", 1),
+	} {
+		settings = bad
+		if err := set("appsec"); err == nil || !strings.Contains(err.Error(), "CrowdSec") {
+			t.Fatalf("unexpected result for %s: %v", settings, err)
+		}
+		check("ip", 1)
+	}
+	settings = appsec
+	failValidation = true
+	if err := set("appsec"); err == nil || strings.Contains(err.Error(), "test-sentinel") {
+		t.Fatalf("unsafe Caddy validation result: %v", err)
+	}
+	check("ip", 1)
+	failValidation = false
+	if err := set("appsec"); err != nil {
+		t.Fatal(err)
+	}
+	check("appsec", 2)
+	if err := set("off"); err != nil {
+		t.Fatal(err)
+	}
+	check("", 3)
 }

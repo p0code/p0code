@@ -340,7 +340,7 @@ export function HomeScreen(props: HomeScreenProps) {
     openSwipeableRef.current?.close();
     openThreadPullRequests(thread, pr);
   };
-  const onFabScroll = useFabScroll();
+  const fabScroll = useFabScroll();
   const listRef = useRef<LegendListRef>(null);
   const searchMode = threadsTab?.searchMode;
   const restoredOffset = threadsTab?.scrollOffset;
@@ -365,7 +365,7 @@ export function HomeScreen(props: HomeScreenProps) {
   useEffect(() => () => clearTimeout(activationTimerRef.current), []);
   const hasSearchQuery = props.searchQuery.trim().length > 0;
   const handleListScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    onFabScroll?.(event);
+    fabScroll?.onScroll(event);
     // A shrinking result list clamps the offset; keep the pre-search position for the list's remount.
     if (!hasSearchQuery) {
       workspace?.recordScrollOffset(
@@ -638,6 +638,29 @@ export function HomeScreen(props: HomeScreenProps) {
     paddingBottom: listPaddingBottom,
     hasShelves: homeListItems !== threadListV2Items,
   });
+  // LegendList processes drag and momentum end offsets without forwarding them to onScroll.
+  // A resize or a shorter result set can also return the list to the top without scrolling.
+  const fabListHandlers =
+    fabScroll &&
+    ({
+      onScrollEndDrag: (event) => {
+        scrollGateHandlers.onScrollEndDrag();
+        fabScroll.onScroll(event);
+      },
+      onMomentumScrollEnd: (event) => {
+        scrollGateHandlers.onMomentumScrollEnd();
+        fabScroll.onScroll(event);
+      },
+      onLayout: ({ nativeEvent }) => {
+        shelfAnchor.sync();
+        const state = listRef.current?.getState();
+        if (state && state.contentLength <= nativeEvent.layout.height) fabScroll.reset();
+      },
+      onContentSizeChange: (_width, height) => {
+        const state = listRef.current?.getState();
+        if (state && height <= state.scrollLength) fabScroll.reset();
+      },
+    } satisfies ScrollViewProps);
   const { bindContainer, maintainVisibleContentPosition } = useThreadListScrollAnchor(
     homeListItems,
     props.visible &&
@@ -909,6 +932,7 @@ export function HomeScreen(props: HomeScreenProps) {
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
           <View
+            onLayout={fabScroll?.reset}
             className={cn(
               "flex-1 items-center justify-center px-8",
               Platform.OS !== "android" && contentBackground,
@@ -1038,6 +1062,7 @@ export function HomeScreen(props: HomeScreenProps) {
           <View
             className="flex-1 items-center justify-center px-4"
             style={{ paddingBottom: insets.bottom }}
+            onLayout={fabScroll?.reset}
           >
             {v2ListEmpty}
           </View>
@@ -1113,6 +1138,7 @@ export function HomeScreen(props: HomeScreenProps) {
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
                 {...scrollGateHandlers}
+                {...fabListHandlers}
                 scrollEventThrottle={16}
                 contentContainerStyle={{
                   paddingLeft:

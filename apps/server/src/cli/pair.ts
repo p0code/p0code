@@ -4,6 +4,8 @@ import {
   type AuthEnvironmentScope,
   AuthStandardClientScopes,
   ENVIRONMENT_DESCRIPTOR_PATHS,
+  ENVIRONMENT_DESCRIPTOR_PATH,
+  PluginOperationError,
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_VERSION,
   PortSchema,
@@ -34,6 +36,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } fr
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
+import * as CloudflareTunnel from "../plugins/cloudflareTunnel.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { resolveBaseDir } from "../os-jank.ts";
@@ -48,6 +51,7 @@ import {
   renderTerminalQrCode,
   resolveHeadlessConnectionString,
 } from "../startupAccess.ts";
+import { cloudflareStatus } from "./plugin.ts";
 import { authScopesFlag } from "./authScopes.ts";
 import { baseDirFlag, DurationFromString } from "./config.ts";
 import { hostShellWord, resolveHostCliCommand } from "./invocation.ts";
@@ -546,6 +550,38 @@ const labelFlag = Flag.String("label").pipe(
   Flag.optional,
 );
 
+const decodeCloudflareStatus = Schema.decodeUnknownOption(CloudflareTunnel.statusSchema);
+export const verifyCloudflarePairingBase = Effect.fn("pair.verifyCloudflarePairingBase")(function* (
+  status: unknown,
+  environmentId: string,
+) {
+  const result = decodeCloudflareStatus(status);
+  if (Option.isNone(result) || !result.value.running)
+    return yield* new PluginOperationError({
+      pluginId: CloudflareTunnel.pluginId,
+      message: "Enable Cloudflare Tunnel and check p0 plugin cloudflare status first.",
+    });
+  const base = "https://" + result.value.hostname;
+  const descriptor = yield* HttpClient.get(base + ENVIRONMENT_DESCRIPTOR_PATH).pipe(
+    Effect.flatMap(HttpClientResponse.filterStatusOk),
+    Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionEnvironmentDescriptor)),
+    Effect.provideService(FetchHttpClient.RequestInit, {
+      redirect: "error",
+      credentials: "omit",
+      cache: "no-store",
+    }),
+    Effect.timeout("5 seconds"),
+    Effect.option,
+  );
+  if (Option.isNone(descriptor) || descriptor.value.environmentId !== environmentId)
+    return yield* new PluginOperationError({
+      pluginId: CloudflareTunnel.pluginId,
+      message:
+        "The public HTTPS hostname did not answer directly as this environment. Check DNS and tunnel status.",
+    });
+  return base;
+});
+
 const tailscaleFlag = Flag.Boolean("tailscale").pipe(
   Flag.withDescription(
     "Publish the server over Tailscale Serve HTTPS and pair through the tailnet URL.",
@@ -571,6 +607,12 @@ export const pairCommand = Command.make("pair", {
   scopes: authScopesFlag(AuthStandardClientScopes),
   ttl: ttlFlag,
   label: labelFlag,
+  cloudflare: Flag.Boolean("cloudflare").pipe(
+    Flag.withDescription(
+      "Pair through the already enabled Cloudflare Tunnel after verifying its HTTPS hostname.",
+    ),
+    Flag.withDefault(false),
+  ),
   tailscale: tailscaleFlag,
   tailscaleServePort: tailscaleServePortFlag,
   showToken: showTokenFlag,
@@ -604,7 +646,17 @@ export const pairCommand = Command.make("pair", {
 
       const notes: Array<string> = [];
       let pairingBaseUrl: string;
-      if (flags.tailscale) {
+      if (flags.cloudflare) {
+        if (flags.tailscale)
+          return yield* new PluginOperationError({
+            pluginId: CloudflareTunnel.pluginId,
+            message: "Choose either --cloudflare or --tailscale.",
+          });
+        pairingBaseUrl = yield* verifyCloudflarePairingBase(
+          yield* cloudflareStatus(target.baseDir),
+          target.descriptor.environmentId,
+        );
+      } else if (flags.tailscale) {
         // Serve stays on after this command exits, so refuse before turning it on.
         const policy = yield* ManagedPolicy.ManagedPolicy.pipe(Effect.provide(ManagedPolicy.layer));
         if (!ManagedLimits.allowsRemoteClients(policy)) {

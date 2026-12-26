@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { ProviderInstanceId } from "./providerInstance.ts";
 
 import {
   IsoDateTime,
@@ -158,6 +159,13 @@ export type ChatImageAttachment = typeof ChatImageAttachment.Type;
 export const PastedTextAttachmentSource = Schema.TaggedStruct("pasted-text", {});
 export type PastedTextAttachmentSource = typeof PastedTextAttachmentSource.Type;
 
+export const AGENT_AUDIO_MAX_BYTES = 10 * 1024 * 1024;
+export const AgentAudioPrompt = Schema.Struct({
+  threadId: ThreadId,
+  providerInstanceId: ProviderInstanceId,
+});
+export type AgentAudioPrompt = typeof AgentAudioPrompt.Type;
+
 export const ChatFileAttachment = Schema.Struct({
   type: Schema.Literal("file"),
   id: ChatAttachmentId,
@@ -169,6 +177,7 @@ export const ChatFileAttachment = Schema.Struct({
   ),
   /** Keep path-only so agents inspect selectively without consuming the context folding preserves. */
   source: Schema.optional(PastedTextAttachmentSource),
+  audioPrompt: Schema.optionalKey(AgentAudioPrompt),
 });
 export type ChatFileAttachment = typeof ChatFileAttachment.Type;
 
@@ -204,6 +213,39 @@ export const ChatAttachment = Schema.Union([
   ChatUnknownAttachment,
 ]);
 export type ChatAttachment = typeof ChatAttachment.Type;
+
+export function isAgentAudioAttachment(
+  attachment: ChatAttachment,
+): attachment is ChatFileAttachment & { readonly audioPrompt: AgentAudioPrompt } {
+  return (
+    attachment.type === "file" &&
+    "audioPrompt" in attachment &&
+    attachment.audioPrompt !== undefined
+  );
+}
+
+export function agentAudioPromptError(
+  attachments: ReadonlyArray<ChatAttachment>,
+  target: AgentAudioPrompt,
+  supported: boolean,
+): string | undefined {
+  let total = 0;
+  for (const attachment of attachments) {
+    if (!isAgentAudioAttachment(attachment)) continue;
+    if (
+      !supported ||
+      attachment.audioPrompt.threadId !== target.threadId ||
+      attachment.audioPrompt.providerInstanceId !== target.providerInstanceId
+    ) {
+      return "Audio prompts are unavailable for this agent. Remove the audio prompt or use dictation";
+    }
+    if (!/^audio\/[a-z0-9.+-]+$/i.test(attachment.mimeType) || attachment.sizeBytes < 1) {
+      return "Choose a non-empty audio file for the audio prompt";
+    }
+    total += attachment.sizeBytes;
+    if (total > AGENT_AUDIO_MAX_BYTES) return "Audio prompts can total up to 10 MiB per message";
+  }
+}
 
 export function getProviderAttachmentLimitError(
   attachments: ReadonlyArray<Pick<ChatAttachment, "type" | "mimeType" | "sizeBytes">>,

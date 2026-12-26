@@ -368,6 +368,31 @@ main() {
     compose exec -T relay sh -c 'if command -v p0relay >/dev/null 2>&1; then exec p0relay "$@"; else exec node /app/apps/relay/src/cli.ts "$@"; fi' -- "$@"
   }
 
+  # True when the relay's own health marker answers over public HTTPS.
+  public_health_ok() {
+    local headers
+    headers=$(curl -fsS --max-time 4 -D - "https://$1/healthz" 2>/dev/null) || return 1
+    grep -qi '^x-p0code-relay:[[:space:]]*health' <<<"$headers" &&
+      [[ "$(printf '%s\n' "$headers" | tail -n 1 | tr -d '\r')" == ok ]]
+  }
+
+  # One-time link (1 hour) so nobody types the password into each machine. Interactive only, so
+  # unattended logs never hold a live token.
+  print_setup_link() {
+    is_interactive || return 0
+    local link
+    if ! link=$(relay_cli connect 2>"$tmp/connect-error"); then
+      cat "$tmp/connect-error" >&2
+      echo "Run 'docker compose exec relay p0relay connect --user NAME' with your account, or sign in with your relay URL."
+      return 0
+    fi
+    echo
+    echo "Setup link (works once, expires in 1 hour, treat it like a password):"
+    echo "  $link"
+    echo "Paste it into p0code: Settings → Sharing & access → Self-hosted relay. For another machine run:"
+    echo "  cd $dir && docker compose exec relay p0relay connect"
+  }
+
   local users=""
   for attempt in {1..15}; do
     if users=$(relay_cli user list 2>"$tmp/startup-error"); then break; fi
@@ -387,7 +412,7 @@ main() {
         'if command -v p0relay >/dev/null 2>&1; then exec p0relay "$@"; else exec node /app/apps/relay/src/cli.ts "$@"; fi' \
         -- user add "$admin_user"
     elif is_interactive; then
-      echo "Create the relay account '$admin_user' (password must be at least 12 characters)."
+      echo "Create the relay account '$admin_user'. Type a password (12+ characters) or press Enter to generate one."
       compose exec relay sh -c \
         'if command -v p0relay >/dev/null 2>&1; then exec p0relay "$@"; else exec node /app/apps/relay/src/cli.ts "$@"; fi' \
         -- user add "$admin_user" </dev/tty
@@ -406,9 +431,23 @@ main() {
     echo "Next steps (no router port-forward changes needed):"
     echo "  1. In your reverse proxy (NPM / NPMplus / Caddy / Traefik), add a Proxy Host covering"
     echo "     BOTH '$host' and '*.$host' forwarding to http://<this-host-ip>:${listen_port:-8080}"
-    echo "     with WebSockets enabled and a wildcard TLS certificate."
-    echo "  2. Verify end-to-end: cd $dir && docker compose exec relay p0relay doctor"
-    echo "  3. In p0code: Settings → Sharing & access → Self-hosted relay → https://$host"
+    echo "     with WebSockets Support enabled. Attach one certificate for both names (DNS challenge) and enable Force SSL."
+    echo "  2. Verify HTTPS and wildcard routing: cd $dir && docker compose exec relay p0relay doctor"
+    echo "  3. Get a one-time setup link and paste it into p0code (Settings → Sharing & access → Self-hosted relay):"
+    echo "     cd $dir && docker compose exec relay p0relay connect"
+    if public_health_ok "$host"; then
+      echo
+      echo "Verified: https://$host/healthz answers through your reverse proxy."
+      if relay_cli doctor; then
+        print_setup_link
+      else
+        echo "Check the failed items above before linking a machine."
+      fi
+    else
+      echo
+      echo "Not reachable yet: https://$host/healthz did not answer from this host. That is expected until the Proxy Host exists."
+      echo "Once configured, open https://$host from mobile data and look for 'Relay reachable'."
+    fi
     return 0
   fi
 
@@ -424,6 +463,7 @@ main() {
     echo "     - Raw TLS passthrough (port 443, SNI-routed)         → ${tls_bind:-127.0.0.1:18443}"
     echo "  2. Once routing is active, trigger an immediate certificate check:"
     echo "     cd $dir && docker compose kill -s HUP relay && docker compose exec relay p0relay doctor"
+    echo "  3. Create a private setup link for p0code: cd $dir && docker compose exec relay p0relay connect"
     return 0
   fi
 
@@ -438,20 +478,22 @@ main() {
     echo "  2. Forward public TCP 80 → port ${router_http:-8080} and TCP 443 → port ${router_tls:-8443} on this host."
     echo "  3. Trigger certificate issuance and verify:"
     echo "     cd $dir && docker compose kill -s HUP relay && docker compose exec relay p0relay doctor"
+    echo "  4. Create a private setup link for p0code: cd $dir && docker compose exec relay p0relay connect"
     echo "  Note: Behind HAProxy, existing sites see the router IP. Review IP allowlists/rate limits."
     return 0
   fi
 
   echo "Waiting for public HTTPS certificate for https://$host (up to 45s)..."
   for attempt in {1..15}; do
-    local headers body
-    if headers=$(curl -fsS --max-time 4 -D - "https://$host/healthz" 2>/dev/null); then
-      if grep -qi '^x-p0code-relay:[[:space:]]*health' <<<"$headers" && [[ "$(printf '%s\n' "$headers" | tail -n 1 | tr -d '\r')" == ok ]]; then
-        relay_cli doctor || true
+    if public_health_ok "$host"; then
+      if relay_cli doctor; then
         echo
         echo "Ready! In p0code: Settings → Sharing & access → Self-hosted relay → https://$host"
-        return 0
+        print_setup_link
+      else
+        echo "HTTPS is responding. Check the failed items above before linking a machine."
       fi
+      return 0
     fi
     sleep 3
   done

@@ -1711,6 +1711,12 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "agent-screens": {
+      label = done
+        ? resolve(msg("Viewed agent desktops"))
+        : resolve(msg("Tried to view agent desktops"));
+      break;
+    }
     case "computer-use": {
       const count = selected.length;
       label = done

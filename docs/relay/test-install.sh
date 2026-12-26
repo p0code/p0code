@@ -2,7 +2,7 @@
 # Test install.sh across all four modes plus syntax-check all installer scripts.
 set -euo pipefail
 cd "$(dirname "$0")"
-bash -n install.sh install-debian.sh proxmox.sh
+for script in install.sh install-debian.sh proxmox.sh; do bash -n "$script"; done
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -21,6 +21,8 @@ case "$*" in
     fi
     echo configured; exit 42 ;;
   *"pull relay"|*"up -d --pull never --no-build"|*"-- healthcheck") exit 0 ;;
+  *"-- doctor") echo "Checked wildcard routing"; exit "${TEST_DOCTOR_STATUS:-0}" ;;
+  *"-- connect") touch "$RELAY_INSTALL_DIR/connect-called"; echo 'https://relay.test/#enroll=private' ;;
   *"-- user list") echo '[{"username":"admin"}]' ;;
   *"port relay 80") echo "0.0.0.0:29081" ;;
   *) exit 1 ;;
@@ -37,6 +39,11 @@ while [[ $# -gt 0 ]]; do
     *) shift ;;
   esac
 done
+if [[ "$url" == */healthz ]]; then
+  [[ "${TEST_PUBLIC_HEALTH:-}" == 1 ]] || exit 22
+  printf 'HTTP/2 200\r\nX-P0code-Relay: health\r\n\r\nok\n'
+  exit 0
+fi
 cp "$RELAY_SOURCE_DIR/${url##*/}" "$out"
 SH
 chmod +x "$tmp/bin/"*
@@ -107,6 +114,14 @@ echo '# keep me' >>"$RELAY_INSTALL_DIR/docker-compose.yaml"
 mkdir "$tmp/cleanup"
 PATH="$tmp/bin:$PATH" TMPDIR="$tmp/cleanup" TEST_SUCCESS=1 RELAY_BEHIND_PROXY=0 COMPOSE_PROFILES=shared-ip bash install.sh >"$tmp/output"
 grep -q 'behind-proxy mode' "$tmp/output"
+grep -q 'Not reachable yet' "$tmp/output"
+grep -q 'p0relay connect' "$tmp/output"
+PATH="$tmp/bin:$PATH" TEST_SUCCESS=1 TEST_PUBLIC_HEALTH=1 TEST_DOCTOR_STATUS=1 bash install.sh >"$tmp/output"
+grep -q 'Check the failed items' "$tmp/output"
+PATH="$tmp/bin:$PATH" TEST_SUCCESS=1 TEST_PUBLIC_HEALTH=1 bash install.sh >"$tmp/output"
+grep -q 'Verified: https://relay.test/healthz' "$tmp/output"
+grep -q 'Checked wildcard routing' "$tmp/output"
+test ! -e "$RELAY_INSTALL_DIR/connect-called"
 grep -qx '# keep me' "$RELAY_INSTALL_DIR/docker-compose.yaml"
 test -z "$(ls -A "$tmp/cleanup")"
 

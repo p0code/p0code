@@ -518,22 +518,25 @@ export function useRenderedAppearance() {
   return previewAppearance ?? resolvedTheme;
 }
 
-export function setTheme(next: Theme): boolean {
+export function setTheme(next: Theme, halves?: ThemeHalves): boolean {
   if (typeof window === "undefined") return false;
   try {
     // Save the current mode first; inferring it from the new theme can switch dark to light.
     pipe(getStored(), readAppearanceModePreference, writeAppearanceModePreference);
-    // A whole theme replaces the mix; retain it to restore on a failed preference write.
+    // Keep the base and both halves together, including when restoring an earlier mix.
     const previousHalvesRaw = window.localStorage.getItem(THEME_HALVES_STORAGE_KEY);
-    window.localStorage.removeItem(THEME_HALVES_STORAGE_KEY);
+    if (halves?.light !== undefined || halves?.dark !== undefined) {
+      window.localStorage.setItem(THEME_HALVES_STORAGE_KEY, JSON.stringify(halves));
+    } else {
+      window.localStorage.removeItem(THEME_HALVES_STORAGE_KEY);
+    }
     try {
       writeThemePreference(next);
     } catch (cause) {
-      if (previousHalvesRaw !== null) {
-        try {
-          window.localStorage.setItem(THEME_HALVES_STORAGE_KEY, previousHalvesRaw);
-        } catch {}
-      }
+      try {
+        if (previousHalvesRaw === null) window.localStorage.removeItem(THEME_HALVES_STORAGE_KEY);
+        else window.localStorage.setItem(THEME_HALVES_STORAGE_KEY, previousHalvesRaw);
+      } catch {}
       throw cause;
     }
   } catch (cause) {

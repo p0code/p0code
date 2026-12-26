@@ -3,12 +3,25 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { autoUpdater, DebUpdater, RpmUpdater } from "electron-updater";
+import type * as NodeChildProcess from "node:child_process";
+import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
-import { vi } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
+
+const spawnInstaller = vi.hoisted(() =>
+  vi.fn<
+    (cmd: string, args: string[], options: NodeChildProcess.SpawnOptions) => NodeEvents.EventEmitter
+  >(),
+);
+vi.mock("node:child_process", async (importOriginal) => ({
+  ...(await importOriginal<typeof NodeChildProcess>()),
+  spawn: spawnInstaller,
+}));
 
 // electron-updater requires Electron natively and picks its autoUpdater class from
 // resources/package-type the first time the singleton is read.
@@ -64,12 +77,113 @@ let currentUpdater: typeof autoUpdater;
 
 import * as ElectronUpdater from "./ElectronUpdater.ts";
 
+const rpmFile = "/home/user's cache/p0code $1.rpm";
+
+function setupRpm() {
+  currentUpdater = new RpmUpdater();
+  currentUpdater.logger = null;
+  Object.assign(currentUpdater, {
+    downloadedUpdateHelper: { file: rpmFile, downloadedFileInfo: {} },
+    detectPackageManager: () => "dnf5",
+  });
+  electronApp.state.relaunches = 0;
+  const quit = Deferred.makeUnsafe<void>();
+  electronApp.state.onQuit = () => Deferred.doneUnsafe(quit, Effect.void);
+  spawnInstaller.mockReset();
+  const child = Object.assign(new NodeEvents.EventEmitter(), {
+    stderr: new NodeEvents.EventEmitter(),
+  });
+  spawnInstaller.mockReturnValue(child);
+  const install = ElectronUpdater.make.quitAndInstall({ isSilent: true, isForceRunAfter: true });
+  return {
+    child,
+    install,
+    attempt: Effect.forkChild(Effect.flip(install), { startImmediately: true }),
+    quit: Deferred.await(quit),
+  };
+}
+
+describe("ElectronUpdater RPM authorization", () => {
+  it.effect(
+    "retries a cancelled graphical prompt with the original path and quits only on success",
+    () =>
+      Effect.gen(function* () {
+        const { child, install, attempt, quit } = setupRpm();
+        const cancelled = yield* attempt;
+        expect(spawnInstaller).toHaveBeenCalledWith(
+          "/usr/bin/pkexec",
+          [
+            "--disable-internal-agent",
+            "/usr/bin/dnf5",
+            "--disable-repo=*",
+            "install",
+            "-y",
+            rpmFile,
+          ],
+          { shell: false, stdio: ["ignore", "ignore", "pipe"] },
+        );
+        child.emit("exit", 126);
+        assert.match(String((yield* Fiber.join(cancelled)).cause), /cancelled/);
+        assert.equal(electronApp.state.relaunches, 0);
+        const retry = yield* Effect.forkChild(install, { startImmediately: true });
+        child.emit("exit", 0);
+        yield* Fiber.join(retry);
+        yield* quit;
+        assert.equal(electronApp.state.relaunches, 1);
+      }),
+  );
+
+  it.effect("surfaces authorization and package errors without a terminal fallback", () =>
+    Effect.gen(function* () {
+      const { child, attempt } = setupRpm();
+      const missing = yield* attempt;
+      child.emit("error", new Error("spawn /usr/bin/pkexec ENOENT"));
+      assert.match(String((yield* Fiber.join(missing)).cause), /Install polkit/);
+      const denied = yield* attempt;
+      child.emit("exit", 127);
+      assert.match(String((yield* Fiber.join(denied)).cause), /polkit agent/);
+      const failed = yield* attempt;
+      child.stderr.emit("data", "Error\nmissing dependency\n");
+      child.emit("exit", 1);
+      assert.match(String((yield* Fiber.join(failed)).cause), /missing dependency/);
+      expect(spawnInstaller).toHaveBeenCalledTimes(3);
+      assert.equal(electronApp.state.relaunches, 0);
+    }),
+  );
+
+  it.effect(
+    "recovers from a stall without overlapping transactions or quitting on late success",
+    () =>
+      Effect.gen(function* () {
+        const { child, install, attempt } = setupRpm();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+          const stalled = yield* attempt;
+          vi.advanceTimersByTime(5 * 60_000);
+          assert.match(String((yield* Fiber.join(stalled)).cause), /still running/);
+          const retry = yield* Effect.flip(install);
+          assert.match(String(retry.cause), /still running/);
+          expect(spawnInstaller).toHaveBeenCalledOnce();
+          child.emit("exit", 0);
+          assert.equal(electronApp.state.relaunches, 0);
+        } finally {
+          vi.useRealTimers();
+        }
+      }),
+  );
+});
+
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
   "ElectronUpdater Linux package install",
   () => {
     it.live.each([
       { packageType: "deb", manager: "dpkg", args: "-i", Updater: DebUpdater },
-      { packageType: "rpm", manager: "dnf", args: "install --nogpgcheck -y", Updater: RpmUpdater },
+      {
+        packageType: "rpm",
+        manager: "dnf",
+        args: "--disablerepo=* install -y",
+        Updater: RpmUpdater,
+      },
     ])(
       "keeps the main process responsive while $manager installs, then quits",
       ({ packageType, manager, args, Updater }) =>
@@ -82,6 +196,15 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
           const releasedPath = path.join(dir, "released");
           const installedPath = path.join(dir, "installed");
           yield* fileSystem.makeDirectory(bin);
+          const native = yield* Effect.promise(() =>
+            vi.importActual<typeof NodeChildProcess>("node:child_process"),
+          );
+          spawnInstaller.mockReset().mockImplementation((cmd, args, options) => {
+            if (packageType === "deb") return native.spawn(cmd, args, options);
+            assert.equal(cmd, "/usr/bin/pkexec");
+            assert.deepEqual(args.slice(0, 2), ["--disable-internal-agent", "/usr/bin/dnf"]);
+            return native.spawn(path.join(bin, "pkexec"), [manager, ...args.slice(2)], options);
+          });
           const tools = {
             pkexec: '[ "$1" = --disable-internal-agent ] && shift\nexec "$@"',
             // Blocks on one read of a FIFO that only the main event loop's watcher writes to. The

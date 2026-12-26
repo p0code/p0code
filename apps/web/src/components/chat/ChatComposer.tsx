@@ -276,6 +276,7 @@ import {
   ComposerCommandMenuLayer,
   DeferredComposerCommandMenuLayer,
 } from "./ComposerCommandMenuLayer";
+import { AgentAudioDialog } from "./AgentAudioDialog";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
@@ -463,6 +464,7 @@ export interface ChatComposerProps {
   attachmentUploadsCapabilityKnown: boolean;
   supportsAttachmentUploads: boolean;
   supportsQuestionAttachments: boolean;
+  audioPromptProvider?: ModelSelection["instanceId"] | undefined;
   maxFileAttachmentBytes: number | null;
   routeKind: "server" | "draft";
   routeThreadRef: ScopedThreadRef;
@@ -1227,8 +1229,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedModel,
     m,
   );
+  const audioTargetAvailable =
+    props.audioPromptProvider === selectedInstanceId &&
+    multipleModelSelections === null &&
+    supportsAttachmentUploads &&
+    activeThreadId !== null;
+  const hasAudioPrompt = composerFiles.some((file) => file.audioPrompt);
+  const audioTargetMismatch = composerFiles.some(
+    ({ audioPrompt }) =>
+      audioPrompt &&
+      (!audioTargetAvailable ||
+        audioPrompt.providerInstanceId !== selectedInstanceId ||
+        audioPrompt.threadId !== activeThreadId),
+  );
   const sendDisabledReason =
     externalSendDisabledReason ??
+    (audioTargetMismatch
+      ? gt`Audio prompts are unavailable here. Remove the clip or use dictation.`
+      : null) ??
     (multipleModelSelections?.length === 0 ? gt`Select at least one model.` : null) ??
     (activePendingProgress
       ? attachmentBlockReason
@@ -3583,6 +3601,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       insertLocalFileFallbackPaths: insertLocalFileFallbackPathsStable,
     });
 
+  const [audioDialogTarget, setAudioDialogTarget] = useState<string | null>(null);
+  const audioTarget =
+    audioTargetAvailable &&
+    canOperateThread &&
+    !hiddenThread &&
+    !voiceInputActive &&
+    !isEditingQueuedMessage &&
+    !pendingUserInputs.length &&
+    !hasAudioPrompt
+      ? `${attachmentTargetKey}:${selectedInstanceId}`
+      : null;
+  if (audioDialogTarget !== null && audioDialogTarget !== audioTarget) setAudioDialogTarget(null);
+  const openAudioPrompt = useStableCallback(() => setAudioDialogTarget(audioTarget));
+  const attachAudioPrompt = useStableCallback((file: File) => {
+    if (!audioTarget || audioDialogTarget !== audioTarget || !activeThreadId) return;
+    void stageComposerAttachments([file], {
+      audioPrompt: { threadId: activeThreadId, providerInstanceId: selectedInstanceId },
+    });
+  });
+
   const addComposerAttachmentsAndFocus = (files: File[]) => {
     const draftKey = attachmentTargetKeyRef.current;
     // Inserting a chip refocuses the editor after the draft renders. Intake can finish after a
@@ -4403,6 +4441,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     <ComposerAttachButton
       onOpenPicker={() => composerAttachInputRef.current?.click()}
       onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
+      onAudioPrompt={audioTarget ? openAudioPrompt : undefined}
     />
   ) : null;
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
@@ -4419,6 +4458,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
   );
   const sendToBoxesInput =
+    !hasAudioPrompt &&
     !voiceInputActive &&
     !messageHasPreparingImages &&
     !composerSendHeld &&
@@ -4540,6 +4580,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             onToggleMenu={toggleStashMenuStable}
           />
         </ComposerBanner.Dock>
+        {audioDialogTarget && audioDialogTarget === audioTarget && fileStagingLimit !== null ? (
+          <AgentAudioDialog
+            maxBytes={fileStagingLimit}
+            onAttach={attachAudioPrompt}
+            onClose={() => setAudioDialogTarget(null)}
+          />
+        ) : null}
         {showComposerAttachAction ? (
           <ComposerAttachInput
             ref={composerAttachInputRef}

@@ -1,4 +1,4 @@
-import { act, useLayoutEffect } from "react";
+import { act, useLayoutEffect, type HTMLAttributes } from "react";
 import { createRoot } from "react-dom/client";
 import type { KeyboardEventData } from "react-native-keyboard-controller";
 import { expect, it, vi } from "vite-plus/test";
@@ -27,11 +27,25 @@ vi.mock("react-native-keyboard-controller", async () => ({
   ...(await import("react-native-keyboard-controller/src/module")),
 }));
 // React Native's own dismiss reaches only inputs it registered, never the native composer editor.
-vi.mock("react-native", () => ({ Keyboard: { dismiss: () => {} }, Platform: { OS: native.os } }));
+vi.mock("react-native", () => ({
+  Keyboard: { dismiss: () => {} },
+  Platform: { OS: native.os },
+  StyleSheet: { absoluteFill: {}, create: <T,>(styles: T) => styles },
+  View: ({
+    children,
+    onTouchStart,
+    onTouchMove,
+    onTouchEnd,
+    onTouchCancel,
+  }: HTMLAttributes<HTMLDivElement>) => (
+    <div {...{ onTouchStart, onTouchMove, onTouchEnd, onTouchCancel }}>{children}</div>
+  ),
+}));
 
 import { useKeyboardState } from "react-native-keyboard-controller/src/hooks/useKeyboardState";
 import { KeyboardController } from "react-native-keyboard-controller/src/module";
 
+import { WorkspaceTabPanes } from "../layout/workspace/WorkspaceTabPanes";
 import { dismissKeyboard } from "./dismissKeyboard";
 import { useModalDismissal } from "./useModalDismissal";
 import { useSoftKeyboardShowing } from "./useSoftKeyboardShowing";
@@ -143,3 +157,53 @@ it("runs a modal pick at once on Android and after dismissal on iOS, only once",
   expect(run).toHaveBeenCalledTimes(1);
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+
+it.runIf(android)(
+  "restores workspace controls on a vertical drag without a scroll or keyboard hide event",
+  () => {
+    using _keyboard = setup();
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    using _screen = { [Symbol.dispose]: () => act(() => root.unmount()) };
+    const render = (extra: boolean) =>
+      act(() =>
+        root.render(
+          <>
+            <WorkspaceTabPanes
+              tabs={["threads"]}
+              selected="threads"
+              renderTab={() => <SoftKeyboardShowing />}
+            />
+            {extra && <SoftKeyboardShowing />}
+          </>,
+        ),
+      );
+    render(false);
+    const visible = () =>
+      Array.from(container.querySelectorAll("output"), (node) => node.textContent === "true");
+    const touch = (type: string, pageX: number, pageY: number) =>
+      act(() => {
+        container.firstElementChild!.dispatchEvent(
+          Object.assign(new Event(type, { bubbles: true }), { pageX, pageY, touches: [{}] }),
+        );
+      });
+    emit("keyboardDidShow", 376);
+    touch("touchstart", 10, 100);
+    touch("touchend", 10, 101);
+    touch("touchstart", 10, 100);
+    touch("touchmove", 60, 105);
+    touch("touchend", 60, 185);
+    expect(visible()).toEqual([true]);
+    touch("touchstart", 10, 100);
+    touch("touchmove", 12, 145);
+    expect(visible()).toEqual([false]);
+    // A pane mounting while the controller still reports visible must not hide the tabs again.
+    render(true);
+    expect(visible()).toEqual([false, false]);
+    emit("keyboardDidShow", 376);
+    expect(visible()).toEqual([true, true]);
+    touch("touchstart", 10, 100);
+    touch("touchcancel", 11, 80);
+    expect(visible()).toEqual([false, false]);
+  },
+);

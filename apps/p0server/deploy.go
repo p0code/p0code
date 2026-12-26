@@ -134,9 +134,18 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
 	if st.Config.BaseDomain == "" {
 		return []byte(routes.String())
 	}
+	crowdSec := st.Config.crowdSecHandlers()
 	if st.Config.Admin != "" {
 		redirect(&routes, st.Config, st.Config.Admin)
-		fmt.Fprintf(&routes, "%s {\n reverse_proxy %s {\n  header_up -X-P0s-*\n  header_up X-Real-IP {remote_host}\n }\n}\n", strings.TrimPrefix(st.Config.url(st.Config.Admin), "https://"), s.listen)
+		fmt.Fprintf(&routes, "%s {\n", strings.TrimPrefix(st.Config.url(st.Config.Admin), "https://"))
+		if crowdSec != "" {
+			routes.WriteString(" route {\n" + crowdSec)
+		}
+		fmt.Fprintf(&routes, " reverse_proxy %s {\n  header_up -X-P0s-*\n  header_up X-Real-IP {remote_host}\n }\n", s.listen)
+		if crowdSec != "" {
+			routes.WriteString(" }\n")
+		}
+		routes.WriteString("}\n")
 	}
 	names := make([]string, 0, len(st.Apps))
 	for name := range st.Apps {
@@ -171,6 +180,7 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
 			if a.WAF {
 				writeWAF(&routes, a.BlockedIPs)
 			}
+			routes.WriteString(crowdSec)
 			if a.SignInKey != "" {
 				fmt.Fprintf(&routes, `  @sign_in path /__p0s/login /__p0s/finish /__p0s/logout
   reverse_proxy @sign_in %s {
@@ -238,7 +248,8 @@ func (s service) caddy(ctx context.Context, st *state, action string) error {
 	if strings.Contains(message, "ambiguous site") || strings.Contains(message, "duplicate site") {
 		return errConflict
 	}
-	return fmt.Errorf("caddy %s failed: %s", action, strings.TrimSpace(string(out)))
+	// Caddy can echo secrets from imported files, including the CrowdSec bouncer key.
+	return fmt.Errorf("caddy %s failed; check the Caddyfile and installed modules on the server", action)
 }
 
 func (s service) apply(ctx context.Context, st *state) error {
@@ -658,7 +669,7 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 // Caddy permits the same hostname on separate listeners. Reserve it across
 // listeners and verify that the main config actually imports our snippet.
 func (s service) checkHosts(ctx context.Context, st *state) error {
-	if st.Config.Admin == "" && len(st.Apps) == 0 {
+	if st.Config.Admin == "" && len(st.Apps) == 0 && st.Config.CrowdSec == "" {
 		return nil
 	}
 	output, err := s.run(ctx, "caddy", "adapt", "--config", st.CaddyConfig, "--adapter", "caddyfile")
@@ -667,7 +678,8 @@ func (s service) checkHosts(ctx context.Context, st *state) error {
 	}
 	var adapted struct {
 		Apps struct {
-			HTTP struct {
+			CrowdSec *crowdSecConfig
+			HTTP     struct {
 				Servers map[string]struct {
 					Routes []struct{ Match []struct{ Host []string } }
 				}
@@ -676,6 +688,14 @@ func (s service) checkHosts(ctx context.Context, st *state) error {
 	}
 	if err := json.Unmarshal(output, &adapted); err != nil {
 		return fmt.Errorf("read adapted Caddy config: %w", err)
+	}
+	if st.Config.CrowdSec != "" {
+		if st.Config.crowdSecHandlers() == "" {
+			return errors.New("invalid CrowdSec mode")
+		}
+		if err := adapted.Apps.CrowdSec.validate(st.Config.CrowdSec); err != nil {
+			return err
+		}
 	}
 	hosts := map[string]int{}
 	for _, server := range adapted.Apps.HTTP.Servers {

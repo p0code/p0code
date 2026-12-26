@@ -334,7 +334,7 @@ it("persists one-time hashed tokens and transactional slug reservations across a
     expect(other.list()).toHaveLength(2);
     const db = new NodeSqlite.DatabaseSync(path);
     try {
-      db.prepare("INSERT INTO tokens VALUES (?, ?)").run("expired", 0);
+      db.prepare("INSERT INTO tokens (hash, expiresAt) VALUES (?, ?)").run("expired", 0);
       state.purgeExpiredTokens();
       expect(
         db.prepare("SELECT count(*) AS count FROM tokens WHERE expiresAt <= 0").get()?.count,
@@ -1098,11 +1098,15 @@ it("migrates a pre-account state file and keeps its token-enrolled environments"
       CREATE TABLE tokens (hash TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL);
       CREATE TABLE blocked_labels (label TEXT PRIMARY KEY, createdAt INTEGER NOT NULL);`);
     old.prepare("INSERT INTO environments VALUES (?, ?, ?)").run("abcdef", "old-key", 1);
+    old
+      .prepare("INSERT INTO tokens VALUES (?, ?)")
+      .run(NodeCrypto.createHash("sha256").update("legacy").digest("hex"), Number.MAX_SAFE_INTEGER);
   } finally {
     old.close();
   }
   const state = new RelayState(path);
   try {
+    expect(state.enroll("legacy", generateEnvironmentKeyPair().publicKey).userId).toBeNull();
     expect(state.get("abcdef")).toMatchObject({
       slug: "abcdef",
       publicKey: "old-key",
@@ -1223,6 +1227,30 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
     expect(health.status).toBe(200);
     expect(health.body).toBe("ok\n");
 
+    const landing = await httpsRequest({
+      hostname: "relay.test",
+      port: proxyPort,
+      path: "/",
+      headers: { accept: "text/html" },
+    });
+    expect(landing.body).toContain("WebSockets Support");
+    expect(landing.body).toContain("p0relay connect");
+    expect(landing.body).not.toContain("#enroll=");
+    const setup = await httpsRequest(
+      { hostname: "relay.test", port: proxyPort, path: "/_hhh/enroll", method: "POST" },
+      JSON.stringify({
+        token: state.issueToken(undefined, "alice"),
+        publicKey: generateEnvironmentKeyPair().publicKey,
+        desiredSlug: "linked",
+      }),
+    );
+    expect(setup.status).toBe(201);
+    expect(JSON.parse(setup.body)).toEqual({
+      slug: "linked",
+      relayHost: "relay.test",
+      behindProxy: true,
+    });
+    expect(state.get("linked")?.userId).toBe("alice");
     const offline = await httpsRequest({
       hostname: "abcdef.relay.test",
       port: proxyPort,
@@ -1346,4 +1374,103 @@ it("accepts mixed-case and trailing-dot Host headers on control and HTTP-01 endp
     "/.well-known/acme-challenge/check",
   );
   expect(challenge.status).toBe(404);
+});
+
+it("keeps portal sessions scoped to the account, even for a user named admin", async () => {
+  await using fixture = await startRelay();
+  const { state, tlsPort } = fixture;
+  const portal = (
+    cookie = "",
+    action = "",
+    fields: Record<string, string> = {},
+    origin = "https://relay.test",
+  ) =>
+    httpsRequest(
+      {
+        hostname: "relay.test",
+        port: tlsPort,
+        path: "/portal" + action,
+        method: action ? "POST" : "GET",
+        headers: { cookie, origin, "content-type": "application/x-www-form-urlencoded" },
+      },
+      action ? new URLSearchParams(fields).toString() : undefined,
+    );
+
+  await state.addUser("admin", ACCOUNT_PASSWORD);
+  await state.addUser("otherperson", ACCOUNT_PASSWORD);
+  const keys = generateEnvironmentKeyPair();
+  state.enroll(state.issueToken(undefined, "admin"), keys.publicKey, "abcdef");
+  state.enroll(
+    state.issueToken(undefined, "otherperson"),
+    generateEnvironmentKeyPair().publicKey,
+    "private1",
+  );
+  state.enroll(state.issueToken(), generateEnvironmentKeyPair().publicKey, "unowned1");
+  const client = fixture.tunnel(keys.privateKey);
+  const connected = NodeEvents.EventEmitter.once(client, "connected");
+  client.start();
+  await connected;
+
+  const landing = await portal();
+  expect(landing.body).not.toMatch(/abcdef|private1|otherperson|unowned1/);
+  expect((await portal("", "/revoke", { slug: "abcdef" })).status).toBe(403);
+  const signedIn = await portal("", "/login", { username: "Admin", password: ACCOUNT_PASSWORD });
+  expect(signedIn.status).toBe(303);
+  const cookie = signedIn.headers["set-cookie"]![0]!;
+  expect(cookie).toMatch(/^__Host-p0relay=[\w-]+; Path=\/; Secure; HttpOnly; SameSite=Strict;/);
+  const account = cookie.split(";")[0]!;
+  const view = await portal(account);
+  expect(view.headers["cache-control"]).toBe("no-store");
+  expect(view.body).toContain('href="https://abcdef.relay.test/"');
+  expect(view.body).not.toMatch(/private1|otherperson|unowned1|\/portal\/revoke/);
+  expect(view.body).not.toContain(keys.publicKey);
+  expect((await portal(account, "/revoke", { slug: "abcdef" })).status).toBe(403);
+  await state.setPassword("admin", "another private password");
+  expect((await portal(account)).body).not.toContain("abcdef");
+
+  const setup = state.issueToken();
+  expect((await portal("", "/operator", { code: setup })).status).toBe(401);
+  const code = state.issueOperatorCode();
+  expect(() => state.enroll(code, keys.publicKey)).toThrow("Invalid or expired");
+  const result = await portal("", "/operator", { code });
+  expect(result.status).toBe(303);
+  const operator = result.headers["set-cookie"]![0]!.split(";")[0]!;
+  expect((await portal("", "/operator", { code })).status).toBe(401);
+  const dashboard = await portal(operator);
+  expect(dashboard.body).toContain("otherperson");
+  expect(dashboard.body).toContain("unowned1");
+  expect(dashboard.body).toContain("1 of 3 online");
+  expect(dashboard.body).not.toContain(keys.publicKey);
+  expect(dashboard.body).not.toContain(code);
+  expect(dashboard.body).not.toContain(setup);
+  expect(
+    (await portal(operator, "/revoke", { slug: "abcdef" }, "https://private1.relay.test")).status,
+  ).toBe(403);
+  expect(state.get("abcdef")).toBeDefined();
+  const disconnected = NodeEvents.EventEmitter.once(client, "disconnected");
+  expect((await portal(operator, "/revoke", { slug: "abcdef" })).status).toBe(303);
+  await disconnected;
+  expect(state.get("abcdef")).toBeUndefined();
+  expect(() => state.enroll(setup, generateEnvironmentKeyPair().publicKey, "abcdef")).toThrow(
+    "reserved",
+  );
+  expect((await portal(operator, "/logout")).status).toBe(303);
+  expect((await portal(operator)).body).not.toContain("private1");
+  expect((await portal(operator, "/revoke", { slug: "private1" })).status).toBe(403);
+});
+
+it("expires operator codes and sessions at the relay even if a browser keeps the cookie", () => {
+  const state = new RelayState(":memory:");
+  try {
+    using now = vi.spyOn(Date, "now").mockReturnValue(0);
+    const code = state.issueOperatorCode();
+    now.mockReturnValue(300_000);
+    expect(state.signInOperator(code)).toBeUndefined();
+    const session = state.signInOperator(state.issueOperatorCode())!;
+    expect(state.portalSession(session)).toEqual({ role: "operator" });
+    now.mockReturnValue(1_200_000);
+    expect(state.portalSession(session)).toBeUndefined();
+  } finally {
+    state.close();
+  }
 });

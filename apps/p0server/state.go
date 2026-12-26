@@ -21,6 +21,7 @@ type config struct {
 	BaseDomain string `json:"base-domain"`
 	TLS        bool   `json:"tls"`
 	Admin      string `json:"admin-subdomain"`
+	CrowdSec   string `json:"crowdsec,omitempty"`
 }
 type credential struct {
 	DeployPairHash    string    `json:"deployPairHash,omitempty"`

@@ -1,11 +1,44 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   initialRelayLinkFormState,
+  parseRelaySetupInput,
+  relayWorking,
   relayLinkFormReducer,
   relayLinkErrorMessage,
 } from "./SelfRelaySettings.logic";
 
 describe("relay account form", () => {
+  it("keeps the setup secret out of the relay address and rejects malformed links", () => {
+    expect(parseRelaySetupInput(" Relay.Test:8443 ")).toEqual({
+      relayUrl: "https://relay.test:8443",
+      token: null,
+    });
+    expect(parseRelaySetupInput("https://relay.test/#enroll=a-b_c")).toEqual({
+      relayUrl: "https://relay.test",
+      token: "a-b_c",
+    });
+    expect(parseRelaySetupInput("http://localhost:8080/").relayUrl).toBe("http://localhost:8080");
+    for (const value of [
+      "https://relay.test/?enroll=secret",
+      "https://relay.test/#enroll=",
+      "https://name@relay.test/#enroll=secret",
+      "http://relay.test/#enroll=secret",
+      "https://relay.test/pair#token=secret",
+      "not a host/#enroll=secret",
+    ]) {
+      expect(parseRelaySetupInput(value)).toEqual({ relayUrl: "", token: null });
+    }
+  });
+
+  it("only reports a working relay for a linked, connected tunnel with HTTPS ready", () => {
+    const ready = { linked: true, connected: true, certificate: "ready", problem: null } as const;
+    expect(relayWorking(ready)).toBe(true);
+    expect(relayWorking({ ...ready, linked: false })).toBe(false);
+    expect(relayWorking({ ...ready, connected: false })).toBe(false);
+    expect(relayWorking({ ...ready, certificate: "pending" })).toBe(false);
+    expect(relayWorking({ ...ready, certificate: "error" })).toBe(false);
+    expect(relayWorking({ ...ready, problem: "Reconnecting" })).toBe(false);
+  });
   it("clears errors while pending and finishes successfully", () => {
     const failed = relayLinkFormReducer(initialRelayLinkFormState, {
       type: "failure",

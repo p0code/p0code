@@ -8,8 +8,16 @@ import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
 import { ExternalLinkIcon, RocketIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
+import {
+  DeployLogViewer,
+  FailureExcerpt,
+  type LogSelection,
+  STATE_DOT,
+  stateLabel,
+} from "../settings/DeployLogViewer";
+import { ProjectDomains } from "../settings/ProjectDomains";
 import { linkedServerAccount, useDockerDeploySetup } from "../../hooks/useDockerDeploySetup";
 import { deployEnvironment, useDeployOverview } from "../../state/deploy";
 import { useEnvironmentQuery } from "../../state/query";
@@ -18,15 +26,8 @@ import { cn } from "~/lib/utils";
 import { deploymentMode } from "../settings/DeployDestination";
 import { DeployExistingTargets } from "../settings/DeployExistingTargets";
 import { Button } from "../ui/button";
+import { Dialog, DialogPanel, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
-
-const STATE_DOT: Record<DeploymentState, string> = {
-  queued: "bg-muted-foreground",
-  building: "bg-info",
-  ready: "bg-success",
-  error: "bg-destructive",
-  canceled: "bg-muted-foreground",
-};
 
 const STATE_TONE: Record<DeploymentState, string> = {
   queued: "text-muted-foreground",
@@ -35,54 +36,6 @@ const STATE_TONE: Record<DeploymentState, string> = {
   error: "text-destructive",
   canceled: "text-muted-foreground",
 };
-
-function stateLabel(gt: ReturnType<typeof useGT>, state: DeploymentState): string {
-  switch (state) {
-    case "queued":
-      return gt`Queued`;
-    case "building":
-      return gt`Building`;
-    case "ready":
-      return gt({ context: "deployment state" })`Ready`;
-    case "error":
-      return gt({ context: "deployment state" })`Failed`;
-    case "canceled":
-      return gt`Canceled`;
-  }
-}
-
-/**
- * The deployment's log, subscribed only while the popover shows it. The column is reversed so it
- * opens scrolled to the newest lines, where a failed build says why.
- */
-function DeployLog({
-  environmentId,
-  accountId,
-  deploymentId,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly accountId: string;
-  readonly deploymentId: string;
-}) {
-  const gt = useGT();
-  const logs = useEnvironmentQuery(
-    deployEnvironment.logs({
-      environmentId,
-      input: { accountId, deploymentId, follow: true },
-    }),
-  );
-  const lines = logs.data ?? [];
-  return (
-    <div
-      data-testid="thread-deploy-log"
-      className="flex max-h-56 flex-col-reverse overflow-auto rounded-md bg-muted/40 p-2"
-    >
-      <pre className="font-mono text-2xs whitespace-pre-wrap">
-        {lines.length > 0 ? lines.join("\n") : (logs.error ?? gt`Waiting for log lines…`)}
-      </pre>
-    </div>
-  );
-}
 
 const failureText = (
   result: Parameters<typeof squashAtomCommandFailure>[0],
@@ -115,12 +68,13 @@ export function ThreadDeployButton({
   const rollback = useAtomCommand(deployEnvironment.rollback, { reportFailure: false });
   const canDeploy = useAtomValue(deployEnvironment.start.permissionAtom(environmentId));
   const canMap = useAtomValue(deployEnvironment.mapProject.permissionAtom(environmentId));
+  const canLink = useAtomValue(deployEnvironment.linkExisting.permissionAtom(environmentId));
   const canRollback = useAtomValue(deployEnvironment.rollback.permissionAtom(environmentId));
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [popoverOpen, setPopoverOpen] = useState(false);
-  const [logsOpen, setLogsOpen] = useState(false);
-  const [hiddenFailureLog, setHiddenFailureLog] = useState<string | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [panel, setPanel] = useState<LogSelection | "domains" | null>(null);
 
   const summary = projectDeploySummary(overview, projectId);
   const latest = summary?.latestDeployment ?? null;
@@ -162,7 +116,7 @@ export function ThreadDeployButton({
       ),
   );
   const serverAccount = overview === null ? undefined : linkedServerAccount(overview);
-  const canDiscover = summary === null && canDiscoverDeployTargets(overview);
+  const canDiscover = summary === null && canLink && canDiscoverDeployTargets(overview);
   if (
     overview === null ||
     (summary === null &&
@@ -179,10 +133,6 @@ export function ThreadDeployButton({
   // Progress while it builds, or why it failed; written by the provider, so it stays English.
   const statusMessage =
     state === "ready" && latest?.pluginId !== "p0server" ? null : (status.data?.message ?? null);
-  // A failed deploy opens its log, since that is where the build says what went wrong.
-  const showLog =
-    latest !== null &&
-    (logsOpen || (state === "error" && hiddenFailureLog !== latest.deploymentId));
   const host = deployUrlHost(url);
   const supportsRollback = summary?.provider?.supportedOperations?.includes("rollback") ?? true;
   // Docker and p0server keep only the previous image, so they cannot restore a chosen deployment.
@@ -209,7 +159,6 @@ export function ThreadDeployButton({
 
   const runStart = async (accountId: string) => {
     setBusy(true);
-    setLogsOpen(false);
     setNote(uploading(summaryServer));
     const result = await start({
       environmentId,
@@ -254,11 +203,12 @@ export function ThreadDeployButton({
     );
   };
 
-  return (
+  const popover = (
     <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
       <PopoverTrigger
         render={
           <button
+            ref={triggerRef}
             type="button"
             data-testid="thread-deploy-button"
             aria-label={
@@ -266,24 +216,30 @@ export function ThreadDeployButton({
                 ? gt`Deploy this project`
                 : gt`Deployment: ${{ state: stateLabel(gt, state) }}`
             }
-            className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground outline-hidden transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="relative inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground outline-hidden transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           />
         }
       >
-        <RocketIcon aria-hidden className="size-3.5" />
+        <RocketIcon aria-hidden className="size-4" />
         {state === null ? null : (
-          <>
-            <span aria-hidden className={cn("size-1.5 rounded-full", STATE_DOT[state])} />
-            <span className={cn("hidden sm:inline", STATE_TONE[state])}>
-              {stateLabel(gt, state)}
-            </span>
-          </>
+          <span
+            aria-hidden
+            className={cn("absolute right-0.5 top-0.5 size-1.5 rounded-full", STATE_DOT[state])}
+          />
         )}
       </PopoverTrigger>
-      <PopoverPopup width="md" side="bottom" align="end">
-        <div className="space-y-3">
+      <PopoverPopup
+        width="md"
+        side="bottom"
+        align="end"
+        hidden={panel !== null}
+        finalFocus={panel === null}
+      >
+        <div className="space-y-3 wrap-anywhere">
           <PopoverTitle>
-            <T>Deploy</T>
+            <T>
+              Deploy <Var>{projectTitle}</Var>
+            </T>
           </PopoverTitle>
           {summary ? (
             <div className="space-y-1 text-xs text-muted-foreground">
@@ -326,7 +282,7 @@ export function ThreadDeployButton({
               <p className="text-xs text-muted-foreground">
                 <T>This project has no deploy target yet.</T>
               </p>
-              {canDiscover ? (
+              {popoverOpen && canDiscover ? (
                 <DeployExistingTargets
                   environmentId={environmentId}
                   projectId={projectId}
@@ -382,21 +338,30 @@ export function ThreadDeployButton({
                 ) : null}
               </>
             )}
-            {latest ? (
+            {latest && summary ? (
               <Button
                 size="xs"
                 variant="outline"
-                aria-pressed={showLog}
+                aria-haspopup="dialog"
                 onClick={() => {
-                  if (showLog) {
-                    setLogsOpen(false);
-                    setHiddenFailureLog(latest.deploymentId);
-                  } else {
-                    setLogsOpen(true);
-                  }
+                  setPopoverOpen(false);
+                  setPanel({ deployment: latest, accountName: summary.accountName });
                 }}
               >
                 <T>Logs</T>
+              </Button>
+            ) : null}
+            {summary?.account?.pluginId === "p0server" ? (
+              <Button
+                size="xs"
+                variant="outline"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setPopoverOpen(false);
+                  setPanel("domains");
+                }}
+              >
+                <T>Domains</T>
               </Button>
             ) : null}
             {showRollback ? (
@@ -433,13 +398,8 @@ export function ThreadDeployButton({
               {note}
             </p>
           ) : null}
-          {showLog && latest ? (
-            <DeployLog
-              key={latest.deploymentId}
-              environmentId={environmentId}
-              accountId={latest.accountId}
-              deploymentId={latest.deploymentId}
-            />
+          {popoverOpen && state === "error" && latest ? (
+            <FailureExcerpt environmentId={environmentId} deployment={latest} />
           ) : null}
           {summary === null && (serverAccount || dockerProvider) ? (
             <p className="text-xs text-muted-foreground">
@@ -460,5 +420,34 @@ export function ThreadDeployButton({
         </div>
       </PopoverPopup>
     </Popover>
+  );
+
+  return (
+    <>
+      {popover}
+      {panel ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setPanel(null);
+          }}
+        >
+          {panel === "domains" ? (
+            <DialogPopup finalFocus={triggerRef}>
+              <DialogHeader>
+                <DialogTitle>
+                  <T>Domains</T> · {projectTitle}
+                </DialogTitle>
+              </DialogHeader>
+              <DialogPanel>
+                <ProjectDomains environmentId={environmentId} projectId={projectId} showEmpty />
+              </DialogPanel>
+            </DialogPopup>
+          ) : (
+            <DeployLogViewer {...panel} environmentId={environmentId} triggerRef={triggerRef} />
+          )}
+        </Dialog>
+      ) : null}
+    </>
   );
 }

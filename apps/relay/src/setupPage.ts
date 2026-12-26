@@ -2,6 +2,8 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeCrypto from "node:crypto";
 
+export const relayBrand = `<span><svg aria-hidden="true" width="34" height="24" viewBox="0 0 34 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="5" cy="12" r="3"/><path d="M8 12h6c6 0 4-8 11-8M14 12c6 0 4 8 11 8"/><circle cx="28" cy="4" r="3"/><circle cx="28" cy="20" r="3"/></svg>p0code relay</span>`;
+
 const copyScript = `
 const address = document.querySelector("#address");
 const copy = document.querySelector("#copy");
@@ -24,7 +26,7 @@ export const pageHeaders = {
   "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${NodeCrypto.createHash("sha256").update(copyScript).digest("base64")}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
 };
 
-export function setupPage(host: string, loginAvailable: boolean): string {
+export function setupPage(host: string, loginAvailable: boolean, behindProxy: boolean): string {
   // Use the configured relay address, never a forwarded host or the requested path.
   const origin = new URL("https://" + host).origin.replaceAll('"', "&quot;");
   return `<!doctype html>
@@ -38,8 +40,8 @@ export function setupPage(host: string, loginAvailable: boolean): string {
 *{box-sizing:border-box}
 body{margin:0;background:#10181f;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
 main{width:min(100% - 40px,680px);margin:auto;padding:clamp(24px,6vh,70px) 0}
-header,.bar,footer{display:flex;align-items:center;gap:12px}
-header,footer{justify-content:space-between}
+header,.bar,footer,nav{display:flex;align-items:center;gap:12px}
+header,footer{justify-content:space-between;flex-wrap:wrap}
 header{font-weight:650;letter-spacing:-.03em}
 svg{vertical-align:middle;margin-right:8px;color:var(--mint)}
 a{color:var(--mint);text-underline-offset:4px;font-size:14px;font-weight:500;letter-spacing:0}
@@ -66,28 +68,35 @@ footer{color:var(--dim);flex-wrap:wrap}
 </head>
 <body>
 <main>
-<header><span><svg aria-hidden="true" width="34" height="24" viewBox="0 0 34 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="5" cy="12" r="3"/><path d="M8 12h6c6 0 4-8 11-8M14 12c6 0 4 8 11 8"/><circle cx="28" cy="4" r="3"/><circle cx="28" cy="20" r="3"/></svg>p0code relay</span><a href="/">Check again</a></header>
+<header>${relayBrand}<nav><a href="/">Check again</a><a href="/portal">Open portal →</a></nav></header>
 <h1>Relay reachable</h1>
-<p>This browser reached the relay over HTTPS. Check each machine’s connection in p0code.</p>
+<p>This browser reached the relay. Check wildcard routing with <code>p0relay doctor</code> and each machine’s tunnel in p0code.</p>
 <label for="address">Relay URL</label>
 <div class="bar"><input readonly id="address" value="${origin}"><button hidden id="copy" aria-live="polite">Copy URL</button></div>
 <ol>
 ${
   loginAvailable
     ? ""
-    : `<li><h2>Set up a relay login</h2>
+    : `<li><h2>Optional account for machine discovery</h2>
 <p>No login is configured yet. In the relay’s Docker Compose directory, run</p>
 <pre>docker compose exec relay p0relay user add admin</pre>
-<p>On Debian, run <code>p0relay user add admin</code>. Choose a password, then select <strong>Check again</strong>. Already have an enrollment token? Skip this step.</p></li>`
+<p>On Debian, run <code>p0relay user add admin</code>. Press Enter to generate a strong password and save it privately. Skip this step for a standalone machine.</p></li>`
 }
 <li><h2>Link a machine</h2>
-<p>On the computer running your agents, open <strong>Settings → Sharing &amp; access → Self-hosted relay</strong>. Paste the relay URL and sign in with your relay account or use a one-time enrollment token.</p></li>
+<p>In the relay’s Docker Compose directory, create a private setup link.</p>
+<pre>docker compose exec relay p0relay connect</pre>
+<p>On Debian, run <code>p0relay connect</code>. For multiple accounts add <code>--user name</code>.</p>
+<p>On the computer running your agents, paste the link into <strong>Settings → Sharing &amp; access → Self-hosted relay</strong>. It works once within one hour. Keep it private. You can also sign in with the relay URL and your account.</p></li>
 <li><h2>Pair your device</h2>
-<p>Wait for <strong>Connected</strong> and <strong>Certificate: ready</strong>. Create a pairing link on that machine. Scan its QR code on your phone or paste the pairing link into <strong>Settings → Environments → Add</strong> on another computer.</p></li>
-<li><h2>Find another machine</h2><p>Link both machines with the same relay account. In <strong>Settings → Environments → Add → Remote link</strong>, choose the other machine and enter its pairing code. Token-only links skip discovery.</p></li>
+<p>Wait for <strong>Relay tunnel working</strong> and open the machine’s public address from another network. Create a pairing link on that machine. Scan its QR code on your phone or paste the pairing link into <strong>Settings → Environments → Add</strong> on another computer.</p></li>
+<li><h2>Find another machine</h2><p>Link both machines with the same relay account. In <strong>Settings → Environments → Add → Remote link</strong>, choose the other machine and enter its pairing code. Machines linked without an account skip discovery.</p></li>
 </ol>
 <details><summary>Relay works but a machine won’t connect?</summary>
-<p>Check that the hostname and its wildcard DNS record point to your public IP. Forward HTTP on port 80 without redirecting certificate requests. Pass TLS on port 443 through unchanged.</p>
+<p>${
+    behindProxy
+      ? "Point both DNS records at your reverse proxy. In Nginx Proxy Manager, use one Proxy Host and a certificate covering the relay name and its wildcard. Enable WebSockets Support and forward HTTP to the private relay port."
+      : "Check that the hostname and its wildcard DNS record point to your public IP. Forward HTTP on port 80 without redirecting certificate requests. Pass TLS on port 443 through unchanged."
+  }</p>
 <p>Run the relay diagnostics from the Compose directory.</p>
 <pre>docker compose exec relay p0relay doctor</pre>
 <p>On a Debian installation, run <code>p0relay doctor</code>.</p></details>

@@ -153,6 +153,7 @@ export function useComposerAttachmentIntake(input: {
     files: File[],
     options?: {
       readonly source?: ChatFileAttachment["source"];
+      readonly audioPrompt?: ChatFileAttachment["audioPrompt"];
       readonly selection?: { start: number; end: number };
       readonly skipImageInlineChip?: boolean;
       readonly focus?: boolean;
@@ -221,7 +222,12 @@ export function useComposerAttachmentIntake(input: {
                 ? m(msg`'${{ name: file.name }}' is too large to attach, even after compression.`)
                 : null;
       let localFallbackPath: string | null = null;
-      if (unstageableError !== null && insertLocalFileFallbackPaths && file.size > 0) {
+      if (
+        !options?.audioPrompt &&
+        unstageableError !== null &&
+        insertLocalFileFallbackPaths &&
+        file.size > 0
+      ) {
         if (resolveFallbackPath === undefined) {
           resolveFallbackPath = createLocalFileFallbackPathResolver?.() ?? null;
         }
@@ -283,6 +289,7 @@ export function useComposerAttachmentIntake(input: {
           sizeBytes: attachmentFile.size,
           file: attachmentFile,
           ...(options?.source ? { source: options.source } : {}),
+          ...(options?.audioPrompt ? { audioPrompt: options.audioPrompt } : {}),
         });
       }
       if (!matchingReattachMarker) {

@@ -1,3 +1,5 @@
+import { regionsNamespace } from "./regions.ts";
+import { testVmNamespace } from "./testVm.ts";
 import { proxmoxNamespace } from "./proxmox.ts";
 import type { PluginHost } from "../../../plugins/PluginHost.ts";
 import type { P0Namespace } from "./api.ts";
@@ -11,6 +13,8 @@ export const P0_NAMESPACES: ReadonlyArray<P0Namespace<P0Services>> = [
   tunnelsNamespace,
   pluginsNamespace,
   proxmoxNamespace,
+  testVmNamespace,
+  regionsNamespace,
 ];
 
 /** The services the namespaces' methods use; `p0_code` declares them as its dependencies. */

@@ -2,8 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import type {
   EnvironmentId,
-  PluginCapability,
   PluginInfo,
+  PluginInstallRecord,
   PluginManifest,
   PluginShopEntryState,
   PluginShopListInput,
@@ -20,7 +20,7 @@ import {
   ShieldCheckIcon,
 } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { deployEnvironment } from "../../state/deploy";
 import { useEnvironmentQuery } from "../../state/query";
@@ -33,9 +33,15 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { pluginCapabilityCopy, pluginCapabilityLabel } from "./pluginCapabilityCopy";
 import { pluginInstallError } from "./pluginInstall.logic";
 import { PluginConsentDialog } from "./PluginConsentDialog";
+import { PluginEnableDialog } from "./PluginEnableDialog";
+import {
+  PluginConfigureButton,
+  PluginMessage,
+  PluginPermissionList,
+  PluginStatusLabel,
+} from "./PluginRow";
 import {
   PluginSourceDialog,
   usePluginSourceText,
@@ -70,8 +76,11 @@ const BUNDLED_ROW_PREFIX = "bundled:";
 /** Bundled deploy plugins whose account needs no sign-in, so Set up links it too. */
 const LINKS_ON_SETUP: ReadonlySet<string> = new Set(["docker"]);
 
-/** Deploy providers that ship with p0code: never in the shop catalog, but people look for them there. */
-function bundledDeployPlugins(
+const isDeployPlugin = (plugin: PluginInfo) =>
+  plugin.manifest.capabilities.includes("deploy:provider");
+
+/** Plugins that ship with p0code: never in the shop catalog, but people look for them there. */
+function matchingBundledPlugins(
   plugins: ReadonlyArray<PluginInfo>,
   filters: { readonly search: string; readonly category: string | null },
 ): ReadonlyArray<PluginInfo> {
@@ -81,7 +90,6 @@ function bundledDeployPlugins(
   return plugins.filter(
     (plugin) =>
       plugin.origin === "bundled" &&
-      plugin.manifest.capabilities.includes("deploy:provider") &&
       (search === "" ||
         [plugin.manifest.id, plugin.manifest.name, plugin.manifest.description].some((text) =>
           text.toLowerCase().includes(search),
@@ -111,10 +119,13 @@ export function PluginShopTab({
   environmentId,
   nativeTarget = null,
   onChange,
+  onManage,
 }: {
   readonly environmentId: EnvironmentId;
   readonly nativeTarget?: string | null;
   readonly onChange?: () => void;
+  /** Shows the plugin's row under Installed. */
+  readonly onManage: (pluginId: string) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -127,7 +138,6 @@ export function PluginShopTab({
   const canSetUp = useAtomValue(serverEnvironment.pluginsSetEnabled.permissionAtom(environmentId));
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string | null>(null);
-  const [installedOnly, setInstalledOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [addMode, setAddMode] = useState<PluginSourceMode>("closed");
   const [localSource, setLocalSource] = useState("");
@@ -144,7 +154,6 @@ export function PluginShopTab({
   const input: PluginShopListInput = {
     ...(search.trim() ? { search: search.trim() } : {}),
     ...(category ? { category } : {}),
-    ...(installedOnly ? { installedOnly: true } : {}),
   };
   const shop = useEnvironmentQuery(
     allowed ? serverEnvironment.pluginsShopList({ environmentId, input }) : null,
@@ -152,7 +161,17 @@ export function PluginShopTab({
   const installedPlugins = useEnvironmentQuery(
     serverEnvironment.plugins({ environmentId, input: {} }),
   );
+  const installations = useEnvironmentQuery(
+    canInstallLocal ? serverEnvironment.pluginsInstalledList({ environmentId, input: {} }) : null,
+  );
+  const [enabling, setEnabling] = useState<PluginInfo | null>(null);
+  const layoutRef = useRef<HTMLDivElement>(null);
   const commands = useShopCommands();
+  const refreshInstalled = () => {
+    installedPlugins.refresh();
+    installations.refresh();
+    onChange?.();
+  };
   const fail = (cause: Cause.Cause<unknown>) =>
     setError(m(pluginInstallError(Cause.squash(cause))));
   const run = async (action: () => Promise<RunResult>) => {
@@ -168,8 +187,7 @@ export function PluginShopTab({
         setReview({ manifest: result.value.manifest, source });
       }
       shop.refresh();
-      installedPlugins.refresh();
-      onChange?.();
+      refreshInstalled();
     }
     setBusy(false);
     return result._tag === "Success";
@@ -187,6 +205,24 @@ export function PluginShopTab({
     shop.refresh();
     setBusy(false);
   };
+  const setPluginEnabled = async (pluginId: string, enabled: boolean) => {
+    setWorkingId(pluginId);
+    setBusy(true);
+    setError(null);
+    const result = await commands.setEnabled({ environmentId, input: { pluginId, enabled } });
+    if (result._tag === "Failure") fail(result.cause);
+    refreshInstalled();
+    setBusy(false);
+    setWorkingId(null);
+  };
+  const select = (id: string) => {
+    setSelectedId(id);
+    // Stacked on a narrow page, the details sit below the whole list, often off screen.
+    const detail = layoutRef.current?.querySelector("[data-provider-detail]");
+    const list = layoutRef.current?.querySelector("[role=listbox]");
+    if (detail && list && detail.getBoundingClientRect().top >= list.getBoundingClientRect().bottom)
+      detail.scrollIntoView({ block: "start" });
+  };
   const setUpBundled = async (plugin: PluginInfo) => {
     const pluginId = plugin.manifest.id;
     setWorkingId(BUNDLED_ROW_PREFIX + pluginId);
@@ -196,8 +232,7 @@ export function PluginShopTab({
       setError(message);
       setBusy(false);
       setWorkingId(null);
-      installedPlugins.refresh();
-      onChange?.();
+      refreshInstalled();
     };
     if (plugin.state !== "running") {
       const enabled = await commands.setEnabled({
@@ -218,7 +253,10 @@ export function PluginShopTab({
     done(null);
     void navigate({ to: "/settings/deploy", search: { environmentId } });
   };
-  const bundled = bundledDeployPlugins(installedPlugins.data?.plugins ?? [], { search, category });
+  const bundled = matchingBundledPlugins(installedPlugins.data?.plugins ?? [], {
+    search,
+    category,
+  });
   // Catalog entries never shadow a bundled plugin: the server reserves those ids.
   const bundledIds = new Set(bundled.map((plugin) => plugin.manifest.id));
   const entries = (shop.data?.entries ?? []).filter((state) => !bundledIds.has(state.entry.id));
@@ -231,6 +269,20 @@ export function PluginShopTab({
   const shownBundled =
     selectedBundled ?? (selectedEntry === undefined ? bundled[0] : undefined) ?? null;
   const selected = shownBundled === null ? (selectedEntry ?? entries[0] ?? null) : null;
+
+  const runtime = new Map(
+    installedPlugins.data?.plugins
+      .filter((plugin) => plugin.origin === "installed")
+      .map((plugin) => [plugin.manifest.id, plugin]),
+  );
+  const selectedRecord = installations.data?.installations.find(
+    (record) => record.id === selected?.entry.id,
+  );
+  const staged = selectedRecord?.stagedVersion
+    ? installations.data?.stagedManifests.find((manifest) => manifest.id === selectedRecord.id)
+    : undefined;
+  const filtered = search.trim() !== "" || category !== null;
+  const categories = shop.data?.categories ?? [];
 
   const alerts = [
     shop.error ? (
@@ -269,7 +321,7 @@ export function PluginShopTab({
   ].filter((alert) => alert !== null);
 
   return (
-    <>
+    <div ref={layoutRef}>
       <ProviderInstancesLayout
         title={gt`Plugin shop`}
         titleAction={
@@ -300,36 +352,30 @@ export function PluginShopTab({
                   onChange={(event) => setSearch(event.target.value)}
                 />
               </div>
-              <Select
-                items={[
-                  { value: "all", label: gt`All categories` },
-                  ...(shop.data?.categories ?? []).map((item) => ({ value: item, label: item })),
-                ]}
-                value={category ?? "all"}
-                onValueChange={(value) =>
-                  setCategory(value === null || value === "all" ? null : value)
-                }
-              >
-                <SelectTrigger size="sm" className="w-44" aria-label={gt`Category`}>
-                  <SelectValue placeholder={gt`All categories`} />
-                </SelectTrigger>
-                <SelectPopup align="start" alignItemWithTrigger={false}>
-                  <SelectItem value="all">{gt`All categories`}</SelectItem>
-                  {(shop.data?.categories ?? []).map((item) => (
-                    <SelectItem key={item} value={item}>
-                      {item}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-              <Button
-                size="sm"
-                variant={installedOnly ? "default" : "outline"}
-                aria-pressed={installedOnly}
-                onClick={() => setInstalledOnly((value) => !value)}
-              >
-                <T>Installed only</T>
-              </Button>
+              {categories.length > 1 || category !== null ? (
+                <Select
+                  items={[
+                    { value: "all", label: gt`All categories` },
+                    ...categories.map((item) => ({ value: item, label: item })),
+                  ]}
+                  value={category ?? "all"}
+                  onValueChange={(value) =>
+                    setCategory(value === null || value === "all" ? null : value)
+                  }
+                >
+                  <SelectTrigger size="sm" className="w-44" aria-label={gt`Category`}>
+                    <SelectValue placeholder={gt`All categories`} />
+                  </SelectTrigger>
+                  <SelectPopup align="start" alignItemWithTrigger={false}>
+                    <SelectItem value="all">{gt`All categories`}</SelectItem>
+                    {categories.map((item) => (
+                      <SelectItem key={item} value={item}>
+                        {item}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              ) : null}
               <Button
                 size="sm"
                 variant="outline"
@@ -361,11 +407,19 @@ export function PluginShopTab({
                   label: gt`Included with p0code`,
                   rows: bundled.map((plugin) => ({
                     id: BUNDLED_ROW_PREFIX + plugin.manifest.id,
-                    icon: <RocketIcon className="size-4 text-foreground/80" aria-hidden />,
+                    icon: isDeployPlugin(plugin) ? (
+                      <RocketIcon className="size-4 text-foreground/80" aria-hidden />
+                    ) : (
+                      <PuzzleIcon className="size-4 text-foreground/80" aria-hidden />
+                    ),
                     name: plugin.manifest.name,
                     version: `v${plugin.manifest.version}`,
                     status:
-                      plugin.state === "running" ? gt`Turned on` : plugin.manifest.description,
+                      plugin.state === "disabled" ? (
+                        plugin.manifest.description
+                      ) : (
+                        <PluginStatusLabel status={plugin.state} />
+                      ),
                     ariaLabel: gt`${{ name: plugin.manifest.name }}, included with p0code`,
                   })),
                 },
@@ -374,32 +428,39 @@ export function PluginShopTab({
           {
             id: "plugins",
             ...(bundled.length > 0 ? { label: gt`Shop` } : {}),
-            rows: entries.map((state) => ({
-              id: state.entry.id,
-              icon: <PluginIcon state={state} />,
-              name: state.entry.name,
-              version: state.selectedVersion ? `v${state.selectedVersion.version}` : null,
-              status: state.updateAvailable
-                ? gt`Update available`
-                : !state.compatible
-                  ? gt`Not compatible with this p0code version`
-                  : state.entry.description,
-              ...(state.updateAvailable ? { statusTone: "warning" as const } : {}),
-              dimmed: !state.compatible,
-              ariaLabel: state.installed
-                ? gt`${{ name: state.entry.name }}, installed`
-                : state.entry.name,
-              ...(state.installed
-                ? {
-                    trailing: (
-                      <span className="pointer-events-none text-success">
-                        <CheckIcon className="size-4" aria-hidden />
-                        <span className="sr-only">{gt`Installed`}</span>
-                      </span>
-                    ),
-                  }
-                : {}),
-            })),
+            rows: entries.map((state) => {
+              const plugin = runtime.get(state.entry.id);
+              return {
+                id: state.entry.id,
+                icon: <PluginIcon state={state} />,
+                name: state.entry.name,
+                version: state.selectedVersion ? `v${state.selectedVersion.version}` : null,
+                status: state.updateAvailable ? (
+                  gt`Update available`
+                ) : !state.compatible ? (
+                  gt`Not compatible with this p0code version`
+                ) : plugin ? (
+                  <PluginStatusLabel status={plugin.state} />
+                ) : (
+                  state.entry.description
+                ),
+                ...(state.updateAvailable ? { statusTone: "warning" as const } : {}),
+                dimmed: !state.compatible,
+                ariaLabel: state.installed
+                  ? gt`${{ name: state.entry.name }}, installed`
+                  : state.entry.name,
+                ...(state.installed
+                  ? {
+                      trailing: (
+                        <span className="pointer-events-none text-success">
+                          <CheckIcon className="size-4" aria-hidden />
+                          <span className="sr-only">{gt`Installed`}</span>
+                        </span>
+                      ),
+                    }
+                  : {}),
+              };
+            }),
           },
         ]}
         selectedId={
@@ -407,7 +468,7 @@ export function PluginShopTab({
             ? BUNDLED_ROW_PREFIX + shownBundled.manifest.id
             : (selected?.entry.id ?? null)
         }
-        onSelect={setSelectedId}
+        onSelect={select}
         listLabel={gt`Shop plugins`}
         detailLabel={gt`Plugin details`}
         detail={
@@ -418,11 +479,22 @@ export function PluginShopTab({
               disabled={busy || !canSetUp}
               working={workingId === BUNDLED_ROW_PREFIX + shownBundled.manifest.id}
               onSetUp={() => void setUpBundled(shownBundled)}
+              onTurnOn={() => setEnabling(shownBundled)}
+              onTurnOff={() => void setPluginEnabled(shownBundled.manifest.id, false)}
+              configure={
+                <PluginConfigureButton
+                  environmentId={environmentId}
+                  plugin={shownBundled}
+                  onOpenRow={() => onManage(shownBundled.manifest.id)}
+                />
+              }
             />
           ) : selected ? (
             <ShopEntryDetail
               key={selected.entry.id}
               state={selected}
+              plugin={runtime.get(selected.entry.id)}
+              record={selectedRecord}
               disabled={busy || !allowed}
               working={workingId === selected.entry.id}
               onInstall={() =>
@@ -435,6 +507,19 @@ export function PluginShopTab({
                   commands.update({ environmentId, input: { id: selected.entry.id } }),
                 )
               }
+              onReview={
+                staged && selectedRecord
+                  ? () => {
+                      setError(null);
+                      setReview({
+                        manifest: staged,
+                        source: sourceText(selectedRecord, staged.version),
+                      });
+                    }
+                  : undefined
+              }
+              onSetEnabled={(enabled) => void setPluginEnabled(selected.entry.id, enabled)}
+              onManage={() => onManage(selected.entry.id)}
               onUninstall={(purgeData) =>
                 run(() =>
                   commands.uninstall({
@@ -445,18 +530,29 @@ export function PluginShopTab({
               }
             />
           ) : (
-            <p role="status" className="px-4 text-sm text-muted-foreground sm:px-5">
-              {shop.isPending && !shop.data ? (
-                <T>Loading the shop…</T>
-              ) : (shop.error || shop.data?.error) &&
-                !search.trim() &&
-                !category &&
-                !installedOnly ? (
-                <T>The plugin shop catalog is unavailable. You can still add a local plugin.</T>
-              ) : (
-                <T>No plugins match these filters.</T>
-              )}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5">
+              <p role="status" className="text-sm text-muted-foreground">
+                {shop.isPending && !shop.data ? (
+                  <T>Loading the shop…</T>
+                ) : (shop.error || shop.data?.error) && !filtered ? (
+                  <T>The plugin shop catalog is unavailable. You can still add a local plugin.</T>
+                ) : (
+                  <T>No plugins match these filters.</T>
+                )}
+              </p>
+              {filtered ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setSearch("");
+                    setCategory(null);
+                  }}
+                >
+                  <T>Clear filters</T>
+                </Button>
+              ) : null}
+            </div>
           )
         }
       />
@@ -507,36 +603,13 @@ export function PluginShopTab({
           });
         }}
       />
-    </>
-  );
-}
-
-function PermissionList({
-  capabilities,
-}: {
-  readonly capabilities: ReadonlyArray<PluginCapability>;
-}) {
-  const m = useMessages();
-  return (
-    <section className="space-y-2">
-      <h4 className="text-sm font-medium">
-        <T>Permissions</T>
-      </h4>
-      {capabilities.length > 0 ? (
-        <ul className="space-y-3 text-sm">
-          {capabilities.map((capability) => (
-            <li key={capability}>
-              <p className="font-medium">{m(pluginCapabilityLabel[capability])}</p>
-              <p className="text-muted-foreground">{m(pluginCapabilityCopy[capability])}</p>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          <T>This plugin asks for no special permissions.</T>
-        </p>
-      )}
-    </section>
+      <PluginEnableDialog
+        environmentId={environmentId}
+        plugin={enabling}
+        onClose={() => setEnabling(null)}
+        onEnabled={refreshInstalled}
+      />
+    </div>
   );
 }
 
@@ -545,20 +618,28 @@ function BundledPluginDetail({
   disabled,
   working,
   onSetUp,
+  onTurnOn,
+  onTurnOff,
+  configure,
 }: {
   readonly plugin: PluginInfo;
   readonly disabled: boolean;
   readonly working: boolean;
   readonly onSetUp: () => void;
+  readonly onTurnOn: () => void;
+  readonly onTurnOff: () => void;
+  readonly configure: ReactNode;
 }) {
   const gt = useGT();
   const { manifest } = plugin;
+  const deploy = isDeployPlugin(plugin);
+  const Icon = deploy ? RocketIcon : PuzzleIcon;
   return (
     <div className="space-y-6 px-4 sm:px-5">
       <div className="space-y-4">
         <div className="flex items-start gap-3">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border bg-muted/40">
-            <RocketIcon className="size-5 text-muted-foreground" aria-hidden />
+            <Icon className="size-5 text-muted-foreground" aria-hidden />
           </span>
           <div className="min-w-0 flex-1">
             <h3 className="text-base font-semibold [overflow-wrap:anywhere]">{manifest.name}</h3>
@@ -568,43 +649,84 @@ function BundledPluginDetail({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            disabled={disabled}
-            aria-label={gt`Set up ${{ name: manifest.name }}`}
-            onClick={onSetUp}
-          >
-            {working ? <Spinner /> : null}
-            <T>Set up</T>
-          </Button>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          {plugin.state === "running" ? (
-            <T>Turned on. Set up opens Settings → Deploy, where you can link an account.</T>
+          {deploy ? (
+            <Button
+              size="sm"
+              disabled={disabled}
+              aria-label={gt`Set up ${{ name: manifest.name }}`}
+              onClick={onSetUp}
+            >
+              {working ? <Spinner /> : null}
+              <T>Set up</T>
+            </Button>
+          ) : plugin.enabled ? (
+            configure
           ) : (
-            <T>Set up turns it on and opens Settings → Deploy, where you can link an account.</T>
+            <Button
+              size="sm"
+              disabled={disabled}
+              aria-label={gt`Turn on ${{ name: manifest.name }}`}
+              onClick={onTurnOn}
+            >
+              <T>Turn on</T>
+            </Button>
           )}
-        </p>
+          {plugin.enabled ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={disabled || plugin.state === "starting"}
+              aria-label={gt`Turn off ${{ name: manifest.name }}`}
+              onClick={onTurnOff}
+            >
+              <T>Turn off</T>
+            </Button>
+          ) : null}
+          <span className="text-xs text-muted-foreground">
+            <PluginStatusLabel status={plugin.state} />
+          </span>
+        </div>
+        {deploy && plugin.state !== "running" ? (
+          <p className="text-xs text-muted-foreground">
+            <T>Set up turns it on and opens Settings → Deploy, where you can link an account.</T>
+          </p>
+        ) : null}
+        <PluginMessage plugin={plugin} />
       </div>
       <p className="text-sm whitespace-pre-line">{manifest.description}</p>
-      <PermissionList capabilities={manifest.capabilities} />
+      <PluginPermissionList
+        capabilities={manifest.capabilities}
+        externalServices={manifest.externalServices}
+      />
     </div>
   );
 }
 
 function ShopEntryDetail({
   state,
+  plugin,
+  record,
   disabled,
   working,
   onInstall,
   onUpdate,
+  onReview,
+  onSetEnabled,
+  onManage,
   onUninstall,
 }: {
   readonly state: PluginShopEntryState;
+  /** The installed plugin, absent until a version is activated. */
+  readonly plugin: PluginInfo | undefined;
+  readonly record: PluginInstallRecord | undefined;
   readonly disabled: boolean;
   readonly working: boolean;
   readonly onInstall: () => void;
   readonly onUpdate: () => void;
+  /** Set while a downloaded version waits for consent. */
+  readonly onReview: (() => void) | undefined;
+  readonly onSetEnabled: (enabled: boolean) => void;
+  readonly onManage: () => void;
   readonly onUninstall: (purgeData: boolean) => Promise<boolean>;
 }) {
   const gt = useGT();
@@ -644,27 +766,22 @@ function ShopEntryDetail({
             </div>
             <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
               {meta.join(" · ")}
+              {" · "}
+              <a
+                href={entry.repoUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                <T>Source repository</T>
+                <ExternalLinkIcon className="size-3" aria-hidden />
+              </a>
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {state.installed && !state.updateAvailable ? (
-            <Button size="sm" disabled aria-label={gt`${{ name: entry.name }} is installed`}>
-              <CheckIcon />
-              <T>Installed</T>
-            </Button>
-          ) : state.installed ? (
-            <Button
-              size="sm"
-              disabled={disabled || selectedVersion === null}
-              aria-label={gt`Update ${{ name: entry.name }}`}
-              onClick={onUpdate}
-            >
-              {working ? <Spinner /> : null}
-              <T>Update</T>
-            </Button>
-          ) : (
+          {!state.installed ? (
             <Button
               size="sm"
               disabled={disabled || selectedVersion === null}
@@ -674,28 +791,75 @@ function ShopEntryDetail({
               {working ? <Spinner /> : null}
               <T>Install</T>
             </Button>
+          ) : (
+            <>
+              {onReview ? (
+                <Button size="sm" disabled={disabled} onClick={onReview}>
+                  <T>Review and activate</T>
+                </Button>
+              ) : state.updateAvailable ? (
+                <Button
+                  size="sm"
+                  disabled={disabled || selectedVersion === null}
+                  aria-label={gt`Update ${{ name: entry.name }}`}
+                  onClick={onUpdate}
+                >
+                  {working ? <Spinner /> : null}
+                  <T>Update</T>
+                </Button>
+              ) : null}
+              {plugin?.enabled ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={disabled || plugin.state === "starting"}
+                  aria-label={gt`Turn off ${{ name: entry.name }}`}
+                  onClick={() => onSetEnabled(false)}
+                >
+                  <T>Turn off</T>
+                </Button>
+              ) : plugin ? (
+                <Button
+                  size="sm"
+                  variant={onReview || state.updateAvailable ? "outline" : "default"}
+                  disabled={disabled}
+                  aria-label={gt`Turn on ${{ name: entry.name }}`}
+                  onClick={() => onSetEnabled(true)}
+                >
+                  <T>Turn on</T>
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label={gt`Manage ${{ name: entry.name }}`}
+                onClick={onManage}
+              >
+                <T>Manage</T>
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost-destructive"
+                disabled={disabled}
+                onClick={() => setConfirmRemove(true)}
+              >
+                <T>Uninstall</T>
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                {plugin ? (
+                  <PluginStatusLabel status={plugin.state} />
+                ) : record?.stagedVersion ? (
+                  <PluginStatusLabel status="review" />
+                ) : (
+                  gt`Installed`
+                )}
+              </span>
+            </>
           )}
-          <Button
-            size="sm"
-            variant="outline"
-            render={<a href={entry.repoUrl} target="_blank" rel="noreferrer" />}
-          >
-            <ExternalLinkIcon />
-            <T>Source repository</T>
-          </Button>
-          {state.installed ? (
-            <Button
-              size="sm"
-              variant="ghost-destructive"
-              disabled={disabled}
-              onClick={() => setConfirmRemove(true)}
-            >
-              <T>Uninstall</T>
-            </Button>
-          ) : null}
         </div>
+        {plugin ? <PluginMessage plugin={plugin} /> : null}
 
-        {state.installedVersion ? (
+        {state.installedVersion && state.installedVersion !== selectedVersion?.version ? (
           <p className="text-xs text-muted-foreground">
             {state.updateAvailable && selectedVersion
               ? gt`Version ${{ installed: state.installedVersion }} is installed. Version ${{ latest: selectedVersion.version }} is available.`
@@ -763,7 +927,7 @@ function ShopEntryDetail({
         </div>
       ) : null}
 
-      <PermissionList capabilities={capabilities} />
+      <PluginPermissionList capabilities={capabilities} />
 
       {entry.versions.length > 1 ? (
         <Collapsible>

@@ -384,6 +384,7 @@ export const OrchestrationV2ThreadCapabilities = Schema.Struct({
 export type OrchestrationV2ThreadCapabilities = typeof OrchestrationV2ThreadCapabilities.Type;
 
 export const OrchestrationV2TurnCapabilities = Schema.Struct({
+  supportsAudioPrompts: Schema.optionalKey(Schema.Boolean),
   supportsNativeGoals: Schema.optional(Schema.Boolean),
   exposesNativeTurnId: Schema.Boolean,
   emitsTurnStarted: Schema.Boolean,
@@ -2269,6 +2270,8 @@ export const OrchestrationV2TurnItem = Schema.Union([
     prompt: Schema.optional(Schema.String),
     reason: Schema.optional(Schema.String),
     manualReviewOnly: Schema.optional(Schema.Boolean),
+    /** Adapter matched this prompt to the original shell input under effective Auto policy. */
+    exactAutoShellCommand: Schema.optionalKey(Schema.Literal(true)),
     fullAccessOverride: Schema.optional(ProviderApprovalFullAccessOverride),
     appName: Schema.optional(Schema.String),
     pushHooks: Schema.optional(ProviderApprovalPushHooks),
@@ -3335,6 +3338,8 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     prompt: Schema.optional(Schema.String),
     reason: Schema.optional(Schema.String),
     manualReviewOnly: Schema.optional(Schema.Boolean),
+    /** Adapter matched this prompt to the original shell input under effective Auto policy. */
+    exactAutoShellCommand: Schema.optionalKey(Schema.Literal(true)),
     fullAccessOverride: Schema.optional(ProviderApprovalFullAccessOverride),
     appName: Schema.optional(Schema.String),
     pushHooks: Schema.optional(ProviderApprovalPushHooks),

@@ -56,6 +56,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [Diffs and workspace files](./diffs.md) — Turn diffs, branch comparisons, commits view, file editor, and inline review comments.
 - [Source control](./source-control.md) — GitHub, GitLab, Forgejo/Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor Origin, Linear and Jira issues, PR review guides, stacks, and PR watching.
 - [Activity log](./activity-log.md) — Inspecting tool calls, hiding work logs / Zen mode, and screen reader announcements.
+- [Bots in Labs](./bots.md) — Keep a named agent thread on a chosen machine, invite a guest and schedule recurring work.
 - [Subagents and delegation](./subagents.md) — Parallel T3-delegated and provider-native subagents.
 - [Context in portable handoffs](./portable-handoffs.md) — How conversation context transfers across provider switches and forks.
 - [Files in question answers](./question-attachments.md) — Attaching files and images when answering agent questions.
@@ -69,6 +70,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [Devices](./devices.md) — Live iOS Simulators, Android Emulators, physical Android devices, SSH device hosts, and Simlock pools.
 - [Visual replies and MCP apps](./html-renders.md) — Inline HTML charts/diagrams/mockups and interactive MCP Apps.
 - [SnapShots](./snap-shot.md) — Desktop window capture with accessibility text attached to drafts.
+- [Audio prompts](./agent-audio.md) — Send a recording directly to a supported ACP agent.
 - [Voice input](./voice-input.md) — On-device, environment, and cloud speech-to-text dictation and transcript cleanup.
 - [Prompt links](./prompt-links.md) — Shareable prefilled draft links and thread links.
 
@@ -77,8 +79,13 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [Settings and project overrides](./project-settings.md) — Scope inheritance, pinning/archiving projects, worktree cleanup, scheduled tasks, and webhooks.
 - [Project configuration (`t3.json`) and actions](./t3-json.md) — Checked-in repo config, setup/dev/settle scripts, and schema reference.
 - [Projects with several repositories](./multi-repo-projects.md) — Multi-repo folders, external folders, submodules, and custom worktree layouts.
-- [Proxmox LXC](./proxmox.md) — Create Debian and Alpine deployment containers from an agent thread.
+- [Proxmox LXC](./proxmox.md) — Create Debian and Alpine deployment containers or temporary test boxes from an agent thread.
+- [Disposable cloud VMs](./test-vms.md) — Configure paid Hetzner test machines with time and usage limits.
 - [Plugins](./plugins.md) — Adding plugins from GitHub, folders, or archives, building from source, and approving capabilities.
+- [Deploy a project](./deploy.md) — Choose a hosting account, server or AI publisher and link a project to an app.
+- [Build on another machine](./offload-builds.md) — Publish one image from Docker or GitHub Actions.
+- [Multi-region deployments](./multi-region.md) — Roll out one image and manage Cloudflare routing.
+- [Relay portal](./relay-portal.md) — Open connected environments and administer a relay.
 - [Docker deploys](./docker-deploys.md) — Running apps as containers on an environment's Docker Engine from Settings, the HTTP API, or agents.
 - [Dokploy deploys](./deploy-dokploy.md) — Linking a self-hosted Dokploy server and uploading local projects.
 - [Workflows](./workflows.md) — Durable multi-stage TypeScript workflows (Labs) with schedules, webhooks, and approvals.
@@ -107,7 +114,8 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [Remote access](./remote-access.md) — T3 Connect, LAN/Tailscale pairing, desktop SSH, multi-route failover, load balancing, and linked environments.
 - [Remote sandboxes](./sandboxes.md) — copy a Git project to a Docker host and monitor agents through your relay.
 - [T3 Connect troubleshooting](./t3-connect-troubleshooting.md) — Diagnosing tunnel, port 7844, DNS, clock, and account errors.
-- [Run agents on Android](./android-local-agents.md) — Experimental local server through Termux.
+- [Cloudflare Tunnel](./cloudflare-tunnel.md) — Pair through a locally managed named tunnel.
+- [Run agents on Android](./android-local-agents.md) — Use the same phone or a spare Android host through Termux.
 - [Mobile notifications](./mobile-notifications.md) — Push alerts, iOS Live Activities/widgets, and Android Live Updates.
 - [Guest links](./guest-links.md) — Sharing a live thread with a teammate in their browser (no account needed).
 - [Share a computer](./computer-sharing.md) — Desktop-to-desktop WebRTC screen sharing with manual or signed-in pairing and optional, locally approved app control.
@@ -124,7 +132,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [Maintenance, power, and diagnostics](./diagnostics.md) — Background activity profiles, keep awake, Diagnostics UI, and `t3 trace`.
 - [CLI reference (`t3`)](./cli.md) — Complete overview of `t3` subcommands.
 - [Terminal client (`p0tui`)](./terminal-client.md) — Chat with agents from a full-screen terminal UI.
-- [Product usage data and diagnostics](./telemetry.md) — Telemetry opt-outs, agent feedback, mobile diagnostics, and OTLP export.
+- [Optional T3 analytics](./analytics.md) — What the plugin sends and how to opt out.
 - [Triage an issue](./triage.md) — Letting an agent investigate a T3 Code bug and draft an issue.
 - [Managed policy](./managed-policy.md) — Machine-wide enterprise configuration via JSON, macOS profiles, and Windows GPO/registry.
 - [Open source licenses](./open-source-licenses.md) — Viewing third-party license notices in the app.

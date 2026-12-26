@@ -135,11 +135,12 @@ export function ReadAloudKeyDialog({
               </T>
             ) : (
               <T>
-                Replies you play are sent to <Var>{company}</Var> through{" "}
+                When you press Play, <Var>{company}</Var> receives the text through{" "}
                 <strong className="font-medium text-foreground">
                   <Var>{environment.label}</Var>
                 </strong>
-                , which bills its API key. The key is shared with dictation.
+                . Playback and previews use the same API key as dictation. Choosing a voice leaves
+                dictation unchanged.
               </T>
             )}
           </DialogDescription>
@@ -156,6 +157,12 @@ export function ReadAloudKeyDialog({
               <Button size="sm" variant="outline" onClick={refresh}>
                 <T>Retry loading API key</T>
               </Button>
+            ) : AsyncResult.isSuccess(presence) && presence.value && saved === undefined ? (
+              <p>
+                <T>
+                  Update <Var>{environment.label}</Var> to use <Var>{name}</Var>.
+                </T>
+              </p>
             ) : saved === undefined ? (
               <p role="status">
                 <T>Checking for an API key…</T>

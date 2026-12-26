@@ -5,14 +5,15 @@ Share a single thread with a teammate in their browser—no account required. Gu
 ## Prerequisites and sharing
 
 Guest links are off by default. Turn on **Settings → Sharing & access → Guest links** for the machine that runs the
-thread. They also need the machine reachable at a [self-hosted relay](./remote-access.md#self-hosted-relay)
-address, because the link points at the public origin it serves. The machine must stay online
-while the guest uses it.
+thread. That machine must stay online and serve the web app over public HTTPS. Links use its
+configured public address or [self-hosted relay](./remote-access.md#self-hosted-relay) first.
+If it has neither, a connected [T3 Connect bridge](./t3-connect-bridge.md) can serve the link.
+Cloudflare can read traffic through the bridge.
 While the setting is off, every guest link on that machine stops working; links that have not
 expired work again when you turn it back on.
 
 1. Open the thread's menu (or command palette / mobile long-press) and choose **Share with guest**.
-2. Send the copied link to one person (works in one browser and expires after 24 hours).
+2. Create the link, copy it, and send it to one person. It works in one browser and expires after 24 hours.
 3. Guest messages appear at the end of the thread (**Request** in the sidebar). Choose **Send** to run as a normal turn (in the thread's current permission mode—review text and files first) or **Dismiss**.
 
 Choose **Stop sharing** to end the link at once. Archiving the thread, creating a new link, or

@@ -52,7 +52,6 @@ vi.mock("./useUpdateEverything", async () => {
         refreshDeployServers: mocks.refreshDeployServers,
         summary: "Update everything",
         version: localUpdateVersion,
-        providerCount: 0,
         rows:
           localUpdateVersion === null
             ? mocks.rows
@@ -115,6 +114,36 @@ function setup(
 }
 
 describe("SidebarUpdatePill update everything", () => {
+  it("never restarts another hosted environment through an unchecked shared app", async () => {
+    const rows: UpdateEverythingRow[] = ["Local", "Hosted"].map((label) => ({
+      environmentId: EnvironmentId.make(label),
+      label,
+      app: "this-app",
+      skipped: null,
+      providers: [{ key: label + "-provider", label: "Codex" }],
+    }));
+    const confirm = vi.fn();
+    await using _screen = await render(
+      <UpdateEverythingDialog
+        open
+        onOpenChange={() => {}}
+        version="1.2.3"
+        rows={rows}
+        restarts={[]}
+        onConfirm={confirm}
+      />,
+    );
+    await userEvent.click(page.getByRole("checkbox", { name: "Hosted" }));
+    await expect
+      .element(page.getByRole("checkbox", { name: "Local" }))
+      .toHaveAttribute("aria-checked", "mixed");
+    for (const box of page.getByRole("checkbox", { name: "This app" }).elements()) {
+      expect(box.getAttribute("aria-checked")).toBe("false");
+    }
+    await userEvent.click(page.getByRole("button", { name: "Update", exact: true }));
+    expect(confirm).toHaveBeenCalledWith(new Set(["Local-provider"]));
+  });
+
   it("shows deploy-server versions and skipped reasons alongside this app", async () => {
     setup(null);
     const targetVersion = "0.2.7-nightly.20261214.44";
@@ -125,7 +154,7 @@ describe("SidebarUpdatePill update everything", () => {
         label: longLabel,
         app: "this-app",
         skipped: null,
-        providers: ["Claude", "OpenCode", "Antigravity"],
+        providers: ["Claude", "OpenCode", "Antigravity"].map((label) => ({ key: label, label })),
       },
     ];
     for (const [id, version, canUpdate, problem] of [
@@ -161,7 +190,6 @@ describe("SidebarUpdatePill update everything", () => {
         open
         onOpenChange={() => {}}
         version={targetVersion}
-        providerCount={currentRows.reduce((sum, row) => sum + row.providers.length, 0)}
         rows={currentRows}
         restarts={[]}
         onConfirm={() => {}}
@@ -189,6 +217,39 @@ describe("SidebarUpdatePill update everything", () => {
     await expect.element(page.getByRole("button", { name: "Update", exact: true })).toBeDisabled();
     await screen.rerender(dialog(rows.filter((row) => row.deployServer?.current === true)));
     await expect.element(page.getByRole("heading", { name: "Up to date" })).toBeVisible();
+  });
+
+  it("keeps the header free of a scrollbar while the checking spinner turns", async () => {
+    await using _screen = await render(
+      <UpdateEverythingDialog
+        open
+        onOpenChange={() => {}}
+        version="1.2.3"
+        rows={[
+          {
+            environmentId: EnvironmentId.make("remote"),
+            label: "Remote",
+            app: "server",
+            targetVersion: "1.2.3",
+            skipped: null,
+            providers: [],
+          },
+        ]}
+        restarts={[]}
+        onConfirm={() => {}}
+        checking
+      />,
+    );
+    const status = page.getByText("Checking for more…");
+    await expect.element(status).toBeVisible();
+    const spinner = status.element().querySelector("svg")!;
+    const description = spinner.closest('[data-slot="alert-dialog-description"]')!;
+    // At 45 degrees the icon's corners reach furthest past its row.
+    spinner.style.animation = "none";
+    spinner.style.rotate = "45deg";
+    expect(description.scrollHeight).toBe(description.clientHeight);
+    // Long descriptions still scroll.
+    expect(getComputedStyle(description).overflowY).toBe("auto");
   });
 
   it("checks this app too when it has no update on offer", async () => {

@@ -142,6 +142,14 @@ const dockerOverview = (state: DeploymentState): DeployOverview => ({
 });
 
 const mocks = vi.hoisted(() => ({
+  logLines: [
+    "#5 編譯失敗",
+    "https://example.com/" + "x".repeat(200),
+    "#5 error TS2304: Cannot find name 'foo'.",
+    "docker build failed:",
+  ],
+  refreshLogs: vi.fn(),
+  refreshStatus: vi.fn(),
   status: null as DeploymentStatus | null,
   dockerApps: null as DockerAppList | null,
   dockerAppsPending: false,
@@ -153,6 +161,8 @@ const mocks = vi.hoisted(() => ({
 
 const resetDeployMocks = () => {
   mocks.queries = [];
+  mocks.refreshLogs.mockClear();
+  mocks.refreshStatus.mockClear();
   mocks.commands = [];
   mocks.status = null;
   mocks.dockerApps = null;
@@ -170,6 +180,7 @@ vi.mock("../../state/deploy", async () => {
       deploymentStatus: () => ({ __query: "status" }),
       dockerApps: () => ({ __query: "dockerApps" }),
       logs: () => ({ __query: "logs" }),
+      domains: () => ({ __query: "domains" }),
       discover: () => ({ __query: "discover" }),
       link: command("link"),
       linkExisting: command("linkExisting"),
@@ -183,13 +194,26 @@ vi.mock("../../state/deploy", async () => {
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: (atom: { readonly __query?: string } | null) => {
     if (atom?.__query !== undefined) mocks.queries.push(atom.__query);
+    if (atom?.__query === "domains")
+      return {
+        data: [
+          {
+            name: "shop.example.com",
+            kind: "generated",
+            url: "https://shop.example.com",
+            settingsUrl: "https://admin.example.com/#/apps/shop/settings",
+            cnameTarget: "cname.example.com",
+          },
+        ],
+      };
     return atom?.__query === "status"
-      ? { data: mocks.status, error: null }
+      ? { data: mocks.status, error: null, refresh: mocks.refreshStatus }
       : atom?.__query === "dockerApps"
         ? { data: mocks.dockerApps, error: null, isPending: mocks.dockerAppsPending }
         : atom?.__query === "logs"
           ? {
-              data: ["#5 error TS2304: Cannot find name 'foo'.", "docker build failed:"],
+              data: mocks.logLines,
+              refresh: mocks.refreshLogs,
               error: null,
             }
           : atom?.__query === "discover"
@@ -278,8 +302,23 @@ describe("ThreadDeployButton", () => {
     }
   });
 
-  it("says why a deploy failed and opens its build log, without a log subscription while closed", async () => {
-    mocks.queries = [];
+  it("loads the mapped app’s domain instructions on request without starting a deployment", async () => {
+    resetDeployMocks();
+    await using _screen = await renderButton();
+    await userEvent.click(page.getByTestId("thread-deploy-button"));
+    expect(mocks.queries).not.toContain("domains");
+    await userEvent.click(page.getByRole("button", { name: "Domains" }));
+    await expect
+      .element(page.getByRole("link", { name: "Manage in p0server" }))
+      .toHaveAttribute("href", "https://admin.example.com/#/apps/shop/settings");
+    await expect.element(page.getByText("cname.example.com")).toBeVisible();
+    expect(mocks.commands).toEqual([]);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByTestId("thread-deploy-button")).toHaveFocus();
+  });
+
+  it("previews a failure and keeps the full log usable after dismissing the deploy popover", async () => {
+    resetDeployMocks();
     mocks.status = {
       deploymentId: "p0s-build/acme:2",
       state: "error",
@@ -293,9 +332,26 @@ describe("ThreadDeployButton", () => {
     await expect.element(page.getByText(/`npm run build` exited with code 2/)).toBeVisible();
     await expect.element(page.getByText(/Cannot find name 'foo'/)).toBeVisible();
 
-    // Logs closes the failure log it opened.
+    using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
     await userEvent.click(page.getByRole("button", { name: "Logs" }));
-    expect(page.getByTestId("thread-deploy-log").query()).toBeNull();
+    const dialog = page.getByRole("dialog", { name: "Logs for Acme" });
+    await expect.element(dialog).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Deploy again" }))
+      .not.toBeInTheDocument();
+    await expect.element(dialog.getByText("p0s.example.com")).toBeVisible();
+    await expect.element(dialog.getByText("Failed", { exact: true })).toBeVisible();
+    const output = dialog.getByRole("region", { name: "Logs for Acme" });
+    await expect.element(output).toHaveFocus();
+    expect(output.element().textContent).toBe(mocks.logLines.join("\n"));
+    await userEvent.click(dialog.getByRole("button", { name: "Refresh" }));
+    expect(mocks.refreshLogs).toHaveBeenCalledOnce();
+    expect(mocks.refreshStatus).toHaveBeenCalledOnce();
+    await userEvent.click(dialog.getByRole("button", { name: "Copy" }));
+    expect(write).toHaveBeenCalledWith(mocks.logLines.join("\n"));
+    await userEvent.keyboard("{Escape}");
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(page.getByTestId("thread-deploy-button")).toHaveFocus();
   });
 
   it("shows progress while the project uploads and builds", async () => {
@@ -313,6 +369,16 @@ describe("ThreadDeployButton", () => {
     await expect
       .element(page.getByText("Packing the project and uploading it to p0s.example.com…"))
       .toBeVisible();
+    expect(mocks.commands).toContainEqual({
+      name: "start",
+      input: {
+        projectId: PROJECT,
+        accountId: "acc-server",
+        environment: "production",
+        sourceKind: "local-build",
+        sourceThreadId: THREAD,
+      },
+    });
     mocks.finishStart?.();
     await expect.element(page.getByText("Deploy started.")).toBeVisible();
   });

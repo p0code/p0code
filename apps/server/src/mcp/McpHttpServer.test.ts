@@ -53,6 +53,7 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 
+import { AgentScreens } from "../agentScreens.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
@@ -1791,6 +1792,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
           threadId: ThreadId.make(`thread-${token}`),
           providerSessionId: token,
           providerInstanceId: ProviderInstanceId.make("copilot"),
+          subagent: token === "proxyToken",
         },
         client: undefined,
         capabilities: new Set(["orchestration", "device"]),
@@ -1865,11 +1867,34 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
             }),
           ).pipe(Layer.provide(observeListing.layer)),
           McpHttpServer.layerDeviceToolkit,
+          McpHttpServer.layerComputerUseToolkit,
           McpHttpServer.layerToolSearch,
         ),
       ).pipe(
         Layer.provide(ServerSettings.layerTest()),
-        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadShell: (id) =>
+              Effect.succeed({
+                ...McpToolAccessTestkit.liveThreadShell(id),
+                providerInstanceId: ProviderInstanceId.make("copilot"),
+              }),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(DesktopBrowserChannel)({
+            available: true,
+            isShown: () => false,
+            loadFailure: () => undefined,
+            computerUse: ({ input, session, threadId }) =>
+              Effect.succeed({
+                type: "computerUseResult" as const,
+                requestId: "test",
+                ok: true,
+                message: `${threadId}/${session}/${input.action}`,
+              }),
+          }),
+        ),
         Layer.provide(
           Layer.mock(DeviceService.DeviceService)({
             locateSession: () => Effect.succeedNone,
@@ -1988,6 +2013,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       expect(counts?.get("delegate_task")).toBeGreaterThan(0);
       expect(yield* proxying.listed).toEqual(["delegate_task", "tool_call", "tool_search"]);
       expect(yield* other.listed).toEqual([
+        "computer_use",
         "delegate_task",
         "device_close",
         "device_list",
@@ -2034,7 +2060,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       expect(yield* proxying.listed).toEqual(["delegate_task", "tool_call", "tool_search"]);
 
       expect(
-        (yield* proxying.call("tool_search", { query: "remind me tomorrow" })).result
+        (yield* proxying.call("tool_search", { query: "remind tomorrow" })).result
           ?.structuredContent,
       ).toMatchObject({
         tools: [
@@ -2098,7 +2124,23 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       });
       expect(badArgs.result?.isError).toBe(true);
       expect(badArgs.result?.content?.[0]?.text).toContain("Expected inputSchema:");
+      // Desktop control works through dynamic and frozen tool lists, including a delegated child.
+      yield* deferring.call("tool_search", { query: "macOS" });
+      expect(yield* deferring.listed).toContain("computer_use");
+      expect(
+        (yield* deferring.call("computer_use", { action: "snapshot" })).result?.structuredContent,
+      ).toEqual({ message: "thread-deferringToken/deferringToken/snapshot" });
+      expect(
+        (yield* proxying.call("tool_search", { query: "computer_use" })).result?.structuredContent,
+      ).toMatchObject({ tools: [{ name: "computer_use", inputSchema: { type: "object" } }] });
+      expect(
+        (yield* proxying.call("tool_call", {
+          name: "computer_use",
+          arguments: { action: "start", app: "Calculator" },
+        })).result?.structuredContent,
+      ).toEqual({ message: "thread-proxyToken/proxyToken/start" });
       expect(yield* other.listed).toEqual([
+        "computer_use",
         "delegate_task",
         "device_close",
         "device_list",
@@ -2113,13 +2155,31 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("omits native computer use without a desktop host", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    expect(server.tools.map(({ tool }) => tool.name)).not.toContain("computer_use");
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerComputerUseToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(
+          Layer.mock(DesktopBrowserChannel)({
+            available: false,
+            isShown: () => false,
+            loadFailure: () => undefined,
+          }),
+        ),
+      ),
+    ),
+  ),
+);
+
 it.effect("routes native computer use across providers and only to approved direct clients", () =>
   Effect.gen(function* () {
     const calls: string[] = [];
-    const registration = McpHttpServer.toolkitRegistration(
-      ComputerUse.toolkit,
-      ComputerUse.layer,
-    ).pipe(
+    const registration = McpHttpServer.layerComputerUseToolkit.pipe(
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -2159,7 +2219,19 @@ it.effect("routes native computer use across providers and only to approved dire
             Effect.option,
           );
       const base = { ...invocation, capabilities: new Set(["orchestration"] as const) };
-      for (const provider of ["codex", "claude", "antigravity"]) {
+      const providers = [
+        "codex",
+        "claude",
+        "antigravity",
+        "opencode",
+        "cursor",
+        "pi",
+        "muse",
+        "kiro",
+        "fx",
+        "acp",
+      ];
+      for (const provider of providers) {
         yield* call({
           ...base,
           thread: {
@@ -2179,8 +2251,15 @@ it.effect("routes native computer use across providers and only to approved dire
       yield* call({ ...outside, client: { ...outside.client, access: "auto" } });
       yield* call({ ...outside, client: { ...outside.client, linked: true } });
       yield* call({ ...outside, runtimeModeCeiling: "approval-required" });
+      yield* call({
+        ...outside,
+        client: {
+          ...outside.client,
+          narrowedTo: { runtimeMode: "full-access", interactionMode: "plan" },
+        },
+      });
       yield* call(outside);
-      expect(calls).toEqual(["codex", "claude", "antigravity", "External MCP · OpenClaw"]);
+      expect(calls).toEqual([...providers, "External MCP · OpenClaw"]);
     }).pipe(Effect.provide(registration));
   }),
 );
@@ -2278,6 +2357,7 @@ const interactionModeUpdated = (
 it.effect("cancels a desktop action awaiting local approval when its thread enters Plan mode", () =>
   Effect.gen(function* () {
     let mode: ProviderInteractionMode = "default";
+    let active = true;
     const modeEvents = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
     const watched = yield* Queue.unbounded<string>();
     const started = yield* Queue.unbounded<string>();
@@ -2291,7 +2371,12 @@ it.effect("cancels a desktop action awaiting local approval when its thread ente
       Layer.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadShell: (id) =>
-            Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { interactionMode: mode })),
+            Effect.succeed(
+              McpToolAccessTestkit.liveThreadShell(id, {
+                interactionMode: mode,
+                ...(active ? {} : { activeRunId: null }),
+              }),
+            ),
           getThreadEventSequence: () => Effect.succeed(0),
           // Unfiltered, so the toolkit itself must ignore other threads.
           streamStoredEventsFrom: () =>
@@ -2348,6 +2433,14 @@ it.effect("cancels a desktop action awaiting local approval when its thread ente
       yield* Queue.offer(approvals, false);
       expect(yield* Fiber.join(declined)).toContain("The user declined.");
 
+      // Approval cannot outlive an active provider run.
+      const expired = yield* Effect.forkChild(call({ action: "press", ref: "c1" }));
+      yield* Queue.take(started);
+      active = false;
+      yield* Queue.offer(approvals, true);
+      expect(yield* Fiber.join(expired)).toContain("no longer owns an active thread run");
+      active = true;
+
       // Stop is read-only, so it still goes to the desktop unwatched.
       const stopped = yield* Effect.forkChild(call({ action: "stop" }));
       expect(yield* Queue.take(started)).toBe("stop");
@@ -2370,4 +2463,69 @@ it.effect("cancels a desktop action awaiting local approval when its thread ente
       expect(cancelled).toEqual(["fill"]);
     }).pipe(Effect.provide(registration));
   }),
+);
+
+it.effect("serves view-only agent desktop JPEGs only to trusted full-access callers", () =>
+  Effect.gen(function* () {
+    const requests: Array<string | undefined> = [];
+    const screens = [{ id: "1", label: "Editor" }];
+    const live = { ...invocation, capabilities: new Set(["orchestration"] as const) };
+    const direct = {
+      ...live,
+      thread: undefined,
+      client: { label: "Client", sessionId: "external", access: "full-access" as const },
+    };
+    const server = yield* McpServer.McpServer;
+    const call = (scope: McpInvocationContext.McpInvocationScope, args: Record<string, unknown>) =>
+      server.callTool({ name: "agent_screens", arguments: args }).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.provideService(McpSchema.McpServerClient, client),
+        Effect.provideService(AgentScreens, {
+          read: ({ screenId }) => {
+            requests.push(screenId);
+            if (screenId === undefined) return Effect.succeed({ status: "ready", screens });
+            if (screenId === "1") return Effect.succeed({ status: "frame", jpeg: "/9j/2Q==" });
+            return Effect.succeed({ status: "missing" });
+          },
+        }),
+      );
+    for (const denied of [
+      invocation,
+      { ...live, runtimeModeCeiling: "auto" as const },
+      { ...live, thread: { ...live.thread, providerInstanceId: ProviderInstanceId.make("stale") } },
+      { ...direct, client: { ...direct.client, access: "read-only" as const } },
+      { ...direct, client: { ...direct.client, access: "auto" as const } },
+      { ...direct, client: { ...direct.client, linked: true } },
+    ]) {
+      expect((yield* call(denied, {})).isError).toBe(true);
+      expect((yield* call(denied, { screenId: "1" })).isError).toBe(true);
+    }
+    for (const args of [{ screenId: "../other" }, { url: "https://example.invalid/" }]) {
+      const refused = yield* call(live, args).pipe(
+        Effect.match({ onFailure: () => true, onSuccess: (result) => result.isError }),
+      );
+      expect(refused).toBe(true);
+    }
+    expect(requests).toEqual([]);
+    expect((yield* call(live, {})).structuredContent).toEqual({ status: "ready", screens });
+    const frame = yield* call(direct, { screenId: "1" });
+    expect(frame.structuredContent).toEqual({
+      screenId: "1",
+      screenshot: { mimeType: "image/jpeg" },
+    });
+    expect(frame.content[1]).toMatchObject({
+      type: "image",
+      mimeType: "image/jpeg",
+      data: Uint8Array.of(255, 216, 255, 217),
+    });
+    expect((yield* call(live, { screenId: "2" })).isError).toBe(true);
+    expect(requests).toEqual([undefined, "1", "2"]);
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerAgentScreensToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+      ),
+    ),
+  ),
 );

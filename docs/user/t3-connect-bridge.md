@@ -14,8 +14,9 @@ It is unofficial: T3 did not build it and may change its service at any time.
   project titles in notifications.
 - **Your T3 account decides who gets in.** Any device signed in to that account can connect to
   this environment while the bridge is on, with the same access as a device paired by link.
-- It works alongside a [self-hosted relay](./remote-access.md#self-hosted-relay). Pairing links,
-  guest links, and forwarded ports keep using the self-hosted relay.
+- It works alongside a [self-hosted relay](./remote-access.md#self-hosted-relay). Pairing links
+  and forwarded ports keep using that relay. [Guest links](./guest-links.md) use the bridge only
+  when this machine has no self-hosted relay address or configured public HTTPS address.
 
 ## Turn it on
 

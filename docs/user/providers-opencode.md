@@ -76,8 +76,10 @@ are listed read-only. Custom providers apply to servers p0code starts, not to an
 
 ## Approvals
 
-OpenCode follows the shared [permission modes](./permission-modes.md). **Auto** has
-the same rules as **Supervised** because OpenCode has no AI approval reviewer.
+OpenCode follows the shared [permission modes](./permission-modes.md). **Auto** asks like
+**Supervised** by default. To review routine shell commands with a separate model,
+[configure an OpenCode reviewer](./permission-modes.md#use-a-model-to-review-opencode-commands).
+It can grant one request at a time. Uncertain requests stay manual.
 Environment files such as `.env` and `.env.local` need approval in restricted
 modes even though normal file reads do not; `.env.example` is allowed.
 

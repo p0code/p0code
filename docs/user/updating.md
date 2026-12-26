@@ -15,15 +15,28 @@ the same signing certificate as the installed app. If either check fails, the
 current app stays in place. A changed signing certificate requires a manual
 installation from the release page.
 
-## Update everything at once
+On Fedora, an RPM update can ask for administrator approval each time. Approve
+it in your desktop's system dialog. If you cancel, you can retry from
+**Settings → About**. If p0code reports that the installer is still running,
+finish or dismiss the prompt and wait for the installer to exit before
+restarting p0code to check the version.
 
-Click the **Update** button at the bottom of the sidebar (web or desktop) to update outdated providers, behind servers, linked deploy servers, and the desktop app in one step.
+If no prompt appears or the update needs additional dependencies, open the
+[release RPM](https://github.com/p0code/p0code/releases) in your software
+manager. For updates without administrator approval, use the AppImage from
+the release page and keep it in a folder you can write to.
 
-Linked deploy servers (**Settings → Deploy → Your server**) move to the same release first. One that is skipped or fails is reported in the confirmation and does not stop the rest.
+## Choose what to update
+
+Open **Update** at the bottom of the sidebar on web or desktop. In **Review updates**, clear a machine to leave it alone for this run. Expand your selection by checking individual providers, p0code servers or deploy servers. To update just one provider without restarting p0code, leave only that provider checked.
+
+The desktop app and its embedded server restart together. Check the selected version and interruption warning before continuing. Machines you skip can be updated later.
+
+Selected deploy servers (**Settings → Deploy → Your server**) move to the same release first. One that is skipped or fails is reported in the confirmation and does not stop the rest.
 
 While it runs, the button widens to show progress. It names a machine that is
 taking longer than usual, and offers **Retry** for a p0code server that failed. Click
-it to see every machine. The desktop app restarts once each server has started
+it to see every machine. If selected, the desktop app restarts once each selected server has started
 its own restart, after a short countdown. Choose **Later** to keep working and
 restart from the update button when you are ready. A server still restarting
 finishes on its own, and the button keeps showing it after the desktop app

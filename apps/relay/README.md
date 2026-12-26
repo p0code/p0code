@@ -1,8 +1,25 @@
 # hhh-relay
 
-A self-hosted TCP relay for environment HTTPS and WebSocket traffic. TLS for environment hostnames terminates inside the environment. The relay owns only its control-host certificate. Protect environment traffic with the account-specific CAA records shown by relay status: HTTP-01 alone lets a hostile relay issue another certificate. A DNS operator can remove CAA; Certificate Transparency makes issuance visible. Self-operation avoids a third party. Environment login/pairing remains the environment's responsibility.
+A self-hosted TCP relay for environment HTTPS and WebSocket traffic. By default TLS for environment hostnames terminates inside the environment. The relay owns only its control-host certificate. Protect environment traffic with the account-specific CAA records shown by relay status: HTTP-01 alone lets a hostile relay issue another certificate. A DNS operator can remove CAA; Certificate Transparency makes issuance visible. Self-operation avoids a third party. Environment login/pairing remains the environment's responsibility.
 
 Open the relay HTTPS address in a browser to check sign-in availability, copy the address and follow the pairing steps. This page only confirms reachability from that browser. Use `/healthz` for monitoring.
+
+Choose **Open portal** to [find and open your machines](../../docs/user/relay-portal.md). Operators can run `p0relay admin` on the relay host for a one-time code to review accounts and revoke machine enrollments.
+
+## Link a machine
+
+If you use **Nginx Proxy Manager**, choose reverse-proxy mode and [configure one Proxy Host](../../docs/operations/02_relay-setup.md#sharing-an-ip-with-nginx-proxy-manager--npmplus) with WebSockets and a certificate for both the relay name and its wildcard. The proxy terminates TLS here. Keep the relay HTTP port private and use only a proxy and relay you trust.
+
+From the Docker Compose directory, check the relay and create a private setup link.
+
+```sh
+docker compose exec relay p0relay doctor
+docker compose exec relay p0relay connect
+```
+
+Paste the link into **Settings → Sharing & access → Self-hosted relay** on the machine running your agents. Confirm the hostname and select **Link relay**. Wait for **Relay tunnel working**, then open the machine URL from another network to verify public access. Use a separate pairing link to grant a device access.
+
+The link works once within an hour. Generate a new one for each machine. With one active account, `connect` uses it automatically. With several accounts, add `--user alice`. Without accounts, the machine links without discovery.
 
 ## Discover deploy servers and environments
 
@@ -10,26 +27,27 @@ Set `RELAY_DEPLOY_SERVERS=https://deploy.example.org,https://build.example.org` 
 
 In **Settings → Deploy → Add → Your server**, select the panel and paste its full `p0s connect` link. **Bring your own** accepts an independent server.
 
-In **Settings → Environments → Add → Remote link**, the relay offers up to 64 other machines enrolled under the same relay account. Choose a machine and enter its pairing code. Token-only enrollment has no account directory. Reconnect the tunnel to refresh this list after enrolling another machine. Manual pairing works with older relays too.
+In **Settings → Environments → Add → Remote link**, the relay offers up to 64 other machines enrolled under the same relay account. Choose a machine and enter its pairing code. Accountless enrollment has no directory. Reconnect the tunnel to refresh this list after enrolling another machine. Manual pairing works with older relays too.
 
 ## Run
 
-Point both `relay.example.com` and `*.relay.example.com` DNS A records at your VPS. Open TCP ports **80 and 443** directly to this process. Avoid an HTTP reverse proxy or a CDN that terminates environment TLS. HTTP-01 needs public port 80 even when using a custom ACME directory.
+For direct mode, point both `relay.yourdomain.com` and `*.relay.yourdomain.com` DNS A records at your VPS. Open TCP ports **80 and 443** directly to this process. Avoid an HTTP reverse proxy or a CDN that terminates environment TLS. HTTP-01 needs public port 80 even when using a custom ACME directory.
 
 From the repository root (Node 26 and Vite+ installed):
 
 ```sh
 vp install
-RELAY_HOST=relay.example.com RELAY_ACME_EMAIL=you@example.com \
+RELAY_HOST=relay.yourdomain.com RELAY_ACME_EMAIL=you@example.com \
   node apps/relay/src/cli.ts serve
 node apps/relay/src/cli.ts user add alice
+node apps/relay/src/cli.ts connect --host relay.yourdomain.com
 node apps/relay/src/cli.ts enroll
 node apps/relay/src/cli.ts ls
 node apps/relay/src/cli.ts revoke abcdef
 node apps/relay/src/cli.ts block docs-abcdef
 ```
 
-`user add` prompts twice for a hidden password (12 characters minimum); `P0_RELAY_USER_PASSWORD` supplies it for automation. `enroll` prints a one-time token valid for one hour. Pass it privately to the environment. These admin commands access the same SQLite file as `serve`; use `--state` consistently. The relay observes revocations from another process within one second and closes live tunnels. Passwords are stored as salted scrypt hashes and tokens are SHA-256 hashed at rest; the database contains public keys, never environment private keys.
+At the `user add` prompt, press Enter to generate a strong password or type and confirm at least 12 characters. Save the generated password privately. Scripts can set `P0_RELAY_USER_PASSWORD`. `enroll` prints a one-time token valid for one hour. Pass it privately to the environment. These admin commands access the same SQLite file as `serve`; use `--state` consistently. The relay observes revocations from another process within one second and closes live tunnels. Passwords are stored as salted scrypt hashes and tokens are SHA-256 hashed at rest; the database contains public keys, never environment private keys.
 
 `node apps/relay/src/cli.ts doctor` checks DNS, ports 80/443 and the stored certificate and prints what to fix. `serve` refuses the `relay.example.com` placeholder, checks DNS before ordering, and retries a failed order with exponential backoff instead of exiting.
 
@@ -62,11 +80,7 @@ Keep `.env` alongside the Compose file for later commands.
 
 ## Accounts
 
-Instead of pasting an enrollment token, an environment can link with a username and password. The
-relay only authenticates the account: it still routes raw TCP by SNI and never inspects traffic.
-
-Create accounts on the relay host. The password prompt is hidden, asks twice, and needs at least 12
-characters; set `P0_RELAY_USER_PASSWORD` to skip the prompt in scripts.
+Create accounts on the relay host. An environment can sign in with a username and password or use a setup link from `p0relay connect --user alice`.
 
 ```sh
 node apps/relay/src/cli.ts user add alice
@@ -81,7 +95,7 @@ returns the same slug. An environment key that belongs to another account, or a 
 already taken, is refused with `409`.
 
 - `user rm <username>` deletes the account and revokes every environment it owns, closing their
-  live tunnels. Environments enrolled with a token have no account and are untouched.
+  live tunnels. It invalidates unused setup links for the account. Accountless enrollments are untouched.
 - `GET /_hhh/auth/config` answers `{ "signup": false, "password": true }` so the app knows whether
   to offer account login. Until an account exists, the auth endpoints answer `404`, like an
   unconfigured relay.
@@ -195,7 +209,7 @@ After authentication each binary WebSocket message is one frame: **u8 type, u32 
 
 Each direction starts with 256 KiB credit per stream. When both ends send `maxWindow`, a receiver may grant credit past that, up to the smaller of the two values, on streams where the window limits throughput; growth is capped at 16 MiB per tunnel at each end. Without the field both ends stay at 256 KiB, so old and new versions interoperate. A full reader stops returning credit; writers honor Node stream backpressure and WebSocket send completion. A stalled stream leaves other streams usable. PING/PONG detects dead tunnels. Streams have caps and idle timeouts; ClientHello parsing and authentication have separate size/deadline bounds.
 
-On 443 the relay peeks and replays the full ClientHello, including fragmented TLS records. Its own SNI host serves `/healthz`, `/_hhh/enroll`, `/_hhh/auth/config`, `/_hhh/auth/enroll`, `/_hhh/auth/register`, and `/_hhh/tunnel`. `<slug>.<relay>` and `<port>-<slug>.<relay>` go untouched to the owning environment, and with public hosts on, `<name>-<slug>` under the public domain (or the relay host without one). `port` and `name` restate the label; the receiver refuses a stream when they disagree. Unknown SNI closes the connection. Port 80 forwards only HTTP-01 GET paths to environments (including names under the public domain) and serves the relay's own challenges locally; other requests get a 308 HTTPS redirect.
+On 443 the relay peeks and replays the full ClientHello, including fragmented TLS records. Its own SNI host serves setup at `/`, the portal at `/portal`, `/healthz`, `/_hhh/enroll`, `/_hhh/auth/config`, `/_hhh/auth/enroll`, `/_hhh/auth/register`, and `/_hhh/tunnel`. `<slug>.<relay>` and `<port>-<slug>.<relay>` go untouched to the owning environment, and with public hosts on, `<name>-<slug>` under the public domain (or the relay host without one). `port` and `name` restate the label; the receiver refuses a stream when they disagree. Unknown SNI closes the connection. Port 80 forwards only HTTP-01 GET paths to environments (including names under the public domain) and serves the relay's own challenges locally; other requests get a 308 HTTPS redirect.
 
 ## Verify
 
