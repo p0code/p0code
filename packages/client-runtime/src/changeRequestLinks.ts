@@ -105,6 +105,30 @@ export function resolveChangeRequestLinkTarget<Project extends ChangeRequestProj
   };
 }
 
+/** List searches may only borrow a host project inside the visible profile and list filters. */
+export function resolvePullRequestSearchTarget<
+  Project extends ChangeRequestProject & { readonly isScratch?: boolean | undefined },
+>(input: {
+  readonly url: string;
+  readonly projects: ReadonlyArray<Project>;
+  readonly includesEnvironment: (id: EnvironmentId) => boolean;
+  readonly projectId?: string | undefined;
+  readonly primaryEnvironmentId?: EnvironmentId | null | undefined;
+}) {
+  const projects = input.projects.filter(
+    (project) =>
+      !project.isScratch && (input.projectId === undefined || project.id === input.projectId),
+  );
+  return resolveChangeRequestLinkTarget({
+    url: input.url,
+    projects,
+    projectId: input.projectId === undefined ? undefined : projects[0]?.id,
+    primaryEnvironmentId: input.primaryEnvironmentId,
+    configLoaded: input.includesEnvironment,
+    lendHostProject: true,
+  });
+}
+
 export function resolvePullRequestPreviewTarget({
   environmentId,
   projects,

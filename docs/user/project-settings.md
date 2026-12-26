@@ -249,3 +249,6 @@ Enable **Settings → Source control & issues → Automatically pull** to fast-f
 p0code only pulls when it can fast-forward and the checkout has no changed files, untracked files,
 or local commits. It skips checkouts on another branch or without an upstream. If a checkout has
 local work, resolve it yourself before automatic pulls can resume.
+
+Automatic pulls don't run the repository's Git hooks, such as `post-merge`. Pull the project
+yourself when you need them to run.

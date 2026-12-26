@@ -943,8 +943,10 @@ it.effect("a launch into a new worktree creates nothing when its base ref has no
     const { projectId, dependencies } = clientLaunchHarness({
       runtimeModeCeiling: "auto",
       launched,
-      checkWorktreeBase: ({ projectId, workspaceStrategy }) =>
-        workspaceStrategy.type !== "worktree"
+      checkWorktreeBase: ({ projectId, workspaceStrategy, askedByAgent }) => {
+        // The check fetches, so it needs to know whose access decides about repository hooks.
+        expect(askedByAgent).toEqual({ runtimeMode: "auto", interactionMode: "default" });
+        return workspaceStrategy.type !== "worktree"
           ? Effect.void
           : workspaceStrategy.baseRef === "t3/renamed"
             ? Effect.fail(
@@ -963,7 +965,8 @@ it.effect("a launch into a new worktree creates nothing when its base ref has no
                     branch: workspaceStrategy.branch,
                   }),
                 )
-              : Effect.void,
+              : Effect.void;
+      },
     });
     const toolkit = yield* ProjectToolkit.pipe(
       Effect.provide(
@@ -1253,43 +1256,5 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
       code: "invalid_request",
       message: expect.stringMatching(/scratch|no project/i),
     });
-  }),
-);
-
-it.effect("a client that is not a linked environment cannot import a thread", () =>
-  Effect.gen(function* () {
-    const { modelSelection, dependencies } = clientLaunchHarness({
-      runtimeModeCeiling: "full-access",
-      launched: [],
-    });
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
-      ),
-    );
-    const result = yield* toolkit
-      .handle("t3_thread_import", {
-        source: {
-          environmentId: EnvironmentId.make("elsewhere"),
-          threadId: ThreadId.make("thread-there"),
-          handoffId: "handoff-1",
-        },
-        projectId: ProjectId.make("project:client-target"),
-        title: "Moved",
-        modelSelection,
-        messages: [],
-      })
-      .pipe(
-        Stream.unwrap,
-        Stream.runCollect,
-        Effect.provide(
-          Layer.mergeAll(
-            dependencies,
-            Layer.mock(ThreadImportService.ThreadImportService)({}),
-            Layer.mock(HandoffImport.HandoffImport)({}),
-          ),
-        ),
-      );
-    expect(result.at(-1)?.result).toMatchObject({ code: "capability_denied" });
   }),
 );

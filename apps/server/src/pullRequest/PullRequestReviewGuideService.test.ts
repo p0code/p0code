@@ -492,7 +492,7 @@ it.layer(layerBase, { excludeTestServices: true })("PullRequestReviewGuideServic
     }),
   );
 
-  it.effect("keeps excerpts despite the checkout's diff driver and a failing hook", () =>
+  it.effect("keeps excerpts despite the checkout's diff driver and failing hooks", () =>
     Effect.gen(function* () {
       const repositories = yield* makeRepositories;
       const fs = yield* FileSystem.FileSystem;
@@ -501,9 +501,11 @@ it.layer(layerBase, { excludeTestServices: true })("PullRequestReviewGuideServic
         "feature.txt diff=blank\n",
       );
       yield* git(repositories.workspace, ["config", "diff.blank.textconv", "true"]);
-      const hook = `${repositories.workspace}/.git/hooks/post-checkout`;
-      yield* fs.writeFileString(hook, "#!/bin/sh\nexit 1\n");
-      yield* fs.chmod(hook, 0o755);
+      for (const name of ["post-checkout", "reference-transaction"]) {
+        const hook = `${repositories.workspace}/.git/hooks/${name}`;
+        yield* fs.writeFileString(hook, "#!/bin/sh\nexit 1\n");
+        yield* fs.chmod(hook, 0o755);
+      }
       const stored = yield* Deferred.make<void>();
       const context = yield* Layer.build(
         makeLayer({
@@ -536,6 +538,10 @@ it.layer(layerBase, { excludeTestServices: true })("PullRequestReviewGuideServic
       assert.deepStrictEqual(result.guide?.stops[0]?.excerpts, [
         { path: "feature.txt", side: "new", start: 1, end: 3, caption: "" },
       ]);
+      assert.strictEqual(
+        yield* git(repositories.workspace, ["for-each-ref", "refs/t3/review-guide"]),
+        "",
+      );
     }),
   );
 

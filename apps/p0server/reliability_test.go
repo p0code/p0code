@@ -29,11 +29,14 @@ type fakeDocker struct {
 	containers map[string]*fakeContainer
 	next       int
 	down       bool
+	calls      []string
+	fail       func(args []string) error
 }
 
 type fakeContainer struct {
 	app, status string
 	port, host  int
+	mounts      []string
 }
 
 func (f *fakeDocker) add(app, status string, host int) string {
@@ -53,6 +56,12 @@ func (f *fakeDocker) run(_ context.Context, bin string, args ...string) ([]byte,
 		return []byte("Cannot connect to the Docker daemon"), errors.New("exit status 1")
 	}
 	id := args[len(args)-1]
+	f.calls = append(f.calls, args[0]+" "+id)
+	if f.fail != nil {
+		if err := f.fail(args); err != nil {
+			return nil, err
+		}
+	}
 	c := f.containers[id]
 	switch args[0] {
 	case "ps":
@@ -67,7 +76,13 @@ func (f *fakeDocker) run(_ context.Context, bin string, args ...string) ([]byte,
 		publish := strings.Split(args[slices.Index(args, "--publish")+1], ":")
 		host, _ := strconv.Atoi(publish[1])
 		app := strings.TrimPrefix(args[slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, labelPrefix+"app=") })], labelPrefix+"app=")
-		return []byte(f.add(app, "created", host)), nil
+		id := f.add(app, "created", host)
+		for i, arg := range args {
+			if arg == "--mount" {
+				f.containers[id].mounts = append(f.containers[id].mounts, args[i+1])
+			}
+		}
+		return []byte(id), nil
 	case "container", "start", "stop", "restart":
 		if c == nil {
 			return []byte("Error response from daemon: No such container: " + id), errors.New("exit status 1")
@@ -79,6 +94,11 @@ func (f *fakeDocker) run(_ context.Context, bin string, args ...string) ([]byte,
 			"HostConfig":{"PortBindings":{"80/tcp":[{"HostPort":"%d"}]}},
 			"NetworkSettings":{"Ports":{"80/tcp":[{"HostIp":"127.0.0.1","HostPort":"%d"}]}}}]`, id, c.status, c.app, c.host, c.host), nil
 	case "start", "restart":
+		for other, o := range f.containers {
+			if other != id && o.status == "running" && slices.ContainsFunc(o.mounts, func(m string) bool { return slices.Contains(c.mounts, m) }) {
+				panic("two containers run on the same volume")
+			}
+		}
 		c.status = "running"
 	case "stop":
 		c.status = "exited"

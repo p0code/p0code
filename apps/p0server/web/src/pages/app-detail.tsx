@@ -44,6 +44,7 @@ import {
   imageProblem,
   parseEnv,
   percent,
+  storagePathProblem,
   subdomainProblem,
 } from "../format";
 import { buildDiagnosticsReport, diagnoseApp } from "../troubleshoot";
@@ -85,6 +86,7 @@ const HISTORY_LABELS: Record<string, string> = {
   redeploy: "Redeployed",
   rollback: "Rolled back",
   environment: "Changed environment variables",
+  storage: "Changed storage",
   start: "Started",
   stop: "Stopped",
   restart: "Restarted",
@@ -274,8 +276,10 @@ export function AppDetailPage({
             </Button>
           }
         >
-          Started <Ago at={activeBuild.at} />. Traffic stays on the current container until the new
-          version passes readiness checks.
+          Started <Ago at={activeBuild.at} />.{" "}
+          {detail.data?.storage.length
+            ? "The app has storage, so it is briefly offline while the new version starts."
+            : "Traffic stays on the current container until the new version passes readiness checks."}
         </Note>
       ) : null}
       {app && status.data ? (
@@ -402,6 +406,9 @@ export function AppDetailPage({
           busy={busy}
           act={act}
           onUpdated={refresh}
+          detail={detail.data}
+          detailError={detail.error}
+          onRetryDetail={detail.reload}
         />
       ) : (
         <Card>
@@ -783,7 +790,7 @@ function EnvEditor({
   const save = async () => {
     const ok = await confirm({
       title: "Apply environment variables?",
-      body: `${name} is recreated from the same image with these variables, so it restarts. If startup fails, p0server keeps the previous container running.`,
+      body: `${name} is recreated from the same image with these variables, so it restarts. If startup fails, p0server goes back to the previous container.`,
       action: "Apply and restart",
     });
     if (!ok) return;
@@ -1012,6 +1019,9 @@ function AppSettings({
   busy,
   act,
   onUpdated,
+  detail,
+  detailError,
+  onRetryDetail,
 }: {
   app: AppView;
   name: string;
@@ -1019,6 +1029,9 @@ function AppSettings({
   busy: string | undefined;
   act: (action: string, body?: object) => Promise<boolean>;
   onUpdated: () => void;
+  detail: AppDetail | undefined;
+  detailError: string | undefined;
+  onRetryDetail: () => void;
 }) {
   const { confirm } = useFeedback();
   const { busy: saveBusy, failure, clearFailure, run } = useAction();
@@ -1113,8 +1126,7 @@ function AppSettings({
       body: (
         <>
           <p>
-            This deletes the container, its files and anonymous volumes, detaches all custom domains
-            and frees{" "}
+            This deletes the container and its files, detaches all custom domains and frees{" "}
             {app.url ? (
               <b className="font-medium text-ink">{app.url.replace(/^https?:\/\//, "")}</b>
             ) : (
@@ -1122,6 +1134,12 @@ function AppSettings({
             )}
             . It can't be undone.
           </p>
+          {detail?.storage.length ? (
+            <p>
+              The storage volumes stay on the server. An app with the same name and folders gets
+              them back.
+            </p>
+          ) : null}
         </>
       ),
       action: "Remove app",
@@ -1316,9 +1334,8 @@ function AppSettings({
               <Field
                 label="Domain name"
                 hint={
-                  "Point an A or AAAA record to this server, or a CNAME to " +
-                  app.url.slice(8) +
-                  ". Caddy sets up HTTPS automatically. Your original address stays active."
+                  `Point a CNAME to cname.${session.baseDomain}, or an A or AAAA record to this server. ` +
+                  "Caddy sets up HTTPS automatically. Your original address stays active."
                 }
               >
                 <input
@@ -1342,6 +1359,27 @@ function AppSettings({
           ) : (
             <p>Set a base domain and enable TLS to add custom domains.</p>
           )}
+          {app.domains?.length ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+              <div className="min-w-0 flex-1 basis-64">
+                <p className="font-medium">
+                  {app.cloudflareOnly ? "Cloudflare traffic only" : "Open to direct traffic"}
+                </p>
+                <p className="text-muted">
+                  {app.cloudflareOnly
+                    ? "Custom domains refuse connections from outside Cloudflare's network. The original address is not restricted."
+                    : "Restrict custom domains to connections from Cloudflare's network. Turn on Cloudflare's proxy for each domain first. Cloudflare Tunnel is not supported."}
+                </p>
+              </div>
+              <Button
+                busy={busy === "cloudflare-only"}
+                disabled={!!busy}
+                onClick={() => void act("cloudflare-only", { cloudflareOnly: !app.cloudflareOnly })}
+              >
+                {app.cloudflareOnly ? "Allow direct traffic" : "Require Cloudflare"}
+              </Button>
+            </div>
+          ) : null}
         </div>
       </Card>
       <Card title="Access">
@@ -1388,12 +1426,31 @@ function AppSettings({
           </Button>
         </div>
       </Card>
+      {detail ? (
+        <StorageCard
+          key={JSON.stringify(detail.storage)}
+          name={name}
+          storage={detail.storage}
+          onSaved={onUpdated}
+        />
+      ) : (
+        <Card title="Storage">
+          {detailError ? (
+            <div className="p-4">
+              <ErrorNote message={detailError} onRetry={onRetryDetail} />
+            </div>
+          ) : (
+            <Loading />
+          )}
+        </Card>
+      )}
       <Card title="Danger zone" className="border-bad/30">
         <div className="flex flex-wrap items-center justify-between gap-3 p-4">
           <div>
             <p className="font-medium">Remove this app</p>
             <p className="text-muted">
-              Deletes the container, its address and the images built for it.
+              Deletes the container, its address and the images built for it. Storage volumes stay
+              on the server.
             </p>
           </div>
           <Button variant="danger" busy={busy === "remove"} onClick={remove}>
@@ -1403,6 +1460,150 @@ function AppSettings({
         </div>
       </Card>
     </div>
+  );
+}
+
+function StorageCard({
+  name,
+  storage,
+  onSaved,
+}: {
+  name: string;
+  storage: AppDetail["storage"];
+  onSaved: () => void;
+}) {
+  const current = storage.map((entry) => entry.path);
+  const [paths, setPaths] = useState(current);
+  const [draft, setDraft] = useState("");
+  const { busy, failure, clearFailure, run } = useAction();
+  const { confirm } = useFeedback();
+  const path = draft.trim();
+  const problem = path ? storagePathProblem(path, paths) : undefined;
+  const added = paths.filter((entry) => !current.includes(entry));
+  const removed = current.filter((entry) => !paths.includes(entry));
+  const changed = added.length > 0 || removed.length > 0;
+
+  const save = async () => {
+    const ok = await confirm({
+      title: "Apply storage changes?",
+      body: (
+        <>
+          {added.length ? (
+            <p className="font-medium text-bad">
+              Files the running app already saved in {added.join(", ")} are not copied. They are
+              deleted with the old container. Copy anything you need first.
+            </p>
+          ) : null}
+          {removed.length ? (
+            <p>
+              {name} no longer sees the files stored in {removed.join(", ")}. The volumes stay on
+              the server; add the same folder again to get them back.
+            </p>
+          ) : null}
+          <p>{name} restarts and may be offline until it is ready.</p>
+        </>
+      ),
+      action: "Apply and restart",
+      danger: added.length > 0,
+    });
+    if (!ok) return;
+    await run(
+      "storage",
+      async () => {
+        await api(`/api/portal/apps/${encodeURIComponent(name)}/storage`, { storage: paths });
+        onSaved();
+      },
+      `Applied. ${name} restarted with the new storage.`,
+      { silentErrorToast: true },
+    );
+  };
+
+  return (
+    <Card title="Storage">
+      <div className="space-y-3 p-4">
+        <p className="text-muted">
+          Files in these folders are kept in Docker volumes. Files anywhere else in the container
+          are deleted on each deploy. Apps with storage are briefly offline during deploys, so that
+          two containers never use the same files. Removing a folder here, or the app, keeps its
+          volume on the server.
+        </p>
+        <ErrorNote message={failure?.message} output={failure?.output} onDismiss={clearFailure} />
+        {paths.map((entry) => (
+          <div key={entry} className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="truncate font-mono text-[13px]">{entry}</p>
+              <p className="truncate text-xs text-muted">
+                {storage.find((saved) => saved.path === entry)?.volume ?? "Added when you save"}
+              </p>
+            </div>
+            <Button
+              variant="ghost"
+              square
+              disabled={!!busy}
+              aria-label={`Remove ${entry}`}
+              onClick={() => setPaths(paths.filter((other) => other !== entry))}
+            >
+              <Trash2 className="size-3.5" />
+            </Button>
+          </div>
+        ))}
+        <form
+          className="space-y-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!path || problem || busy) return;
+            setPaths([...paths, path]);
+            setDraft("");
+          }}
+        >
+          <Field
+            label="Folder in the container"
+            error={problem}
+            hint="Use the folder your app writes to, such as /data for a SQLite file."
+          >
+            <input
+              className={`${inputClass} font-mono text-xs`}
+              value={draft}
+              aria-invalid={problem ? true : undefined}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder="/data"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </Field>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button type="submit" disabled={!path || !!problem || !!busy}>
+              <Plus className="size-3.5" />
+              Add folder
+            </Button>
+            <div className="flex items-center gap-2">
+              {changed ? (
+                <>
+                  <span className="text-xs text-muted">Unsaved changes</span>
+                  <Button
+                    disabled={!!busy}
+                    onClick={() => {
+                      setPaths(current);
+                      clearFailure();
+                    }}
+                  >
+                    Discard
+                  </Button>
+                </>
+              ) : null}
+              <Button
+                variant="primary"
+                disabled={!changed}
+                busy={busy === "storage"}
+                onClick={save}
+              >
+                Save and restart
+              </Button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </Card>
   );
 }
 

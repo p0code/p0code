@@ -119,6 +119,7 @@ const fingerprint = Effect.fn("knipCheck.fingerprint")(function* (
 
 export const knipCheck = Effect.fn("knipCheck")(function* (input: {
   readonly cwd: Option.Option<string>;
+  readonly workers: Option.Option<number>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -149,6 +150,7 @@ export const knipCheck = Effect.fn("knipCheck")(function* (input: {
 
   const preprocessorOptions = yield* encodeJson({
     exportWorkspaces: EXPORT_WORKSPACES,
+    workers: Option.getOrUndefined(input.workers),
     ...(Option.isSome(current) ? { verdicts: path.join(cacheDir, "schemas.json") } : {}),
   });
   const exitCode = yield* Effect.scoped(
@@ -180,6 +182,11 @@ export const knipCheck = Effect.fn("knipCheck")(function* (input: {
 const command = Command.make(
   "knip-check",
   {
+    workers: Flag.Int("workers").pipe(
+      Flag.withSchema(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+      Flag.withDescription("Limit parallel TypeScript workers for schema checks."),
+      Flag.optional,
+    ),
     cwd: Flag.String("cwd").pipe(
       Flag.withDescription("Project to check instead of this repository."),
       Flag.optional,

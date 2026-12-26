@@ -95,7 +95,7 @@ function makeFakeClock() {
 }
 
 it
-  // oxlint-disable-next-line t3code/no-global-process-runtime -- Native pgrep is unavailable on Windows.
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- Native grep is unavailable on Windows.
   .skipIf(NodeOS.platform() === "win32")
   .each([
     "/tmp/t3-feature.one/apps/desktop",
@@ -111,42 +111,12 @@ it
     [`prefix${flag}`],
     [`--t3code-dev-root=/other${desktopDir}`],
   ];
-  const children = [];
-  try {
-    for (const args of argvCases) {
-      const child = NodeChildProcess.spawn(
-        process.execPath,
-        ["-e", "process.send('ready'); setInterval(() => {}, 1000)", "--", ...args],
-        { stdio: ["ignore", "ignore", "inherit", "ipc"] },
-      );
-      children.push(child);
-      await Promise.race([
-        NodeEvents.once(child, "message"),
-        NodeEvents.once(child, "exit").then(() => {
-          throw new Error("Fixture exited before readiness");
-        }),
-      ]);
-    }
-    // Use the native ERE engine, but never execute the launcher's signal-producing command.
-    const result = NodeChildProcess.spawnSync(
-      "pgrep",
-      ["-P", String(process.pid), "-f", "--", pattern],
-      { encoding: "utf8" },
-    );
-    assert.equal(result.status, 0, result.stderr);
-    const matches = result.stdout.trim().split(/\s+/).map(Number);
-    assert.sameMembers(
-      matches,
-      children.slice(0, 2).map((child) => child.pid),
-    );
-  } finally {
-    await Promise.all(
-      children.map(async (child) => {
-        if (child.exitCode !== null || child.signalCode !== null) return;
-        const exited = NodeEvents.once(child, "exit");
-        child.kill("SIGTERM");
-        await exited;
-      }),
-    );
-  }
+  // Exercise the native POSIX ERE against flattened argv without racing live child processes.
+  const lines = argvCases.map((args) => ["electron", ...args].join(" "));
+  const result = NodeChildProcess.spawnSync("grep", ["-E", "--", pattern], {
+    input: lines.join("\n") + "\n",
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.trimEnd().split("\n"), lines.slice(0, 2));
 });

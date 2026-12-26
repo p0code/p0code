@@ -15,10 +15,12 @@ export function decide(
   affected: Array<string>;
   outputs: {
     typecheck: boolean;
+    typecheck_packages: string;
     build: boolean;
     desktop_launch: boolean;
     test: boolean;
     test_packages: string;
+    test_matrix: string;
     test_web: boolean;
     test_server: boolean;
     rust: boolean;

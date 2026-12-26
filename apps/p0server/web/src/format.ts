@@ -109,6 +109,24 @@ export function envValueProblem(value: string): string | undefined {
   return undefined;
 }
 
+/** Why a storage folder would be refused next to `others`, or undefined when it is fine. */
+export function storagePathProblem(path: string, others: readonly string[]): string | undefined {
+  if (
+    path.length > 255 ||
+    !/^(?:\/[A-Za-z0-9._-]+)+$/.test(path) ||
+    path.split("/").some((part) => part === "." || part === "..")
+  ) {
+    return "Enter an absolute folder, such as /data, using letters, digits, dots, dashes and underscores.";
+  }
+  if (/^\/(?:proc|sys|dev)(?:\/|$)/.test(path)) return "This folder belongs to the system.";
+  const overlap = others.find(
+    (other) => `${path}/`.startsWith(`${other}/`) || `${other}/`.startsWith(`${path}/`),
+  );
+  if (overlap) return overlap === path ? "Already listed." : `Overlaps with ${overlap}.`;
+  if (others.length >= 10) return "An app can have at most 10 storage folders.";
+  return undefined;
+}
+
 /** KEY=value lines, as in an env file. Comments, blank lines and `export ` prefixes are skipped. */
 export function parseEnv(text: string): Record<string, string> {
   const env = new Map<string, string>();

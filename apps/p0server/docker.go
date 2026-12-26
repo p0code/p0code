@@ -322,6 +322,7 @@ func (d docker) create(ctx context.Context, dir, name string, a app, reserved ma
 		}
 		args = append(args, "--publish", fmt.Sprintf("127.0.0.1:%d:%d", host, r.Port))
 	}
+	args = append(args, mountArgs(dir, name, a.Storage)...)
 	out, err := d.call(ctx, append(args, "--", r.ImageID)...)
 	if err != nil {
 		return "", err
