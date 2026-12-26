@@ -4,10 +4,12 @@ import * as NodeAssert from "node:assert/strict";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeTest from "node:test";
 import * as NodeURL from "node:url";
+import * as NodeUtil from "node:util";
 
 const desktopDir = NodePath.resolve(
   NodePath.dirname(NodeURL.fileURLToPath(new URL(import.meta.url))),
@@ -36,6 +38,113 @@ NodeTest.test("desktop-native: scriptc core compiles 100% statically (--node-isl
   );
   NodeAssert.match(out, /fully static/);
 });
+
+NodeTest.test(
+  "desktop-native: the bridge serves only the app's own page",
+  { skip: NodeOS.type() !== "Darwin", timeout: 120_000 },
+  async () => {
+    const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "p0native-bridge-"));
+    const received = [];
+    let releaseMedia = () => {};
+    const mediaReleased = new Promise((resolve) => {
+      releaseMedia = resolve;
+    });
+    const listen = async (page) => {
+      const server = NodeHttp.createServer((request, response) => {
+        if (request.url.startsWith("/leak")) received.push(request.url);
+        if (request.url === "/release") releaseMedia();
+        if (request.url === "/media") {
+          response.setHeader("content-type", "image/png");
+          void mediaReleased.then(() => response.end("media"));
+          return;
+        }
+        response.setHeader("content-type", "text/html").end(page(request.url));
+      });
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      return server;
+    };
+    const post = (op, payload) =>
+      `webkit.messageHandlers.p0native.postMessage(${JSON.stringify(
+        JSON.stringify({ id: 0, op, payload: JSON.stringify(payload) }),
+      )});`;
+    const foreign = await listen(
+      () => `<script>
+        ${post("foreign.op", null)}
+        fetch("/leak" + location.pathname + "?bridge=" + typeof window.desktopBridge);
+      </script>`,
+    );
+    const foreignUrl = `http://127.0.0.1:${foreign.address().port}`;
+    const app = await listen(
+      () => `<iframe sandbox="allow-scripts" src="${foreignUrl}/frame"></iframe>
+      <a href="${foreignUrl}/link">link</a>
+      <script>
+        const wait = () => new Promise((resolve) => setTimeout(resolve, 700));
+        onload = async () => {
+          await wait();
+          const media = desktopBridge.readMedia("${foreignUrl}/media");
+          await desktopBridge.openExternal("https://example.com/docs");
+          await fetch("/release");
+          const { status, mimeType, data } = await media;
+          await fetch("/leak/media?" + [status, mimeType, data.length]);
+          await desktopBridge.setConnectionCatalog("{}");
+          await desktopBridge.openExternal("file:///System/Applications/Calculator.app");
+          await desktopBridge.allowThreadPopout("thread");
+          open("${foreignUrl}/popout", "thread", "popup");
+          await wait();
+          location.href = "${foreignUrl}/script";
+          await wait();
+          document.querySelector("a").click();
+          await wait();
+          ${post("test.done", null)}
+        };
+      </script>`,
+    );
+    try {
+      const harness = NodePath.join(tempDir, "harness");
+      const source = NodePath.join(desktopDir, "scripts/bridge-harness");
+      const frameworks = ["Cocoa", "WebKit", "Security", "UniformTypeIdentifiers"];
+      NodeChildProcess.execFileSync(
+        "clang",
+        ["-fobjc-arc", "-w", ...frameworks.flatMap((name) => ["-framework", name])].concat([
+          "-I",
+          source,
+          NodePath.join(source, "harness.m"),
+          "-o",
+          harness,
+        ]),
+      );
+      const { stdout } = await NodeUtil.promisify(NodeChildProcess.execFile)(harness, {
+        timeout: 30_000,
+        env: {
+          ...process.env,
+          P0_NATIVE_SERVER_URL: `http://127.0.0.1:${app.address().port}/`,
+          FOREIGN_URL: `${foreignUrl}/unguarded`,
+          NATIVE_HOME: tempDir,
+        },
+      });
+      NodeAssert.deepEqual(stdout.trim().split("\n"), [
+        "op window.readMedia",
+        "op window.openExternal",
+        "opened https://example.com/docs",
+        "op storage.setConnectionCatalog",
+        "op window.openExternal",
+        "op window.allowPopout",
+        `opened ${foreignUrl}/link`,
+        "op test.done",
+      ]);
+      NodeAssert.deepEqual(received.toSorted(), [
+        "/leak/frame?bridge=undefined",
+        "/leak/media?200,image/png,5",
+        "/leak/unguarded?bridge=undefined",
+      ]);
+      const catalog = NodePath.join(tempDir, "native/connection-catalog.json");
+      NodeAssert.equal(NodeFS.statSync(catalog).mode & 0o777, 0o600);
+    } finally {
+      for (const server of [app, foreign]) server.close().closeAllConnections();
+      NodeFS.rmSync(tempDir, { recursive: true, force: true });
+    }
+  },
+);
 
 NodeTest.test(
   "desktop-native: compiled binary passes --self-test (core ABI + poison-proof + bootstrap)",
