@@ -70,6 +70,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  BellDotIcon,
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
@@ -144,7 +145,11 @@ import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
-import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import {
+  readEnvironmentScope,
+  useEnvironmentScope,
+  useEnvironmentsWithScope,
+} from "~/state/session";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -262,6 +267,7 @@ import {
   getEnvironmentBrowsePlatform,
   ITEM_ICON_CLASS,
   newThreadNoProjectIndex,
+  nextThreadNeedingYou,
   RECENT_THREAD_LIMIT,
   reduceCommandPaletteSearchState,
   remoteProjectInputPlaceholder,
@@ -617,7 +623,12 @@ function OpenCommandPaletteDialog(props: {
     await copyThreadReference(activeThreadReferenceCopyTarget);
   };
   // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
-  const threads = useProfileThreads(filterSearchableThreads(useSteadyThreadShells()));
+  const visibleThreads = useProfileThreads(useSteadyThreadShells());
+  const threads = filterSearchableThreads(visibleThreads);
+  const writable = useEnvironmentsWithScope(
+    profileEnvironments.filter((environment) => environment.connection.phase === "connected"),
+    AuthOrchestrationOperateScope,
+  );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providersByEnvironment = useEnvironmentProviders();
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
@@ -1649,6 +1660,30 @@ function OpenCommandPaletteDialog(props: {
       description: gt`An agent investigates a p0code problem and helps file an issue`,
       icon: <BugIcon className={ITEM_ICON_CLASS} />,
       run: () => startTriage(triageEnvironmentId),
+    });
+  }
+
+  const needsYou = nextThreadNeedingYou({
+    visible: visibleThreads,
+    writable,
+    activeKey: activeThreadKey,
+    sortOrder: clientSettings.sidebarThreadSortOrder,
+    now: new Date(searchNow).toISOString(),
+  });
+  if (needsYou) {
+    actionItems.push({
+      kind: "action",
+      value: "action:next-thread-needing-you",
+      title: gt`Next thread that needs you`,
+      description: needsYou.title,
+      searchTerms: ["approval", "input", "attention", "pending", "question"],
+      icon: <BellDotIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(scopeThreadRef(needsYou.environmentId, needsYou.id)),
+        });
+      },
     });
   }
 

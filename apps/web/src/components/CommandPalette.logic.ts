@@ -1,3 +1,11 @@
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
+import {
+  resolveListedAncestorThreadRef,
+  subagentRequest,
+} from "@t3tools/client-runtime/state/threads";
+import type { SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   foldSearchQuery,
@@ -47,6 +55,64 @@ import { type Project, type SidebarThreadSummary, type Thread } from "../types";
 export const RECENT_THREAD_LIMIT = 12;
 export const ITEM_ICON_CLASS = "size-4 text-icon-muted";
 export const ADDON_ICON_CLASS = "size-4";
+
+/** Jump among actionable requests, with the current thread as an anchor even after answering it. */
+export function nextThreadNeedingYou(input: {
+  readonly visible: ReadonlyArray<Thread>;
+  readonly writable: ReadonlySet<EnvironmentId>;
+  readonly activeKey: string | null;
+  readonly sortOrder: SidebarThreadSortOrder;
+  readonly now: string;
+}): Thread | null {
+  const { visible, writable, activeKey, sortOrder, now } = input;
+  const requests = visible.filter(
+    (thread) =>
+      (thread.hasPendingApprovals ||
+        thread.hasPendingUserInput ||
+        thread.pendingSubagentRequest != null) &&
+      thread.archivedAt === null &&
+      thread.settledOverride !== "settled" &&
+      thread.handoff?.state !== "departed" &&
+      writable.has(thread.environmentId) &&
+      !effectiveSnoozed(thread, { now }),
+  );
+  if (requests.length === 0) return null;
+
+  const listed = new Map(
+    filterSearchableThreads(requests).map((thread) => [
+      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+      thread,
+    ]),
+  );
+  const targets = requests.filter((thread) => {
+    if (!thread.hasPendingApprovals && !thread.hasPendingUserInput) return false;
+    const ref = scopeThreadRef(thread.environmentId, thread.id);
+    if (listed.has(scopedThreadKey(ref))) return true;
+    // Only follow requests the sidebar surfaced. A coordinator can answer its own child.
+    const request = thread.lineage.sideChat
+      ? thread.hasPendingApprovals
+        ? "approval"
+        : "user_input"
+      : subagentRequest(thread.source);
+    return (
+      request !== null &&
+      listed.get(scopedThreadKey(resolveListedAncestorThreadRef(ref, visible)))
+        ?.pendingSubagentRequest === request
+    );
+  });
+  if (targets.length === 0) return null;
+  const active =
+    activeKey === null
+      ? undefined
+      : visible.find(
+          (thread) =>
+            scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) === activeKey,
+        );
+  if (active && !targets.includes(active)) targets.push(active);
+  const ordered = sortThreads(targets, sortOrder);
+  if (!active) return ordered[0] ?? null;
+  return ordered.length > 1 ? ordered[(ordered.indexOf(active) + 1) % ordered.length]! : null;
+}
 
 export function buildLinkedThreadActionItems(
   input: CommandPaletteLinkedThreads & {

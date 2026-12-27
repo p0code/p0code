@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts";
 import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {
   buildProjectActionItems,
   buildThreadActionItems,
   filterCommandPaletteGroups,
+  nextThreadNeedingYou,
   reduceCommandPaletteUiState,
   resolveAddProjectEntry,
   createCommandPaletteSearchState,
@@ -75,6 +82,81 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
     ...overrides,
   });
 }
+
+describe("nextThreadNeedingYou", () => {
+  const remote = EnvironmentId.make("remote");
+  const find = (visible: Thread[], activeKey: string | null = null) =>
+    nextThreadNeedingYou({
+      visible,
+      activeKey,
+      writable: new Set([LOCAL_ENVIRONMENT_ID, remote]),
+      sortOrder: "created_at",
+      now: "2026-03-02T00:00:00.000Z",
+    });
+
+  it("cycles across machines in sidebar order, even after answering the current thread", () => {
+    const newest = makeThread({ hasPendingApprovals: true });
+    const middle = makeThread({ id: ThreadId.make("idle"), createdAt: "2026-02-02T00:00:00.000Z" });
+    const oldest = makeThread({
+      environmentId: remote,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      hasPendingUserInput: true,
+    });
+    const visible = [oldest, middle, newest];
+    expect(find(visible)).toBe(newest);
+    expect(find(visible, "environment-local:thread-1")).toBe(oldest);
+    expect(find(visible, "environment-local:idle")).toBe(oldest);
+    expect(find(visible, "remote:thread-1")).toBe(newest);
+    expect(find([oldest], "remote:thread-1")).toBeNull();
+  });
+
+  it("skips read-only machines, parked threads, and snoozed questions", () => {
+    const request = makeThread({ hasPendingUserInput: true });
+    expect(
+      find([
+        { ...request, environmentId: EnvironmentId.make("read-only") },
+        { ...request, archivedAt: request.updatedAt },
+        { ...request, settledOverride: "settled" },
+        {
+          ...request,
+          snoozedAt: request.updatedAt,
+          pendingUserInputAt: request.updatedAt,
+          snoozedUntil: "2999-01-01T00:00:00.000Z",
+        },
+      ]),
+    ).toBeNull();
+  });
+
+  it("opens the requesting child only when its visible parent calls for the user", () => {
+    const parent = makeThread({ pendingSubagentRequest: "user_input" });
+    const shell = makeThread({
+      id: ThreadId.make("child"),
+      hasPendingUserInput: true,
+      lineage: {
+        rootThreadId: parent.id,
+        parentThreadId: parent.id,
+        relationshipToParent: "subagent",
+      },
+    });
+    const child: Thread = {
+      ...shell,
+      source: {
+        ...shell.source,
+        status: "running",
+        creationSource: "mcp",
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("question"),
+          kind: "user_input",
+          createdAt: shell.source.updatedAt,
+        },
+      },
+    };
+    expect(find([parent, child])).toBe(child);
+    expect(find([child])).toBeNull();
+    expect(find([parent])).toBeNull();
+    expect(find([{ ...parent, pendingSubagentRequest: null }, child])).toBeNull();
+  });
+});
 
 describe("buildThreadActionItems", () => {
   it("orders groups by their best match, so a strong thread is not under a weak action", () => {
