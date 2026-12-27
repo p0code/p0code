@@ -51,7 +51,9 @@ curl --noproxy "*" -fsS --cacert "$tmp/cert.pem" --connect-to "relay.test:443:$t
 curl --noproxy "*" -sS -H "Host: probe.relay.test" -D - -o /dev/null "http://$http/.well-known/acme-challenge/test" | grep -i "^x-p0code-relay: http-01"
 
 landing() { curl --noproxy "*" -fsS --cacert "$tmp/cert.pem" --connect-to "relay.test:443:$tls" -H "Accept: text/html" https://relay.test/; }
-[[ $(landing) == *"user add admin"* ]]
+before=$(landing)
+[[ $before == *"no accounts yet"* && $before == *'href="/portal/operator"'* ]]
+[[ $before != *'action="/portal/login"'* ]]
 
 # Both p0relay, legacy hhh-relay alias, and direct cli.ts invocation work inside the container.
 [[ $(compose exec -T relay p0relay user list) == '[]' ]]
@@ -63,7 +65,9 @@ P0_RELAY_USER_PASSWORD=$(openssl rand -hex 20) compose exec -T -e P0_RELAY_USER_
 compose up -d --force-recreate --pull never --wait --wait-timeout 65 relay
 [[ $(curl --noproxy "*" --retry 5 --retry-all-errors -fsS --cacert "$tmp/cert.pem" --connect-to "relay.test:443:$tls" https://relay.test/healthz) == ok ]]
 compose exec -T relay p0relay user list | grep -q smoke
-[[ $(landing) == *"Password sign-in available"* ]]
+after=$(landing)
+[[ $after == *'action="/portal/login"'* && $after == *'type="password"'* ]]
+[[ $after != *"no accounts yet"* ]]
 
 # Behind-proxy mode: starts plain HTTP listener only, passes p0relay healthcheck, serves /healthz and 502 wildcard marker.
 proxy_compose up -d --pull never --wait --wait-timeout 65 relay
