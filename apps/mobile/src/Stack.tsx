@@ -132,6 +132,8 @@ import {
 } from "./features/settings/SettingsOpenSourceLicensesRouteScreen";
 import { SettingsProjectGroupingRouteScreen } from "./features/settings/SettingsProjectGroupingRouteScreen";
 import { SettingsProjectOverviewRouteScreen } from "./features/settings/SettingsProjectOverviewRouteScreen";
+import { SettingsProviderModelsRouteScreen } from "./features/settings/provider-models/SettingsProviderModelsRouteScreen";
+import { SettingsProviderCustomModelRouteScreen } from "./features/settings/provider-models/SettingsProviderCustomModelRouteScreen";
 import { SettingsProviderAccountsRouteScreen } from "./features/settings/SettingsProviderAccountsRouteScreen";
 import { SettingsRouteScreen } from "./features/settings/SettingsRouteScreen";
 import {
@@ -186,6 +188,8 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsEnvironmentAgentBehavior: msg("Threads"),
   SettingsWorktrees: msg("Worktrees"),
   SettingsLabs: msg("Labs"),
+  SettingsProviderModels: msg("Models"),
+  SettingsProviderCustomModel: msg("Custom model"),
   SettingsProviderAccounts: msg("Providers"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
   SettingsNotifications: msg("Notifications"),
@@ -291,6 +295,14 @@ const SETTINGS_SCREENS = {
   SettingsLabs: createNativeStackScreen({
     screen: SettingsLabsRouteScreen,
     linking: "settings/labs",
+    options: settingsPage(),
+  }),
+  SettingsProviderModels: createNativeStackScreen({
+    screen: SettingsProviderModelsRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsProviderCustomModel: createNativeStackScreen({
+    screen: SettingsProviderCustomModelRouteScreen,
     options: settingsPage(),
   }),
   SettingsProviderAccounts: createNativeStackScreen({
