@@ -2698,6 +2698,31 @@
   "8ba17ef39c0af4ea": "Terminée prématurément",
   "714fc58594f960e9": [["seconds"], " s"],
   "bebb7714dd6b1312": "Astuce : vérifiez que la date et l’heure automatiques sont activées sur les deux appareils, puis réessayez.",
+  "a9ea9c83af21622a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["en attente de ", ["count"], " fil"],
+        "other": ["en attente de ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "e53e570209aba63c": "en attente d’une autre mise à jour",
+  "9107d576cf30daa9": "démarre bientôt",
+  "62133badeb93ee74": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mise à jour en attente d’inactivité"],
+        "other": [["count"], " mises à jour en attente d’inactivité"]
+      }
+    ]
+  ],
+  "93848fe118a184df": ["Annuler la mise à jour de ", ["machine"]],
+  "e002e1420905a059": "Mettre à jour pendant l’inactivité",
+  "a4b4c152c7017779": "La mise à jour disponible a changé. Vérifiez à nouveau les mises à jour.",
   "a0d101eb315155fe": "Astuce : réessayez. Si l’échec persiste, un décalage d’horloge peut en être la cause ; vérifiez que la date et l’heure automatiques sont activées sur les deux appareils.",
   "60cda93de4503e9b": "Astuce : réessayez. Si le problème persiste, copiez l’ID de trace.",
   "324e032b346e5dd0": "L’URL DPoP n’est pas valide.",

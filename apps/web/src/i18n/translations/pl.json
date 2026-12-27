@@ -3325,6 +3325,35 @@
   "8ba17ef39c0af4ea": "Zakończono wcześniej",
   "714fc58594f960e9": [["seconds"], "s"],
   "bebb7714dd6b1312": "Wskazówka: sprawdź, czy automatyczna data i godzina są włączone na obu urządzeniach, a następnie spróbuj ponownie.",
+  "a9ea9c83af21622a": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["oczekuje na ", ["count"], " wątki"],
+        "many": ["oczekuje na ", ["count"], " wątków"],
+        "one": ["oczekuje na ", ["count"], " wątek"],
+        "other": ["oczekuje na ", ["count"], " wątku"]
+      }
+    ]
+  ],
+  "e53e570209aba63c": "oczekuje na inną aktualizację",
+  "9107d576cf30daa9": "wkrótce się rozpocznie",
+  "62133badeb93ee74": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " aktualizacje czekają na bezczynność"],
+        "many": [["count"], " aktualizacji czeka na bezczynność"],
+        "one": [["count"], " aktualizacja czeka na bezczynność"],
+        "other": [["count"], " aktualizacji czeka na bezczynność"]
+      }
+    ]
+  ],
+  "93848fe118a184df": ["Anuluj aktualizację ", ["machine"]],
+  "e002e1420905a059": "Aktualizuj podczas bezczynności",
+  "a4b4c152c7017779": "Dostępna aktualizacja uległa zmianie. Przejrzyj aktualizacje ponownie.",
   "a0d101eb315155fe": "Wskazówka: spróbuj ponownie. Jeśli nadal się nie udaje, przyczyną może być rozjazd zegara; sprawdź, czy automatyczna data i godzina są włączone na obu urządzeniach.",
   "60cda93de4503e9b": "Wskazówka: spróbuj ponownie. Jeśli problem się utrzymuje, skopiuj Trace ID.",
   "324e032b346e5dd0": "Adres URL DPoP jest nieprawidłowy.",

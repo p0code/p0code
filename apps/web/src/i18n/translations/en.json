@@ -2649,6 +2649,31 @@
   "8ba17ef39c0af4ea": "Ended early",
   "714fc58594f960e9": [["seconds"], "s"],
   "bebb7714dd6b1312": "Hint: Check that automatic date and time is enabled on both devices, then try again.",
+  "a9ea9c83af21622a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["waiting for ", ["count"], " thread"],
+        "other": ["waiting for ", ["count"], " threads"]
+      }
+    ]
+  ],
+  "e53e570209aba63c": "waiting for another update",
+  "9107d576cf30daa9": "starting soon",
+  "62133badeb93ee74": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " update waiting for idle"],
+        "other": [["count"], " updates waiting for idle"]
+      }
+    ]
+  ],
+  "93848fe118a184df": ["Cancel the update of ", ["machine"]],
+  "e002e1420905a059": "Update when idle",
+  "a4b4c152c7017779": "The available update changed. Review updates again.",
   "a0d101eb315155fe": "Hint: Try again. If it still fails, clock skew may be the cause; check that automatic date and time is enabled on both devices.",
   "60cda93de4503e9b": "Hint: Try again. If the problem continues, copy the trace ID.",
   "324e032b346e5dd0": "DPoP URL is invalid.",

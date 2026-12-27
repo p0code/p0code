@@ -843,6 +843,24 @@ export function closeFinishedUpdateRun(run: UpdateEverythingRun): UpdateEverythi
     : run;
 }
 
+/** An idle update can start while failures of an earlier run are still on show. */
+export function withUndismissedFailures(
+  previous: UpdateEverythingRun | null,
+  run: UpdateEverythingRun,
+): UpdateEverythingRun {
+  const keys = new Set(run.machines.map(updateRunMachineKey));
+  const failed =
+    previous?.machines.filter(
+      (machine) => machine.result === "failed" && !keys.has(updateRunMachineKey(machine)),
+    ) ?? [];
+  if (failed.length === 0) return run;
+  return {
+    ...run,
+    ...(previous?.trackSwitch ? { trackSwitch: true } : {}),
+    machines: [...failed, ...run.machines],
+  };
+}
+
 const UPDATE_SLOW_AFTER_MS = 3 * 60 * 1000;
 
 export function formatUpdateElapsed(ms: number, resolve: MessageResolver = m): string {
@@ -1075,6 +1093,21 @@ export const deployUpdateKey = (host: DeployServerTarget) =>
   JSON.stringify(["deploy", host.environmentId, host.accountId, host.host]);
 export const relayUpdateKey = (relay: RelayUpdateTarget) =>
   JSON.stringify(["relay", relay.relayUrl]);
+
+/** Which selected app updates wait for idle. This app restarts last, so it also waits while another
+ * machine does: `pendingKeys` are the updates already waiting from an earlier review. */
+export function planIdleUpdates(
+  selected: ReadonlySet<string>,
+  whenIdle: ReadonlySet<string>,
+  pendingKeys: ReadonlyArray<string>,
+): ReadonlySet<string> {
+  const later = new Set(Array.from(whenIdle).filter((key) => selected.has(key)));
+  const waiting = [...later, ...pendingKeys.filter((key) => !selected.has(key))];
+  if (selected.has(localAppKey) && waiting.some((key) => key !== localAppKey)) {
+    later.add(localAppKey);
+  }
+  return later;
+}
 
 interface ProviderChoice {
   readonly key: string;

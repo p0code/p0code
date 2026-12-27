@@ -45,11 +45,14 @@ import {
   shouldContinueDesktopUpdateCheckAnimation,
   shouldShowDesktopUpdateCheckIcon,
 } from "./DesktopUpdateStatusIcon";
+import { SidebarIdleUpdates } from "./SidebarIdleUpdates";
 import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
 import { SidebarUpdateCapsule } from "./SidebarUpdateCapsule";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 import {
   isSkippedUpdateRow,
+  localAppKey,
+  serverUpdateKey,
   type UpdateEverythingRun,
   type UpdateRunLocalState,
 } from "./updateEverything.logic";
@@ -58,6 +61,12 @@ import {
   saveUpdateEverythingResult,
   useUpdateEverythingRun,
 } from "./updateEverythingRun";
+import {
+  cancelIdleUpdates,
+  updateServerWhenIdle,
+  updateThisAppWhenIdle,
+  useIdleUpdates,
+} from "./updateWhenIdle";
 import { type ReportLocalUpdateError, useUpdateEverything } from "./useUpdateEverything";
 
 type SidebarUpdatePopoverChangeDetails = Parameters<
@@ -210,6 +219,20 @@ export function SidebarUpdatePill() {
   return <SidebarUpdateControl />;
 }
 
+async function reportRunFailure(run: () => Promise<void>): Promise<void> {
+  const result = await settlePromise(run);
+  if (result._tag !== "Failure") return;
+  toastManager.add(
+    stackedThreadToast({
+      type: "error",
+      title: m(msg("Could not update everything")),
+      description:
+        thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+        m(msg("An unexpected error occurred.")),
+    }),
+  );
+}
+
 function SidebarUpdateControl() {
   const state = useDesktopUpdateState();
   const gt = useGT();
@@ -250,7 +273,10 @@ function SidebarUpdateControl() {
     state && action !== "none" ? getDesktopUpdateDownloadedVersion(state) : null;
   const everything = useUpdateEverything(localUpdateVersion, undefined, isConfirmingEverything);
   const checkProviderUpdates = useCheckProviderUpdates();
-  const runsEverything = everything.hasUpdates && !isDownloading;
+  // Updates that wait for idle can be reviewed again until they start.
+  const idleUpdates = useIdleUpdates();
+  const hasUpdates = everything.hasUpdates || idleUpdates.length > 0;
+  const runsEverything = hasUpdates && !isDownloading;
   // A local update alone still confirms through the dialog when it would leave servers behind.
   const confirmsEverything =
     runsEverything ||
@@ -278,7 +304,9 @@ function SidebarUpdateControl() {
       ? getDesktopUpdateIdleTooltip(state, updatesDenial, messages)
       : null;
   const tooltip = runsEverything
-    ? everything.summary
+    ? everything.hasUpdates
+      ? everything.summary
+      : gt`Review updates`
     : showUpdateDetails
       ? state
         ? getDesktopUpdateButtonTooltip(state, messages)
@@ -408,14 +436,44 @@ function SidebarUpdateControl() {
   const runEverything = async (
     selection: ReadonlySet<string>,
     relayCodes: ReadonlyMap<string, string>,
+    whenIdle: ReadonlySet<string>,
   ) => {
-    if (!everything.hasUpdates && localUpdateVersion === null) return;
+    if (!hasUpdates && localUpdateVersion === null) return;
     const bridge = window.desktopBridge;
     setIsConfirmingEverything(false);
+    const now = new Set(Array.from(selection).filter((key) => !whenIdle.has(key)));
+    // Confirming a waiting update without the idle choice starts it now instead.
+    cancelIdleUpdates(now);
+    for (const target of everything.servers) {
+      if (!whenIdle.has(serverUpdateKey(target.environmentId))) continue;
+      updateServerWhenIdle(target, (hold) =>
+        reportRunFailure(() =>
+          everything.run({ selection: new Set(), idleServer: { target, hold } }),
+        ),
+      );
+    }
+    if (bridge && localUpdateVersion !== null && whenIdle.has(localAppKey)) {
+      updateThisAppWhenIdle(gt`This app`, localUpdateVersion, (idleAction, hold) =>
+        reportRunFailure(() =>
+          everything.run({
+            selection: new Set([localAppKey]),
+            ...(idleAction === "download"
+              ? {
+                  downloadLocal: (reportError) =>
+                    downloadLocalUpdate(bridge, { notifyDownloaded: false, reportError }),
+                }
+              : {}),
+            installLocal: async (reportError) =>
+              !hold() && (await installLocalUpdate(bridge, reportError, localUpdateVersion)),
+          }),
+        ),
+      );
+    }
+    if (now.size === 0) return;
     setIsActionPending(true);
-    const result = await settlePromise(() =>
+    await reportRunFailure(() =>
       everything.run({
-        selection,
+        selection: now,
         relayCodes,
         ...(bridge && action === "download"
           ? {
@@ -428,16 +486,6 @@ function SidebarUpdateControl() {
           : {}),
       }),
     );
-    if (result._tag === "Failure") {
-      const error = squashAtomCommandFailure(result);
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: gt`Could not update everything`,
-          description: thrownErrorMessage(error, m) ?? gt`An unexpected error occurred.`,
-        }),
-      );
-    }
     setIsActionPending(false);
   };
 
@@ -462,8 +510,10 @@ function SidebarUpdateControl() {
       checking={
         providerCheck === "dialog" || everything.checkingDeployServers || everything.checkingPlugins
       }
-      confirmDisabled={everything.checkingDeployServers}
-      onConfirm={(selection, relayCodes) => void runEverything(selection, relayCodes)}
+      confirmDisabled={everything.checkingDeployServers || isRunningEverything}
+      onConfirm={(selection, relayCodes, whenIdle) =>
+        void runEverything(selection, relayCodes, whenIdle)
+      }
     />
   );
 
@@ -497,7 +547,10 @@ function SidebarUpdateControl() {
             current={everything.machines}
             local={local}
             icon={statusIcon}
-            {...(run.localVersion === null && action === "install" && window.desktopBridge
+            {...(run.localVersion === null &&
+            action === "install" &&
+            idleUpdates.length === 0 &&
+            window.desktopBridge
               ? {
                   onRestart: async () => {
                     saveUpdateEverythingResult({
@@ -648,6 +701,7 @@ function SidebarUpdateControl() {
   return (
     <>
       {control}
+      <SidebarIdleUpdates className={control === null ? "ml-auto shrink-0" : "shrink-0"} />
       {confirmDialog}
     </>
   );
