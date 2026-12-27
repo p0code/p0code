@@ -584,8 +584,9 @@ const hiddenWithoutForge = enabledWhen(McpInvocationContext.hiddenWithoutForge);
 /**
  * `tools` is T3 as shipped. `raw` takes away T3's PR, CI and issue tools and their instructions,
  * so the agent works the forge with CLIs alone, to measure what the tools save.
+ * `native` keeps only the harness for standalone tasks that need no p0code tools.
  */
-export const ARMS = ["tools", "raw"] as const;
+export const ARMS = ["tools", "raw", "native"] as const;
 export type Arm = (typeof ARMS)[number];
 const forgeToolNames = new Set(
   [PullRequestsToolkit, IssuesToolkit].flatMap((toolkit) =>
@@ -604,6 +605,7 @@ export const visibleT3Tools = (options: {
 }) =>
   t3Tools.filter(
     (tool) =>
+      options.arm !== "native" &&
       !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
       (options.links === true || !hiddenWhileLinksOff.has(tool.name)) &&
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
@@ -750,9 +752,10 @@ export const buildBase = (
     .toSorted()
     .join("\n");
   const { model } = options;
-  const append = options.nativeSubagent
-    ? ""
-    : forArm(t3SystemAppend(model, options.deviceAccess, options.browserAccess), options.arm);
+  const append =
+    options.nativeSubagent || options.arm === "native"
+      ? ""
+      : forArm(t3SystemAppend(model, options.deviceAccess, options.browserAccess), options.arm);
   const modelLine = `You are powered by the model named ${MODELS[model]}. The exact model ID is ${model}.`;
   const joined = systemTexts.join("\n");
   // The capture's home directory names its user. Cases use `/home/user` paths instead.
@@ -865,7 +868,7 @@ const buildCodexBase = (
     { browser: options.browserAccess ?? true, device: options.deviceAccess ?? true },
   );
   input.push(
-    ...Object.entries(context).map(([key, entry]) =>
+    ...Object.entries(options.arm === "native" ? {} : context).map(([key, entry]) =>
       message(`<${key}>${forArm(entry.value, options.arm)}</${key}>`),
     ),
   );
@@ -3257,7 +3260,7 @@ const Flags = Schema.Struct({
     ...(Object.keys(PRICES) as Array<PricedModel>),
     ...PROXY_SHELL_MODELS,
   ]),
-  "user-instructions": Schema.Literals(["keep", "drop"]),
+  "user-instructions": Schema.Literals(["keep", "drop", "repository"]),
   arm: Schema.Literals(ARMS),
   "dry-run": Schema.Boolean,
   "stop-on-regression": Schema.Boolean,
@@ -3340,6 +3343,18 @@ const main = Effect.gen(function* () {
       (setup.harness === undefined || setup.harness === harness),
   );
   if (selectedCases.length === 0) return yield* Effect.die(new Error("No case matches --case."));
+  if (
+    flags.arm === "native" &&
+    selectedCases.some(({ setup }) => setup.role !== "top" || setup.priorTurns?.length)
+  ) {
+    return yield* Effect.die(
+      new Error("Use --arm native only with standalone top-level cases without prior turns."),
+    );
+  }
+  const repositoryInstructions =
+    flags["user-instructions"] === "repository"
+      ? yield* fs.readFileString(path.join(import.meta.dirname, "../../AGENTS.md"))
+      : undefined;
   // The raw arm has no PR or issue tools, so a case whose prior turns call one cannot be replayed.
   const replaysForgeTool = (testCase: McpToolUseCase) =>
     (testCase.setup.priorTurns ?? []).some((turn) =>
@@ -3374,6 +3389,17 @@ const main = Effect.gen(function* () {
         expect: flags.arm === "raw" ? (testCase.expectRaw ?? testCase.expect) : testCase.expect,
         setup: {
           ...testCase.setup,
+          ...(repositoryInstructions === undefined
+            ? {}
+            : {
+                context: [
+                  "# AGENTS.md instructions",
+                  repositoryInstructions,
+                  testCase.setup.context,
+                ]
+                  .filter(Boolean)
+                  .join("\n\n"),
+              }),
           priorTurns,
         },
       };
