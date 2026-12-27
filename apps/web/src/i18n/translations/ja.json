@@ -24815,5 +24815,32 @@
   "b6bc705f05b220f5": "For Wispr Flow or system dictation, choose Off and use your usual shortcut in the composer.",
   "af6d0c4263b4351c": "Cloud dictation",
   "227e541cd3527465": "The selected environment sends your recording to the provider you choose.",
-  "935006757b7188e6": "sandbox isolation docker container codex bubblewrap permissions"
+  "935006757b7188e6": "sandbox isolation docker container codex bubblewrap permissions",
+  "6062acb9e615fb9f": "Mac screen",
+  "6381aae3dbc00d46": "View this Mac’s actual screen after someone there approves.",
+  "a9da278d73fa80ae": "Return to chat",
+  "df4a488f76f2e88e": "Could not open the screen viewer.",
+  "dd9e1cb353340fe0": "This is the Mac you’re using, so its screen can’t be opened here.",
+  "373aa49ff106853a": "You don’t have permission to view this Mac’s screen.",
+  "c0fddc44ee85f0f2": "This is the Mac’s actual screen, not an agent desktop. Someone at that Mac approves you and picks what to share.",
+  "e3875b931d422154": "Turn on Settings → Labs → Screen sharing for this environment.",
+  "930d69ec92b14d4f": "On that Mac, open View → Share computer… and choose Host with sign-in.",
+  "7ef44b244a462694": "Open the viewer here and enter the share code.",
+  "889f4ab61f2e4947": "Open screen viewer",
+  "854865e6aa067961": "Update the p0code desktop app to open the viewer from here.",
+  "602f534c9cf62835": "Open this environment in the p0code desktop app to view its screen.",
+  "485ba2c226ad5d07": {
+    "t": "h2",
+    "i": 1,
+    "c": [
+      "View the screen of ",
+      {
+        "i": 2,
+        "v": "v"
+      }
+    ]
+  },
+  "ee19db69929e3180": ["Live preview of ", ["title"]],
+  "5a6b840649d0e137": "Private content hidden",
+  "c5295b7ae2709a4a": "Preview unavailable"
 }

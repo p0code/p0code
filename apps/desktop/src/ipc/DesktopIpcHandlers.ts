@@ -111,6 +111,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(AppActivationIpc.setReady);
   yield* ipc.handle(ScreenShareRelayIpc.setReady);
   yield* ipc.handle(ScreenShareRelayIpc.emit);
+  yield* ipc.handle(ScreenShareRelayIpc.openViewer);
   yield* ipc.handle(AppActivationIpc.complete);
   yield* ipc.handle(WebLinksIpc.setReady);
 

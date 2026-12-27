@@ -14,6 +14,7 @@ import {
   SCREEN_SHARE_ENVIRONMENT_CLOSED,
   SCREEN_SHARE_ENVIRONMENT_NOT_CONNECTED,
   SCREEN_SHARE_HOST_ENVIRONMENT_UNAVAILABLE,
+  SCREEN_SHARE_OWN_SCREEN,
   type ScreenShareSubscriptionOutcome,
 } from "./relayHandler";
 
@@ -68,6 +69,7 @@ function setup(
   const handler = createScreenShareRelayHandler({
     hostEnvironmentId: () => hostEnvironment,
     connectedEnvironmentIds: () => connected,
+    isOwnMachine: (environmentId) => environmentId === primaryEnvironment,
     emit: (event) => events.push(event),
     startSubscription,
     send,
@@ -153,6 +155,24 @@ describe("screen-share relay handler", () => {
         message: SCREEN_SHARE_ENVIRONMENT_NOT_CONNECTED,
       },
     ]);
+  });
+
+  it("refuses to view this computer's own screen but still hosts it", () => {
+    const { handler, events, startSubscription } = setup();
+    const subscribe = (subscriptionId: string, role: "host" | "viewer") =>
+      handler.handle({
+        type: "subscribe",
+        subscriptionId,
+        environmentId: primaryEnvironment,
+        input: { ...subscribeInput, role },
+      });
+    subscribe("sub-1", "viewer");
+    expect(startSubscription).not.toHaveBeenCalled();
+    expect(events).toEqual([
+      { type: "closed", subscriptionId: "sub-1", message: SCREEN_SHARE_OWN_SCREEN },
+    ]);
+    subscribe("sub-2", "host");
+    expect(startSubscription).toHaveBeenCalledOnce();
   });
 
   it("reports the host environment and follows primary changes only for new host codes", () => {

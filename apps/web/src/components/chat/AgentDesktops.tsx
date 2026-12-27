@@ -2,12 +2,14 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { AgentDesktopInput, AgentScreenResult, ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { Monitor, Pause, Play, Power, RefreshCw } from "lucide-react";
+import { MessageSquare, Monitor, Pause, Play, Power, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { useRightPanelStore } from "~/rightPanelStore";
+import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
+import { screenRouteAtom } from "~/state/screenRoute";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { MacScreen } from "../screenShare/MacScreen";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -33,7 +35,15 @@ type Status =
   | "stopFailed"
   | "live";
 
-export function AgentDesktops({ threadRef, visible }: ViewerProps) {
+/** The thread's screen surface: a Mac's physical screen, or a Linux machine's isolated desktops. */
+export function AgentDesktops(props: ViewerProps) {
+  const { environmentId } = props.threadRef;
+  const route = useAtomValue(screenRouteAtom(environmentId));
+  if (route !== "agent-desktops") return <MacScreen environmentId={environmentId} />;
+  return <LinuxDesktops {...props} />;
+}
+
+function LinuxDesktops({ threadRef, visible }: ViewerProps) {
   const gt = useGT();
   const { environmentId } = threadRef;
   const allowed = useAtomValue(serverEnvironment.readAgentScreen.permissionAtom(environmentId));
@@ -75,6 +85,9 @@ function DesktopSession({ read, visible, threadRef }: ViewerProps & { read: Read
   const [status, setStatus] = useState<Status>("opening");
   const pending = useRef<AgentDesktopInput | undefined>(undefined);
   const active = visible && foreground && !paused;
+  const maximized = useRightPanelStore(
+    (state) => selectThreadRightPanelState(state.byThreadKey, threadRef).maximized === true,
+  );
   const consumeLaunch = useStableCallback(() =>
     useRightPanelStore.getState().consumeDesktopLaunch(threadRef),
   );
@@ -168,6 +181,16 @@ function DesktopSession({ read, visible, threadRef }: ViewerProps & { read: Read
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 border-b px-3 py-2 text-xs">
+        {maximized && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => useRightPanelStore.getState().setMaximized(threadRef, false)}
+          >
+            <MessageSquare />
+            {gt`Return to chat`}
+          </Button>
+        )}
         <Monitor className="size-4 shrink-0 text-muted-foreground" />
         {current && list ? (
           <select
