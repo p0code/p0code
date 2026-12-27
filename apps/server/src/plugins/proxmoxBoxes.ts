@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { type Config, error, id, makeProxmoxApi, os, task } from "./proxmoxApi.ts";
+import { checkVmImage, createVm, ownsVm } from "./proxmoxVms.ts";
 
 const leaseId = Schema.String.check(Schema.isUUID(4));
 const owner = { threadId: Schema.NonEmptyString };
@@ -20,9 +21,13 @@ const leaseSchema = Schema.Struct({
   origin: Schema.String,
   node: Schema.String,
   ipv4: Schema.String,
+  vm: Schema.optionalKey(Schema.Struct({ pool: Schema.String, storage: Schema.String })),
   closing: Schema.Boolean,
   pending: Schema.NullOr(
-    Schema.Struct({ kind: Schema.Literals(["vzcreate", "vzstop", "vzdestroy"]), task }),
+    Schema.Struct({
+      kind: Schema.Literals(["vzcreate", "vzstop", "vzdestroy", "qmcreate", "qmstop", "qmdestroy"]),
+      task,
+    }),
   ),
 });
 type Lease = typeof leaseSchema.Type;
@@ -35,7 +40,7 @@ const view = Schema.Struct({
 });
 type View = typeof view.Type;
 export const boxInputs = {
-  createBox: Schema.Struct({ os }),
+  createBox: Schema.Struct({ os, kind: Schema.optionalKey(Schema.Literals(["lxc", "vm"])) }),
   boxStatus: Schema.Struct({}),
   destroyBox: Schema.Struct({ leaseId }),
 };
@@ -50,11 +55,18 @@ const describe = (lease: Lease, status: View["status"]): View => ({
   leaseId: lease.leaseId,
   vmid: lease.vmid,
   expiresAt: DateTime.formatIso(DateTime.makeUnsafe(lease.expiresAt)),
-  ssh: status === "ready" ? { host: lease.ipv4, port: 22, user: "root" } : null,
+  ssh:
+    status === "ready" ? { host: lease.ipv4, port: 22, user: lease.vm ? "debian" : "root" } : null,
 });
 const hostname = (lease: Lease) => "p0-test-" + lease.leaseId;
 const marker = (lease: Lease) =>
   "p0code temporary " + lease.leaseId + " expires " + lease.expiresAt;
+const vmIdentity = (lease: Lease) => ({
+  vmid: lease.vmid,
+  ipv4: lease.ipv4,
+  name: hostname(lease),
+  description: marker(lease),
+});
 
 export const sshReady = (host: string) =>
   Effect.callback<boolean>((resume) => {
@@ -119,18 +131,26 @@ export function makeTestBoxes(
   const createBox = Effect.fn("proxmox.createBox")(function* ({
     threadId,
     os,
+    kind,
   }: typeof boxActions.createBox.input.Type) {
     if (!boxes) return yield* disabled;
+    const vms = kind === "vm" ? boxes.vms : undefined;
+    if (kind === "vm" && (!vms || os !== "debian"))
+      return yield* error("Test VMs require testBoxes.vms and os set to debian.");
     const leases = yield* read;
     if (leases.some((lease) => lease.threadId === threadId))
       return yield* error("This thread already has a lease. Check boxStatus().");
-    const candidates = boxes.slots.filter((s) => !leases.some((lease) => lease.vmid === s.vmid));
+    const candidates = (vms?.slots ?? boxes.slots).filter(
+      (s) => !leases.some((lease) => lease.vmid === s.vmid),
+    );
     for (const { vmid, ipv4 } of candidates) {
       if (!(yield* free(vmid).pipe(Effect.orElseSucceed(() => false)))) continue;
+      if (vms) yield* checkVmImage(request, vms.image, c.diskGiB);
       const lease: Lease = {
         vmid,
         ipv4,
         os,
+        ...(vms ? { vm: { pool: boxes.pool, storage: c.storage } } : {}),
         threadId,
         origin: c.origin,
         node: c.node,
@@ -141,15 +161,20 @@ export function makeTestBoxes(
       };
       // A timeout may leave a running guest. Persist its unique marker before sending anything.
       yield* save([...leases, lease]);
-      const upid = yield* create(vmid, os, {
-        hostname: hostname(lease),
-        description: marker(lease),
-        pool: boxes.pool,
-        net0: "name=eth0,bridge=" + boxes.bridge + ",ip=" + ipv4 + "/24,firewall=1",
-        onboot: "0",
-        "ssh-public-keys": boxes.publicKey,
-      });
-      yield* save([...leases, { ...lease, pending: { kind: "vzcreate", task: upid } }]);
+      const upid = yield* vms
+        ? createVm(request, c, boxes, vms.image, vmIdentity(lease))
+        : create(vmid, os, {
+            hostname: hostname(lease),
+            description: marker(lease),
+            pool: boxes.pool,
+            net0: "name=eth0,bridge=" + boxes.bridge + ",ip=" + ipv4 + "/24,firewall=1",
+            onboot: "0",
+            "ssh-public-keys": boxes.publicKey,
+          });
+      yield* save([
+        ...leases,
+        { ...lease, pending: { kind: vms ? "qmcreate" : "vzcreate", task: upid } },
+      ]);
       return describe(lease, "creating");
     }
     return yield* error("No free test box slot. Check reservations and Proxmox permissions.");
@@ -166,10 +191,12 @@ export function makeTestBoxes(
     if (!lease) return absent;
     if ("leaseId" in input && input.leaseId !== lease.leaseId)
       return yield* error("Stale test box lease.");
+    const slots = lease.vm ? boxes.vms?.slots : boxes.slots;
     if (
       lease.origin !== c.origin ||
       lease.node !== c.node ||
-      !boxes.slots.some((s) => s.vmid === lease.vmid && s.ipv4 === lease.ipv4)
+      (lease.vm && (lease.vm.pool !== boxes.pool || lease.vm.storage !== c.storage)) ||
+      !slots?.some((s) => s.vmid === lease.vmid && s.ipv4 === lease.ipv4)
     )
       return yield* mismatch;
     const remaining = leases.filter((entry) => entry !== lease);
@@ -183,11 +210,17 @@ export function makeTestBoxes(
     if (lease.pending) {
       const { task, kind } = lease.pending;
       const parts = task.split(":");
-      if (parts[1] !== c.node || parts[5] !== kind || parts[6] !== String(lease.vmid))
+      if (
+        parts[1] !== c.node ||
+        parts[5] !== kind ||
+        parts[6] !== String(lease.vmid) ||
+        !kind.startsWith(lease.vm ? "qm" : "vz")
+      )
         return yield* mismatch;
       const result = yield* progress(task);
       if (result.status !== "stopped") return describe(lease, closing ? "deleting" : "creating");
-      if (kind === "vzdestroy" && result.exitstatus === "OK") return yield* forget;
+      if ((kind === "vzdestroy" || kind === "qmdestroy") && result.exitstatus === "OK")
+        return yield* forget;
       if (result.exitstatus !== "OK") {
         yield* save([...remaining, { ...lease, closing: true, pending: null }]);
         return yield* error(
@@ -203,43 +236,52 @@ export function makeTestBoxes(
       (yield* free(lease.vmid).pipe(Effect.orElseSucceed(() => false)))
     )
       return yield* forget;
-    const base = "/lxc/" + lease.vmid;
+    const base = (lease.vm ? "/qemu/" : "/lxc/") + lease.vmid;
     const { status } = yield* request(
       base + "/status/current",
       Schema.Struct({ status: Schema.String }),
     );
-    const guest = yield* request(base + "/config?current=1", identity);
-    const net = guest.net0.split(",");
-    if (
-      guest.hostname !== hostname(lease) ||
-      guest.description.trim() !== marker(lease) ||
-      !guest.unprivileged ||
-      guest.onboot ||
-      guest.protection ||
-      guest.lock ||
-      guest.ostype !== lease.os ||
-      !net.includes("bridge=" + boxes.bridge) ||
-      !net.includes("ip=" + lease.ipv4 + "/24") ||
-      !net.includes("firewall=1")
-    )
-      return yield* mismatch;
+    if (lease.vm) {
+      if (!(yield* ownsVm(request, c, boxes, vmIdentity(lease)))) return yield* mismatch;
+    } else {
+      const guest = yield* request(base + "/config?current=1", identity);
+      const net = guest.net0.split(",");
+      if (
+        guest.hostname !== hostname(lease) ||
+        guest.description.trim() !== marker(lease) ||
+        !guest.unprivileged ||
+        guest.onboot ||
+        guest.protection ||
+        guest.lock ||
+        guest.ostype !== lease.os ||
+        !net.includes("bridge=" + boxes.bridge) ||
+        !net.includes("ip=" + lease.ipv4 + "/24") ||
+        !net.includes("firewall=1")
+      )
+        return yield* mismatch;
+    }
     if (closing) {
       if (status === "running") {
         const upid = yield* request(base + "/status/stop", task, new URLSearchParams());
-        yield* update({ kind: "vzstop", task: upid });
+        yield* update({ kind: lease.vm ? "qmstop" : "vzstop", task: upid });
       } else if (status === "stopped") {
         const upid = yield* request(base, task, "DELETE");
-        yield* update({ kind: "vzdestroy", task: upid });
+        yield* update({ kind: lease.vm ? "qmdestroy" : "vzdestroy", task: upid });
       } else return yield* error("Unexpected test box state. Check Proxmox.");
       return describe(lease, "deleting");
     }
     if (status !== "running") return describe(lease, "stopped");
-    const interfaces = yield* request(
-      base + "/interfaces",
-      Schema.Array(Schema.Struct({ name: Schema.String, inet: Schema.optionalKey(Schema.String) })),
-    );
+    const interfaces = lease.vm
+      ? []
+      : yield* request(
+          base + "/interfaces",
+          Schema.Array(
+            Schema.Struct({ name: Schema.String, inet: Schema.optionalKey(Schema.String) }),
+          ),
+        );
     const ready =
-      interfaces.some((i) => i.name === "eth0" && i.inet?.split("/")[0] === lease.ipv4) &&
+      (lease.vm ||
+        interfaces.some((i) => i.name === "eth0" && i.inet?.split("/")[0] === lease.ipv4)) &&
       (yield* probe(lease.ipv4));
     if ((yield* Clock.currentTimeMillis) >= lease.expiresAt) return describe(lease, "deleting");
     return describe(lease, ready ? "ready" : "starting");

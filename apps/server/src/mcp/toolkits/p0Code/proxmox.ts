@@ -49,7 +49,7 @@ const action = <I extends Schema.Codec<unknown, unknown>, O extends Schema.Codec
 };
 export const proxmoxNamespace = {
   name: "proxmox",
-  doc: "Proxmox LXC plugin. Full-access local threads only.",
+  doc: "Proxmox LXC and test VM plugin. Full-access local threads only.",
   methods: [
     action(
       "options",
@@ -70,7 +70,7 @@ export const proxmoxNamespace = {
     action(
       "createBox",
       { ...lxcActions.createBox, input: boxInputs.createBox },
-      "Lease one temporary unprivileged test LXC per thread. Check boxStatus after timeouts. Never retry blindly.",
+      'Lease one temporary test LXC per thread or pass kind: "vm" with os: "debian" for a configured test VM. Check boxStatus after timeouts. Never retry blindly.',
     ),
     action(
       "boxStatus",
