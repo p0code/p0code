@@ -690,18 +690,26 @@ jobs:
             # Embed the Linux CLI archive built by the same-arch Linux job as
             # the WSL runtime. Required for a working WSL backend on Windows.
             args+=(--wsl-runtime "$GITHUB_WORKSPACE"/wsl-runtime/p0-*-linux-${{ inputs.arch }}.tar.gz)
-            if has_all \
-              "$AZURE_TENANT_ID" \
-              "$AZURE_CLIENT_ID" \
-              "$AZURE_CLIENT_SECRET" \
-              "$AZURE_TRUSTED_SIGNING_ENDPOINT" \
-              "$AZURE_TRUSTED_SIGNING_ACCOUNT_NAME" \
-              "$AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME" \
-              "$AZURE_TRUSTED_SIGNING_PUBLISHER_NAME"; then
+            signing=(
+              "$AZURE_TENANT_ID"
+              "$AZURE_CLIENT_ID"
+              "$AZURE_CLIENT_SECRET"
+              "$AZURE_TRUSTED_SIGNING_ENDPOINT"
+              "$AZURE_TRUSTED_SIGNING_ACCOUNT_NAME"
+              "$AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME"
+              "$AZURE_TRUSTED_SIGNING_PUBLISHER_NAME"
+            )
+            if has_all "${signing[@]}"; then
               echo "Windows signing enabled (Azure Trusted Signing)."
               args+=(--signed)
             else
-              echo "Windows signing disabled (missing one or more Azure Trusted Signing secrets)."
+              for value in "${signing[@]}"; do
+                if [[ -n "$value" ]]; then
+                  echo "::error::Incomplete Azure Trusted Signing configuration."
+                  exit 1
+                fi
+              done
+              echo "Windows signing disabled (Azure Trusted Signing is not configured)."
             fi
           else
             echo "Signing disabled for ${{ inputs.platform }}."
@@ -830,7 +838,7 @@ jobs:
           shopt -s nullglob
           patterns=(
             "release/*.dmg"
-            "release/*.zip"
+            "release/p0code-*.zip"
             "release/*.AppImage"
             "release/*.deb"
             "release/*.rpm"
