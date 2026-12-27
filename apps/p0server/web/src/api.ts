@@ -20,6 +20,19 @@ export interface AppView {
   cloudflareOnly?: boolean;
   requireSignIn: boolean;
 }
+export interface DomainCheck {
+  domain: string;
+  ready: boolean;
+  status: string;
+  proxied: boolean;
+  addresses: string[];
+  message: string;
+}
+export interface DomainChecks {
+  target: string;
+  cloudflareOnly: boolean;
+  domains: DomainCheck[];
+}
 export interface AppList {
   engine: { available: boolean; version: string | null; message: string | null };
   apps: AppView[];

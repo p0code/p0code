@@ -297,7 +297,7 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
           return "This publishes a public static site through a Full access agent. No server code, database or runtime variables.";
         }
         if (account.pluginId === "p0server")
-          return "For custom domains or TLS errors, use deploy_domains to find the app’s p0server portal settings. Deploy only when asked.";
+          return "For custom domains or TLS errors, use deploy_domains to check the app’s hostnames, DNS and HTTPS. Deploy only when asked.";
         return "Use deploy_project only for a requested deployment to this target.";
       };
       return {
@@ -340,8 +340,8 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
       return {
         domains,
         next: [
-          "Compare the requested hostname with the custom rows. If missing, share settingsUrl and ask the user to sign in to the p0server portal and choose Custom domains → Add domain. Only a signed-in user can do this. p0code Settings → Deploy manages connections.",
-          "Attachment does not verify DNS or TLS. Check existing records first. Never change DNS automatically.",
+          "Compare the requested hostname with the custom rows. For a requested addition or removal use deploy_change_domain with Full access. Otherwise, or on older servers, share settingsUrl for Custom domains in the signed-in portal. Only the portal can turn off Require Cloudflare.",
+          "Use verified and message for DNS and HTTPS status. Missing verification means unchecked. Recheck with deploy_domains. Never change DNS automatically.",
           dns,
           "Cloudflare 525 means the origin TLS handshake failed. Check the hostname, origin settings and certificate without weakening protections.",
         ].join(" "),
@@ -397,6 +397,19 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
         ...(input.deploymentId === undefined ? {} : { deploymentId: input.deploymentId }),
         threadId: caller.threadId,
       });
+    }),
+  ),
+  deploy_change_domain: McpToolAccess.reachesHost("change custom domains", (input) =>
+    Effect.gen(function* () {
+      const caller = yield* callerProject(input.projectId);
+      const deploy = yield* DeployService;
+      return {
+        domains: yield* deploy.changeDomain({
+          projectId: caller.projectId,
+          threadId: caller.threadId,
+          change: { action: input.action, domain: input.domain },
+        }),
+      };
     }),
   ),
 });

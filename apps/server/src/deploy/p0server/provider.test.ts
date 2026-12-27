@@ -27,6 +27,7 @@ import {
   buildFailureMessage,
   buildLogLines,
   makeP0ServerDeployProvider,
+  makeP0ServerDomains,
   makeP0ServerUpdates,
   readConnectionLine,
   unreachableMessage,
@@ -650,7 +651,10 @@ describe("p0server provider", () => {
         },
         { kind: "custom", name: "shop.example.org", url: "https://shop.example.org", settingsUrl },
       ]);
-      assert.strictEqual(server.requests.at(-1)?.url.pathname, "/api/deploy/docker/apps/web");
+      assert.strictEqual(
+        server.requests.at(-1)?.url.pathname,
+        "/api/deploy/docker/apps/web/domains",
+      );
       server.setApp(app);
       assert.notProperty((yield* list())[0], "cnameTarget");
       server.setApp({ ...app, subdomain: "wrong" });
@@ -707,6 +711,131 @@ describe("p0server provider", () => {
       assert.strictEqual((yield* provider.status({ accountId: "other" })).state, "unlinked");
     }).pipe(Effect.provide(server.layer));
   });
+});
+
+describe("custom domains", () => {
+  const TARGET = { kind: "docker-app" as const, id: "web" };
+  const answering = (reply: (request: { path: string; body: string }) => Response) =>
+    vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+      const request = new Request(url, init);
+      return reply({ path: new URL(request.url).pathname, body: await request.text() });
+    });
+  const linked = () => {
+    const fake = fakeStorage();
+    fake.stored.set(
+      `${ACCOUNT.accountId}:connection`,
+      JSON.stringify({ url: "https://p0s.example.com", token: TOKEN }),
+    );
+    return fake.storage;
+  };
+  const layer = Layer.merge(NodeServices.layer, FetchHttpClient.layer);
+
+  const app = {
+    name: "web",
+    subdomain: "web",
+    image: "web:1",
+    state: "running",
+    health: "none",
+    url: "https://web.apps.example.com",
+    domains: ["shop.my.test"],
+  };
+  const settingsUrl = "https://p0s.example.com/#/apps/web/settings";
+  it.effect(
+    "combines checks with validated app details and preserves attachments on older servers",
+    () =>
+      Effect.gen(function* () {
+        const provider = yield* makeP0ServerDeployProvider(linked());
+        const list = (upstream: typeof fetch) =>
+          provider
+            .listDomains({ account: ACCOUNT, target: TARGET })
+            .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+        const checked = answering(({ path }) =>
+          path === "/api/deploy/docker/apps/web/domains"
+            ? Response.json({
+                target: "cname.apps.example.com",
+                domains: [{ domain: "shop.my.test", ready: false, message: "Add a CNAME." }],
+              })
+            : Response.json({ app }),
+        );
+        const generated = {
+          kind: "generated" as const,
+          name: "web.apps.example.com",
+          url: app.url,
+          settingsUrl,
+          cnameTarget: "cname.apps.example.com",
+        };
+        const custom = {
+          kind: "custom" as const,
+          name: "shop.my.test",
+          url: "https://shop.my.test",
+          settingsUrl,
+        };
+        assert.deepStrictEqual(yield* list(checked), [
+          generated,
+          { ...custom, verified: false, message: "Add a CNAME." },
+        ]);
+        const older = answering(({ path }) =>
+          path.endsWith("/domains")
+            ? new Response("404 page not found", { status: 404 })
+            : Response.json({ app }),
+        );
+        assert.deepStrictEqual(yield* list(older), [generated, custom]);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("sends a domain change and explains an older server's refusal", () =>
+    Effect.gen(function* () {
+      const change = yield* makeP0ServerDomains(linked());
+      const add = (upstream: typeof fetch) =>
+        change(ACCOUNT, "web", { action: "add", domain: "shop.my.test" }).pipe(
+          Effect.provideService(FetchHttpClient.Fetch, upstream),
+        );
+      const sent: Array<unknown> = [];
+      yield* add(
+        answering((request) => {
+          sent.push(request);
+          return Response.json({
+            name: "web",
+            image: "i",
+            state: "running",
+            health: "none",
+            url: "",
+          });
+        }),
+      );
+      assert.deepStrictEqual(sent, [
+        {
+          path: "/api/deploy/docker/apps/web/actions",
+          body: JSON.stringify({ action: "add-domain", domain: "shop.my.test" }),
+        },
+      ]);
+      const remaining = yield* change(ACCOUNT, "web", {
+        action: "remove",
+        domain: "other.my.test",
+      }).pipe(
+        Effect.provideService(
+          FetchHttpClient.Fetch,
+          answering(({ path }) =>
+            path.endsWith("/actions")
+              ? Response.json(app)
+              : Response.json({ message: "check unavailable" }, { status: 503 }),
+          ),
+        ),
+      );
+      assert.strictEqual(remaining[1]?.name, "shop.my.test");
+      assert.isUndefined(remaining[1]?.verified);
+      assert.include(remaining[1]?.message ?? "", "Check unavailable");
+      const refused = yield* add(
+        answering(() =>
+          Response.json(
+            { message: "manage custom domains in the signed-in portal" },
+            { status: 400 },
+          ),
+        ),
+      ).pipe(Effect.flip);
+      assert.include(refused.message, "Update p0server");
+    }).pipe(Effect.provide(layer)),
+  );
 });
 
 /** A p0server that updates itself: it drops off for a few polls while it restarts. */

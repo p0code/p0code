@@ -293,7 +293,7 @@ func (s service) handler() http.Handler {
 		})
 	}
 	s.registerPortal(mux)
-	for _, route := range []string{"GET " + appPath, "POST " + appPath, "GET " + appPath + "/{name}", "GET " + appPath + "/{name}/logs", "POST " + appPath + "/{name}/actions"} {
+	for _, route := range []string{"GET " + appPath, "POST " + appPath, "GET " + appPath + "/{name}", "GET " + appPath + "/{name}/logs", "GET " + appPath + "/{name}/domains", "POST " + appPath + "/{name}/actions"} {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			handled := false
 			access := s.store.access
@@ -319,7 +319,7 @@ func (s service) handler() http.Handler {
 				}
 				ctx, cancel := context.WithTimeout(r.Context(), duration)
 				defer cancel()
-				value, err := s.apps(ctx, w, r, st)
+				value, err := s.apps(ctx, w, r, st, cookie)
 				if err == nil {
 					respond(w, 200, value)
 					return nil
@@ -413,7 +413,7 @@ func view(st *state, name string, a app, c container) appView {
 	return v
 }
 
-func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Request, st *state) (any, error) {
+func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Request, st *state, signedIn bool) (any, error) {
 	name := r.PathValue("name")
 	if name == "" {
 		if r.Method == http.MethodPost {
@@ -445,22 +445,19 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 			return nil, err
 		}
 		if body.Action == "add-domain" || body.Action == "remove-domain" || body.Action == "cloudflare-only" {
-			if valid, browser := authorized(r, st); !valid || !browser {
-				return nil, errors.New("manage custom domains in the signed-in portal")
-			}
-			if err := st.claimApp(name); err != nil {
-				return nil, err
-			}
-			if body.Action == "cloudflare-only" {
+			input := domainsInput{Name: name}
+			switch body.Action {
+			case "add-domain":
+				input.Add = &body.Domain
+			case "remove-domain":
+				input.Remove = &body.Domain
+			default:
 				if body.CloudflareOnly == nil {
 					return nil, errors.New("cloudflareOnly is required")
 				}
-				a.CloudflareOnly = *body.CloudflareOnly
-				st.Apps[name] = a
-			} else if err := st.changeDomain(name, body.Domain, body.Action == "add-domain"); err != nil {
-				return nil, err
+				input.CloudflareOnly = body.CloudflareOnly
 			}
-			if err := s.apply(ctx, st); err != nil {
+			if err := s.setDomains(ctx, st, input, signedIn); err != nil {
 				return nil, err
 			}
 		} else if body.Action == "sign-in" {
@@ -485,7 +482,8 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 		c, _ := s.docker.inspect(ctx, name, a.ID)
 		return view(st, name, a, c), nil
 	}
-	if strings.HasSuffix(r.URL.Path, "/logs") {
+	switch r.Pattern {
+	case "GET " + appPath + "/{name}/logs":
 		lines := 200
 		if raw := r.URL.Query().Get("lines"); raw != "" {
 			n, err := strconv.Atoi(raw)
@@ -495,6 +493,8 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 			lines = n
 		}
 		return s.appLogs(ctx, st, name, lines)
+	case "GET " + appPath + "/{name}/domains":
+		return s.checkDomains(ctx, st, name)
 	}
 	return s.appDetail(ctx, st, name)
 }

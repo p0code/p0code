@@ -139,7 +139,7 @@ const DeployStatusTool = Tool.make("deploy_status", {
 const DeployDomainsTool = Tool.make("deploy_domains", {
   ...shared,
   description:
-    "Read this thread’s deploy domains. For p0server custom domains, DNS or TLS errors, check the app’s portal link and suggested CNAME before advising the user. Does not change or verify DNS or TLS.",
+    "Check this app’s domains. On p0server see CNAME, portal link and DNS/HTTPS results when available.",
   parameters: Schema.Struct({ projectId }),
   success: Schema.Struct({ domains: Schema.Array(DeployDomain), next: Schema.String }),
 })
@@ -190,6 +190,24 @@ const DeployRollbackTool = Tool.make("deploy_rollback", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const DeployChangeDomainTool = Tool.make("deploy_change_domain", {
+  ...shared,
+  description:
+    "Full access. Change a p0server hostname only on request. Removal signs visitors out of protected apps. Leave DNS to the user. Recheck with deploy_domains.",
+  parameters: Schema.Struct({
+    projectId,
+    action: Schema.Literals(["add", "remove"]),
+    domain: TrimmedNonEmptyString.annotate({ description: "Hostname only." }),
+  }),
+  success: Schema.Struct({ domains: Schema.Array(DeployDomain) }),
+})
+  .annotate(Tool.Title, "Change a custom domain")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const DeployToolkit = Toolkit.make(
   DeployDiscoverTool,
   DeployLinkExistingTool,
@@ -198,4 +216,5 @@ export const DeployToolkit = Toolkit.make(
   DeployDomainsTool,
   DeployLogsTool,
   DeployRollbackTool,
+  DeployChangeDomainTool,
 );

@@ -148,6 +148,8 @@ const mocks = vi.hoisted(() => ({
     "#5 error TS2304: Cannot find name 'foo'.",
     "docker build failed:",
   ],
+  domains: vi.fn(() => ({ __query: "domains" })),
+  refreshDomains: vi.fn(),
   refreshLogs: vi.fn(),
   refreshStatus: vi.fn(),
   status: null as DeploymentStatus | null,
@@ -161,6 +163,8 @@ const mocks = vi.hoisted(() => ({
 
 const resetDeployMocks = () => {
   mocks.queries = [];
+  mocks.domains.mockClear();
+  mocks.refreshDomains.mockClear();
   mocks.refreshLogs.mockClear();
   mocks.refreshStatus.mockClear();
   mocks.commands = [];
@@ -180,7 +184,7 @@ vi.mock("../../state/deploy", async () => {
       deploymentStatus: () => ({ __query: "status" }),
       dockerApps: () => ({ __query: "dockerApps" }),
       logs: () => ({ __query: "logs" }),
-      domains: () => ({ __query: "domains" }),
+      domains: mocks.domains,
       discover: () => ({ __query: "discover" }),
       link: command("link"),
       linkExisting: command("linkExisting"),
@@ -204,7 +208,15 @@ vi.mock("../../state/query", () => ({
             settingsUrl: "https://admin.example.com/#/apps/shop/settings",
             cnameTarget: "cname.example.com",
           },
+          {
+            name: "shop.example.org",
+            kind: "custom",
+            url: "https://shop.example.org",
+            verified: false,
+            message: "Add a CNAME from shop.example.org to cname.example.com.",
+          },
         ],
+        refresh: mocks.refreshDomains,
       };
     return atom?.__query === "status"
       ? { data: mocks.status, error: null, refresh: mocks.refreshStatus }
@@ -311,7 +323,17 @@ describe("ThreadDeployButton", () => {
     await expect
       .element(page.getByRole("link", { name: "Manage in p0server" }))
       .toHaveAttribute("href", "https://admin.example.com/#/apps/shop/settings");
-    await expect.element(page.getByText("cname.example.com")).toBeVisible();
+    await expect.element(page.getByText("cname.example.com", { exact: true })).toBeVisible();
+    expect(mocks.domains).toHaveBeenCalledWith({
+      environmentId: ENV,
+      input: { projectId: PROJECT, threadId: THREAD },
+    });
+    await expect.element(page.getByText("Not ready")).toBeVisible();
+    await expect
+      .element(page.getByText("Add a CNAME from shop.example.org to cname.example.com."))
+      .toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Check domains" }));
+    expect(mocks.refreshDomains).toHaveBeenCalledOnce();
     expect(mocks.commands).toEqual([]);
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByTestId("thread-deploy-button")).toHaveFocus();

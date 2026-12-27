@@ -246,6 +246,8 @@ export const DeployDomain = Schema.Struct({
   name: TrimmedNonEmptyString,
   url: Schema.optionalKey(Schema.String),
   verified: Schema.optionalKey(Schema.Boolean),
+  /** What the last check found, and what to fix when `verified` is false. */
+  message: Schema.optionalKey(Schema.String),
 });
 export type DeployDomain = typeof DeployDomain.Type;
 

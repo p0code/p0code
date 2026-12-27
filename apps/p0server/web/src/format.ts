@@ -1,3 +1,5 @@
+import type { DomainCheck } from "./api";
+
 export function bytes(value: number): string {
   const units = ["B", "KB", "MB", "GB", "TB"];
   let unit = 0;
@@ -186,4 +188,28 @@ export function buildDuration(
   const minutes = Math.floor(seconds / 60);
   const rem = seconds % 60;
   return rem ? `${minutes}m ${rem}s` : `${minutes}m`;
+}
+
+/** The badge for one custom domain; the server's message says what to do about it. */
+export function domainState(
+  check: DomainCheck | undefined,
+  checking: boolean,
+): { tone: "good" | "warn" | "bad" | "idle"; text: string } {
+  if (!check) return { tone: "idle", text: checking ? "Checking…" : "Not checked" };
+  switch (check.status) {
+    case "ready":
+      return { tone: "good", text: check.proxied ? "Working through Cloudflare" : "Working" };
+    case "dns-missing":
+      return { tone: "warn", text: "Waiting for DNS" };
+    case "certificate-pending":
+      return { tone: "warn", text: "Waiting for HTTPS certificate" };
+    case "dns-elsewhere":
+      return { tone: "bad", text: "DNS points somewhere else" };
+    case "not-proxied":
+      return { tone: "bad", text: "Not going through Cloudflare" };
+    case "cloudflare-error":
+      return { tone: "bad", text: "Cloudflare can't open it" };
+    default:
+      return { tone: "warn", text: "Check failed" };
+  }
 }

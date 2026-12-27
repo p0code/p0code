@@ -77,7 +77,7 @@ import { BuiltinDeployProviders } from "./BuiltinDeployProviders.ts";
 import { DeployStore } from "./DeployStore.ts";
 import { compareMatches, matchProject, readLocalProjectHints } from "./discover.ts";
 import { P0DEPLOY_PROVIDER_ID, splitDeploymentId } from "./p0deploy/provider.ts";
-import { P0SERVER_PROVIDER_ID } from "./p0server/provider.ts";
+import { type P0ServerDomainChange, P0SERVER_PROVIDER_ID } from "./p0server/provider.ts";
 import { p0deployConfigHash } from "./p0deploy/snapshot.ts";
 
 /** What the deploy gate and the folder check need to know about threads and projects. */
@@ -141,10 +141,16 @@ export class DeployService extends Context.Service<
     readonly rollback: (
       input: DeployProjectRollbackInput,
     ) => Effect.Effect<DeployResult, DeployError>;
+    /** Checked now where the provider can. A No project thread names itself to reach its own app. */
     readonly domains: (
       projectId: ProjectId,
       threadId?: ThreadId,
     ) => Effect.Effect<ReadonlyArray<DeployDomain>, DeployError>;
+    readonly changeDomain: (input: {
+      readonly projectId: ProjectId;
+      readonly threadId: ThreadId;
+      readonly change: P0ServerDomainChange;
+    }) => Effect.Effect<ReadonlyArray<DeployDomain>, DeployError>;
     readonly setEnv: (input: DeploySetEnvInput) => Effect.Effect<void, DeployError>;
     /** Enabled deploy servers in the active profile that can follow p0code's release. */
     readonly serverHosts: Effect.Effect<ReadonlyArray<DeployServerHost>, DeployError>;
@@ -1033,6 +1039,35 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const domainTarget = Effect.fn("DeployService.domainTarget")(function* (
+    projectId: ProjectId,
+    threadId: ThreadId | undefined,
+    requireEnabled: boolean,
+  ) {
+    const { mapping, account, ref, provider } = yield* requireMapping(projectId, requireEnabled);
+    let targetId = mapping.targetId;
+    if (yield* isThreadScopedScratchMapping(projectId, mapping, account)) {
+      if (threadId === undefined)
+        return yield* fail(
+          "not-mapped",
+          "Open the thread that owns the app to manage its domains.",
+        );
+      const thread = yield* workspace.thread(threadId);
+      if (thread === null || thread.projectId !== projectId)
+        return yield* fail("unknown-project", "This thread does not belong to this workspace.");
+      const app = yield* store.getThreadTarget(mapping.accountId, threadId);
+      if (app === null) return yield* fail("not-mapped", "This thread has no deploy target yet.");
+      targetId = app;
+    }
+    return {
+      account,
+      ref,
+      provider,
+      target: { kind: mapping.targetKind, id: targetId },
+      environment: mapping.defaultEnvironment,
+    };
+  });
+
   return DeployService.of({
     cliStatus: Effect.fn("DeployService.cliStatus")(function* (pluginId, accountId) {
       const cli = yield* requireCli(pluginId);
@@ -1490,26 +1525,27 @@ const make = Effect.gen(function* () {
       return yield* runRollback(input);
     }),
     domains: Effect.fn("DeployService.domains")(function* (projectId, threadId) {
-      const { mapping, account, ref, provider } = yield* requireMapping(projectId, false);
-      let targetId = mapping.targetId;
-      if (yield* isThreadScopedScratchMapping(projectId, mapping, account)) {
-        if (threadId === undefined)
-          return yield* fail("not-mapped", "Open the thread that owns the app to see its domains.");
-        const thread = yield* workspace.thread(threadId);
-        if (thread === null || thread.projectId !== projectId)
-          return yield* fail("unknown-project", "This thread does not belong to this workspace.");
-        const app = yield* store.getThreadTarget(mapping.accountId, threadId);
-        if (app === null) return yield* fail("not-mapped", "This thread has no deploy target yet.");
-        targetId = app;
-      }
+      const { provider, ref, target, environment } = yield* domainTarget(
+        projectId,
+        threadId,
+        false,
+      );
       return yield* provider
-        .listDomains({
-          account: ref,
-          target: { kind: mapping.targetKind, id: targetId },
-          projectId,
-          environment: mapping.defaultEnvironment,
-        })
+        .listDomains({ account: ref, target, projectId, environment })
         .pipe(Effect.mapError(providerFailed()));
+    }),
+    changeDomain: Effect.fn("DeployService.changeDomain")(function* (input) {
+      const { account, ref, target } = yield* domainTarget(input.projectId, input.threadId, true);
+      const changeDomain = builtinFor(account.pluginId)?.changeDomain;
+      if (changeDomain === undefined) {
+        return yield* fail(
+          "unknown-provider",
+          "p0code can only change custom domains on p0server. Change this one in the provider's own dashboard.",
+        );
+      }
+      return yield* changeDomain(ref, target.id, input.change).pipe(
+        Effect.mapError(providerFailed()),
+      );
     }),
     projectRoot: workspace.projectRoot,
     getThreadTarget: store.getThreadTarget,
