@@ -43,7 +43,10 @@ vi.mock("./SettingsScopeContext", () => ({
       environmentId: "local",
       entry: { target: { _tag: "BearerConnectionTarget", connectionId: "local:local" } },
       connection: { phase: "connected" },
-      serverConfig: { environment: { capabilities: { plugins: true } } },
+      serverConfig: {
+        environment: { capabilities: { plugins: true } },
+        settings: { plugins: { backup: { enabled: false }, "test-reader": { enabled: false } } },
+      },
     },
   }),
 }));
@@ -206,15 +209,32 @@ it("warns before Backups is turned on, then opens its settings", async () => {
   });
 });
 
-it("opens the plugin a settings link points at, from either view", async () => {
-  state.plugins = [backup(true)];
+it("keeps failed plugins visible and reveals unused add-ons only when linked directly", async () => {
+  state.plugins = [
+    backup(true),
+    {
+      ...backup(false),
+      manifest: { ...backup(false).manifest, id: "unused", name: "Unused helper" },
+    },
+    {
+      ...backup(false),
+      state: "failed",
+      manifest: { ...backup(false).manifest, id: "failed", name: "Failed helper" },
+    },
+  ];
   await using screen = await render(<PluginsSettingsPanel />);
+  await expect.element(screen.getByRole("switch", { name: "Failed helper" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("switch", { name: "Unused helper" }))
+    .not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Shop" }).click();
   await expect.element(screen.getByTestId("plugin-shop-tab")).toBeVisible();
   await screen.router?.navigate({ to: ".", hash: "plugin-backup" });
   await expect.element(screen.getByText("Backup settings")).toBeVisible();
   await screen.router?.navigate({ to: ".", hash: "" });
   await expect.element(screen.getByText("Backup settings")).toBeVisible();
+  await screen.router?.navigate({ to: ".", hash: "plugin-unused" });
+  await expect.element(screen.getByRole("switch", { name: "Unused helper" })).toBeVisible();
 });
 
 it("explains that owner access is required without subscribing when plugins:manage is missing", async () => {

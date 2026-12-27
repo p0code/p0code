@@ -15,6 +15,8 @@ interface PluginPanel {
   readonly Panel: ComponentType<{ readonly environmentId: EnvironmentId }>;
 }
 
+export const TOKSCALE_SHOP_ID = "tokscale-auto-publish";
+
 /** Settings panels for bundled plugins, by plugin id. */
 export const PLUGIN_PANELS: Readonly<Record<string, PluginPanel | undefined>> = {
   [BACKUP_PLUGIN_ID]: { Disclosure: BackupDisclosure, Panel: BackupPanel },
@@ -28,5 +30,10 @@ export const PLUGIN_PANELS: Readonly<Record<string, PluginPanel | undefined>> = 
 export function pluginConfiguration(plugin: PluginInfo): "deploy" | "row" | null {
   if (plugin.state !== "running") return null;
   if (plugin.manifest.capabilities.includes("deploy:provider")) return "deploy";
-  return PLUGIN_PANELS[plugin.manifest.id] || plugin.manifest.signIn ? "row" : null;
+  if (plugin.origin === "installed" && plugin.manifest.id === TOKSCALE_SHOP_ID) return "row";
+  return PLUGIN_PANELS[plugin.manifest.id] ||
+    plugin.manifest.signIn ||
+    plugin.manifest.settings?.length
+    ? "row"
+    : null;
 }

@@ -12,8 +12,10 @@ import { useState } from "react";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Switch } from "../ui/switch";
+import { PluginSettingsPanel } from "./PluginSettingsPanel";
 import { PluginSignInPanel } from "./PluginSignInPanel";
-import { pluginConfiguration } from "./pluginPanels";
+import { pluginConfiguration, TOKSCALE_SHOP_ID } from "./pluginPanels";
+import { TokscalePanel } from "./TokscalePanel";
 import { pluginCapabilityLabel } from "./pluginCapabilityCopy";
 import {
   PluginConfigureButton,
@@ -124,7 +126,7 @@ export function InstalledPluginsList(props: Props) {
       <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-4">
         <div className="space-y-0.5">
           <p>
-            <T>No plugins installed yet.</T>
+            <T>No downloaded or local plugins yet.</T>
           </p>
           <p className="text-xs text-muted-foreground">
             <T>Drop a plugin folder or .zip here to add it.</T>
@@ -301,7 +303,23 @@ export function InstalledPluginsList(props: Props) {
                 }
                 details={
                   <>
-                    {signIn ? (
+                    {plugin?.state === "running" && plugin.manifest.settings?.length ? (
+                      <PluginSettingsPanel
+                        key={`settings-${props.environmentId}-${plugin.manifest.version}`}
+                        environmentId={props.environmentId}
+                        manifest={plugin.manifest}
+                      />
+                    ) : null}
+                    {record.id === TOKSCALE_SHOP_ID && plugin?.state === "running" ? (
+                      <TokscalePanel
+                        key={`${props.environmentId}:${record.activeVersion}`}
+                        environmentId={props.environmentId}
+                        message={plugin.message}
+                        cliEnabled={plugins.some(
+                          (item) => item.manifest.id === "tokscale" && item.enabled,
+                        )}
+                      />
+                    ) : signIn ? (
                       <PluginSignInPanel
                         key={plugin.message ?? ""}
                         environmentId={props.environmentId}

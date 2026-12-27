@@ -47,6 +47,7 @@ vi.mock("../../state/server", async () => {
       [
         "pluginsInstalledList",
         "pluginsInstall",
+        "pluginsInvoke",
         "pluginsConsent",
         "pluginsUpdate",
         "pluginsShopUpdate",
@@ -75,6 +76,12 @@ vi.mock("../../localApi", () => ({
   readLocalApi: () => ({ dialogs: { pickFolder: state.pickFolder } }),
 }));
 vi.mock("./settingsLayout", () => ({
+  SettingsRow: ({ title, control }: { title: ReactNode; control: ReactNode }) => (
+    <div>
+      {title}
+      {control}
+    </div>
+  ),
   SettingsSearchTarget: ({ children, id }: { children: ReactNode; id: string }) => (
     <div id={id}>{children}</div>
   ),
@@ -155,6 +162,146 @@ function reset() {
     })),
   };
 }
+
+it.each([true, false])(
+  "reviews remote usage before publishing with Tokscale CLI enabled=%s",
+  async (cliEnabled) => {
+    reset();
+    const id = "tokscale-auto-publish";
+    const name = "Tokscale auto-publish";
+    const record = catalogRecord(["1.0.0"]);
+    state.data = {
+      ...state.data,
+      installations: [
+        {
+          ...record,
+          id,
+          versions: record.versions.map((version) => ({
+            ...version,
+            source: { kind: "catalog", id: PluginId.make(id) },
+          })),
+        },
+      ],
+      snapshot: {
+        plugins: [
+          {
+            manifest: {
+              ...manifest,
+              id,
+              name,
+              version: "1.0.0",
+              capabilities: ["network:outbound", "usage:read"],
+            },
+            origin: "installed",
+            enabled: true,
+            state: "running",
+            message: "Not signed in to Tokscale.",
+          },
+        ],
+      },
+    };
+    const config = { autoPublish: false, schedule: "daily", apiUrl: "https://tokscale.ai" };
+    if (cliEnabled) {
+      state.data = {
+        ...state.data,
+        snapshot: {
+          plugins: [
+            ...state.data.snapshot.plugins,
+            {
+              manifest: { ...manifest, id: "tokscale", name: "Tokscale CLI" },
+              enabled: true,
+              origin: "bundled",
+              state: "running",
+              message: null,
+            },
+          ],
+        },
+      };
+    }
+    const status = {
+      signedIn: false,
+      account: null,
+      pendingSignIn: null,
+      config,
+      lastRun: null,
+      error: null,
+    };
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce({ _tag: "Success", value: status })
+      .mockResolvedValueOnce({
+        _tag: "Success",
+        value: {
+          ...status,
+          pendingSignIn: { userCode: "123-456", verificationUrl: "https://example.com/untrusted" },
+        },
+      })
+      .mockResolvedValueOnce({ _tag: "Success", value: { ...status, signedIn: true } })
+      .mockResolvedValueOnce({
+        _tag: "Success",
+        value: {
+          endpoint: "https://tokscale.ai/api/submit",
+          days: [{ published: false }],
+          skipped: [],
+          body: JSON.stringify({ summary: { totalTokens: 456, totalCost: 2.5 } }),
+        },
+      })
+      .mockResolvedValueOnce({
+        _tag: "Success",
+        value: { ...status, signedIn: true, config: { ...config, autoPublish: true } },
+      })
+      .mockResolvedValueOnce({
+        _tag: "Success",
+        value: {
+          ...status,
+          signedIn: true,
+          lastRun: { message: "Published one day.", at: "2026-01-01T00:00:00Z" },
+        },
+      });
+    state.commands.pluginsInvoke = invoke;
+    await using screen = await render(
+      <PluginInstaller environmentId={EnvironmentId.make("remote")} />,
+    );
+    expect(invoke).not.toHaveBeenCalled();
+    await screen.getByRole("button", { name: "Configure Tokscale auto-publish" }).click();
+    await screen.getByRole("button", { name: "Sign in to Tokscale" }).click();
+    await expect.element(screen.getByText("123-456")).toBeVisible();
+    await expect
+      .element(screen.getByRole("link", { name: "Approve in browser" }))
+      .toHaveAttribute("href", "https://tokscale.ai/device");
+    await screen.getByRole("button", { name: "Check sign-in" }).click();
+    const publish = screen.getByRole("button", { name: "Publish now" });
+    const automatic = screen.getByRole("switch", { name: "Publish automatically" });
+    await expect.element(automatic).toBeDisabled();
+    await expect.element(publish).toBeDisabled();
+    await screen.getByRole("button", { name: "Preview usage" }).click();
+    await expect.element(screen.getByText(/456 tokens/)).toBeVisible();
+    expect(invoke.mock.calls.map(([command]) => command.input.action)).toEqual([
+      "status",
+      "signIn",
+      "status",
+      "preview",
+    ]);
+    if (cliEnabled) {
+      await expect.element(screen.getByText(/Turn off the Tokscale CLI/)).toBeVisible();
+      await expect.element(automatic).toBeDisabled();
+      await expect.element(publish).toBeDisabled();
+      return;
+    }
+    await automatic.click();
+    expect(invoke).toHaveBeenLastCalledWith({
+      environmentId: "remote",
+      input: { pluginId: id, action: "setConfig", input: { autoPublish: true } },
+    });
+    await expect.element(automatic).toBeChecked();
+    await publish.click();
+    expect(invoke).toHaveBeenLastCalledWith({
+      environmentId: "remote",
+      input: { pluginId: id, action: "publishNow", input: {} },
+    });
+    await expect.element(screen.getByText(/Published one day/)).toBeVisible();
+  },
+);
 
 it("retries a failed inventory read without requesting a shop refresh", async () => {
   reset();
@@ -603,4 +750,54 @@ it("keeps Update when the catalog query failed but still holds an older answer",
     <PluginInstaller environmentId={EnvironmentId.make("local")} />,
   );
   await expect.element(screen.getByRole("button", { name: "Update", exact: true })).toBeVisible();
+});
+
+it("configures the running plugin in its own environment and retries unconfirmed settings", async () => {
+  reset();
+  stage();
+  state.data = {
+    ...state.data,
+    snapshot: {
+      plugins: [
+        {
+          manifest: {
+            ...manifest,
+            version: "1.0.0",
+            settings: [{ key: "share", type: "boolean", label: "Share name" }],
+          },
+          origin: "installed",
+          state: "running",
+          enabled: true,
+          message: null,
+        },
+      ],
+    },
+  };
+  const invoke = vi
+    .fn()
+    .mockResolvedValueOnce({ _tag: "Success", value: { share: false } })
+    .mockResolvedValueOnce({ _tag: "Success", value: { share: true } })
+    .mockResolvedValueOnce({ _tag: "Success", value: { share: "false" } })
+    .mockResolvedValueOnce({ _tag: "Success", value: { share: true } });
+  state.commands.pluginsInvoke = invoke;
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("remote")} />,
+  );
+  expect(invoke).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Configure Fixture" }).click();
+  const toggle = screen.getByRole("switch", { name: "Share name" });
+  await expect.element(toggle).not.toBeChecked();
+  expect(invoke).toHaveBeenCalledWith({
+    environmentId: "remote",
+    input: { pluginId: "fixture", action: "settings.get", input: {} },
+  });
+  await toggle.click();
+  await expect.element(toggle).toBeChecked();
+  expect(invoke).toHaveBeenCalledWith({
+    environmentId: "remote",
+    input: { pluginId: "fixture", action: "settings.set", input: { key: "share", value: true } },
+  });
+  await toggle.click();
+  await screen.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect.element(toggle).toBeChecked();
 });

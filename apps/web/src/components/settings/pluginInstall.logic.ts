@@ -19,6 +19,31 @@ export function pluginInstallError(error: unknown) {
   if (/missing required scope|requires plugins:manage|EnvironmentAuthorizationError/i.test(text)) {
     return msg("Managing plugins requires owner access on this environment.");
   }
+  if (text.startsWith("Check plugins/test-vms/config.json"))
+    return msg(
+      "Set up plugins/test-vms/config.json on the selected machine. Check the Hetzner token and approve paid VM creation before enabling this plugin.",
+    );
+  if (text.startsWith("Cannot read plugins/multi-region/config.json"))
+    return msg(
+      "Create plugins/multi-region/config.json in the selected machine’s p0code data folder and grant the server read access.",
+    );
+  if (text.startsWith("Invalid multi-region server list."))
+    return msg(
+      "Check the 2 to 8 regional HTTPS addresses, deployment tokens and unique pool IDs in config.json.",
+    );
+  if (text.startsWith("Invalid multi-region routing."))
+    return msg("Check the Cloudflare hostname, zone ID, balancer ID and token in config.json.");
+  if (text.startsWith("Invalid multi-region relayUrl."))
+    return msg("Set relayUrl to an HTTPS origin without a path or trailing slash.");
+  if (/^Invalid multi-region (app|repository|port)\./.test(text))
+    return msg("Check the app name, image repository and port in config.json.");
+  if (
+    text.startsWith("Invalid multi-region configuration.") ||
+    text.startsWith("Check plugins/multi-region/config.json")
+  )
+    return msg(
+      "Check plugins/multi-region/config.json in the selected machine’s p0code data folder.",
+    );
   // First: a build error quotes tool output, which can mention anything matched below.
   if (/Source build failed|No plugin bundle or source/i.test(text))
     return msg(

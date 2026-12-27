@@ -102,6 +102,21 @@ export function SettingsScopeSentence() {
     environments,
     onChange: scope.selectScope,
   };
+  if (pathname === "/settings/plugins") {
+    // A project retained from another page must not hide servers that lack its checkout.
+    const value = scope.search.machine ? { machine: scope.search.machine } : {};
+    return (
+      <div className="space-y-1 px-3 text-sm text-muted-foreground sm:px-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <T>Manage plugins on</T>
+          <EnvironmentScopeMenu {...props} value={value} environments={scope.visibleEnvironments} />
+        </div>
+        <p className="text-xs">
+          <T>Plugins run on the selected machine and apply to all its projects.</T>
+        </p>
+      </div>
+    );
+  }
   const group = scope.groups.find((candidate) => candidate.projectKey === scope.search.project);
   const hasCheckouts = group ? settingsScopeCheckoutChoices(group, scope.search).length > 0 : false;
   const project = <ProjectScopeMenu {...props} />;

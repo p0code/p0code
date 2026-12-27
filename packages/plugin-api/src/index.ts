@@ -133,6 +133,11 @@ export class PluginContext extends Context.Service<
       /** Threads whose activity may have changed. */
       readonly changes: Stream.Stream<ThreadId>;
       readonly read: (threadId: ThreadId) => Effect.Effect<ActivityState | null, PluginError>;
+      /** Counts running children without exposing their identities. Absent on older hosts. */
+      readonly activeSummary?: Effect.Effect<
+        { readonly threadIds: ReadonlyArray<ThreadId>; readonly workingSubagentCount: number },
+        PluginError
+      >;
       /** Listed threads that are working or waiting now. */
       readonly activeThreadIds: Effect.Effect<ReadonlyArray<ThreadId>, PluginError>;
     };

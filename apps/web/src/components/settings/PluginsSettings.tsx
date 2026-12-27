@@ -20,7 +20,9 @@ import {
 } from "./settingsLayout";
 import { PluginEnableDialog } from "./PluginEnableDialog";
 import { PluginInstaller } from "./PluginInstaller";
+import { MultiRegionSetup } from "./MultiRegionSetup";
 import { PluginConfigureButton, PluginMessage, PluginPermissionList, PluginRow } from "./PluginRow";
+import { PluginSettingsPanel } from "./PluginSettingsPanel";
 import { PluginSignInPanel } from "./PluginSignInPanel";
 import { PluginShopTab } from "./PluginShopTab";
 import { PLUGIN_PANELS, pluginConfiguration } from "./pluginPanels";
@@ -80,6 +82,7 @@ function EnvironmentPlugins({
 }) {
   const gt = useGT();
   const snapshot = useEnvironmentQuery(serverEnvironment.plugins({ environmentId, input: {} }));
+  const configured = useSettingsScope().environment?.serverConfig?.settings.plugins;
   const navigate = useNavigate();
   const [tab, setTab] = useState<"installed" | "shop">("installed");
   const targetId = useSettingsSearchTargetId();
@@ -102,7 +105,15 @@ function EnvironmentPlugins({
     installed.data?.installations.filter((item) => item.versions.length).map((item) => item.id),
   );
   const plugins = snapshot.data?.plugins ?? installed.data?.snapshot.plugins ?? [];
-  const bundled = plugins.filter((plugin) => plugin.origin === "bundled");
+  // A saved off switch still belongs to this machine. Keep direct settings links usable too.
+  const bundled = plugins.filter(
+    (plugin) =>
+      plugin.origin === "bundled" &&
+      (plugin.enabled ||
+        plugin.state !== "disabled" ||
+        plugin.manifest.id === openId ||
+        (configured && Object.hasOwn(configured, plugin.manifest.id))),
+  );
   const unmanaged = installed.data
     ? plugins.filter((plugin) => plugin.origin === "installed" && !managed.has(plugin.manifest.id))
     : [];
@@ -268,6 +279,16 @@ function PluginRows({
               }
               details={
                 <>
+                  {manifest.id === "multi-region" && plugin.origin === "bundled" ? (
+                    <MultiRegionSetup />
+                  ) : null}
+                  {plugin.state === "running" && manifest.settings?.length ? (
+                    <PluginSettingsPanel
+                      key={`settings-${environmentId}-${manifest.version}`}
+                      environmentId={environmentId}
+                      manifest={manifest}
+                    />
+                  ) : null}
                   {Panel ? (
                     <Panel environmentId={environmentId} />
                   ) : plugin.state === "running" && manifest.signIn ? (
