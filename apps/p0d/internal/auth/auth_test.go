@@ -64,6 +64,31 @@ func TestBearerSession(t *testing.T) {
 	}
 }
 
+func TestHomePathWithURLCharacters(t *testing.T) {
+	home := authtest.New(t)
+	home.AddSession(t, "s1", "client", authtest.AllScopes, "")
+	parent := filepath.Join(filepath.Dir(home.Dir), "a#b?c %20")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Linked rather than moved: the fixture holds its database open.
+	dir := filepath.Join(parent, "userdata")
+	if err := os.Symlink(home.Dir, dir); err != nil {
+		t.Skip(err)
+	}
+	t.Setenv("P0CODE_SECRET_BACKEND", "file")
+	a, err := auth.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { a.Close() })
+	r := httptest.NewRequest("GET", "http://localhost/api/x", nil)
+	r.Header.Set("Authorization", "Bearer "+home.SessionToken("s1", "client", time.Hour, ""))
+	if _, err := a.AuthenticateRequest(r); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCookieOrigin(t *testing.T) {
 	home := authtest.New(t)
 	home.AddSession(t, "s1", "client", authtest.AllScopes, "")

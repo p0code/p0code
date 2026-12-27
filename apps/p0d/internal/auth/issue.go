@@ -144,13 +144,12 @@ func (a *Authenticator) writer() (*sql.DB, error) {
 	if a.rw != nil {
 		return a.rw, nil
 	}
-	dbPath := filepath.Join(a.Home, "statev2.sqlite")
-	if _, err := os.Stat(dbPath); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(statePath(a.Home)); errors.Is(err, os.ErrNotExist) {
 		return nil, ErrStateUninitialized
 	}
 	// BEGIN IMMEDIATE takes the write lock up front, so busy_timeout covers the whole
 	// transaction while the legacy server writes too.
-	db, err := sql.Open("sqlite", "file:"+dbPath+"?mode=rw&_txlock=immediate&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", stateDSN(a.Home, "mode=rw&_txlock=immediate&_pragma=busy_timeout(5000)"))
 	if err != nil {
 		return nil, err
 	}
