@@ -309,7 +309,11 @@ describe("plugin installer", () => {
         );
         assert.isTrue(Option.isSome(yield* secrets.get("plugin-fixture-token")));
         assert.isNull(yield* host.route("/api/fixture/ping"));
+        const sibling = { ...manifest("1.0.0", [], "fixture-extra"), httpRoutes: [] };
+        yield* installer.install({ source: yield* fixture(stateDir, sibling) });
+        yield* secrets.set("plugin-fixture-extra-token", new Uint8Array([3]));
         const removed = yield* installer.remove({ id: "fixture", purgeData: true });
+        assert.isTrue(Option.isSome(yield* secrets.get("plugin-fixture-extra-token")));
         assert.isNotNull(removed.record.removedDataAt);
         assert.isTrue(Option.isNone(yield* secrets.get("plugin-fixture-token")));
         assert.isTrue(Option.isSome(yield* secrets.get("plugin-other-token")));
@@ -321,7 +325,10 @@ describe("plugin installer", () => {
             ),
           ),
         );
-        assert.deepEqual((yield* installer.list).installations[0]?.versions, []);
+        assert.deepEqual(
+          (yield* installer.list).installations.find((item) => item.id === "fixture")?.versions,
+          [],
+        );
       }),
     );
     it.effect(

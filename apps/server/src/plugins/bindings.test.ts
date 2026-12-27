@@ -22,9 +22,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import * as PairingGrantStore from "../auth/PairingGrantStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import { builtinSecretName } from "../deploy/BuiltinDeployProviders.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -215,16 +213,9 @@ const stubDependencies = Layer.mergeAll(
     }),
   ),
   Layer.succeed(EnvironmentAuth.EnvironmentAuth, {
+    revokePluginAccess: () => Effect.void,
     createPairingLink: () => Effect.die("unused"),
   } as unknown as EnvironmentAuth.EnvironmentAuth["Service"]),
-  Layer.succeed(SessionStore.SessionStore, {
-    listActive: () => Effect.succeed([]),
-    revoke: () => Effect.void,
-  } as unknown as SessionStore.SessionStore["Service"]),
-  Layer.succeed(PairingGrantStore.PairingGrantStore, {
-    listActive: () => Effect.succeed([]),
-    revoke: () => Effect.void,
-  } as unknown as PairingGrantStore.PairingGrantStore["Service"]),
   Layer.succeed(HttpServer.HttpServer, {
     address: { _tag: "TcpAddress", hostname: "127.0.0.1", port: 0 },
   } as unknown as HttpServer.HttpServer["Service"]),

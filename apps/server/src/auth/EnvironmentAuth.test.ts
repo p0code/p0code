@@ -1001,6 +1001,30 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         ),
     );
 
+    it.effect("revokes both outstanding plugin links and exchanged proof-bound sessions", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const proof = { proofKeyThumbprint: "test-key" };
+        const options = { ...proof, subject: "plugin:example" };
+        const first = yield* auth.createPairingLink(options);
+        const second = yield* auth.createPairingLink(options);
+        const other = yield* auth.createPairingLink({ ...options, subject: "plugin:other" });
+        const exchange = (credential: string) =>
+          auth.exchangeBootstrapCredentialForAccessToken(
+            credential,
+            undefined,
+            requestMetadata,
+            proof,
+          );
+        yield* exchange(first.credential);
+        expect(yield* auth.listSessions()).toHaveLength(1);
+        yield* auth.revokePluginAccess("example");
+        expect(yield* auth.listSessions()).toHaveLength(0);
+        yield* exchange(second.credential).pipe(Effect.flip);
+        yield* exchange(other.credential);
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
     it.effect("issues no session to an exchange that revoking all others overtook", () =>
       Effect.gen(function* () {
         const pairingLinks = yield* PairingGrantStore.PairingGrantStore;

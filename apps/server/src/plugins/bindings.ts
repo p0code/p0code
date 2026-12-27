@@ -29,9 +29,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import * as PairingGrantStore from "../auth/PairingGrantStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -81,8 +79,6 @@ export const layer = Layer.effect(
     const config = yield* ServerConfig.ServerConfig;
     const environment = yield* ServerEnvironment.ServerEnvironment;
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
-    const sessions = yield* SessionStore.SessionStore;
-    const pairingLinks = yield* PairingGrantStore.PairingGrantStore;
     const httpServer = yield* HttpServer.HttpServer;
     const threads = yield* ThreadManagement.ThreadManagementService;
     const projects = yield* ProjectService.ProjectService;
@@ -105,27 +101,14 @@ export const layer = Layer.effect(
     const path = yield* Path.Path;
     const platform = yield* Effect.context<Exclude<PluginServices, PluginContext>>();
 
-    const revokeIssued = Effect.fn("PluginHostBindings.revokeIssued")(
-      function* (pluginId: string) {
-        const subject = pluginSubject(pluginId);
-        // Links first: one redeemed while its sessions were being listed would leave a new session.
-        const links = yield* pairingLinks.listActive();
-        yield* Effect.forEach(
-          links.filter((link) => link.subject === subject),
-          (link) => pairingLinks.revoke(link.id),
-          { discard: true },
+    const revokeIssued = (pluginId: string) =>
+      auth
+        .revokePluginAccess(pluginId)
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not revoke a plugin's sessions", { cause }),
+          ),
         );
-        const active = yield* sessions.listActive();
-        yield* Effect.forEach(
-          active.filter((session) => session.subject === subject),
-          (session) => sessions.revoke(session.sessionId),
-          { discard: true },
-        );
-      },
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Could not revoke a plugin's sessions", { cause }),
-      ),
-    );
 
     const activity = makeAgentActivity(environment, threads, projects);
 
@@ -188,22 +171,26 @@ export const layer = Layer.effect(
         deviceAccess: declared("auth:issue-device-credentials")
           ? {
               issueCredential: (input) =>
-                auth
-                  .createPairingLink({
-                    scopes: AuthStandardClientScopes,
-                    subject: pluginSubject(manifest.id),
-                    // Spent within seconds by the device the relay just vouched for.
-                    ttl: Duration.minutes(2),
-                    label: input.label,
-                    proofKeyThumbprint: input.proofKeyThumbprint,
-                  })
-                  .pipe(
-                    Effect.map((issued) => ({
-                      credential: issued.credential,
-                      expiresAt: issued.expiresAt,
-                    })),
-                    Effect.mapError(hostError("Could not issue a device credential.")),
-                  ),
+                !input.proofKeyThumbprint?.trim()
+                  ? Effect.fail(
+                      new PluginError({ message: "Device pairing requires a proof key." }),
+                    )
+                  : auth
+                      .createPairingLink({
+                        scopes: AuthStandardClientScopes,
+                        subject: pluginSubject(manifest.id),
+                        // Spent within seconds by the device the relay just vouched for.
+                        ttl: Duration.minutes(2),
+                        label: input.label,
+                        proofKeyThumbprint: input.proofKeyThumbprint,
+                      })
+                      .pipe(
+                        Effect.map((issued) => ({
+                          credential: issued.credential,
+                          expiresAt: issued.expiresAt,
+                        })),
+                        Effect.mapError(hostError("Could not issue a device credential.")),
+                      ),
               revokeAll: revokeIssued(manifest.id),
             }
           : { issueCredential: () => refused, revokeAll: refused },

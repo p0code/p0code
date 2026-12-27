@@ -64,7 +64,7 @@ const echo = definePlugin({
 });
 
 const broken = definePlugin({
-  manifest: manifest("broken", []),
+  manifest: manifest("broken", ["auth:issue-device-credentials"]),
   actions: {},
   start: Effect.fail(new PluginError({ message: "No network today." })),
 });
@@ -288,7 +288,9 @@ describe("PluginHost", () => {
     it.effect("isolates a plugin that fails to start", () =>
       Effect.gen(function* () {
         const host = yield* PluginHost;
+        revoked.length = 0;
         yield* host.setEnabled({ pluginId: "broken", enabled: true });
+        assert.include(revoked, "broken");
         yield* host.setEnabled({ pluginId: "echo", enabled: true });
         const failed = yield* snapshotOf("broken");
         assert.strictEqual(failed?.state, "failed");

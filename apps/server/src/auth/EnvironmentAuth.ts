@@ -516,6 +516,8 @@ export class EnvironmentAuth extends Context.Service<
       currentSessionId: AuthSessionId,
       targetSessionId: AuthSessionId,
     ) => Effect.Effect<boolean, ServerAuthForbiddenOperationError | ServerAuthInternalError>;
+    /** Revoke a plugin's proof-bound grants and the sessions they issued together. */
+    readonly revokePluginAccess: (pluginId: string) => Effect.Effect<void, ServerAuthInternalError>;
     readonly revokeOtherClientSessions: (
       currentSessionId: AuthSessionId,
     ) => Effect.Effect<number, ServerAuthInternalError>;
@@ -1726,6 +1728,22 @@ export const make = Effect.gen(function* () {
     listClientSessions,
     revokeClient,
     revokeClientSession,
+    revokePluginAccess: Effect.fn("EnvironmentAuth.revokePluginAccess")((pluginId: string) =>
+      // Proof-bound exchanges hold this lock from consumption through session issuance.
+      connectTrustLock
+        .withPermits(1)(
+          Effect.gen(function* () {
+            const subject = `plugin:${pluginId}`;
+            for (const link of yield* bootstrapCredentials.listActive()) {
+              if (link.subject === subject) yield* bootstrapCredentials.revoke(link.id);
+            }
+            for (const session of yield* sessions.listActive()) {
+              if (session.subject === subject) yield* sessions.revoke(session.sessionId);
+            }
+          }),
+        )
+        .pipe(Effect.mapError((cause) => new ServerAuthOtherSessionsRevocationError({ cause }))),
+    ),
     revokeOtherClientSessions,
     authenticateHttpRequest,
     authenticateWebSocketUpgrade,

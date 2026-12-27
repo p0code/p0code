@@ -190,6 +190,8 @@ const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const platform = bindings.platform;
   const lock = yield* Semaphore.make(1);
+  // Separate from the lifecycle lock because plugins may issue links while starting.
+  const issuance = yield* Semaphore.make(1);
   const running = new Map<string, Running>();
   const infos = new Map<string, PluginInfo>(
     plugins.map((plugin) => [
@@ -251,6 +253,7 @@ const make = Effect.gen(function* () {
           : Effect.void,
       ),
     );
+    let starting = true;
     const exit = yield* plugin.start.pipe(
       // Innermost, so the plugin's finalizers land in its own scope and not one `platform` carries.
       Scope.provide(scope),
@@ -260,10 +263,12 @@ const make = Effect.gen(function* () {
           ...context.deviceAccess,
           // A request still in flight when the plugin stops must not mint access after the revoke.
           issueCredential: (input) =>
-            Effect.suspend(() =>
-              running.get(id)?.scope === scope || infos.get(id)?.state === "starting"
-                ? context.deviceAccess.issueCredential(input)
-                : Effect.fail(new PluginError({ message: "The plugin is not running." })),
+            issuance.withPermits(1)(
+              Effect.suspend(() =>
+                running.get(id)?.scope === scope || starting
+                  ? context.deviceAccess.issueCredential(input)
+                  : Effect.fail(new PluginError({ message: "The plugin is not running." })),
+              ),
             ),
         },
       }),
@@ -274,7 +279,9 @@ const make = Effect.gen(function* () {
       }),
       Effect.exit,
     );
+    starting = false;
     if (Exit.isFailure(exit)) {
+      if (holdsDeviceAccess(plugin)) yield* issuance.withPermits(1)(bindings.revokeIssued(id));
       yield* Scope.close(scope, exit).pipe(Effect.timeout(STOP_TIMEOUT), Effect.ignore);
       yield* Effect.logWarning("Plugin failed to start", { plugin: id, cause: exit.cause });
       return yield* updateInfo(id, { state: "failed", message: failureMessage(exit.cause) });
@@ -296,7 +303,7 @@ const make = Effect.gen(function* () {
       );
     }
     // Sessions outlive the plugin's scope, so the host ends them even if the plugin forgot.
-    if (holdsDeviceAccess(plugin)) yield* bindings.revokeIssued(id);
+    if (holdsDeviceAccess(plugin)) yield* issuance.withPermits(1)(bindings.revokeIssued(id));
     yield* updateInfo(id, { enabled: false, state: "disabled", message: null });
   });
 
