@@ -66,9 +66,9 @@ const HOUR = 3_600_000;
 const NOON = state.noon;
 
 /** 5 working agents, then one finished agent an hour back to back, 900 in all. */
-function projectionWithHistory(): OrchestrationV2ThreadProjection {
+function projectionWithHistory(count = 900): OrchestrationV2ThreadProjection {
   const projection = makeThreadProjectionFixture();
-  const subagents = Array.from({ length: 900 }, (_, index): OrchestrationV2Subagent => {
+  const subagents = Array.from({ length: count }, (_, index): OrchestrationV2Subagent => {
     const working = index < 5;
     const startedAt = DateTime.makeUnsafe(NOON - (index + 1) * HOUR);
     const completedAt = DateTime.makeUnsafe(NOON - (index + 1) * HOUR + 125_000);
@@ -97,8 +97,8 @@ function projectionWithHistory(): OrchestrationV2ThreadProjection {
   return { ...projection, subagents };
 }
 
-async function renderPanel(width: number) {
-  state.projection = projectionWithHistory();
+async function renderPanel(width: number, count?: number) {
+  state.projection = projectionWithHistory(count);
   const container = document.createElement("div");
   container.style.cssText = `width:${width}px;height:640px`;
   document.body.append(container);
@@ -157,4 +157,48 @@ it("finds one agent among hundreds by day, keyboard, search and status", async (
   await screen.getByRole("searchbox").fill("nothing here");
   await screen.getByRole("button", { name: "Clear filters" }).click();
   await expect.element(row(0)).toBeVisible();
+});
+
+it("filters by a footer count and resets on a second press, keeping the search", async () => {
+  using _now = vi.spyOn(Date, "now").mockReturnValue(NOON);
+  await using screen = await renderPanel(280);
+  const row = (index: number) =>
+    screen.getByRole("button", { name: new RegExp(`^Agent ${index}\\b`) });
+  const counts = screen.getByRole("group", { name: "Filter by status" });
+  const failed = counts.getByRole("button", { name: "1 failed" });
+  const working = counts.getByRole("button", { name: "5 working" });
+  await expect
+    .element(counts.getByRole("button", { name: /stopped|idle/ }))
+    .not.toBeInTheDocument();
+
+  await screen.getByRole("searchbox").fill("agent 70");
+  await expect.element(row(70)).toBeVisible();
+  await failed.click();
+  await expect.element(failed).toHaveAttribute("aria-pressed", "true");
+  await expect.element(row(700)).toBeVisible();
+  await expect.element(row(70)).not.toBeInTheDocument();
+
+  // Still focused, so the keyboard undoes what the pointer did.
+  await userEvent.keyboard("{Enter}");
+  await expect.element(failed).toHaveAttribute("aria-pressed", "false");
+  await expect.element(row(70)).toBeVisible();
+  await expect.element(screen.getByRole("searchbox")).toHaveValue("agent 70");
+
+  await screen.getByRole("button", { name: "Clear search" }).click();
+  await working.click();
+  await failed.click();
+  await expect.element(working).toHaveAttribute("aria-pressed", "false");
+  await expect.element(row(700)).toBeVisible();
+});
+
+it("filters a short list from the footer without adding the search toolbar", async () => {
+  using _now = vi.spyOn(Date, "now").mockReturnValue(NOON);
+  await using screen = await renderPanel(280, 7);
+  const done = screen.getByRole("button", { name: "2 done" });
+  await done.click();
+  await expect.element(screen.getByText("Agent 0", { exact: true })).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Agent 5", { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("searchbox")).not.toBeInTheDocument();
+  await done.click();
+  await expect.element(screen.getByText("Agent 0", { exact: true })).toBeVisible();
 });
