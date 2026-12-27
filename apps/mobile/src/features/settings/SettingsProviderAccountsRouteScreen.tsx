@@ -41,10 +41,12 @@ import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilt
 import { ProvidersAdvancedSection } from "./ProvidersAdvancedSection";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
+import { AutoUpdateProvidersSection } from "./AutoUpdateProvidersSection";
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
 import { UpdateAllProviders } from "./UpdateAllProviders";
 import { AccountProfilesSection } from "./AccountProfilesSection";
 import { CLAUDE_DRIVER } from "./claude-accounts";
+import { ProviderModelsSection } from "./provider-models/ProviderModelsSection";
 import { NativeSessionsSection } from "./provider-sessions/NativeSessionsSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 import {
@@ -111,12 +113,22 @@ export function SettingsProviderAccountsRouteScreen() {
                   />
                 )}
               </SettingsSection>
+              {selectedProjectKey === null &&
+              permittedEnvironments.has(environment.environmentId) ? (
+                <ProviderModelsSection
+                  environment={environment}
+                  providers={managedProviders(environment, providersByEnvironment)}
+                />
+              ) : null}
             </View>
           ))
         )}
-        {selectedProjectKey !== null ? null : (
-          <ProvidersAdvancedSection environments={selectedTargets} />
-        )}
+        {selectedProjectKey === null ? (
+          <>
+            <ProvidersAdvancedSection environments={selectedTargets} />
+            <AutoUpdateProvidersSection environments={selectedTargets} />
+          </>
+        ) : null}
       </ScreenScrollView>
     </SettingsScreen>
   );

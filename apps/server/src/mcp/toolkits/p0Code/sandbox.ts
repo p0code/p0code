@@ -2,7 +2,6 @@ import * as NodeWorkerThreads from "node:worker_threads";
 
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import type { P0ApiError } from "./api.ts";
@@ -184,12 +183,14 @@ export interface SandboxInput<R> {
   readonly paths: ReadonlyArray<string>;
   readonly call: (path: string, options: unknown) => Effect.Effect<unknown, P0ApiError, R>;
   readonly limits?: Partial<SandboxLimits>;
+  readonly extendedTimeout?: { readonly path: string; readonly timeoutMs: number };
 }
 
 export const runSandbox = Effect.fn("P0Sandbox.run")(function* <R>(input: SandboxInput<R>) {
   const limits = { ...SANDBOX_LIMITS, ...input.limits };
   const services = yield* Effect.context<R>();
   const execute = Effect.runPromiseWith(services);
+  let timeoutMs = limits.timeoutMs;
 
   const answer = (path: string, json: string): Effect.Effect<CallOutcome, never, R> =>
     Effect.sync(() => parseJson(json)).pipe(
@@ -238,6 +239,9 @@ export const runSandbox = Effect.fn("P0Sandbox.run")(function* <R>(input: Sandbo
           );
           return;
         }
+        if (input.extendedTimeout?.path === message.path) {
+          timeoutMs = Math.max(timeoutMs, input.extendedTimeout.timeoutMs);
+        }
         void execute(answer(message.path, message.json), { signal }).then(
           // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a worker thread has no origin
           (outcome) => worker.postMessage({ id: message.id, ...outcome }),
@@ -267,20 +271,16 @@ export const runSandbox = Effect.fn("P0Sandbox.run")(function* <R>(input: Sandbo
     return Effect.promise(() => worker.terminate());
   });
 
-  return yield* finished.pipe(
-    Effect.timeoutOption(Duration.millis(limits.timeoutMs)),
-    Effect.flatMap(
-      Option.match({
-        onNone: () =>
-          Effect.fail(
-            new SandboxError({
-              reason: "timeout",
-              detail: `The snippet ran longer than ${limits.timeoutMs / 1000}s and was stopped.`,
-              logs: [],
-            }),
-          ),
-        onSome: Effect.succeed,
-      }),
-    ),
-  );
+  // Only an actual call can extend the wall-clock limit, and never more than once.
+  const deadline = Effect.gen(function* () {
+    yield* Effect.sleep(Duration.millis(limits.timeoutMs));
+    if (timeoutMs > limits.timeoutMs)
+      yield* Effect.sleep(Duration.millis(timeoutMs - limits.timeoutMs));
+    return yield* new SandboxError({
+      reason: "timeout",
+      detail: `The snippet ran longer than ${timeoutMs / 1000}s and was stopped.`,
+      logs: [],
+    });
+  });
+  return yield* Effect.raceFirst(finished, deadline);
 });
