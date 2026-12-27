@@ -212,7 +212,7 @@ export type SubagentStatusBucket = "working" | "done" | "failed" | "stopped" | "
 export type SubagentStatusFilter = "all" | SubagentStatusBucket;
 
 /** The groups the panel footer counts, so a filter shows what its count promised. */
-function subagentStatusBucket(status: OrchestrationV2TurnItemStatus): SubagentStatusBucket {
+export function subagentStatusBucket(status: OrchestrationV2TurnItemStatus): SubagentStatusBucket {
   if (isOrchestrationV2WorkActive(status)) return "working";
   if (status === "completed") return "done";
   if (status === "failed" || status === "idle") return status;

@@ -111,6 +111,7 @@ import {
   localDayIndex,
   resolvePanelSubagentStopTarget,
   subagentRowTitle,
+  subagentStatusBucket,
   toSubagentElapsedInput,
   type PanelSubagentStopTarget,
   type SubagentPanelLine,
@@ -996,6 +997,47 @@ function SubagentPanelToolbar(props: {
   );
 }
 
+/** The footer's status counts, each a toggle for the filter it names. */
+function SubagentStatusCounts(props: {
+  readonly statuses: ReadonlyArray<ThreadSubagentOverviewRow["status"]>;
+  readonly filter: SubagentStatusFilter;
+  readonly onFilterChange: (filter: SubagentStatusFilter) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const counts = STATUS_FILTERS.map(([bucket]) => ({
+    bucket,
+    matching: props.statuses.filter((status) => subagentStatusBucket(status) === bucket),
+  })).filter(({ matching }) => matching.length > 0);
+  return (
+    <div
+      role="group"
+      aria-label={gt`Filter by status`}
+      className="flex h-7 max-w-full shrink-0 items-center"
+    >
+      {counts.map(({ bucket, matching }, index) => {
+        const pressed = props.filter === bucket;
+        return (
+          <Fragment key={bucket}>
+            {index > 0 ? <span aria-hidden>·</span> : null}
+            <button
+              type="button"
+              aria-pressed={pressed}
+              onClick={() => props.onFilterChange(pressed ? "all" : bucket)}
+              className={cn(
+                "min-w-0 cursor-pointer truncate rounded-sm px-0.5 py-0.5 outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+                pressed && "bg-accent text-foreground",
+              )}
+            >
+              {summarizeSubagentStatuses(matching, m)}
+            </button>
+          </Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
 function SubagentSectionHeader(props: {
   readonly line: SubagentPanelLine & { readonly kind: "header" };
   readonly today: number;
@@ -1336,7 +1378,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         }}
       >
         <div data-testid="thread-subagents-panel" className="flex h-full min-h-0 flex-col">
-          {filtering || overview.rows.length >= TOOLBAR_MIN_ROWS ? (
+          {query !== "" || overview.rows.length >= TOOLBAR_MIN_ROWS ? (
             <SubagentPanelToolbar
               query={query}
               filter={filter}
@@ -1371,10 +1413,15 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
             </div>
           ) : null}
 
-          <footer className="flex items-center justify-between border-t border-border/60 px-2.5 py-1.5 text-2xs text-muted-foreground">
-            <span className="min-w-0 truncate tabular-nums">
-              {summarizeSubagentStatuses(overview.statuses, m)}
-              {" · "}
+          {/* One line tall: a total that does not fit wraps out of view whole, never as a cut number. */}
+          <footer className="flex h-7 shrink-0 flex-wrap content-start overflow-hidden border-t border-border/60 px-2 text-2xs text-muted-foreground tabular-nums">
+            <SubagentStatusCounts
+              statuses={overview.statuses}
+              filter={filter}
+              onFilterChange={setFilter}
+            />
+            <span className="flex h-7 shrink-0 items-center gap-0.5 whitespace-nowrap">
+              <span aria-hidden>·</span>
               {gt`${plural(
                 { count: overview.totalCount },
                 {
