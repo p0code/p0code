@@ -677,6 +677,43 @@ describe("connection onboarding", () => {
   );
 });
 
+describe("moving a saved environment to a plain HTTP address", () => {
+  const environmentId = EnvironmentId.make("environment-paired");
+  const moves = (from: string, to: string) =>
+    prepareBearerConnectionUpdate({
+      input: { environmentId, httpBaseUrl: to },
+      entry: Option.some({
+        target: new BearerConnectionTarget({ environmentId, label: "Box", connectionId: "b" }),
+        profile: Option.some(
+          new BearerConnectionProfile({
+            connectionId: "b",
+            environmentId,
+            label: "Box",
+            httpBaseUrl: from,
+            wsBaseUrl: from.replace("http", "ws"),
+          }),
+        ),
+        enabled: true,
+      }),
+      credential: Option.some(new BearerConnectionCredential({ token: "bearer-token" })),
+    }).pipe(Effect.option, Effect.map(Option.isSome));
+
+  it.effect("needs a new pairing unless the token was paired over one", () =>
+    Effect.gen(function* () {
+      const lan = "http://192.168.1.10:3773/";
+      const tailnet = "http://100.65.180.100:3773/";
+      const secure = "https://box.example.test/";
+      expect(yield* moves(secure, lan)).toBe(false);
+      expect(yield* moves(secure, "http://box.example.test/")).toBe(false);
+      // Going through the tailnet first is no way around it.
+      expect(yield* moves(secure, tailnet)).toBe(true);
+      expect(yield* moves(tailnet, lan)).toBe(false);
+      expect(yield* moves(lan, "http://192.168.1.11:3773/")).toBe(true);
+      expect(yield* moves(lan, secure)).toBe(true);
+    }),
+  );
+});
+
 describe("pairing directly over T3 Connect", () => {
   const RELAY = new RelayConnectionTarget({
     environmentId: PAIRED_ENVIRONMENT_ID,

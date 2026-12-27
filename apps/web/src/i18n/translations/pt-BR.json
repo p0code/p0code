@@ -2719,6 +2719,7 @@
   "9e0bfb0117e752dd": "A URL do ambiente é inválida.",
   "78b74c9039fcde9a": "Só é possível editar ambientes bearer salvos.",
   "3aebd53b885b54da": "A credencial bearer salva não está disponível.",
+  "337e89ed531328ff": "Pareie este ambiente novamente para usar um endereço HTTP sem criptografia.",
   "7d33ee28e54291d0": [
     "Atualize o p0code em ",
     ["host"],

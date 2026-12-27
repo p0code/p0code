@@ -56,6 +56,7 @@ import {
   connectionRouteId,
   connectionRoutes,
   isRelayLearnedRoute,
+  movesTokenToPlainHttp,
   routeEntry,
   signsInThroughConnect,
   sshTargetKey,
@@ -459,6 +460,12 @@ export const prepareBearerConnectionUpdate = Effect.fn(
           : translatableDetail(msg("The environment URL is invalid."))),
       }),
   });
+  if (movesTokenToPlainHttp(entry, httpBaseUrl)) {
+    return yield* new ConnectionBlockedError({
+      reason: "configuration",
+      ...translatableDetail(msg("Pair this environment again to use a plain HTTP address.")),
+    });
+  }
   const connectionId = entry.target.connectionId;
   return new BearerConnectionRegistration({
     target: new BearerConnectionTarget({

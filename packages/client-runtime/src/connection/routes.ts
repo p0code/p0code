@@ -398,6 +398,16 @@ function tokenAllowsPlainHttp(
   );
 }
 
+/** Whether moving a saved connection to `httpBaseUrl` would put its token on plain HTTP it wasn't paired over. */
+export function movesTokenToPlainHttp(saved: ConnectionRoute, httpBaseUrl: string): boolean {
+  const url = new URL(httpBaseUrl);
+  if (url.protocol !== "http:") return false;
+  const kind = directAddressKind(url.hostname);
+  // A typed 100.64/10 address is a tailnet one far more often than a carrier's.
+  if (kind !== "lan" && kind !== "public") return false;
+  return !tokenAllowsPlainHttp([saved], connectionRouteId(saved.target));
+}
+
 /**
  * Whether connecting over `route` would send a paired token over plain HTTP
  * that it wasn't paired over. Checked against the token the route borrows,

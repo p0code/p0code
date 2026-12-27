@@ -3367,6 +3367,7 @@
   "9e0bfb0117e752dd": "Adres URL środowiska jest nieprawidłowy.",
   "78b74c9039fcde9a": "Edytować można tylko środowiska z zapisanym tokenem bearer.",
   "3aebd53b885b54da": "Zapisane poświadczenie bearer jest niedostępne.",
+  "337e89ed531328ff": "Sparuj to środowisko ponownie, aby użyć nieszyfrowanego adresu HTTP.",
   "7d33ee28e54291d0": [
     "Zaktualizuj p0code na ",
     ["host"],

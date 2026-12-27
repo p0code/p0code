@@ -2744,6 +2744,7 @@
   "9e0bfb0117e752dd": "Die URL der Umgebung ist ungültig.",
   "78b74c9039fcde9a": "Nur gespeicherte Bearer-Umgebungen können bearbeitet werden.",
   "3aebd53b885b54da": "Die gespeicherten Bearer-Zugangsdaten sind nicht verfügbar.",
+  "337e89ed531328ff": "Kopple diese Umgebung erneut, um eine unverschlüsselte HTTP-Adresse zu verwenden.",
   "7d33ee28e54291d0": [
     "Aktualisiere p0code auf ",
     ["host"],

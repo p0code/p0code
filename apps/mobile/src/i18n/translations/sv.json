@@ -2730,6 +2730,7 @@
   "9e0bfb0117e752dd": "Miljöns URL är ogiltig.",
   "78b74c9039fcde9a": "Bara sparade bearer-miljöer kan redigeras.",
   "3aebd53b885b54da": "Den sparade bearer-uppgiften är inte tillgänglig.",
+  "337e89ed531328ff": "Parkoppla den här miljön igen för att använda en okrypterad HTTP-adress.",
   "7d33ee28e54291d0": [
     "Uppdatera p0code på ",
     ["host"],
