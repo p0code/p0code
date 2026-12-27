@@ -2686,6 +2686,31 @@
   "8ba17ef39c0af4ea": "Avslutad i förtid",
   "714fc58594f960e9": [["seconds"], " s"],
   "bebb7714dd6b1312": "Tips: Kontrollera att automatiskt datum och tid är aktiverat på båda enheterna och försök sedan igen.",
+  "a9ea9c83af21622a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["väntar på ", ["count"], " tråd"],
+        "other": ["väntar på ", ["count"], " trådar"]
+      }
+    ]
+  ],
+  "e53e570209aba63c": "väntar på en annan uppdatering",
+  "9107d576cf30daa9": "startar snart",
+  "62133badeb93ee74": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uppdatering väntar på inaktivitet"],
+        "other": [["count"], " uppdateringar väntar på inaktivitet"]
+      }
+    ]
+  ],
+  "93848fe118a184df": ["Avbryt uppdateringen av ", ["machine"]],
+  "e002e1420905a059": "Uppdatera vid inaktivitet",
+  "a4b4c152c7017779": "Den tillgängliga uppdateringen har ändrats. Granska uppdateringarna igen.",
   "a0d101eb315155fe": "Tips: Försök igen. Om det fortfarande misslyckas kan klockavvikelse vara orsaken; kontrollera att automatiskt datum och tid är aktiverat på båda enheterna.",
   "60cda93de4503e9b": "Tips: Försök igen. Om problemet kvarstår, kopiera spårnings-ID:t.",
   "324e032b346e5dd0": "DPoP-URL:en är ogiltig.",

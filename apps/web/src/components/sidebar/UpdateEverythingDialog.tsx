@@ -34,12 +34,14 @@ import {
   deployServerKey,
   deployUpdateKey,
   localAppKey,
+  planIdleUpdates,
   relayUpdateKey,
   serverUpdateKey,
   isCurrentUpdateRow,
   type RestartingMachine,
   type UpdateEverythingRow,
 } from "./updateEverything.logic";
+import { busyThreadCountAtom, useIdleUpdates } from "./updateWhenIdle";
 
 const isRunning = (status: string) =>
   status === "preparing" || status === "starting" || status === "running";
@@ -71,6 +73,8 @@ interface UpdateEverythingDialogProps {
   readonly onConfirm: (
     selection: ReadonlySet<string>,
     relayCodes: ReadonlyMap<string, string>,
+    /** The app keys in `selection` that wait until their machines are idle. */
+    whenIdle: ReadonlySet<string>,
   ) => void;
   /** Overrides the "Update N machines?" title, for an update-track switch. */
   readonly title?: string;
@@ -156,6 +160,8 @@ function UpdateEverythingDialogContent({
   // A relay serves other people's machines too, so it starts unselected. A key here is a selected
   // relay; its value is the operator code typed so far.
   const [relayChoices, setRelayChoices] = useState<ReadonlyMap<string, string>>(new Map());
+  const pendingIdleKeys = useIdleUpdates().map((update) => update.key);
+  const [whenIdle, setWhenIdle] = useState<ReadonlySet<string>>(() => new Set(pendingIdleKeys));
   const updating = rows.filter(
     (row) => row.app !== null || row.providers.length > 0 || (row.plugins?.length ?? 0) > 0,
   );
@@ -232,6 +238,14 @@ function UpdateEverythingDialogContent({
   const restarts = possibleRestarts.filter((machine) =>
     updating.some((row) => row.environmentId === machine.environmentId && appSelected(row)),
   );
+  const idleKeys: ReadonlySet<string> = selectable
+    ? planIdleUpdates(selected, whenIdle, pendingIdleKeys)
+    : new Set();
+  const interrupted = restarts.filter((machine) =>
+    updating.some(
+      (row) => row.environmentId === machine.environmentId && !idleKeys.has(appKey(row)),
+    ),
+  );
   const serversOnly = selectable && !selected.has(localAppKey);
   const selectedHosts = availableHosts.filter((host) => selected.has(deployUpdateKey(host)));
   const selectedServer = updating.find(
@@ -249,7 +263,7 @@ function UpdateEverythingDialogContent({
   ).length;
   const stopped = useAtomValue(
     runningThreadCountAtom(
-      restarts
+      interrupted
         .filter((machine) => !machine.continuesThreads)
         .map((machine) => machine.environmentId)
         .join("\n"),
@@ -257,7 +271,7 @@ function UpdateEverythingDialogContent({
   );
   const continuing = useAtomValue(
     runningThreadCountAtom(
-      restarts
+      interrupted
         .filter((machine) => machine.continuesThreads)
         .map((machine) => machine.environmentId)
         .join("\n"),
@@ -441,6 +455,22 @@ function UpdateEverythingDialogContent({
                               <span className="text-xs text-muted-foreground">
                                 {"p0code"} · <T>Skipped</T>
                               </span>
+                            ) : null}
+                            {selectable && row.environmentId !== null && appSelected(row) ? (
+                              <WhenIdleChoice
+                                environmentId={row.environmentId}
+                                checked={idleKeys.has(appKey(row))}
+                                // This app waits by itself while another machine does.
+                                disabled={
+                                  busy || (idleKeys.has(appKey(row)) && !whenIdle.has(appKey(row)))
+                                }
+                                onCheckedChange={(checked) => {
+                                  const next = new Set(whenIdle);
+                                  if (checked) next.add(appKey(row));
+                                  else next.delete(appKey(row));
+                                  setWhenIdle(next);
+                                }}
+                              />
                             ) : null}
                             {row.providers.length ? (
                               <ul
@@ -683,12 +713,34 @@ function UpdateEverythingDialogContent({
             needsRelayCode ||
             (selectable && !selected.size)
           }
-          onClick={() => onConfirm(selected, relayCodes)}
+          onClick={() => onConfirm(selected, relayCodes, idleKeys)}
         >
           {confirmLabel ?? gt({ context: "verb, confirms the update" })`Update`}
         </Button>
       </AlertDialogFooter>
     </>
+  );
+}
+
+/** Offered while the machine has work a restart would interrupt. */
+function WhenIdleChoice({
+  environmentId,
+  checked,
+  disabled,
+  onCheckedChange,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly checked: boolean;
+  readonly disabled: boolean;
+  readonly onCheckedChange: (checked: boolean) => void;
+}) {
+  const busy = useAtomValue(busyThreadCountAtom(environmentId));
+  if (busy === 0 && !checked) return null;
+  return (
+    <label className="inline-flex items-center gap-1.5 text-xs">
+      <Checkbox checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
+      <T>Update when idle</T>
+    </label>
   );
 }
 

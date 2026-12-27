@@ -28,7 +28,12 @@ import { environmentSessionStatesAtom } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { getProviderUpdateRunOutcome } from "../ProviderUpdateLaunchNotification.logic";
 import { useProviderUpdates } from "../ProviderUpdatesAction";
-import { canUpdateServer, type ServerUpdateOutcome, useServerUpdate } from "../ServerUpdateAction";
+import {
+  canUpdateServer,
+  type ServerUpdateOutcome,
+  type ServerUpdateTarget,
+  useServerUpdate,
+} from "../ServerUpdateAction";
 import { pluginInstallError } from "../settings/pluginInstall.logic";
 import { collectPluginUpdates, pluginUpdateOutcome } from "./pluginUpdates.logic";
 import {
@@ -56,13 +61,16 @@ import {
   type UpdateRunMachine,
   type DeployServerTarget,
   type RelayUpdateTarget,
+  withUndismissedFailures,
 } from "./updateEverything.logic";
 import {
   clearSavedUpdateEverythingResult,
+  dropUpdateRunMachine,
   saveUpdateEverythingResult,
   setUpdateEverythingRun,
   settleUpdateRunMachine,
   showUpdateEverythingResult,
+  trackUpdateRun,
   waitForConnections,
   waitForServerUpdateHandoff,
   waitForUpdateRestart,
@@ -77,7 +85,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 /** Servers this desktop app runs; they update with it. */
 export function isHostedByThisApp(
-  environment: ReturnType<typeof useEnvironments>["environments"][number],
+  environment: Pick<ReturnType<typeof useEnvironments>["environments"][number], "entry">,
 ) {
   return (
     isElectron &&
@@ -420,432 +428,450 @@ export function useUpdateEverything(
     skippedPlugins: pluginMachines.flatMap((machine) => machine.skippedPlugins),
     refreshDeployServers: refresh,
     machines,
+    servers: allServers,
     ...view,
     notices,
     restarts,
-    run: async ({
+    run: ({
       downloadLocal: download,
       installLocal: install,
       selection,
       relayCodes = new Map(),
+      idleServer,
     }: {
       selection?: ReadonlySet<string>;
       /** One-time operator codes by `relayUpdateKey`. A relay without one is never updated. */
       relayCodes?: ReadonlyMap<string, string>;
+      /** A server reviewed earlier that waited for idle. `hold` is asked again once its release is
+       * staged; true leaves the server alone. */
+      idleServer?: { readonly target: ServerUpdateTarget; readonly hold: () => boolean };
       downloadLocal?: (reportError: ReportLocalUpdateError) => Promise<boolean>;
       installLocal?: (reportError: ReportLocalUpdateError) => Promise<boolean>;
-    }) => {
-      // Snapshot before any asynchronous staging or downloads. A later discovery cannot
-      // join this run. Track switches pass no selection and still include track-only hosts.
-      const selected = (key: string) => selection === undefined || selection.has(key);
-      const downloadLocal = selected(localAppKey) ? download : undefined;
-      const installLocal = selected(localAppKey) ? install : undefined;
-      const servers = allServers.filter((server) =>
-        selected(serverUpdateKey(server.environmentId)),
-      );
-      const deployTargets = deployServers.filter(
-        (host) => host.skipped === null && selected(deployUpdateKey(host)),
-      );
-      const relayTargets = relays.flatMap((relay) => {
-        const key = relayUpdateKey(relay);
-        const code = relayCodes.get(key);
-        return relay.skipped === null && selection?.has(key) && code ? [{ relay, code }] : [];
-      });
-      const providerTargets = providers.machines.flatMap((machine) => {
-        const candidates = machine.candidates.filter((candidate) =>
-          selected(providerUpdateKey(machine.environmentId, candidate)),
+    }) =>
+      trackUpdateRun(async () => {
+        // Snapshot before any asynchronous staging or downloads. A later discovery cannot
+        // join this run. Track switches pass no selection and still include track-only hosts.
+        const selected = (key: string) => selection === undefined || selection.has(key);
+        const downloadLocal = selected(localAppKey) ? download : undefined;
+        const installLocal = selected(localAppKey) ? install : undefined;
+        const servers = idleServer
+          ? [idleServer.target]
+          : allServers.filter((server) => selected(serverUpdateKey(server.environmentId)));
+        const deployTargets = deployServers.filter(
+          (host) => host.skipped === null && selected(deployUpdateKey(host)),
         );
-        return candidates.length ? [{ ...machine, candidates }] : [];
-      });
-      // Activating a plugin needs a review, so a run without a selection never includes one.
-      const pluginTargets = pluginMachines.flatMap((machine) => {
-        const plugins = machine.plugins.filter((plugin) => selection?.has(plugin.key));
-        return plugins.length ? [{ ...machine, plugins }] : [];
-      });
-      if (
-        selection &&
-        !installLocal &&
-        !downloadLocal &&
-        !servers.length &&
-        !deployTargets.length &&
-        !relayTargets.length &&
-        !pluginTargets.length &&
-        !providerTargets.length
-      )
-        return;
-      const localFailures: Array<string> = [];
-      const reportLocalError: ReportLocalUpdateError = (title, description) => {
-        localFailures.push(`${title}: ${description}`);
-      };
-      const startedAt = Date.now();
-      const machinesById = new Map<UpdateRunMachine["environmentId"], UpdateRunMachine>();
-      for (const machine of [...pluginTargets, ...providerTargets]) {
-        const { environmentId } = machine;
-        machinesById.set(environmentId, {
-          environmentId,
-          label: machine.label,
-          updatesProviders: providerTargets.some((row) => row.environmentId === environmentId),
-          updatesPlugins: pluginTargets.some((row) => row.environmentId === environmentId),
-          server: null,
-          handedOffVersion: null,
-          startedAt,
-          result: null,
-          failure: null,
-          providerFailure: null,
+        const relayTargets = relays.flatMap((relay) => {
+          const key = relayUpdateKey(relay);
+          const code = relayCodes.get(key);
+          return relay.skipped === null && selection?.has(key) && code ? [{ relay, code }] : [];
         });
-      }
-      for (const server of servers) {
-        const existing = machinesById.get(server.environmentId);
-        machinesById.set(server.environmentId, {
-          environmentId: server.environmentId,
-          label: server.serverLabel,
-          updatesProviders: existing?.updatesProviders ?? false,
-          updatesPlugins: existing?.updatesPlugins ?? false,
-          server,
-          handedOffVersion: null,
-          startedAt,
-          result: null,
-          failure: null,
-          providerFailure: null,
+        const providerTargets = providers.machines.flatMap((machine) => {
+          const candidates = machine.candidates.filter((candidate) =>
+            selected(providerUpdateKey(machine.environmentId, candidate)),
+          );
+          return candidates.length ? [{ ...machine, candidates }] : [];
         });
-      }
-      const localVersion = installLocal ? localUpdateVersion : null;
-      setUpdateEverythingRun(() => ({
-        ...(channelSwitch ? { trackSwitch: true } : {}),
-        localVersion,
-        phase:
-          relayTargets.length > 0
-            ? "relays"
-            : deployTargets.length > 0
-              ? "deploy"
-              : pluginTargets.length > 0
-                ? "plugins"
-                : "providers",
-        restartAt: null,
-        machines: [
-          ...Array.from(machinesById.values()),
-          ...relayTargets.map(({ relay }): UpdateRunMachine => ({
-            environmentId: relay.environmentId,
-            label: relay.host,
-            updatesProviders: false,
+        // Activating a plugin needs a review, so a run without a selection never includes one.
+        const pluginTargets = pluginMachines.flatMap((machine) => {
+          const plugins = machine.plugins.filter((plugin) => selection?.has(plugin.key));
+          return plugins.length ? [{ ...machine, plugins }] : [];
+        });
+        if (
+          selection &&
+          !installLocal &&
+          !downloadLocal &&
+          !servers.length &&
+          !deployTargets.length &&
+          !relayTargets.length &&
+          !pluginTargets.length &&
+          !providerTargets.length
+        )
+          return;
+        const localFailures: Array<string> = [];
+        const reportLocalError: ReportLocalUpdateError = (title, description) => {
+          localFailures.push(`${title}: ${description}`);
+        };
+        const startedAt = Date.now();
+        const machinesById = new Map<UpdateRunMachine["environmentId"], UpdateRunMachine>();
+        for (const machine of [...pluginTargets, ...providerTargets]) {
+          const { environmentId } = machine;
+          machinesById.set(environmentId, {
+            environmentId,
+            label: machine.label,
+            updatesProviders: providerTargets.some((row) => row.environmentId === environmentId),
+            updatesPlugins: pluginTargets.some((row) => row.environmentId === environmentId),
             server: null,
-            relay,
             handedOffVersion: null,
             startedAt,
             result: null,
             failure: null,
             providerFailure: null,
-          })),
-          ...deployTargets.map((host): UpdateRunMachine => ({
-            environmentId: host.environmentId,
-            label: host.host,
-            updatesProviders: false,
-            server: null,
-            deployServer: host,
+          });
+        }
+        for (const server of servers) {
+          const existing = machinesById.get(server.environmentId);
+          machinesById.set(server.environmentId, {
+            environmentId: server.environmentId,
+            label: server.serverLabel,
+            updatesProviders: existing?.updatesProviders ?? false,
+            updatesPlugins: existing?.updatesPlugins ?? false,
+            server,
             handedOffVersion: null,
             startedAt,
             result: null,
             failure: null,
             providerFailure: null,
-          })),
-        ],
-      }));
-      const providerFailures = new Map<UpdateRunMachine["environmentId"], string>();
-      const addFailure = (environmentId: EnvironmentId, failure: string) => {
-        const earlier = providerFailures.get(environmentId);
-        providerFailures.set(environmentId, earlier ? `${earlier}\n${failure}` : failure);
-      };
-      const pluginResults = {
-        updated: 0,
-        reviews: [] as string[],
-        failures: [] as string[],
-      };
-      const finishedServers: Array<{ label: string; outcome: ServerUpdateOutcome }> = [];
-      try {
-        const outcome = await runUpdateEverything({
-          ...(downloadLocal ? { downloadLocal: () => downloadLocal(reportLocalError) } : {}),
-          ...(relayTargets.length > 0
-            ? {
-                updateRelays: async () => {
-                  const connected = machines
-                    .filter((machine) => machine.connected)
-                    .map((machine) => machine.environmentId);
-                  await Promise.all(
-                    relayTargets.map(async ({ relay, code }) => {
-                      const failure = await runRelayUpdate(relay, code);
-                      finishedServers.push({
-                        label: relay.host,
-                        outcome:
-                          failure === null
-                            ? { status: "updated" }
-                            : { status: "failed", message: failure },
-                      });
-                      setUpdateEverythingRun(
-                        (run) =>
-                          run && {
-                            ...run,
-                            machines: run.machines.map((machine) =>
-                              machine.relay?.relayUrl === relay.relayUrl
-                                ? {
-                                    ...machine,
-                                    result: failure === null ? "done" : "failed",
-                                    failure,
-                                  }
-                                : machine,
-                            ),
-                          },
-                      );
-                    }),
-                  );
-                  await waitForConnections(connected);
-                  refresh();
-                  const deployStartedAt = Date.now();
+          });
+        }
+        const localVersion = installLocal ? localUpdateVersion : null;
+        setUpdateEverythingRun((previous) =>
+          withUndismissedFailures(previous, {
+            ...(channelSwitch ? { trackSwitch: true } : {}),
+            localVersion,
+            phase:
+              relayTargets.length > 0
+                ? "relays"
+                : deployTargets.length > 0
+                  ? "deploy"
+                  : pluginTargets.length > 0
+                    ? "plugins"
+                    : "providers",
+            restartAt: null,
+            machines: [
+              ...Array.from(machinesById.values()),
+              ...relayTargets.map(({ relay }): UpdateRunMachine => ({
+                environmentId: relay.environmentId,
+                label: relay.host,
+                updatesProviders: false,
+                server: null,
+                relay,
+                handedOffVersion: null,
+                startedAt,
+                result: null,
+                failure: null,
+                providerFailure: null,
+              })),
+              ...deployTargets.map((host): UpdateRunMachine => ({
+                environmentId: host.environmentId,
+                label: host.host,
+                updatesProviders: false,
+                server: null,
+                deployServer: host,
+                handedOffVersion: null,
+                startedAt,
+                result: null,
+                failure: null,
+                providerFailure: null,
+              })),
+            ],
+          }),
+        );
+        const providerFailures = new Map<UpdateRunMachine["environmentId"], string>();
+        const addFailure = (environmentId: EnvironmentId, failure: string) => {
+          const earlier = providerFailures.get(environmentId);
+          providerFailures.set(environmentId, earlier ? `${earlier}\n${failure}` : failure);
+        };
+        const pluginResults = {
+          updated: 0,
+          reviews: [] as string[],
+          failures: [] as string[],
+        };
+        const finishedServers: Array<{ label: string; outcome: ServerUpdateOutcome }> = [];
+        try {
+          const outcome = await runUpdateEverything({
+            ...(downloadLocal ? { downloadLocal: () => downloadLocal(reportLocalError) } : {}),
+            ...(relayTargets.length > 0
+              ? {
+                  updateRelays: async () => {
+                    const connected = machines
+                      .filter((machine) => machine.connected)
+                      .map((machine) => machine.environmentId);
+                    await Promise.all(
+                      relayTargets.map(async ({ relay, code }) => {
+                        const failure = await runRelayUpdate(relay, code);
+                        finishedServers.push({
+                          label: relay.host,
+                          outcome:
+                            failure === null
+                              ? { status: "updated" }
+                              : { status: "failed", message: failure },
+                        });
+                        setUpdateEverythingRun(
+                          (run) =>
+                            run && {
+                              ...run,
+                              machines: run.machines.map((machine) =>
+                                machine.relay?.relayUrl === relay.relayUrl
+                                  ? {
+                                      ...machine,
+                                      result: failure === null ? "done" : "failed",
+                                      failure,
+                                    }
+                                  : machine,
+                              ),
+                            },
+                        );
+                      }),
+                    );
+                    await waitForConnections(connected);
+                    refresh();
+                    const deployStartedAt = Date.now();
+                    setUpdateEverythingRun(
+                      (run) =>
+                        run && {
+                          ...run,
+                          phase: "deploy",
+                          machines: run.machines.map((machine) =>
+                            machine.deployServer
+                              ? { ...machine, startedAt: deployStartedAt }
+                              : machine,
+                          ),
+                        },
+                    );
+                  },
+                }
+              : {}),
+            updateDeployServers: async () => {
+              await Promise.all(
+                deployTargets.map(async (host: DeployServerTarget) => {
+                  const result = await updateDeployServer({
+                    environmentId: host.environmentId,
+                    input: { accountId: host.accountId, version: host.targetVersion },
+                  });
+                  const failure =
+                    result._tag === "Failure"
+                      ? (thrownErrorMessage(squashAtomCommandFailure(result), resolve) ??
+                        resolve(msg("Update failed")))
+                      : null;
+                  finishedServers.push({
+                    label: host.host,
+                    outcome:
+                      failure === null
+                        ? { status: "updated" }
+                        : { status: "failed", message: failure },
+                  });
                   setUpdateEverythingRun(
                     (run) =>
                       run && {
                         ...run,
-                        phase: "deploy",
                         machines: run.machines.map((machine) =>
-                          machine.deployServer
-                            ? { ...machine, startedAt: deployStartedAt }
+                          machine.environmentId === host.environmentId &&
+                          machine.deployServer?.accountId === host.accountId
+                            ? { ...machine, result: failure === null ? "done" : "failed", failure }
                             : machine,
                         ),
                       },
                   );
-                },
-              }
-            : {}),
-          updateDeployServers: async () => {
-            await Promise.all(
-              deployTargets.map(async (host: DeployServerTarget) => {
-                const result = await updateDeployServer({
-                  environmentId: host.environmentId,
-                  input: { accountId: host.accountId, version: host.targetVersion },
-                });
-                const failure =
-                  result._tag === "Failure"
-                    ? (thrownErrorMessage(squashAtomCommandFailure(result), resolve) ??
-                      resolve(msg("Update failed")))
-                    : null;
-                finishedServers.push({
-                  label: host.host,
-                  outcome:
-                    failure === null
-                      ? { status: "updated" }
-                      : { status: "failed", message: failure },
-                });
-                setUpdateEverythingRun(
-                  (run) =>
-                    run && {
-                      ...run,
-                      machines: run.machines.map((machine) =>
-                        machine.environmentId === host.environmentId &&
-                        machine.deployServer?.accountId === host.accountId
-                          ? { ...machine, result: failure === null ? "done" : "failed", failure }
-                          : machine,
-                      ),
-                    },
-                );
-              }),
-            );
-            const pluginsStartedAt = Date.now();
-            setUpdateEverythingRun(
-              (run) =>
-                run && {
-                  ...run,
-                  phase: "plugins",
-                  machines: run.machines.map((machine) =>
-                    machine.updatesPlugins ? { ...machine, startedAt: pluginsStartedAt } : machine,
-                  ),
-                },
-            );
-          },
-          updatePlugins: async () => {
-            await Promise.all(
-              pluginTargets.map(async ({ environmentId, label, plugins }) => {
-                // One at a time: a machine's server installs plugins under a single lock.
-                for (const plugin of plugins) {
-                  const result = await updatePlugin({
-                    environmentId,
-                    input: {
-                      id: plugin.id,
-                      reviewed: {
-                        installedVersion: plugin.installedVersion,
-                        version: plugin.version,
-                        sha256: plugin.sha256,
-                        // New permissions were not consented to, so that version only downloads.
-                        ...(plugin.newCapabilities.length === 0
-                          ? { activateIfUnchanged: true as const }
-                          : {}),
+                }),
+              );
+              const pluginsStartedAt = Date.now();
+              setUpdateEverythingRun(
+                (run) =>
+                  run && {
+                    ...run,
+                    phase: "plugins",
+                    machines: run.machines.map((machine) =>
+                      machine.updatesPlugins
+                        ? { ...machine, startedAt: pluginsStartedAt }
+                        : machine,
+                    ),
+                  },
+              );
+            },
+            updatePlugins: async () => {
+              await Promise.all(
+                pluginTargets.map(async ({ environmentId, label, plugins }) => {
+                  // One at a time: a machine's server installs plugins under a single lock.
+                  for (const plugin of plugins) {
+                    const result = await updatePlugin({
+                      environmentId,
+                      input: {
+                        id: plugin.id,
+                        reviewed: {
+                          installedVersion: plugin.installedVersion,
+                          version: plugin.version,
+                          sha256: plugin.sha256,
+                          // New permissions were not consented to, so that version only downloads.
+                          ...(plugin.newCapabilities.length === 0
+                            ? { activateIfUnchanged: true as const }
+                            : {}),
+                        },
                       },
-                    },
-                  });
-                  const outcome =
-                    result._tag === "Success" ? pluginUpdateOutcome(plugin, result.value) : null;
-                  if (outcome === "updated") pluginResults.updated++;
-                  else if (outcome === "review") {
-                    pluginResults.reviews.push(
-                      resolve(
-                        msg`${{ machine: label }}: review ${{ plugin: plugin.name }} in Settings → Plugins to finish updating it.`,
-                      ),
-                    );
-                  } else {
-                    const reason =
-                      result._tag === "Failure"
-                        ? resolve(pluginInstallError(squashAtomCommandFailure(result)))
-                        : resolve(msg("Update failed"));
-                    addFailure(environmentId, `${plugin.name}: ${reason}`);
-                    pluginResults.failures.push(`${label} · ${plugin.name}: ${reason}`);
+                    });
+                    const outcome =
+                      result._tag === "Success" ? pluginUpdateOutcome(plugin, result.value) : null;
+                    if (outcome === "updated") pluginResults.updated++;
+                    else if (outcome === "review") {
+                      pluginResults.reviews.push(
+                        resolve(
+                          msg`${{ machine: label }}: review ${{ plugin: plugin.name }} in Settings → Plugins to finish updating it.`,
+                        ),
+                      );
+                    } else {
+                      const reason =
+                        result._tag === "Failure"
+                          ? resolve(pluginInstallError(squashAtomCommandFailure(result)))
+                          : resolve(msg("Update failed"));
+                      addFailure(environmentId, `${plugin.name}: ${reason}`);
+                      pluginResults.failures.push(`${label} · ${plugin.name}: ${reason}`);
+                    }
                   }
-                }
-                const machine = machinesById.get(environmentId);
-                if (machine?.server === null && !machine.updatesProviders) {
-                  settleUpdateRunMachine(
-                    environmentId,
-                    providerFailures.get(environmentId) ?? null,
+                  const machine = machinesById.get(environmentId);
+                  if (machine?.server === null && !machine.updatesProviders) {
+                    settleUpdateRunMachine(
+                      environmentId,
+                      providerFailures.get(environmentId) ?? null,
+                    );
+                  }
+                }),
+              );
+              refreshPluginUpdates(
+                atomRegistry,
+                environmentIdsKey(pluginTargets.map(({ environmentId }) => environmentId)),
+              );
+              const providersStartedAt = Date.now();
+              setUpdateEverythingRun(
+                (run) =>
+                  run && {
+                    ...run,
+                    phase: "providers",
+                    machines: run.machines.map((machine) =>
+                      machine.updatesProviders
+                        ? { ...machine, startedAt: providersStartedAt }
+                        : machine,
+                    ),
+                  },
+              );
+            },
+            updateProviders: async () => {
+              const runs = providerTargets.length
+                ? await providers.updateAll({ quiet: true, targets: providerTargets })
+                : [];
+              const outcomes = runs.map((run) => {
+                const runOutcome = getProviderUpdateRunOutcome(run);
+                if (runOutcome.status !== "updated") {
+                  addFailure(
+                    run.environmentId,
+                    runOutcome.status === "failed"
+                      ? runOutcome.line
+                      : resolve(msg("Provider update interrupted")),
                   );
                 }
-              }),
-            );
-            refreshPluginUpdates(
-              atomRegistry,
-              environmentIdsKey(pluginTargets.map(({ environmentId }) => environmentId)),
-            );
-            const providersStartedAt = Date.now();
-            setUpdateEverythingRun(
-              (run) =>
-                run && {
-                  ...run,
-                  phase: "providers",
-                  machines: run.machines.map((machine) =>
-                    machine.updatesProviders
-                      ? { ...machine, startedAt: providersStartedAt }
-                      : machine,
-                  ),
-                },
-            );
-          },
-          updateProviders: async () => {
-            const runs = providerTargets.length
-              ? await providers.updateAll({ quiet: true, targets: providerTargets })
-              : [];
-            const outcomes = runs.map((run) => {
-              const runOutcome = getProviderUpdateRunOutcome(run);
-              if (runOutcome.status !== "updated") {
-                addFailure(
-                  run.environmentId,
-                  runOutcome.status === "failed"
-                    ? runOutcome.line
-                    : resolve(msg("Provider update interrupted")),
-                );
+                return runOutcome;
+              });
+              for (const machine of machinesById.values()) {
+                if (machine.server === null) {
+                  settleUpdateRunMachine(
+                    machine.environmentId,
+                    providerFailures.get(machine.environmentId) ?? null,
+                  );
+                }
               }
-              return runOutcome;
-            });
-            for (const machine of machinesById.values()) {
-              if (machine.server === null) {
-                settleUpdateRunMachine(
-                  machine.environmentId,
-                  providerFailures.get(machine.environmentId) ?? null,
-                );
-              }
-            }
-            const serversStartedAt = Date.now();
-            setUpdateEverythingRun(
-              (run) =>
-                run && {
-                  ...run,
-                  phase: "servers",
-                  machines: run.machines.map((machine) =>
-                    machine.server === null ? machine : { ...machine, startedAt: serversStartedAt },
-                  ),
-                },
-            );
-            return outcomes;
-          },
-          ...(providerTargets.length > 0
-            ? {
-                stageServers: () =>
-                  new Map(
-                    servers
-                      .filter((server) => {
-                        const live = atomRegistry.get(
-                          serverEnvironment.configValueAtom(server.environmentId),
-                        );
-                        return (
-                          live?.environment.capabilities.serverUpdateStaging === true &&
-                          isStockT3Server(live) === (server.serverProduct === "t3code")
-                        );
-                      })
-                      .map((server) => [
-                        server.environmentId,
-                        stageServerUpdate({
-                          environmentId: server.environmentId,
-                          input: { targetVersion: server.targetVersion, stageOnly: true },
-                        }),
-                      ]),
-                  ),
-              }
-            : {}),
-          updateServers: async (staged) => {
-            const runs = servers.map(async (server) => {
-              await staged.get(server.environmentId);
-              const serverOutcome = await updateServer(server, { quiet: true });
-              settleUpdateRunMachine(
-                server.environmentId,
-                serverOutcome.status === "failed"
-                  ? serverOutcome.message
-                  : (providerFailures.get(server.environmentId) ?? null),
-                {
-                  serverUpdated: serverOutcome.status !== "failed",
-                  providerFailure: providerFailures.get(server.environmentId) ?? null,
-                },
+              const serversStartedAt = Date.now();
+              setUpdateEverythingRun(
+                (run) =>
+                  run && {
+                    ...run,
+                    phase: "servers",
+                    machines: run.machines.map((machine) =>
+                      machine.server === null
+                        ? machine
+                        : { ...machine, startedAt: serversStartedAt },
+                    ),
+                  },
               );
-              const finished = { label: server.serverLabel, outcome: serverOutcome };
-              finishedServers.push(finished);
-              return finished;
-            });
-            await Promise.all(
-              servers.map((server, index) =>
-                waitForServerUpdateHandoff(server.environmentId, runs[index]!),
-              ),
-            );
-            return runs;
-          },
-        });
-        const result = (finished: ReadonlyArray<{ label: string; outcome: ServerUpdateOutcome }>) =>
-          collectUpdateEverythingResult({
-            localVersion: null,
-            localFailures,
-            servers: finished,
-            providers: outcome.providers,
-            plugins: pluginResults,
+              return outcomes;
+            },
+            ...(providerTargets.length > 0 || idleServer
+              ? {
+                  stageServers: () =>
+                    new Map(
+                      servers
+                        .filter((server) => {
+                          const live = atomRegistry.get(
+                            serverEnvironment.configValueAtom(server.environmentId),
+                          );
+                          return (
+                            live?.environment.capabilities.serverUpdateStaging === true &&
+                            isStockT3Server(live) === (server.serverProduct === "t3code")
+                          );
+                        })
+                        .map((server) => [
+                          server.environmentId,
+                          stageServerUpdate({
+                            environmentId: server.environmentId,
+                            input: { targetVersion: server.targetVersion, stageOnly: true },
+                          }),
+                        ]),
+                    ),
+                }
+              : {}),
+            updateServers: async (staged) => {
+              const runs = servers.map(async (server) => {
+                await staged.get(server.environmentId);
+                if (idleServer?.hold()) {
+                  dropUpdateRunMachine(server.environmentId);
+                  return { label: server.serverLabel, outcome: { status: "skipped" as const } };
+                }
+                const serverOutcome = await updateServer(server, { quiet: true });
+                settleUpdateRunMachine(
+                  server.environmentId,
+                  serverOutcome.status === "failed"
+                    ? serverOutcome.message
+                    : (providerFailures.get(server.environmentId) ?? null),
+                  {
+                    serverUpdated: serverOutcome.status !== "failed",
+                    providerFailure: providerFailures.get(server.environmentId) ?? null,
+                  },
+                );
+                const finished = { label: server.serverLabel, outcome: serverOutcome };
+                finishedServers.push(finished);
+                return finished;
+              });
+              await Promise.all(
+                servers.map((server, index) =>
+                  waitForServerUpdateHandoff(server.environmentId, runs[index]!),
+                ),
+              );
+              return runs;
+            },
           });
-        if (outcome.localReady && installLocal) {
-          if (await waitForUpdateRestart(UPDATE_RESTART_DELAY_MS)) {
-            setUpdateEverythingRun(
-              (run) => run && { ...run, phase: "installing", restartAt: null },
-            );
-            saveUpdateEverythingResult({ ...result(finishedServers), localVersion });
-            if (await installLocal(reportLocalError)) return;
-            clearSavedUpdateEverythingResult();
-          }
-        }
-        setUpdateEverythingRun(
-          (run) =>
-            run &&
-            closeFinishedUpdateRun({
-              ...run,
-              phase: "servers",
-              restartAt: null,
+          const result = (
+            finished: ReadonlyArray<{ label: string; outcome: ServerUpdateOutcome }>,
+          ) =>
+            collectUpdateEverythingResult({
               localVersion: null,
-            }),
-        );
-        await Promise.all(outcome.servers);
-        showUpdateEverythingResult(result(finishedServers));
-      } catch (error) {
-        setUpdateEverythingRun(() => null);
-        throw error;
-      }
-    },
+              localFailures,
+              servers: finished,
+              providers: outcome.providers,
+              plugins: pluginResults,
+            });
+          if (outcome.localReady && installLocal) {
+            if (await waitForUpdateRestart(UPDATE_RESTART_DELAY_MS)) {
+              setUpdateEverythingRun(
+                (run) => run && { ...run, phase: "installing", restartAt: null },
+              );
+              saveUpdateEverythingResult({ ...result(finishedServers), localVersion });
+              if (await installLocal(reportLocalError)) return;
+              clearSavedUpdateEverythingResult();
+            }
+          }
+          setUpdateEverythingRun(
+            (run) =>
+              run &&
+              closeFinishedUpdateRun({
+                ...run,
+                phase: "servers",
+                restartAt: null,
+                localVersion: null,
+              }),
+          );
+          await Promise.all(outcome.servers);
+          showUpdateEverythingResult(result(finishedServers));
+        } catch (error) {
+          setUpdateEverythingRun(() => null);
+          throw error;
+        }
+      }),
   };
 }

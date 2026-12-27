@@ -282,6 +282,53 @@ describe("useUpdateEverything from a browser client", () => {
     await expect.element(screen.getByTestId("run")).toMatchTextContent(/"result":"done"/);
   });
 
+  it("leaves an idle machine alone when a thread starts before its restart", async () => {
+    setup();
+    const target = {
+      environmentId: EnvironmentId.make("remoteTasker4"),
+      serverLabel: "remoteTasker4",
+      serverProduct: "p0code" as const,
+      selfUpdate: "boot-service" as const,
+      targetVersion: mocks.newest,
+    };
+    const hold = vi.fn(() => true);
+    const runs: Array<Promise<void>> = [];
+    function Idle() {
+      const updates = useUpdateEverything(null, undefined, true);
+      const run = useUpdateEverythingRun();
+      return (
+        <>
+          <output data-testid="run">{JSON.stringify(run)}</output>
+          <button
+            type="button"
+            onClick={() =>
+              runs.push(updates.run({ selection: new Set(), idleServer: { target, hold } }))
+            }
+          >
+            idle
+          </button>
+        </>
+      );
+    }
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <Idle />
+      </AppAtomRegistryProvider>,
+    );
+    const start = screen.getByRole("button", { name: "idle" });
+    await userEvent.click(start);
+    await Promise.all(runs);
+    expect(hold).toHaveBeenCalledOnce();
+    expect(mocks.updateServer).not.toHaveBeenCalled();
+    await expect.element(screen.getByTestId("run")).toHaveTextContent("null");
+
+    hold.mockReturnValue(false);
+    await userEvent.click(start);
+    await Promise.all(runs);
+    // Only the reviewed machine, though another one is behind too.
+    expect(mocks.updateServer.mock.calls).toEqual([[target, { quiet: true }]]);
+  });
+
   it("updates a relay only when picked with an operator code, before everything else", async () => {
     setup();
     const environmentId = EnvironmentId.make("remoteTasker4");

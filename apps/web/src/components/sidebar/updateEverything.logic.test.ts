@@ -15,6 +15,9 @@ import {
   describeUpdateEverything,
   describeUpdateCapsule,
   describeDeployServer,
+  localAppKey,
+  planIdleUpdates,
+  serverUpdateKey,
   deduplicateDeployServers,
   deduplicateRelays,
   describeRelay,
@@ -129,6 +132,24 @@ describe("linked deploy servers", () => {
     const denied = { ...host("remote.example.com", "one", "0.2.7"), skipped: "no permission" };
     const allowed = host("remote.example.com", "two", "0.2.7");
     expect(deduplicateDeployServers([denied, allowed])).toEqual([allowed]);
+  });
+});
+
+describe("updates that wait for idle", () => {
+  const one = serverUpdateKey(EnvironmentId.make("one"));
+  const two = serverUpdateKey(EnvironmentId.make("two"));
+
+  it("holds this app back while any other machine still waits", () => {
+    const plan = (selected: string[], whenIdle: string[], pending: string[] = []) =>
+      Array.from(planIdleUpdates(new Set(selected), new Set(whenIdle), pending)).toSorted();
+    expect(plan([localAppKey, one, two], [])).toEqual([]);
+    expect(plan([localAppKey, one, two], [one])).toEqual([one, localAppKey].toSorted());
+    expect(plan([localAppKey, one], [localAppKey])).toEqual([localAppKey]);
+    expect(plan([one], [one, two])).toEqual([one]);
+    // "two" waits since an earlier review; restarting this app would forget it.
+    expect(plan([localAppKey, one], [], [two])).toEqual([localAppKey]);
+    // Confirmed again without the choice, so it no longer waits.
+    expect(plan([localAppKey, two], [], [two])).toEqual([]);
   });
 });
 

@@ -2685,6 +2685,31 @@
   "8ba17ef39c0af4ea": "Terminó antes de tiempo",
   "714fc58594f960e9": [["seconds"], " s"],
   "bebb7714dd6b1312": "Sugerencia: comprueba que la fecha y hora automáticas están activadas en ambos dispositivos y vuelve a intentarlo.",
+  "a9ea9c83af21622a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["esperando a ", ["count"], " hilo"],
+        "other": ["esperando a ", ["count"], " hilos"]
+      }
+    ]
+  ],
+  "e53e570209aba63c": "esperando a otra actualización",
+  "9107d576cf30daa9": "empieza en breve",
+  "62133badeb93ee74": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " actualización en espera de inactividad"],
+        "other": [["count"], " actualizaciones en espera de inactividad"]
+      }
+    ]
+  ],
+  "93848fe118a184df": ["Cancelar la actualización de ", ["machine"]],
+  "e002e1420905a059": "Actualizar en inactividad",
+  "a4b4c152c7017779": "La actualización disponible ha cambiado. Vuelve a revisar las actualizaciones.",
   "a0d101eb315155fe": "Sugerencia: vuelve a intentarlo. Si sigue fallando, la causa puede ser un desfase de reloj; comprueba que la fecha y hora automáticas están activadas en ambos dispositivos.",
   "60cda93de4503e9b": "Sugerencia: vuelve a intentarlo. Si el problema continúa, copia el ID de traza.",
   "324e032b346e5dd0": "La URL de DPoP no es válida.",

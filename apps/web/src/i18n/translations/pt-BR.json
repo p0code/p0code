@@ -2679,6 +2679,31 @@
   "8ba17ef39c0af4ea": "Encerrada antes do fim",
   "714fc58594f960e9": [["seconds"], " s"],
   "bebb7714dd6b1312": "Dica: verifique se data e hora automáticas estão ativadas nos dois dispositivos e tente novamente.",
+  "a9ea9c83af21622a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["aguardando ", ["count"], " thread"],
+        "other": ["aguardando ", ["count"], " threads"]
+      }
+    ]
+  ],
+  "e53e570209aba63c": "aguardando outra atualização",
+  "9107d576cf30daa9": "começa em breve",
+  "62133badeb93ee74": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " atualização aguardando inatividade"],
+        "other": [["count"], " atualizações aguardando inatividade"]
+      }
+    ]
+  ],
+  "93848fe118a184df": ["Cancelar a atualização de ", ["machine"]],
+  "e002e1420905a059": "Atualizar durante a inatividade",
+  "a4b4c152c7017779": "A atualização disponível mudou. Revise as atualizações novamente.",
   "a0d101eb315155fe": "Dica: tente novamente. Se ainda falhar, a causa pode ser diferença de relógio; verifique se data e hora automáticas estão ativadas nos dois dispositivos.",
   "60cda93de4503e9b": "Dica: tente novamente. Se o problema continuar, copie o ID de rastreamento.",
   "324e032b346e5dd0": "A URL DPoP é inválida.",

@@ -39,6 +39,27 @@ const updateEverythingRunAtom = Atom.make<UpdateEverythingRun | null>(null).pipe
   Atom.withLabel("update-everything-run"),
 );
 
+const startedRunsAtom = Atom.make(0).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("update-everything-started-runs"),
+);
+
+/** Whether an update is still under way. Failed rows that nobody dismissed do not count. */
+export const updateRunActiveAtom = Atom.make(
+  (get) =>
+    get(startedRunsAtom) > 0 ||
+    get(updateEverythingRunAtom)?.machines.some((machine) => machine.result === null) === true,
+).pipe(Atom.withLabel("update-everything-active"));
+
+export async function trackUpdateRun(run: () => Promise<void>): Promise<void> {
+  appAtomRegistry.update(startedRunsAtom, (count) => count + 1);
+  try {
+    await run();
+  } finally {
+    appAtomRegistry.update(startedRunsAtom, (count) => count - 1);
+  }
+}
+
 export function useUpdateEverythingRun(): UpdateEverythingRun | null {
   return useAtomValue(updateEverythingRunAtom);
 }
@@ -73,6 +94,19 @@ export function settleUpdateRunMachine(
           ...(providerFailure === undefined ? {} : { providerFailure }),
         }
       : machine,
+  );
+}
+
+export function dropUpdateRunMachine(environmentId: EnvironmentId): void {
+  setUpdateEverythingRun(
+    (run) =>
+      run &&
+      closeFinishedUpdateRun({
+        ...run,
+        machines: run.machines.filter(
+          (machine) => machine.environmentId !== environmentId || !isEnvironmentRunRow(machine),
+        ),
+      }),
   );
 }
 

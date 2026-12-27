@@ -2704,6 +2704,31 @@
   "8ba17ef39c0af4ea": "Vorzeitig beendet",
   "714fc58594f960e9": [["seconds"], " s"],
   "bebb7714dd6b1312": "Tipp: Prüfe, ob auf beiden Geräten automatisches Datum und Uhrzeit aktiviert ist, und versuche es dann erneut.",
+  "a9ea9c83af21622a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["wartet auf ", ["count"], " Thread"],
+        "other": ["wartet auf ", ["count"], " Threads"]
+      }
+    ]
+  ],
+  "e53e570209aba63c": "wartet auf ein anderes Update",
+  "9107d576cf30daa9": "startet gleich",
+  "62133badeb93ee74": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Update wartet auf Leerlauf"],
+        "other": [["count"], " Updates warten auf Leerlauf"]
+      }
+    ]
+  ],
+  "93848fe118a184df": ["Update von ", ["machine"], " abbrechen"],
+  "e002e1420905a059": "Im Leerlauf aktualisieren",
+  "a4b4c152c7017779": "Das verfügbare Update hat sich geändert. Prüfe die Updates erneut.",
   "a0d101eb315155fe": "Tipp: Versuche es erneut. Wenn es weiter fehlschlägt, kann eine abweichende Uhrzeit die Ursache sein. Prüfe, ob auf beiden Geräten automatisches Datum und Uhrzeit aktiviert ist.",
   "60cda93de4503e9b": "Tipp: Versuche es erneut. Wenn das Problem bestehen bleibt, kopiere die Trace-ID.",
   "324e032b346e5dd0": "Die DPoP-URL ist ungültig.",

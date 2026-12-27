@@ -66,6 +66,24 @@ running, and you can retry. The confirmation lists each machine it skips and
 why, such as a machine that is offline or needs a manual update. Use
 **Settings → Environments** for those.
 
+### Wait for running threads
+
+When a machine has threads at work, turn on **Update when idle** next to it in **Review updates**.
+Its provider and plugin updates still install right away, but p0code does not restart until every thread there
+has finished, including threads that wait for your answer or for work they started. The desktop app
+waits for every server it hosts, and for any other machine that is still waiting.
+
+The hourglass at the bottom of the sidebar lists the updates that are waiting and what each one waits
+for. Select **Cancel** to drop one. To stop waiting and update now, open **Review updates** again and
+turn **Update when idle** off.
+
+Before it restarts a machine, p0code checks again that the machine is connected and idle, that you
+still have permission, and that the update you reviewed still applies. If a thread starts while the
+release downloads, the update usually goes back to waiting. Older servers and remote desktop apps
+download and restart in one step, so a thread that starts during that step can still be interrupted.
+
+Keep p0code open: quitting or reloading it drops the updates that are waiting.
+
 If a desktop app restarts on its old version, p0code tells you the update did
 not apply. It does not install that version again on its own, even when another
 device asks. Use the update button on that machine to retry.
