@@ -9674,6 +9674,41 @@
   "8edd95f4b3296668": "Clear All Caches",
   "e71312b4146fa272": "Environment caches",
   "07c08d8848b6b769": ["Clear ", ["size"]],
+  "4b615738deb70c94": "Update all",
+  "ee259f524d89c2a9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " update on ", ["environment"], "."],
+        "other": [["count"], " updates on ", ["environment"], "."]
+      }
+    ]
+  ],
+  "a2dc6f9019170ad9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " update on ", ["environments"], " environments."],
+        "other": [["count"], " updates on ", ["environments"], " environments."]
+      }
+    ]
+  ],
+  "666af1b83069d690": "Provider update failed.",
+  "eb94b23fe20192fe": "Provider update did not finish.",
+  "d401d208d8c246e9": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["failed"], " of ", ["total"], " provider updates failed"],
+        "other": [["failed"], " of ", ["total"], " provider updates failed"]
+      }
+    ]
+  ],
+  "c36d8cc2ca5c87b3": "Provider update failed",
+  "cddefc89c74b753c": "Provider updates failed",
   "3a006fac1ccf309d": "Clear caches",
   "990fbcf67ee6866e": ["Clear ", ["size"], " of cached data"],
   "4a9e45a2d7e44691": "Storage unavailable",
@@ -10224,6 +10259,18 @@
   "e24e7413a7f190ff": "Voice input uses the first connected microphone in this list. A wired or Bluetooth microphone is added by name the first time you dictate with it connected; until then it falls under Other. Swipe left on a named microphone to forget it. Android may still use a different microphone if the preferred one can’t be routed.",
   "a8d3f1c412a28aa6": "Voice input uses the first connected microphone in this list. A wired or Bluetooth microphone is added by name the first time you dictate with it connected; until then it falls under Other. Swipe left on a named microphone to forget it.",
   "149b7764c5cbf7b3": [["title"], ", ", ["kind"], ", ", ["position"], " of ", ["count"]],
+  "d625821545e3ae43": "Native sessions",
+  "e516960215bf709e": "Add a project before importing sessions.",
+  "c4f2e7b1283ce298": "Could not import ACP session",
+  "ad1ef7833f46d69f": "Delete this session?",
+  "3b9d0db798240a55": ["“", ["name"], "” is permanently deleted from ", ["environment"], "."],
+  "3862574b70773511": "Could not delete ACP session",
+  "5225dbce031c356d": "Could not list ACP sessions",
+  "67a4000edcc7641e": "No sessions in this project.",
+  "d732f806391636c1": "Import",
+  "c6ab5df45811c818": "Delete",
+  "95b073613e3f05cc": "Untitled session",
+  "72c4913365ddfd69": "The ACP operation failed.",
   "de8c535b20542f32": "Forget",
   "c067130b3f0daf9d": ["Forget ", ["title"]],
   "a71ffae963a09dca": "Select a setting",

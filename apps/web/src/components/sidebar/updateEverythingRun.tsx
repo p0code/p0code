@@ -192,7 +192,7 @@ export function waitForServerUpdateHandoff(
   });
 }
 
-const isConnected = (environmentId: EnvironmentId) =>
+export const isEnvironmentConnected = (environmentId: EnvironmentId) =>
   AsyncResult.getOrElse(
     appAtomRegistry.get(environmentCatalog.stateAtom(environmentId)),
     () => AVAILABLE_CONNECTION_STATE,
@@ -204,7 +204,9 @@ export async function waitForConnections(
   environmentIds: ReadonlyArray<EnvironmentId>,
 ): Promise<void> {
   for (let second = 0; second < 60; second++) {
-    const missing = environmentIds.filter((environmentId) => !isConnected(environmentId));
+    const missing = environmentIds.filter(
+      (environmentId) => !isEnvironmentConnected(environmentId),
+    );
     if (missing.length === 0) return;
     if (second % 5 === 0) {
       for (const environmentId of missing) {

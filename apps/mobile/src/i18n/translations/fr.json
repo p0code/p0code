@@ -9844,6 +9844,41 @@
   "8edd95f4b3296668": "Vider tous les caches",
   "e71312b4146fa272": "Caches des environnements",
   "07c08d8848b6b769": ["Libérer ", ["size"]],
+  "4b615738deb70c94": "Tout mettre à jour",
+  "ee259f524d89c2a9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mise à jour sur ", ["environment"], "."],
+        "other": [["count"], " mises à jour sur ", ["environment"], "."]
+      }
+    ]
+  ],
+  "a2dc6f9019170ad9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mise à jour sur ", ["environments"], " environnements."],
+        "other": [["count"], " mises à jour sur ", ["environments"], " environnements."]
+      }
+    ]
+  ],
+  "666af1b83069d690": "Échec de la mise à jour du fournisseur.",
+  "eb94b23fe20192fe": "La mise à jour du fournisseur ne s’est pas terminée.",
+  "d401d208d8c246e9": [
+    [
+      "total",
+      "plural",
+      {
+        "one": ["Échec de ", ["failed"], " mise à jour de fournisseur sur ", ["total"]],
+        "other": ["Échec de ", ["failed"], " mises à jour de fournisseurs sur ", ["total"]]
+      }
+    ]
+  ],
+  "c36d8cc2ca5c87b3": "Échec de la mise à jour du fournisseur",
+  "cddefc89c74b753c": "Échec des mises à jour des fournisseurs",
   "3a006fac1ccf309d": "Vider les caches",
   "990fbcf67ee6866e": ["Libérer ", ["size"], " de données en cache"],
   "4a9e45a2d7e44691": "Stockage indisponible",
@@ -10411,6 +10446,18 @@
   "e24e7413a7f190ff": "La saisie vocale utilise le premier microphone connecté de cette liste. Un microphone filaire ou Bluetooth est ajouté par son nom la première fois que vous dictez avec lui ; d’ici là, il est classé dans Autre. Balayez vers la gauche sur un microphone nommé pour l’oublier. Android peut quand même utiliser un autre microphone si le microphone préféré ne peut pas être sélectionné.",
   "a8d3f1c412a28aa6": "La saisie vocale utilise le premier microphone connecté de cette liste. Un microphone filaire ou Bluetooth est ajouté par son nom la première fois que vous dictez avec lui ; d’ici là, il est classé dans Autre. Balayez vers la gauche sur un microphone nommé pour l’oublier.",
   "149b7764c5cbf7b3": [["title"], ", ", ["kind"], ", ", ["position"], " sur ", ["count"]],
+  "d625821545e3ae43": "Sessions natives",
+  "e516960215bf709e": "Ajoutez un projet avant d’importer des sessions.",
+  "c4f2e7b1283ce298": "Impossible d’importer la session ACP",
+  "ad1ef7833f46d69f": "Supprimer cette session ?",
+  "3b9d0db798240a55": ["« ", ["name"], " » est définitivement supprimée de ", ["environment"], "."],
+  "3862574b70773511": "Impossible de supprimer la session ACP",
+  "5225dbce031c356d": "Impossible de lister les sessions ACP",
+  "67a4000edcc7641e": "Aucune session dans ce projet.",
+  "d732f806391636c1": "Importer",
+  "c6ab5df45811c818": "Supprimer",
+  "95b073613e3f05cc": "Session sans titre",
+  "72c4913365ddfd69": "L’opération ACP a échoué.",
   "de8c535b20542f32": "Oublier",
   "c067130b3f0daf9d": ["Oublier ", ["title"]],
   "a71ffae963a09dca": "Sélectionnez un paramètre",

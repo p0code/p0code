@@ -7,6 +7,7 @@ import {
 import {
   buildSidebarProjectPickerEntries,
   buildSidebarProjectSnapshots,
+  filterSidebarProjectScopeKeysByEnvironment,
   labelScratchProjectGroups,
   resolveSidebarProjectScopeKeys,
 } from "./sidebarProjectGrouping";
@@ -284,5 +285,45 @@ describe("environment grouping", () => {
       environmentId: primaryEnvironmentId,
       id: fallbackPrimary.id,
     });
+  });
+});
+
+describe("sidebar environment filter", () => {
+  it("keeps the project when switching machines through an empty selection", () => {
+    const input = {
+      projects: [
+        makeProject({ repositoryIdentity }),
+        makeProject({ environmentId: remoteEnvironmentId, repositoryIdentity }),
+      ],
+      settings: defaultGroupingSettings,
+      primaryEnvironmentId,
+      resolveEnvironmentLabel: () => null,
+    };
+    const environmentIds = [primaryEnvironmentId, remoteEnvironmentId];
+    const groups = buildSidebarProjectSnapshots({
+      ...input,
+      excludedEnvironmentIds: new Set([remoteEnvironmentId]),
+    });
+    const keys = [groups[0]!.projectKey];
+    const change = { groups, keys, environmentIds, settings: defaultGroupingSettings };
+    const remoteOnly = new Set([primaryEnvironmentId]);
+    expect(
+      filterSidebarProjectScopeKeysByEnvironment({ ...change, excludedEnvironmentIds: remoteOnly }),
+    ).toEqual([]);
+    const none = new Set(environmentIds);
+    expect(
+      filterSidebarProjectScopeKeysByEnvironment({ ...change, excludedEnvironmentIds: none }),
+    ).toEqual(keys);
+    const restored = filterSidebarProjectScopeKeysByEnvironment({
+      ...change,
+      groups: buildSidebarProjectSnapshots({ ...input, excludedEnvironmentIds: none }),
+      excludedEnvironmentIds: remoteOnly,
+    });
+    expect(restored).toEqual(keys);
+    const [remote] = buildSidebarProjectSnapshots({ ...input, excludedEnvironmentIds: remoteOnly });
+    expect(remote?.projectKey).toBe(keys[0]);
+    expect(remote?.memberProjectRefs).toEqual([
+      expect.objectContaining({ environmentId: remoteEnvironmentId }),
+    ]);
   });
 });

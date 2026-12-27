@@ -6,7 +6,12 @@ import "~/index.css";
 import { render, stubGlobal } from "../../../test/render";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
 import type { UpdateEverythingRow } from "./updateEverything.logic";
-import { describeDeployServer } from "./updateEverything.logic";
+import {
+  describeDeployServer,
+  deduplicateDeployServers,
+  deployUpdateKey,
+  deployServerKey,
+} from "./updateEverything.logic";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 
 const mocks = vi.hoisted(() => {
@@ -141,7 +146,84 @@ describe("SidebarUpdatePill update everything", () => {
       expect(box.getAttribute("aria-checked")).toBe("false");
     }
     await userEvent.click(page.getByRole("button", { name: "Update", exact: true }));
-    expect(confirm).toHaveBeenCalledWith(new Set(["Local-provider"]), new Map());
+    expect(confirm).toHaveBeenCalledWith(new Set(["Local-provider"]), new Map(), new Map());
+  });
+
+  it("keeps a shared deploy server separate from either machine's plugin selection", async () => {
+    const connections = ["Acer", "Mac"].map((label) =>
+      describeDeployServer(
+        {
+          accountId: DeployAccountId.make(label),
+          label,
+          host: "deploy.example.com",
+          version: "0.2.7",
+          canUpdate: true,
+        },
+        EnvironmentId.make(label),
+        "0.2.8",
+        true,
+      ),
+    );
+    const server = deduplicateDeployServers(connections)[0]!;
+    const rows: UpdateEverythingRow[] = connections.map(({ environmentId, label }) => ({
+      environmentId,
+      label,
+      app: null,
+      skipped: null,
+      providers: [],
+      plugins: [
+        {
+          key: label + "-plugin",
+          environmentId,
+          id: "demo",
+          name: label + " plugin",
+          installedVersion: "1.0.0",
+          version: "1.0.1",
+          sha256: "a".repeat(64),
+          capabilities: [],
+          newCapabilities: [],
+          externalServices: [],
+        },
+      ],
+    }));
+    const confirm = vi.fn();
+    await using _screen = await render(
+      <UpdateEverythingDialog
+        open
+        onOpenChange={() => {}}
+        version="0.2.8"
+        restarts={[]}
+        onConfirm={confirm}
+        rows={[
+          ...rows,
+          {
+            environmentId: server.environmentId,
+            label: server.host,
+            app: null,
+            skipped: null,
+            providers: [],
+            deployServer: server,
+          },
+        ]}
+      />,
+    );
+    const box = (name: string) => page.getByRole("checkbox", { name, exact: true });
+    await userEvent.click(page.getByRole("radio", { name: "Mac", exact: true }));
+    await userEvent.click(box("Acer"));
+    await expect.element(box(server.host)).toBeChecked();
+    await expect.element(box("Acer plugin")).not.toBeChecked();
+    await userEvent.click(box(server.host));
+    await expect.element(box("Mac")).toBeChecked();
+    await userEvent.click(box("Mac"));
+    await userEvent.click(box("Mac"));
+    await expect.element(box(server.host)).not.toBeChecked();
+    await userEvent.click(box(server.host));
+    await userEvent.click(page.getByRole("button", { name: "Update", exact: true }));
+    expect(confirm).toHaveBeenCalledWith(
+      new Set(["Mac-plugin", deployUpdateKey(server)]),
+      new Map(),
+      new Map([[deployServerKey(server), deployUpdateKey(connections[1]!)]]),
+    );
   });
 
   it("shows deploy-server versions and skipped reasons alongside this app", async () => {

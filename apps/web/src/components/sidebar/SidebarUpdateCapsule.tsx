@@ -224,6 +224,9 @@ export function SidebarUpdateCapsule({
                 <span className="break-all text-muted-foreground">
                   <T>Deploy server</T> · {machine.deployServer.version} →{" "}
                   {machine.deployServer.targetVersion}
+                  {machine.deployServer.connections
+                    ? ` · ${machine.deployServer.environmentLabel ?? machine.environmentId}`
+                    : null}
                 </span>
               ) : null}
               {machine.relay ? (
