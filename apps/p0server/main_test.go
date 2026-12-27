@@ -1,8 +1,13 @@
 package main
 
 import (
+	"errors"
 	"os"
+	"os/exec"
+	"os/user"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"testing"
 )
 
@@ -16,5 +21,88 @@ func TestDataOwnerPreventsCredentialStateReplacement(t *testing.T) {
 	}
 	if err := checkDataOwner(filepath.Join(dir, "new"), os.Geteuid()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRootConnectOnlyBecomesTheInstalledServiceUser(t *testing.T) {
+	const uid = 65534
+	owned := t.TempDir()
+	owner := os.Geteuid()
+	if owner == 0 {
+		owner = uid
+		if err := os.Chown(owned, owner, owner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	account := func(uid, gid int) func(string) (*user.User, error) {
+		return func(name string) (*user.User, error) {
+			if name != "p0server" {
+				t.Fatalf("looked up %q", name)
+			}
+			return &user.User{Uid: strconv.Itoa(uid), Gid: strconv.Itoa(gid)}, nil
+		}
+	}
+	failing := func(err error) func(string) (*user.User, error) {
+		return func(string) (*user.User, error) { return nil, err }
+	}
+	for _, test := range []struct {
+		name    string
+		dir     string
+		lookup  func(string) (*user.User, error)
+		ok, err bool
+	}{
+		{"installed service", owned, account(owner, 1234), true, false},
+		{"directory owned by someone else", owned, account(owner+1, 1234), false, false},
+		{"root service user", owned, account(0, 1234), false, false},
+		{"root service group", owned, account(owner, 0), false, false},
+		{"not installed", owned, failing(user.UnknownUserError("p0server")), false, false},
+		{"missing directory", filepath.Join(owned, "new"), account(owner, 1234), false, false},
+		{"failed lookup", owned, failing(errors.New("unavailable")), false, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			gotUID, gotGID, ok, err := serviceIdentity(test.dir, test.lookup)
+			if ok != test.ok || (err != nil) != test.err {
+				t.Fatalf("ok %v, error %v", ok, err)
+			}
+			if ok && (gotUID != owner || gotGID != 1234) {
+				t.Fatalf("identity %d:%d", gotUID, gotGID)
+			}
+		})
+	}
+}
+
+// Needs root on Linux, such as a throwaway container. The child process gives up root, not the test.
+func TestDropPrivilegesIsPermanent(t *testing.T) {
+	const id = 65534
+	if os.Getenv("P0S_TEST_DROP") == "1" {
+		if err := dropPrivileges(id, id); err != nil {
+			t.Fatal(err)
+		}
+		if len(os.Environ()) != 0 {
+			t.Fatal("root's environment was kept")
+		}
+		// Other threads must have changed too, so try from several goroutines.
+		results := make(chan error)
+		for range 32 {
+			go func() {
+				runtime.LockOSThread()
+				_, err := os.ReadFile("/etc/shadow")
+				results <- err
+			}()
+		}
+		for range 32 {
+			if err := <-results; !errors.Is(err, os.ErrPermission) {
+				t.Errorf("read a root-only file: %v", err)
+			}
+		}
+		return
+	}
+	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
+		t.Skip("requires root on Linux")
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestDropPrivilegesIsPermanent$")
+	cmd.Env = append(os.Environ(), "P0S_TEST_DROP=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }
