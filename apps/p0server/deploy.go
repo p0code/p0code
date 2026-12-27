@@ -39,7 +39,8 @@ type deployInput struct {
 	HostPort      *int              `json:"hostPort"`
 	Env           map[string]string `json:"env"`
 	Subdomain     *string           `json:"subdomain"`
-	Storage       []string          `json:"storage"` // nil keeps the current paths
+	Storage       []string          `json:"storage"`  // nil keeps the current paths
+	Database      *string           `json:"database"` // nil keeps the current link, "" removes it
 }
 
 func (i deployInput) validate() error {
@@ -375,6 +376,12 @@ func (s service) deploy(ctx context.Context, st *state, i deployInput) error {
 	if i.Storage != nil {
 		a.Storage = slices.Clone(i.Storage)
 	}
+	if i.Database != nil {
+		a.Database = *i.Database
+	}
+	if err := st.mayLink(i.Name, a.Database, revision.Env); err != nil {
+		return err
+	}
 	if i.RequireSignIn != nil {
 		a.setSignIn(*i.RequireSignIn)
 	}
@@ -480,10 +487,20 @@ func (s service) setEnv(ctx context.Context, st *state, name string, env map[str
 func (st *state) fixedPorts() map[int]bool {
 	ports := map[int]bool{}
 	for _, a := range st.Apps {
-		ports[a.Current.HostPort] = true
-		if a.Previous != nil {
-			ports[a.Previous.HostPort] = true
+		for _, port := range a.fixedPorts() {
+			ports[port] = true
 		}
+	}
+	return ports
+}
+
+func (a app) fixedPorts() []int {
+	var ports []int
+	if a.Current.HostPort != 0 {
+		ports = append(ports, a.Current.HostPort)
+	}
+	if a.Previous != nil && a.Previous.HostPort != 0 {
+		ports = append(ports, a.Previous.HostPort)
 	}
 	return ports
 }
@@ -503,7 +520,15 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 	}
 	var wasRunning, changed, quiesced, gone, restart, stopped bool
 	var created, marker string
-	if len(old.Storage) > 0 || len(next.Storage) > 0 {
+	if action == "replace" {
+		// Also here, because a rollback brings back older variables.
+		if err = st.mayLink(name, next.Database, next.Current.Env); err != nil {
+			return err
+		}
+		next.link = st.databaseLink(s.store.dir, name, next.Database)
+	}
+	requests := st.PortRequests
+	if len(old.Storage)+len(next.Storage)+len(old.PublicPorts)+len(next.PublicPorts) > 0 {
 		if restart, err = s.clearCandidates(ctx, name, old.ID); err != nil {
 			return err
 		}
@@ -524,6 +549,10 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		if err == nil {
 			return
 		}
+		var startup *startupError
+		if errors.As(err, &startup) {
+			startup.output = st.redact(startup.output)
+		}
 		repair, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		if stopped {
@@ -532,6 +561,9 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		}
 		if exists {
 			st.Apps[name] = old
+			if action == "remove" {
+				st.PortRequests = requests
+			}
 			if changed {
 				restore := "stop"
 				if wasRunning {
@@ -582,9 +614,13 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		if wasRunning && next.Current.HostPort != 0 && next.Current.HostPort == old.Current.HostPort {
 			return errors.New("The current app still uses this fixed host port. Choose a different host port, or stop the app before replacing it.")
 		}
-		// Two containers must never write to the same volumes, so an app with storage goes offline
-		// until its new container is ready.
-		exclusive := exists && !gone && len(old.Storage) > 0
+		if err = st.checkPublicPorts(name, next); err != nil {
+			return err
+		}
+		// Two containers must never write to the same volumes or publish the same port, so such an app
+		// goes offline until its new container is ready. This also proves that a closed port is closed:
+		// the old container has stopped before the change is saved.
+		exclusive := exists && !gone && len(old.Storage)+len(old.PublicPorts) > 0
 		start := func() error {
 			if err := s.docker.mutate(ctx, "start", created); err != nil {
 				return err
@@ -592,6 +628,16 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 			return s.docker.waitReady(ctx, name, created, next.Current.Port)
 		}
 		err = st.prepareApp(name, next.Subdomain, func() error {
+			if next.link.network != "" {
+				if next.Database != old.Database {
+					if err := s.setupAppDatabase(ctx, next.Database, name, st.Databases[next.Database]); err != nil {
+						return err
+					}
+				}
+				if err := s.docker.ensureDatabaseNetwork(ctx, s.store.dir, next.Database); err != nil {
+					return err
+				}
+			}
 			var createErr error
 			created, createErr = s.docker.create(ctx, s.store.dir, name, next, st.fixedPorts())
 			if createErr != nil {
@@ -605,6 +651,12 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 			}
 			if err := atomicWrite(marker, []byte(record), 0600); err != nil {
 				return err
+			}
+			// A second network, because an internal one can neither publish ports nor reach the internet.
+			if next.link.network != "" {
+				if _, err := s.docker.call(ctx, "network", "connect", "--", next.link.network, created); err != nil {
+					return fmt.Errorf("connect the app to its database network: %w", err)
+				}
 			}
 			if exclusive {
 				return nil
@@ -632,6 +684,10 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 				return err
 			}
 		}
+		// Other apps may have changed while the state was unlocked.
+		if err = st.checkPublicPorts(name, next); err != nil {
+			return err
+		}
 		next.ID = created
 		next.record(label)
 		st.Apps[name] = next
@@ -643,6 +699,7 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 			}
 		}
 		delete(st.Apps, name)
+		st.cancelPortRequests(name)
 	default:
 		changed = true
 		if err = s.docker.mutate(ctx, action, old.ID); err != nil {

@@ -2810,6 +2810,12 @@ describe("DeployService", () => {
         domainTargets.push(app);
         return [{ name: change.domain, kind: "custom" as const }];
       }),
+    ports: (_accountId, app, _change, trusted) =>
+      Effect.succeed({
+        open: [],
+        requests: [],
+        reviewUrl: app + (trusted ? "/trusted" : "/review"),
+      }),
   };
   const resetP0Server = Effect.sync(() => {
     domainTargets.length = 0;
@@ -2931,6 +2937,21 @@ describe("DeployService", () => {
           threads[SCRATCH_B]!.runtimeMode = "full-access";
           const targetA = startedA.deployment.targetName;
           assert.strictEqual(targetA, "gb10");
+          const portInput = {
+            projectId: SCRATCH_PROJECT,
+            threadId: SCRATCH_A,
+            allowGrant: true,
+            change: { action: "open" as const, hostPort: 1883 },
+          };
+          assert.strictEqual((yield* deploy.ports(portInput)).reviewUrl, "gb10/trusted");
+          assert.strictEqual(
+            yield* reasonOf(deploy.ports({ ...portInput, threadId: SCRATCH_B })),
+            "not-mapped",
+          );
+          assert.strictEqual(
+            yield* reasonOf(deploy.ports({ ...portInput, threadId: FULL })),
+            "unknown-project",
+          );
           assert.deepStrictEqual(yield* deploy.domains(SCRATCH_PROJECT, SCRATCH_A), [
             { name: "gb10.example.com" },
           ]);

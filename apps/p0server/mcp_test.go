@@ -103,7 +103,7 @@ func TestMcpListApps(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names[tool.Name] = true
 	}
-	for _, want := range []string{"list_apps", "deploy_app", "app_status", "app_logs", "app_action", "app_domains", "configure_app_domains", "app_traffic", "configure_app_traffic"} {
+	for _, want := range []string{"list_apps", "deploy_app", "app_status", "app_logs", "app_action", "app_domains", "configure_app_domains", "app_traffic", "configure_app_traffic", "list_databases", "link_database", "request_public_port", "public_port_status"} {
 		if !names[want] {
 			t.Fatalf("missing tool %s in %v", want, names)
 		}

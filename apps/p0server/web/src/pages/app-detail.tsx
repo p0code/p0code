@@ -35,6 +35,7 @@ import {
   usePoll,
 } from "../api";
 import { BuildDialog, BuildList, headline } from "../builds";
+import { AppDatabaseCard } from "../databases";
 import {
   bytes,
   domainState,
@@ -48,6 +49,7 @@ import {
   storagePathProblem,
   subdomainProblem,
 } from "../format";
+import { PortsTab } from "../ports";
 import { buildDiagnosticsReport, diagnoseApp } from "../troubleshoot";
 import {
   Address,
@@ -77,6 +79,7 @@ const TABS = [
   { id: "", label: "Logs" },
   { id: "deployments", label: "Deployments" },
   { id: "traffic", label: "Traffic" },
+  { id: "ports", label: "Ports" },
   { id: "environment", label: "Environment" },
   { id: "settings", label: "Settings" },
 ] as const;
@@ -88,6 +91,9 @@ const HISTORY_LABELS: Record<string, string> = {
   rollback: "Rolled back",
   environment: "Changed environment variables",
   storage: "Changed storage",
+  "open-port": "Opened a public port",
+  "close-port": "Closed a public port",
+  database: "Changed database",
   start: "Started",
   stop: "Stopped",
   restart: "Restarted",
@@ -353,6 +359,8 @@ export function AppDetailPage({
 
       {tab === "traffic" ? (
         <Traffic key={name} name={name} />
+      ) : tab === "ports" ? (
+        <PortsTab name={name} app={app} onChanged={refresh} />
       ) : tab === "" ? (
         <LogView
           title="Logs"
@@ -385,12 +393,21 @@ export function AppDetailPage({
         />
       ) : tab === "environment" ? (
         detail.data ? (
-          <EnvEditor
-            key={JSON.stringify(detail.data.env)}
-            name={name}
-            env={detail.data.env}
-            onSaved={refresh}
-          />
+          <div className="space-y-4">
+            <AppDatabaseCard
+              key={`database:${detail.data.database}`}
+              name={name}
+              linked={detail.data.database}
+              ownUrl={Object.hasOwn(detail.data.env, "DATABASE_URL")}
+              onSaved={refresh}
+            />
+            <EnvEditor
+              key={JSON.stringify(detail.data.env)}
+              name={name}
+              env={detail.data.env}
+              onSaved={refresh}
+            />
+          </div>
         ) : detail.error ? (
           <ErrorNote message={detail.error} onRetry={detail.reload} />
         ) : (
@@ -825,8 +842,8 @@ function EnvEditor({
     >
       <div className="p-4">
         <p className="mb-3 text-muted">
-          Set at runtime, such as <code className="font-mono text-xs">DATABASE_URL</code>. Deploys
-          from p0code keep them, unless the deploy brings its own set.
+          Set at runtime, such as <code className="font-mono text-xs">NODE_ENV</code>. Deploys from
+          p0code keep them, unless the deploy brings its own set.
         </p>
         <ErrorNote message={failure?.message} output={failure?.output} onDismiss={clearFailure} />
         {rows.length >= 6 ? (

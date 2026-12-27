@@ -426,7 +426,7 @@ func storageHeader(r *http.Request) ([]string, error) {
 	return paths, nil
 }
 
-// POST /api/deploy/docker/builds?name=web&dockerfile=Dockerfile with a tar (or tar.gz) build
+// POST /api/deploy/docker/builds?name=web&dockerfile=Dockerfile&database=main with a tar (or tar.gz) build
 // context as the body starts a build that deploys the app when it succeeds. GET with ?image=
 // reports on it. The portal has a read-only mirror; only API tokens can upload projects.
 func (s service) registerBuild(mux *http.ServeMux) {
@@ -487,6 +487,11 @@ func (s service) registerBuild(mux *http.ServeMux) {
 		if err == nil {
 			err = deployInput{Name: name, Source: source{Kind: "image", Image: builtImagePrefix + name}, Env: env, Storage: storage}.validate()
 		}
+		var database *string
+		if query := r.URL.Query(); query.Has("database") {
+			value := query.Get("database")
+			database = &value
+		}
 		if err != nil {
 			apiError(w, 400, "invalid", err)
 			return
@@ -499,6 +504,18 @@ func (s service) registerBuild(mux *http.ServeMux) {
 		}
 		if err := uploadMayReplace(&existing, name, storage); err != nil {
 			apiError(w, 409, "invalid", err)
+			return
+		}
+		// Checked again when the build deploys. Here it saves a build that could not.
+		planned := existing.Apps[name]
+		if database != nil {
+			planned.Database = *database
+		}
+		if env != nil {
+			planned.Current.Env = env
+		}
+		if err := existing.mayLink(name, planned.Database, planned.Current.Env); err != nil {
+			apiError(w, 400, "invalid", err)
 			return
 		}
 		reservation, err := s.builds.reserveUpload(name, r.ContentLength)
@@ -565,14 +582,14 @@ func (s service) registerBuild(mux *http.ServeMux) {
 			apiError(w, status, "failed", err)
 			return
 		}
-		go s.runBuild(v, upload.Name(), dockerfile, env, storage)
+		go s.runBuild(v, upload.Name(), dockerfile, env, storage, database)
 		respond(w, 202, started)
 	}
 	mux.HandleFunc("POST "+buildPath, uploadBuild)
 	mux.HandleFunc(storageBuildRoute, uploadBuild)
 }
 
-func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[string]string, storage []string) {
+func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[string]string, storage []string, database *string) {
 	defer os.Remove(contextFile)
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -637,7 +654,7 @@ func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
-		if err := s.deploy(ctx, st, deployInput{Name: v.Name, Source: source{Kind: "image", Image: v.Image}, Env: env, Storage: storage}); err != nil {
+		if err := s.deploy(ctx, st, deployInput{Name: v.Name, Source: source{Kind: "image", Image: v.Image}, Env: env, Storage: storage, Database: database}); err != nil {
 			return err
 		}
 		url = st.Config.url(st.Apps[v.Name].Subdomain)

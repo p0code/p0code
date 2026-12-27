@@ -30,6 +30,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } fr
 
 import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
 import { makeDockerfileFor } from "../dockerfile.ts";
+import { ConnectionJson } from "./portGrant.ts";
 import { packContext } from "./pack.ts";
 
 export const P0SERVER_PROVIDER_ID = "p0server" as const;
@@ -72,9 +73,6 @@ interface Connection {
   readonly token: string;
 }
 
-const ConnectionJson = Schema.fromJsonString(
-  Schema.Struct({ url: Schema.String, token: Schema.String }),
-);
 const decodeConnection = Schema.decodeEffect(ConnectionJson);
 const encodeConnection = Schema.encodeEffect(ConnectionJson);
 

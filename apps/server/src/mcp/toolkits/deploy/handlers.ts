@@ -55,7 +55,7 @@ const callerProject = Effect.fn("DeployToolkit.callerProject")(function* (
       message: "This thread was started to publish a site; it cannot deploy.",
     });
   }
-  return { threadId, title: shell.title, projectId: shell.projectId };
+  return { threadId, title: shell.title, projectId: shell.projectId, shell };
 });
 
 /** An app name from the folder name that fits `[a-z0-9-]{1,48}` and no other project uses. */
@@ -347,6 +347,31 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
           "Cloudflare 525 means the origin TLS handshake failed. Check the hostname, origin settings and certificate without weakening protections.",
         ].join(" "),
       };
+    }),
+  ),
+  deploy_ports: McpToolAccess.actsAsCaller(({ change }) =>
+    Effect.gen(function* () {
+      const { threadId, projectId, shell } = yield* callerProject(undefined);
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const allowGrant =
+        scope.capabilities.has("orchestration") &&
+        scope.client === undefined &&
+        scope.thread?.subagent !== true &&
+        (scope.runtimeModeCeiling ?? "full-access") === "full-access" &&
+        shell.runtimeMode === "full-access" &&
+        shell.interactionMode === "default" &&
+        shell.linkOrigin === undefined &&
+        shell.createdBy === "user" &&
+        (shell.creationSource === "web" || shell.creationSource === "mobile") &&
+        shell.activeRunId !== null &&
+        shell.lineage.parentThreadId === null;
+      const deploy = yield* DeployService;
+      return yield* deploy.ports({
+        projectId,
+        threadId,
+        ...(change ? { change } : {}),
+        allowGrant,
+      });
     }),
   ),
   deploy_logs: McpToolAccess.reachesHost("read deployment logs", (input) =>

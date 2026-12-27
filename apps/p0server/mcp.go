@@ -83,6 +83,7 @@ type mcpDeployInput struct {
 	Env           map[string]string `json:"env,omitempty" jsonschema:"Runtime environment variables."`
 	Subdomain     *string           `json:"subdomain,omitempty" jsonschema:"Subdomain such as web or api.shop; defaults to the app name."`
 	Storage       []string          `json:"storage,omitempty" jsonschema:"Folders inside the container, such as /data, whose files must survive deploys. Everything else is deleted on each deploy. Replaces the whole list; omit to keep the current folders."`
+	Database      *string           `json:"database,omitempty" jsonschema:"Name of a database from list_databases whose approvedApps contains this app. Its URL is injected as DATABASE_URL. Omit to keep the current link; an empty string removes it."`
 	RequireSignIn *bool             `json:"requireSignIn,omitempty" jsonschema:"Require the server's sign-in for visitors."`
 }
 
@@ -98,6 +99,11 @@ type mcpLogsInput struct {
 type mcpActionInput struct {
 	Name   string       `json:"name" jsonschema:"The app name."`
 	Action mcpAppAction `json:"action" jsonschema:"redeploy, rollback, start, stop or remove."`
+}
+
+type mcpDatabaseInput struct {
+	Name     string `json:"name" jsonschema:"The app name."`
+	Database string `json:"database" jsonschema:"Database name from list_databases, or an empty string to unlink."`
 }
 
 type mcpRemoved struct {
@@ -149,6 +155,7 @@ func (s service) mcpServer() *mcp.Server {
 				Env:           input.Env,
 				Subdomain:     input.Subdomain,
 				Storage:       input.Storage,
+				Database:      input.Database,
 				RequireSignIn: input.RequireSignIn,
 			}); err != nil {
 				return err
@@ -235,6 +242,41 @@ func (s service) mcpServer() *mcp.Server {
 	})
 
 	s.domainTools(server)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "list_databases",
+		Description: "List databases apps can use, their state, and which apps are approved and linked. Never returns connection details. Only an administrator can add databases or approve apps, in the p0server panel.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, databaseListView, error) {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		var value databaseListView
+		err := s.store.snapshot(func(st *state) error {
+			value = s.databaseList(ctx, st)
+			return nil
+		})
+		return nil, value, err
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "link_database",
+		Description: "Link an existing app to a database it is approved for, or unlink it. Recreates the app's container; a linked app reads the connection URL from DATABASE_URL. Unlinking keeps the data.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, input mcpDatabaseInput) (*mcp.CallToolResult, appView, error) {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		var value appView
+		err := s.store.access(func(st *state) error {
+			if err := s.setDatabase(ctx, st, input.Name, input.Database); err != nil {
+				return err
+			}
+			a := st.Apps[input.Name]
+			c, _ := s.docker.inspect(ctx, input.Name, a.ID)
+			value = view(st, input.Name, a, c)
+			return nil
+		})
+		return nil, value, err
+	})
+
 	s.trafficTools(server)
+	s.portTools(server)
 	return server
 }
