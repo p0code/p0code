@@ -2923,6 +2923,8 @@
   "4e2c7d3a46bfc1a4": "Kunde inte auktorisera miljöbegäran.",
   "a38602a0ece3f34d": "Miljön avvisade den förnyade sessionsauktoriseringen.",
   "83297c79d5753217": "Den här miljön är inte ansluten.",
+  "7fd508716da071e1": "Komprimera inaktiva trådar",
+  "a7176246592abe76": "Endast visning",
   "e97081b544864b59": "Committa",
   "e7b903477a595cf7": "Pusha",
   "f6a09d428343a9b9": ["Visa ", ["shortLabel"]],
@@ -3473,6 +3475,34 @@
   "b5943dd2cffc2eaa": "I kväll",
   "e1196451c6b504c9": "I morgon",
   "504971142f6036b6": "Nästa vecka",
+  "7328ef5a5167c6e2": "Avancerat",
+  "85a695899f0fee37": "För Claude-trådar över 200 000 tokens. ”Innan cachen går ut” är i beta.",
+  "47df001126c2c3d8": "Statuskontroller",
+  "254a0df29d26ca17": "Blandat",
+  "9015fb7c3fbd1578": ["Kan inte ändra ", ["environment"]],
+  "940ee98ee3c7a51e": ["Kan inte ändra ", ["count"], " miljöer"],
+  "12be08143e973c23": "Av",
+  "e057f123111a678b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Varje minut"],
+        "other": ["Var ", ["count"], ":e minut"]
+      }
+    ]
+  ],
+  "f0dc72d44eabad5a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Varje sekund"],
+        "other": ["Var ", ["count"], ":e sekund"]
+      }
+    ]
+  ],
+  "bed764f3d7060bcc": "Innan cachen går ut",
   "cba52a6b34d8905d": "Tills vidare",
   "d769ba36527a337e": "Dold",
   "2f6c81d757321d23": "nu",

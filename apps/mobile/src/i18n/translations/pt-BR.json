@@ -2930,6 +2930,8 @@
   "4e2c7d3a46bfc1a4": "Não foi possível autorizar a solicitação ao ambiente.",
   "a38602a0ece3f34d": "O ambiente rejeitou a autorização da sessão renovada.",
   "83297c79d5753217": "Este ambiente não está conectado.",
+  "7fd508716da071e1": "Compactar threads ociosas",
+  "a7176246592abe76": "Somente leitura",
   "e97081b544864b59": "Fazer commit",
   "e7b903477a595cf7": "Fazer push",
   "f6a09d428343a9b9": ["Ver ", ["shortLabel"]],
@@ -3500,6 +3502,34 @@
   "b5943dd2cffc2eaa": "Hoje à noite",
   "e1196451c6b504c9": "Amanhã",
   "504971142f6036b6": "Na próxima semana",
+  "7328ef5a5167c6e2": "Avançado",
+  "85a695899f0fee37": "Threads do Claude com mais de 200.000 tokens. “Antes de expirar o cache”: beta.",
+  "47df001126c2c3d8": "Verificações de status",
+  "254a0df29d26ca17": "Misto",
+  "9015fb7c3fbd1578": ["Não é possível alterar ", ["environment"]],
+  "940ee98ee3c7a51e": ["Não é possível alterar ", ["count"], " ambientes"],
+  "12be08143e973c23": "Desativado",
+  "e057f123111a678b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["A cada ", ["count"], " minuto"],
+        "other": ["A cada ", ["count"], " minutos"]
+      }
+    ]
+  ],
+  "f0dc72d44eabad5a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["A cada ", ["count"], " segundo"],
+        "other": ["A cada ", ["count"], " segundos"]
+      }
+    ]
+  ],
+  "bed764f3d7060bcc": "Antes de expirar o cache",
   "cba52a6b34d8905d": "Indefinidamente",
   "d769ba36527a337e": "Oculto",
   "2f6c81d757321d23": "agora",
