@@ -439,6 +439,13 @@ describe("PluginHost", () => {
           error,
           "The plugin did not load, so it cannot be turned on: Version 1.0.0 is not active: plugin.mjs is missing.",
         );
+
+        // An earlier version may have issued access, so turning it off or removing it still ends it.
+        revoked.length = 0;
+        yield* host.setEnabled({ pluginId: "unloaded", enabled: false });
+        assert.deepEqual(revoked, ["unloaded"]);
+        yield* host.replace("unloaded", null);
+        assert.deepEqual(revoked, ["unloaded", "unloaded"]);
       }),
     );
   });
