@@ -3444,6 +3444,7 @@
   "a9406cb603a18154": "Załączone obrazy",
   "d18a37db2d462005": ["Plik: ", ["name"]],
   "27a6b1d0f7d6626c": "Nowy wątek",
+  "a7176246592abe76": "Tylko podgląd",
   "65a50986c7272583": "Tylko odczyt",
   "9de35f14a75f98a8": "Masz kontrolę",
   "643c9b87c32198a6": "Agent ma kontrolę",
@@ -4127,6 +4128,39 @@
   "b5943dd2cffc2eaa": "Dziś wieczorem",
   "e1196451c6b504c9": "Jutro",
   "504971142f6036b6": "W przyszłym tygodniu",
+  "7fd508716da071e1": "Kompaktuj bezczynne wątki",
+  "7328ef5a5167c6e2": "Zaawansowane",
+  "85a695899f0fee37": "Wątki Claude powyżej 200 000 tokenów. „Przed wygaśnięciem cache” to beta.",
+  "47df001126c2c3d8": "Sprawdzanie stanu",
+  "254a0df29d26ca17": "Mieszany",
+  "9015fb7c3fbd1578": ["Nie można zmienić: ", ["environment"]],
+  "940ee98ee3c7a51e": ["Nie można zmienić w środowiskach: ", ["count"]],
+  "12be08143e973c23": "Wyłączone",
+  "e057f123111a678b": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Co ", ["count"], " minuty"],
+        "many": ["Co ", ["count"], " minut"],
+        "one": ["Co ", ["count"], " minutę"],
+        "other": ["Co ", ["count"], " minuty"]
+      }
+    ]
+  ],
+  "f0dc72d44eabad5a": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Co ", ["count"], " sekundy"],
+        "many": ["Co ", ["count"], " sekund"],
+        "one": ["Co ", ["count"], " sekundę"],
+        "other": ["Co ", ["count"], " sekundy"]
+      }
+    ]
+  ],
+  "bed764f3d7060bcc": "Przed wygaśnięciem cache",
   "cba52a6b34d8905d": "Bezterminowo",
   "d769ba36527a337e": "Ukryty",
   "2f6c81d757321d23": "teraz",

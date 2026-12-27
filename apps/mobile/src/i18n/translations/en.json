@@ -2797,6 +2797,7 @@
   "a9406cb603a18154": "Attached images",
   "d18a37db2d462005": ["File: ", ["name"]],
   "27a6b1d0f7d6626c": "New thread",
+  "a7176246592abe76": "View only",
   "65a50986c7272583": "Read-only",
   "9de35f14a75f98a8": "You have control",
   "643c9b87c32198a6": "Agent has control",
@@ -3428,6 +3429,35 @@
   "b5943dd2cffc2eaa": "This evening",
   "e1196451c6b504c9": "Tomorrow",
   "504971142f6036b6": "Next week",
+  "7fd508716da071e1": "Compact idle threads",
+  "7328ef5a5167c6e2": "Advanced",
+  "85a695899f0fee37": "For Claude threads over 200,000 tokens. “Before cache expires” is in beta.",
+  "47df001126c2c3d8": "Status checks",
+  "254a0df29d26ca17": "Mixed",
+  "9015fb7c3fbd1578": ["Can't change ", ["environment"]],
+  "940ee98ee3c7a51e": ["Can't change ", ["count"], " environments"],
+  "12be08143e973c23": "Off",
+  "e057f123111a678b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Every ", ["count"], " minute"],
+        "other": ["Every ", ["count"], " minutes"]
+      }
+    ]
+  ],
+  "f0dc72d44eabad5a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Every ", ["count"], " second"],
+        "other": ["Every ", ["count"], " seconds"]
+      }
+    ]
+  ],
+  "bed764f3d7060bcc": "Before cache expires",
   "cba52a6b34d8905d": "Indefinitely",
   "d769ba36527a337e": "Hidden",
   "2f6c81d757321d23": "now",

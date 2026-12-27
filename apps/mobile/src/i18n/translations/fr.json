@@ -2870,6 +2870,7 @@
   "a9406cb603a18154": "Images jointes",
   "d18a37db2d462005": ["Fichier : ", ["name"]],
   "27a6b1d0f7d6626c": "Nouveau fil",
+  "a7176246592abe76": "Lecture seule",
   "65a50986c7272583": "Lecture seule",
   "9de35f14a75f98a8": "Vous avez le contrôle",
   "643c9b87c32198a6": "L’agent a le contrôle",
@@ -3516,6 +3517,35 @@
   "b5943dd2cffc2eaa": "Ce soir",
   "e1196451c6b504c9": "Demain",
   "504971142f6036b6": "La semaine prochaine",
+  "7fd508716da071e1": "Compacter les fils inactifs",
+  "7328ef5a5167c6e2": "Avancé",
+  "85a695899f0fee37": "Fils Claude de plus de 200 000 tokens. « Avant expiration du cache » : bêta.",
+  "47df001126c2c3d8": "Vérifications d’état",
+  "254a0df29d26ca17": "Mixte",
+  "9015fb7c3fbd1578": [["environment"], " non modifiable"],
+  "940ee98ee3c7a51e": ["Non modifiable sur ", ["count"], " environnements"],
+  "12be08143e973c23": "Désactivé",
+  "e057f123111a678b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Toutes les ", ["count"], " minutes"],
+        "other": ["Toutes les ", ["count"], " minutes"]
+      }
+    ]
+  ],
+  "f0dc72d44eabad5a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Toutes les ", ["count"], " secondes"],
+        "other": ["Toutes les ", ["count"], " secondes"]
+      }
+    ]
+  ],
+  "bed764f3d7060bcc": "Avant expiration du cache",
   "cba52a6b34d8905d": "Indéfiniment",
   "d769ba36527a337e": "Masqué",
   "2f6c81d757321d23": "maintenant",

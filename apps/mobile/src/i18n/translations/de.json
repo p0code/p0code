@@ -2871,6 +2871,7 @@
   "a9406cb603a18154": "Angehängte Bilder",
   "d18a37db2d462005": ["Datei: ", ["name"]],
   "27a6b1d0f7d6626c": "Neuer Thread",
+  "a7176246592abe76": "Nur ansehen",
   "65a50986c7272583": "Schreibgeschützt",
   "9de35f14a75f98a8": "Du hast die Steuerung",
   "643c9b87c32198a6": "Der Agent hat die Steuerung",
@@ -3524,6 +3525,35 @@
   "b5943dd2cffc2eaa": "Heute Abend",
   "e1196451c6b504c9": "Morgen",
   "504971142f6036b6": "Nächste Woche",
+  "7fd508716da071e1": "Inaktive Threads komprimieren",
+  "7328ef5a5167c6e2": "Erweitert",
+  "85a695899f0fee37": "Für Claude-Threads mit über 200.000 Tokens. „Vor Ablauf des Caches“ ist Beta.",
+  "47df001126c2c3d8": "Statusprüfungen",
+  "254a0df29d26ca17": "Gemischt",
+  "9015fb7c3fbd1578": [["environment"], " nicht änderbar"],
+  "940ee98ee3c7a51e": [["count"], " Umgebungen nicht änderbar"],
+  "12be08143e973c23": "Aus",
+  "e057f123111a678b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Jede Minute"],
+        "other": ["Alle ", ["count"], " Minuten"]
+      }
+    ]
+  ],
+  "f0dc72d44eabad5a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Jede Sekunde"],
+        "other": ["Alle ", ["count"], " Sekunden"]
+      }
+    ]
+  ],
+  "bed764f3d7060bcc": "Vor Ablauf des Caches",
   "cba52a6b34d8905d": "Unbegrenzt",
   "d769ba36527a337e": "Ausgeblendet",
   "2f6c81d757321d23": "jetzt",
