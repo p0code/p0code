@@ -112,6 +112,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
   [WS_METHODS.secretsStorePasted]: AuthOrchestrationOperateScope,
+  [WS_METHODS.secretsLocal]: AuthProvidersManageScope,
   [WS_METHODS.secretsThreadKeys]: AuthProvidersManageScope,
   [WS_METHODS.secretsProjectKeys]: AuthProvidersManageScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,

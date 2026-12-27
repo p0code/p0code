@@ -200,22 +200,22 @@ const readAccessToken = Effect.fn("claudeResetCredits.readAccessToken")(function
   return credentials.claudeAiOauth?.accessToken?.trim() || undefined;
 });
 
-const withClaudeHeaders = (token: string, version: string) =>
+const withClaudeHeaders = (token: string) =>
   HttpClientRequest.setHeaders({
     authorization: `Bearer ${token}`,
     "anthropic-beta": "oauth-2025-04-20",
-    "user-agent": `claude-cli/${version} (external, cli)`,
+    "user-agent": "p0code",
   });
 
 export const readClaudeResetCredits = Effect.fn("readClaudeResetCredits")(
-  function* (configDir: string, version: string) {
+  function* (configDir: string, _version: string) {
     const token = yield* readAccessToken(configDir);
     if (!token) return undefined;
     const client = yield* HttpClient.HttpClient;
     const response = yield* client.execute(
       HttpClientRequest.get(`${API_BASE}/api/oauth/usage`, {
         urlParams: { cedar_ember: "1", skip_spend: "1" },
-      }).pipe(withClaudeHeaders(token, version)),
+      }).pipe(withClaudeHeaders(token)),
     );
     const body = yield* HttpClientResponse.schemaBodyJson(UsageResponse)(
       yield* HttpClientResponse.filterStatusOk(response),
@@ -286,7 +286,7 @@ export const consumeClaudeResetCredit = Effect.fn("consumeClaudeResetCredit")(fu
           API_BASE,
         ),
       ).pipe(
-        withClaudeHeaders(token, input.version),
+        withClaudeHeaders(token),
         HttpClientRequest.bodyJsonUnsafe({
           program: PROGRAM,
           grant_id: input.grantId,

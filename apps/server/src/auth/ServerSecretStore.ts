@@ -216,6 +216,7 @@ export class ServerSecretStore extends Context.Service<
     /** Names starting with `prefix`, wherever they are stored. */
     readonly list?: (prefix: string) => Effect.Effect<ReadonlyArray<string>, SecretStoreError>;
     readonly storage?: SecretStorageStatus;
+    readonly localKeychain?: Effect.Effect<SecretOperations, SecretStoreBackendError>;
     /**
      * Moves the old keychain service's credentials into p0code, on demand only. Present when this
      * home uses the keychain; never called at startup.
@@ -406,8 +407,22 @@ export const makeWith = Effect.fn("ServerSecretStore.makeWith")(function* (
     loadKeychain,
     serverConfig.secretsDir,
   );
+  // User-created local secrets always use a separate keychain namespace. Never migrate
+  // account files or touch the OS store on startup just because this feature exists.
+  const platform = yield* HostProcess.Platform;
+  const localKeychain = Effect.tryPromise({
+    try: async () => {
+      const namespace = await credentialNamespace(serverConfig.secretsDir);
+      return makeKeychainOperations(
+        keychainSecrets(loadKeychain(platform), `local-${namespace}`),
+        serverConfig.secretsDir,
+      );
+    },
+    catch: (cause) => new SecretStoreBackendError({ detail: "Local keychain unavailable.", cause }),
+  });
   if (keychain === undefined) {
     return ServerSecretStore.of({
+      localKeychain,
       directory: serverConfig.secretsDir,
       get,
       set,
@@ -434,6 +449,7 @@ export const makeWith = Effect.fn("ServerSecretStore.makeWith")(function* (
   return ServerSecretStore.of({
     directory: serverConfig.secretsDir,
     ...routed,
+    localKeychain,
     getOrCreateRandom: makeGetOrCreateRandom(routed, crypto, emptySecretRepair),
     storage,
     importLegacyKeychain,

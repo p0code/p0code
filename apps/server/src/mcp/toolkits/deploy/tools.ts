@@ -19,6 +19,7 @@ import {
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import { PortChange, PortResult } from "../../../deploy/p0server/ports.ts";
 import { DeployService } from "../../../deploy/DeployService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -146,7 +147,7 @@ const DeployStatusTool = Tool.make("deploy_status", {
 const DeployDomainsTool = Tool.make("deploy_domains", {
   ...shared,
   description:
-    "Read this thread’s deploy domains. For p0server custom domains, DNS or TLS errors, check the app’s portal link and suggested CNAME before advising the user. Does not change or verify DNS or TLS.",
+    "Check this app’s domains. On p0server see CNAME, portal link and DNS/HTTPS results when available.",
   parameters: Schema.Struct({ projectId }),
   success: Schema.Struct({ domains: Schema.Array(DeployDomain), next: Schema.String }),
 })
@@ -154,6 +155,20 @@ const DeployDomainsTool = Tool.make("deploy_domains", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const DeployPortsTool = Tool.make("deploy_ports", {
+  ...shared,
+  description:
+    "List this app’s public p0server TCP ports and decisions. Only when asked, pass change to open or close a port. This restarts the app and bypasses web protections. If pending, share reviewUrl and stop.",
+  parameters: Schema.Struct({ change: Schema.optionalKey(PortChange) }),
+  success: PortResult,
+})
+  .annotate(Tool.Title, "Manage public TCP ports")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
@@ -197,12 +212,32 @@ const DeployRollbackTool = Tool.make("deploy_rollback", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const DeployChangeDomainTool = Tool.make("deploy_change_domain", {
+  ...shared,
+  description:
+    "Full access. Change a p0server hostname only on request. Removal signs visitors out of protected apps. Leave DNS to the user. Recheck with deploy_domains.",
+  parameters: Schema.Struct({
+    projectId,
+    action: Schema.Literals(["add", "remove"]),
+    domain: TrimmedNonEmptyString.annotate({ description: "Hostname only." }),
+  }),
+  success: Schema.Struct({ domains: Schema.Array(DeployDomain) }),
+})
+  .annotate(Tool.Title, "Change a custom domain")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const DeployToolkit = Toolkit.make(
   DeployDiscoverTool,
   DeployLinkExistingTool,
   DeployProjectTool,
   DeployStatusTool,
   DeployDomainsTool,
+  DeployPortsTool,
   DeployLogsTool,
   DeployRollbackTool,
+  DeployChangeDomainTool,
 );

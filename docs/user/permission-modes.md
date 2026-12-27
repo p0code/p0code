@@ -13,6 +13,18 @@ Configure the default for new threads in **Settings → Threads → New threads 
 
 Permission modes never stop an agent from asking clarifying questions. Subagent approval requests appear in the parent conversation with the subagent's name so you can approve without switching threads.
 
+## Check which agents are sandboxed
+
+A permission mode decides when an agent asks. For Codex, Grok Build and Muse Code it also decides whether p0code requests a sandbox, which limits what the agent's commands can reach. **Full access** turns that sandbox off.
+
+Open **Settings → Environments → Sandboxing** to see what each provider on an environment gets, and to change the default for new threads there. It is the same default as **Settings → Threads**, so projects can override it and existing threads keep their mode.
+
+- p0code shows what it requested. It can't confirm that the operating system enforced it.
+- Claude and GitHub Copilot use the sandbox options in their own settings. OpenCode and Pi have no sandbox.
+- On Linux, Codex recommends installing `bubblewrap`. On Windows, Grok Build has no filesystem sandbox.
+
+To separate an agent from the rest of a machine, use a [remote sandbox](./sandboxes.md).
+
 ## Git push hooks below Full access
 
 When an agent below **Full access** opens a PR using T3 Code's built-in pull request tool and the push would execute local Git hooks (`pre-push`, `reference-transaction`, or `hook.<name>.command`), T3 Code prompts you every time—naming the branch and hook files/commands—before pushing.

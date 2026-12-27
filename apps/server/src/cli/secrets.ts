@@ -11,6 +11,8 @@ import {
 } from "@t3tools/shared/credentialKeychain";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
+import * as Digest from "effect/crypto/Digest";
+import * as Schema from "effect/Schema";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
@@ -18,6 +20,12 @@ import * as Terminal from "effect/Terminal";
 import * as CliError from "effect/cli/CliError";
 import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 
+import {
+  portConnection,
+  isPortGrant,
+  p0serverConnectionSecret,
+  portGrantSecret,
+} from "../deploy/p0server/portGrant.ts";
 import { BITWARDEN_ACCESS_TOKEN_SECRET } from "../secrets/bitwardenCredentials.ts";
 import { type CliAuthLocationFlags, projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 
@@ -180,6 +188,101 @@ const makeBitwardenCommand = (loadKeychain: KeychainLoader) =>
     ]),
   );
 
+const portGrantFlags = {
+  ...projectLocationFlags,
+  account: Flag.String("account").pipe(
+    Flag.withSchema(Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]{1,64}$/))),
+    Flag.withDescription("The p0server account ID from deploy_status."),
+  ),
+};
+
+const makePortGrantCommand = (loadKeychain: KeychainLoader) =>
+  Command.make("port-grant").pipe(
+    Command.withDescription(
+      "Manage automatic public TCP port changes for one p0server deploy account.",
+    ),
+    Command.withSubcommands([
+      Command.make("set", {
+        ...portGrantFlags,
+        tokenStdin: Flag.Boolean("token-stdin").pipe(
+          Flag.withDescription("Read the port grant from stdin."),
+        ),
+      }).pipe(
+        Command.withDescription(
+          "Allow eligible local Full access threads to change ports without review.",
+        ),
+        Command.withHandler(
+          Effect.fn("cli.secrets.port-grant.set")(function* (flags) {
+            if ((yield* secretBackend) !== "keychain")
+              return yield* new CliError.UserError({
+                cause: "keychain required",
+                userMessage:
+                  "The p0code host and this command must both use P0CODE_SECRET_BACKEND=keychain for automatic port changes.",
+              });
+            const stored = yield* withKeychain(loadKeychain, flags, (s) =>
+              s.get(p0serverConnectionSecret(flags.account)),
+            );
+            const connection = portConnection(stored);
+            if (!stored || !connection) {
+              return yield* new CliError.UserError({
+                cause: "missing HTTPS account",
+                userMessage: "Choose a linked HTTPS p0server account on this machine.",
+              });
+            }
+            if (!flags.tokenStdin && !NodeProcess.stdin.isTTY)
+              return yield* new CliError.UserError({
+                cause: "no terminal",
+                userMessage: "Pipe the port grant in with --token-stdin.",
+              });
+            const grant = (
+              flags.tokenStdin
+                ? yield* (yield* Terminal.Terminal).readLine
+                : Redacted.value(
+                    yield* Prompt.run(
+                      Prompt.Password({ message: "Port grant for " + connection.url }),
+                    ),
+                  )
+            ).trim();
+            if (!isPortGrant(grant))
+              return yield* new CliError.UserError({
+                cause: "malformed grant",
+                userMessage: "Expected a p0server port grant.",
+              });
+            const binding = yield* (yield* Digest.Digest).digestHex(Digest.sha256, stored).pipe(
+              Effect.mapError(
+                () =>
+                  new CliError.UserError({
+                    cause: "fingerprint failed",
+                    userMessage: "Could not bind the grant to this account.",
+                  }),
+              ),
+            );
+            yield* withKeychain(loadKeychain, flags, (s) =>
+              s.set(
+                portGrantSecret(flags.account),
+                new TextEncoder().encode(binding + ":" + grant),
+              ),
+            );
+            yield* Console.log(
+              "Saved the grant. Eligible local Full access threads can change public TCP ports without review.",
+            );
+          }),
+        ),
+      ),
+      Command.make("remove", portGrantFlags).pipe(
+        Command.withDescription("Remove this machine’s port grant and require review again."),
+        Command.withHandler(
+          Effect.fn("cli.secrets.port-grant.remove")(function* (flags) {
+            yield* withKeychain(loadKeychain, flags, (s) =>
+              s.remove(portGrantSecret(flags.account)),
+            );
+            yield* Console.log("Removed this machine’s port grant.");
+          }),
+        ),
+      ),
+    ]),
+  );
+
 export const makeSecretsCommand = (loadKeychain: KeychainLoader = loadSystemKeychain) =>
   Command.make("secrets").pipe(
     Command.withDescription("Inspect and repair the credentials p0code stores."),
@@ -191,6 +294,7 @@ export const makeSecretsCommand = (loadKeychain: KeychainLoader = loadSystemKeyc
         Command.withHandler(() => runMigrateKeychain(loadKeychain)),
       ),
       makeBitwardenCommand(loadKeychain),
+      makePortGrantCommand(loadKeychain),
     ]),
   );
 

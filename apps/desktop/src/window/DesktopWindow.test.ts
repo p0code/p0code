@@ -105,7 +105,11 @@ function makeFakeBrowserWindow() {
       goForward: vi.fn(),
     },
     on: vi.fn((eventName: string, listener: (...args: readonly unknown[]) => void) => {
-      webContentsListeners.set(eventName, listener);
+      const earlier = webContentsListeners.get(eventName);
+      webContentsListeners.set(eventName, (...args) => {
+        earlier?.(...args);
+        listener(...args);
+      });
     }),
     once: vi.fn<(eventName: string, listener: (...args: readonly unknown[]) => void) => void>(),
     openDevTools: vi.fn(),

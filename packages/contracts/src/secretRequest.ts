@@ -1,13 +1,14 @@
 import * as Schema from "effect/Schema";
 
 import {
+  EnvironmentId,
   NonBlankString,
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
-import { SecretReference } from "./secretReference.ts";
+import { SecretProviderId, SecretReference } from "./secretReference.ts";
 
 /** A key pasted into the composer, kept out of chat in an owner-only file like a `file` answer. */
 export const SecretStorePastedInput = Schema.Union([
@@ -42,6 +43,26 @@ export const isThreadKeyName = (name: string) => /^[A-Z][A-Z0-9_]{0,63}$/.test(n
 const ThreadKeyName = Schema.String.check(
   Schema.makeFilter(isThreadKeyName, { expected: "an uppercase key name" }),
 );
+export const LOCAL_SECRET_PROVIDER = SecretProviderId.make("p0code_local_v1");
+export function localSecretReference(environmentId: EnvironmentId, name: string): SecretReference {
+  return { provider: LOCAL_SECRET_PROVIDER, reference: `${environmentId}/${name}` };
+}
+
+export const LocalSecretInput = Schema.Union([
+  Schema.Struct({ environmentId: EnvironmentId, action: Schema.Literal("list") }),
+  Schema.Struct({
+    environmentId: EnvironmentId,
+    action: Schema.Literal("remove"),
+    name: ThreadKeyName,
+  }),
+  Schema.Struct({
+    environmentId: EnvironmentId,
+    action: Schema.Literals(["add", "replace"]),
+    name: ThreadKeyName,
+    secret: Schema.RedactedFromValue(NonBlankString.check(Schema.isMaxLength(4096))),
+  }),
+]);
+export type LocalSecretInput = typeof LocalSecretInput.Type;
 export const ThreadKeyInfo = Schema.Struct({ name: ThreadKeyName, allowFile: Schema.Boolean });
 export const ThreadKeyInput = Schema.Union([
   Schema.Struct({ threadId: ThreadId, action: Schema.Literal("list") }),
@@ -105,6 +126,8 @@ export const SECRET_REQUEST_UNSAVED_NOTE = {
 } as const;
 
 const SECRET_REQUEST_FAILURE_MESSAGES = {
+  local_secret_in_use: "Remove references to this secret in Settings first.",
+  local_keychain_unavailable: "Unlock the selected machine's OS keychain and try again.",
   keychain_required: "Enable OS keychain storage on this machine before saving thread credentials.",
   key_not_granted:
     "No matching credential is available to this thread in its current profile and delivery mode.",

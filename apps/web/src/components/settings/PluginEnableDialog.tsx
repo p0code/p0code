@@ -18,6 +18,7 @@ import { Spinner } from "../ui/spinner";
 import { pluginInstallError } from "./pluginInstall.logic";
 import { PLUGIN_PANELS } from "./pluginPanels";
 import { PluginPermissionList } from "./PluginRow";
+import { MultiRegionSetup } from "./MultiRegionSetup";
 
 /** Bundled plugins have no install step, so this is where someone sees what one may do. */
 export function PluginEnableDialog({
@@ -82,6 +83,9 @@ export function PluginEnableDialog({
             ) : (
               <p className="text-muted-foreground">{manifest.description}</p>
             )}
+            {manifest.id === "multi-region" && shown.origin === "bundled" ? (
+              <MultiRegionSetup />
+            ) : null}
             <PluginPermissionList
               capabilities={manifest.capabilities}
               externalServices={manifest.externalServices}

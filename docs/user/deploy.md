@@ -30,7 +30,9 @@ To see open Dependabot alerts for projects you have deployed, turn on [Alerts fo
 
 Open **Deploy** in Thread details and choose **Domains → Manage in p0server**. The same link appears under **Project settings → Deploy → Custom domains**. For a No project thread, open **Settings → Deploy → Deployments → Domains** on its deployment. Sign in to the server panel to attach the hostname. Check the suggested CNAME against your DNS provider's records.
 
-An agent can use `deploy_domains` to show the app's settings link, distinguish attached hostnames from the generated address, and ask you to create a missing DNS record. This command doesn't edit DNS or test certificate issuance. If the site returns a [Cloudflare 525](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-525/), check the origin's certificate for that hostname before changing DNS.
+Choose **Check domains** to check DNS and HTTPS again. Older servers show attached hostnames without a check result.
+
+An agent can use `deploy_domains` to read the results and suggest a CNAME. With Full access, it can also use `deploy_change_domain` to attach or remove a hostname on the current app. You manage the DNS record at your DNS provider. If the site returns a [Cloudflare 525](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-525/), check the origin's certificate for that hostname before changing DNS.
 
 ## Build and run on separate machines
 

@@ -17,6 +17,8 @@ export interface ScreenShareRelayHandlerDependencies {
   readonly hostEnvironmentId: () => EnvironmentId | null;
   /** Environments currently connected on this client; nothing else is resolved or dialed. */
   readonly connectedEnvironmentIds: () => ReadonlyArray<EnvironmentId>;
+  /** Whether an environment runs on this computer, whose own screen it must not view. */
+  readonly isOwnMachine: (environmentId: EnvironmentId) => boolean;
   readonly emit: (event: ScreenShareRelayEvent) => void;
   readonly startSubscription: (
     environmentId: EnvironmentId,
@@ -33,6 +35,8 @@ export const SCREEN_SHARE_ENVIRONMENT_CLOSED =
   "The connection to that environment closed. Signed-in pairing ended.";
 export const SCREEN_SHARE_HOST_ENVIRONMENT_UNAVAILABLE =
   "Sign in to p0code on this computer with a connected environment to host.";
+export const SCREEN_SHARE_OWN_SCREEN =
+  "That code shares the computer you are using. Enter a code from a different computer.";
 const NO_ACTIVE_PAIRING = "No signed-in pairing is active.";
 const SHARE_ALREADY_ACTIVE = "This share is already active on this computer.";
 
@@ -114,6 +118,14 @@ export function createScreenShareRelayHandler(deps: ScreenShareRelayHandlerDepen
             type: "closed",
             subscriptionId: command.subscriptionId,
             message: SCREEN_SHARE_ENVIRONMENT_NOT_CONNECTED,
+          });
+          return;
+        }
+        if (command.input.role === "viewer" && deps.isOwnMachine(command.environmentId)) {
+          deps.emit({
+            type: "closed",
+            subscriptionId: command.subscriptionId,
+            message: SCREEN_SHARE_OWN_SCREEN,
           });
           return;
         }

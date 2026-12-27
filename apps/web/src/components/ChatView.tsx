@@ -352,6 +352,8 @@ import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { screenRouteAtom } from "../state/screenRoute";
+import { screenShareSend } from "../state/screenShare";
 import { environmentThreadDetails, threadEnvironment } from "../state/threads";
 import { chatGitStatusAtom, NO_CHAT_GIT_STATUS_ATOM, vcsEnvironment } from "../state/vcs";
 import {
@@ -2357,9 +2359,17 @@ export default function ChatView(props: ChatViewProps) {
   const canViewDesktops = useAtomValue(
     serverEnvironment.readAgentScreen.permissionAtom(activeThreadRef?.environmentId ?? null),
   );
+  const screenRoute = useAtomValue(screenRouteAtom(activeThreadRef?.environmentId ?? null));
+  const canViewScreen = useAtomValue(
+    screenShareSend.permissionAtom(activeThreadRef?.environmentId ?? null),
+  );
+  const canOpenDesktops = screenRoute === "agent-desktops" ? canViewDesktops : canViewScreen;
   const addDesktops = useStableCallback(() => {
-    if (activeThreadRef && canViewDesktops)
-      useRightPanelStore.getState().open(activeThreadRef, "desktops");
+    if (!activeThreadRef || !canOpenDesktops) return;
+    const panel = useRightPanelStore.getState();
+    panel.open(activeThreadRef, "desktops");
+    // A desktop fills the view; a Mac's screen opens in its own window, so its steps stay beside the chat.
+    if (screenRoute === "agent-desktops") panel.setMaximized(activeThreadRef, true);
   });
   const canOperatePreview = useEnvironmentScope(
     activeThreadRef?.environmentId ?? null,
@@ -4852,7 +4862,8 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
-          onAddDesktops={isServerThread && canViewDesktops ? addDesktops : undefined}
+          onAddDesktops={isServerThread && canOpenDesktops ? addDesktops : undefined}
+          macScreen={screenRoute !== "agent-desktops"}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
           browserAvailable={canOperatePreview && browserAvailable}

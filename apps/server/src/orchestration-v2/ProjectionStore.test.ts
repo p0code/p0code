@@ -1957,6 +1957,12 @@ it.effect(
         ) === true,
       );
       assert.equal(settledAwaitingDelivery?.runningSubagentCount, 0);
+      const awarenessCount = store
+        .getAgentAwarenessSnapshot()
+        .pipe(
+          Effect.map(({ threads }) => threads.find((t) => t.id === threadId)?.runningSubagentCount),
+        );
+      assert.equal(yield* awarenessCount, 0);
 
       const activeRun = {
         ...initial.runs[0]!,
@@ -2015,6 +2021,7 @@ it.effect(
         const fromMemory = ProjectionStore.threadShellFromProjection(
           yield* store.getThreadProjection(threadId),
         );
+        assert.equal(yield* awarenessCount, expected ?? 0);
         for (const shell of [fromGet, fromSnapshot, fromMemory]) {
           assert.equal(shell?.status, "running");
           assert.deepEqual(shell?.pendingBackgroundTasks, []);

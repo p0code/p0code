@@ -10888,7 +10888,6 @@
   "ff14af278ec777a8": ["Отклонить сообщение от ", ["guestName"]],
   "8f08cbfce09b2162": ["Отправить сообщение от ", ["guestName"]],
   "1b8e5125412bfefb": "Поделиться с гостем",
-  "356ec2ce33231586": "Гость видит тред так же, как вы, включая вывод команд и рассуждения агента. Каждое его сообщение ждёт вашего решения.",
   "abd89e9eefedf11b": "Готово",
   "18d166056c1ab6ff": "Прекратить общий доступ",
   "7a2d510eac9e4587": "Срок гостевой ссылки истёк",
@@ -12210,6 +12209,9 @@
     " завершено"
   ],
   "ff1728d6a7065373": "В работе",
+  "b15e5ac9a42d0edf": "Работает",
+  "90050a20c6ce1525": "Не готово",
+  "5cc6123e7d886e02": "Проверить домены",
   "52d93662eea63950": "Дата неизвестна",
   "bb587c71ad619254": "Не удалось загрузить субагентов",
   "56a3cb02e961194c": "Субагентов пока нет",
@@ -17120,7 +17122,6 @@
     ["environment"],
     " в разделе «Настройки → Общий доступ» или командой `p0 auth pairing create` и введите его здесь."
   ],
-  "b8202934a70c3f04": "Выполните сопряжение этого клиента с другим окружением.",
   "6376c778fad07067": "Введите хост бэкенда и код сопряжения.",
   "b9ef8b708adba03c": "Использовать локальные конфигурацию SSH, агент и туннели для бэкенда.",
   "e147ee6a5a38e6cd": "Хост",
@@ -19414,7 +19415,6 @@
   "e42fd25c651cf773": "Выключен",
   "92ef720987bc2a06": "Search plugins",
   "7c16da895b8f6c2a": "Обновить",
-  "9b8d008925334ed3": "Плагины ещё не установлены.",
   "5c218185e5a3ace2": "Перетащите сюда папку плагина или .zip, чтобы добавить его.",
   "9eadd3cb6d0b06bb": "Открыть магазин",
   "a4e869fdd18b91ec": "Не удалось проверить обновления в каталоге. Обновите список и повторите попытку.",
@@ -19727,7 +19727,6 @@
   "d3866ead082d14e5": "Добавить сочетание клавиш",
   "d4345c90894a3220": "Открыть keybindings.json",
   "e56a8d51219efaa0": "Нет сочетаний клавиш по вашему запросу.",
-  "9d32746c0e493ffb": "Бета",
   "cda8181726b89f35": "Показывает в настройках раздел «Боты» для создания и управления агентами длительного действия. При отключении скрывается только раздел. Существующие боты продолжают работать.",
   "305873990baf4738": "Группирует треды боковой панели по папкам проектов. Закреплённые треды остаются наверху, а отложенные и разобранные — под папками.",
   "ccc1e5c173b087a2": "Простая боковая панель (группировка по проектам)",
@@ -21547,13 +21546,6 @@
   "4982c7ed7e8ef9a3": "Добавьте его, затем выберите источником переменной провайдера.",
   "89f807b5e63060fe": "Показать или скрыть аккаунт",
   "c65abbd37077ac5b": ["Неподдерживаемый провайдер (", ["kind"], ")"],
-  "9a3e6dad45c6c4fd": [
-    "Credentials: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "5a5577c337da761e": [
     "Обновите p0code в ",
     {
@@ -21903,7 +21895,6 @@
   "c4187917b1a58a7f": "Сбросить сжатие простаивающих тредов к значению по умолчанию",
   "688fefe633059e3b": "Approvals",
   "30afd2c44f5e825d": "В режиме «Авто» передавать подходящие запросы на подтверждение серверному рецензенту. Он может использовать внешнюю модель и одобрить действие один раз или оставить решение за вами.",
-  "318507f4df33c981": "Укажите в переменной P0CODE_PERMISSION_REVIEWER на сервере доверенный исполняемый файл или модель OpenCode для проверки, затем перезапустите сервер.",
   "4c9fe8fee66631ce": "Custom permission reviewer",
   "990a9abd0dc49fb2": ["Открыть развёрнутый сайт · ", ["host"]],
   "e4ca6af30278cfd4": "Новые проекты",
@@ -27406,6 +27397,309 @@
   "acfd1b5a7175e5ed": "No violations of KiCad's default rules",
   "91744bf66769b679": "Board changed since this check",
   "b1dcbb14a5c446e5": "Fit board",
+  "45b1a6a5b4da058a": "That link has no pairing code. Paste the whole link, or use Host and code.",
+  "fde447171828262c": "Pick one of your machines, or connect another one.",
+  "6c3638498af675ee": "Back to your machines",
+  "e4171c2b6f351df5": "Paste a setup link or URL from the other machine.",
+  "021bcd4b9ab38c5b": "Host and code",
+  "1039724dd0fd5c61": "Tunnel or plugin",
+  "493e2cad62d8eca7": "Use a link from Cloudflare Tunnel or another plugin.",
+  "c3193e115602ef83": [
+    "On the other machine, turn on its tunnel plugin and create a pairing link. For the Cloudflare Tunnel plugin, run ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "p0 pair --cloudflare"
+    },
+    ". Cloudflare can read traffic through its tunnel."
+  ],
+  "840e06ffdd3fa9cf": "Pairing link",
+  "91675a5115742600": [
+    "Create one on the other machine in Settings → Sharing & access, or run",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "p0 pair"
+    },
+    "."
+  ],
+  "1eb8086c01e947cf": "Your machines",
+  "f4790401bbb22f4b": "Refresh machines",
+  "966444944bc0ef1b": "Unnamed machine",
+  "421ecb6080d1f62a": "Looking for your machines…",
+  "f737bbb148a3b76d": "Connect T3 Connect or a self-hosted relay in Settings → Environments to see your machines here.",
+  "587129a837f19e60": "No other machines to add.",
+  "4959f0bc4dd5c7cd": "Your machines",
+  "a235d1ec43ab98e4": "Some machines on your accounts did not answer. Check that they are running.",
+  "871b6f516766f1e1": "Read-only requested",
+  "53b9ae8a92e98757": "Commands can read files but not change them. Ones you approve can do more.",
+  "8f5f2484fcdc7d04": "Workspace write requested",
+  "f9ce5a859fab3a26": "Commands can change files in the workspace. Ones you approve can do more.",
+  "c6ff22c084de2a91": "Sandbox requested",
+  "7f357cb245cd9424": "The provider sets the limits of its own sandbox.",
+  "c602c096a9c958c3": "Sandbox off",
+  "d09f6368d6b6f633": "Full access turns the sandbox off.",
+  "61b62e8ce38502e4": "Set in the provider",
+  "ce83b0396f350454": "p0code doesn't turn on this provider's sandbox. Configure it in the provider's own settings.",
+  "10c3638d0c60eb2d": "No sandbox",
+  "edeeea7b67412a45": "Only permission prompts limit this provider, and Full access has none.",
+  "b424b0aacf139d10": "Not controlled by p0code",
+  "ea8b19194996bb2b": "p0code can't request or check a sandbox for this provider.",
+  "14c4257f0bcd77aa": "No sandbox on Windows",
+  "484dec683e65fa7a": "Automatic review still runs, but files aren't isolated.",
+  "a2720f7ba2fc2aec": "Can't start on Windows",
+  "5fdc03e7f95dc78c": "This mode needs a sandbox Windows doesn't have. Choose another default.",
+  "77859729617effda": "Sandboxing",
+  "bfce8d80b5c975c9": "Limits what agent commands can reach on this machine. p0code shows what it requests from each provider, but can't confirm the operating system enforced it.",
+  "162052a7756acadc": "Connect this environment to see its sandboxing options.",
+  "1effcd02c428f73f": "No providers ready",
+  "d2bc4f8264180d94": "Install and turn on a provider to see its sandbox support.",
+  "a8b9e81f72db2d5e": "This connection lacks permission to change settings on this environment.",
+  "86ec3a693047f947": "Sets the sandbox for new threads on this environment. Projects can override it, and existing threads keep their mode.",
+  "b245f84504839d87": ["Your active account profile uses ", ["mode"], " instead."],
+  "69fba46da7e6e45a": ["Runs in ", ["mode"], " because it doesn't support the default."],
+  "67530ded5290d27e": "Codex recommends installing bubblewrap on this machine.",
+  "520338ca03efb088": "Codex needs its Windows sandbox set up on this machine.",
+  "2314bb45b64cbac7": "Docker sandbox",
+  "d0d65fa5a8cb73c1": "Runs a separate p0code server in a container on a Docker host. Create one with the launcher script, then add it as an environment.",
+  "d5a1dd7b2d0afa6b": "This connection lacks permission to check Docker on this environment.",
+  "f8c776526e77d9ea": "Checking Docker…",
+  "d52b2dc82f12d7ea": ["Docker ", ["version"], " is running on this environment."],
+  "d1c9188e0b237f3b": "Docker is running on this environment.",
+  "375a645b2157e60a": "Docker is not running on this environment.",
+  "1adbd20b7a8719b7": "Codex prerequisites",
+  "eb51fcaea3571144": "Check Docker",
+  "a4adf78b7f1aa5c3": "Setup guide",
+  "6b1c54bfcb3a44d3": ["Up ", ["duration"]],
+  "abdd9bc7b0c6e6d3": "System",
+  "5b5099d18e534cf0": "Online",
+  "f886b566f4d94901": "Connect to this machine to see its CPU, memory and drives.",
+  "77e777dc59cc07ee": "This server does not report CPU, memory or drives. Update it to see them.",
+  "ecea348060a9d1bc": "This device's permissions do not include system details.",
+  "726c58c421db16da": "Could not read system details from this machine.",
+  "76e2fbdd0af19a6b": [["free"], " free"],
+  "feb5987e3b4d33e9": "Drives",
+  "4711f51071345327": "This machine did not report any drives.",
+  "23ed243096b5dd84": [["product"], " data"],
+  "9b91e26231b642fb": [
+    "Update the ",
+    ["serverLabel"],
+    " to ",
+    ["version"],
+    "? It restarts and reconnects. Running threads may be interrupted."
+  ],
+  "9321547e134fa1ae": [
+    "Restart the p0code backend on ",
+    ["label"],
+    "? Running threads may be interrupted. The computer itself does not restart."
+  ],
+  "4485fba070df3bee": "Could not restart the backend",
+  "bb7bfcf3f2e886b5": "Restart backend…",
+  "6ea8dd72dba8bc12": "Manage storage",
+  "97c5bb2398a58d35": ["Copy ", ["title"]],
+  "6f58be92086f053d": "Set up custom permission reviewer",
+  "f2fe9dfcb3533d9a": "Local model for OpenCode",
+  "4ac9da8a55ee53b0": "Trusted executable",
+  "67310a78785a74a7": "Choose one example for the server’s startup environment. Replace the model ID and URL or the executable path. Only use a reviewer you trust with private commands and paths.",
+  "6859d5ce98df984f": [
+    "For a background service, add the settings to ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "~/.p0code/service.env"
+    },
+    " and run ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "p0 service restart"
+    },
+    ". Otherwise, restart p0code with the variables set. Reconnect and turn on the switch for Auto threads."
+  ],
+  "c05ff29f8417dfd6": "Open guide",
+  "0cfebdb19568df5b": "Could not load installed plugins.",
+  "0d70b9b3ea96a84d": "System",
+  "57acbcb448a04c70": [
+    "Set up a reviewer on ",
+    ["environments"],
+    " or select a machine that already has one."
+  ],
+  "5f373b95acbc4eff": "Choose an environment",
+  "b6bc705f05b220f5": "For Wispr Flow or system dictation, choose Off and use your usual shortcut in the composer.",
+  "af6d0c4263b4351c": "Cloud dictation",
+  "227e541cd3527465": "The selected environment sends your recording to the provider you choose.",
+  "935006757b7188e6": "sandbox isolation docker container codex bubblewrap permissions",
+  "6062acb9e615fb9f": "Mac screen",
+  "6381aae3dbc00d46": "View this Mac’s actual screen after someone there approves.",
+  "a9da278d73fa80ae": "Return to chat",
+  "df4a488f76f2e88e": "Could not open the screen viewer.",
+  "dd9e1cb353340fe0": "This is the Mac you’re using, so its screen can’t be opened here.",
+  "373aa49ff106853a": "You don’t have permission to view this Mac’s screen.",
+  "c0fddc44ee85f0f2": "This is the Mac’s actual screen, not an agent desktop. Someone at that Mac approves you and picks what to share.",
+  "e3875b931d422154": "Turn on Settings → Labs → Screen sharing for this environment.",
+  "930d69ec92b14d4f": "On that Mac, open View → Share computer… and choose Host with sign-in.",
+  "7ef44b244a462694": "Open the viewer here and enter the share code.",
+  "889f4ab61f2e4947": "Open screen viewer",
+  "854865e6aa067961": "Update the p0code desktop app to open the viewer from here.",
+  "602f534c9cf62835": "Open this environment in the p0code desktop app to view its screen.",
+  "485ba2c226ad5d07": {
+    "t": "h2",
+    "i": 1,
+    "c": [
+      "View the screen of ",
+      {
+        "i": 2,
+        "v": "v"
+      }
+    ]
+  },
+  "ee19db69929e3180": ["Live preview of ", ["title"]],
+  "5a6b840649d0e137": "Private content hidden",
+  "c5295b7ae2709a4a": "Preview unavailable",
+  "047505ec4a916e57": "MCP link",
+  "25bdb392cb349d45": ["Agent access on ", ["environment"]],
+  "7deffd951b326a38": "Reconnect to this environment to share an MCP link.",
+  "b37bd096abfcffc2": "Checking for an address agents can reach…",
+  "bb5055c2e767c8d8": "This environment needs an HTTPS address the other agent can reach. Set up a relay or connect over HTTPS.",
+  "c548aff54c9cb000": "Add this URL as a remote MCP server with OAuth. Enter your approval code only on the sign-in page.",
+  "cd40269cbd1181ea": "Share via",
+  "f0354ae147513b65": "Guests see this thread’s conversation and attachments. You approve each message before the agent receives it.",
+  "8b566d34429a0cef": "An agent can access projects and threads across this environment. The link alone grants no access. You approve its sign-in separately.",
+  "bcdc3b99d83fdcbb": "Share via",
+  "b23dd045e02de3f0": "Guest link",
+  "cb42ef9a21248911": "MCP link",
+  "f14a920dd9da3aa6": "Ask the owner for a new link. Each link works in one browser or desktop app.",
+  "70de845e743b06ce": "Open in p0code desktop",
+  "657655d7d7a0d984": "Or join in this browser. You can join in one place only.",
+  "55bb8c8d2c0d51bc": "Update this environment to approve agent sign-ins with a code.",
+  "00c03d10b75d7672": "This code is no longer active. Check signed-in agents in Sharing & access.",
+  "ef1bef834e40eb80": "Could not cancel this code. Try again.",
+  "a8f2546d4a3e6ad2": [
+    "Allow an agent to run commands and edit files without asking across ",
+    ["environment"],
+    "?"
+  ],
+  "bce586c329694eab": "The server returned a different kind of code, so it was cancelled.",
+  "1e1e73d9a1e9c42c": "The server returned a different kind of code. Revoke it in Sharing & access.",
+  "f0ad7b1b21082899": "Cancel code",
+  "cc93cca0379dde40": "Closing this dialog leaves the code active.",
+  "6535472bc43f054f": "No downloaded or local plugins yet.",
+  "f04417abda284632": [
+    "Connect",
+    " ",
+    {
+      "t": "strong",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "to your relay. In that machine’s p0code data folder, create",
+    " ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": "plugins/multi-region/config.json"
+    },
+    " with the p0server addresses, tokens and Cloudflare settings."
+  ],
+  "ccdd16a701804ea2": "Setup guide and example configuration",
+  "af85f1d4e1b7be8f": "Manage plugins on",
+  "97627e9020deaa60": "Plugins run on the selected machine and apply to all its projects.",
+  "885c3a8864db1254": "Could not finish the Tokscale request. Check this machine’s connection and try again.",
+  "57c3f8e6d6998a85": "Unexpected Tokscale response. Check for a plugin update in the Shop.",
+  "06b5c28406ec5d2e": ["Could not refresh Tokscale. Last report from this machine: ", ["message"]],
+  "d2b0136a291e8f0c": "Could not read Tokscale status. Check this machine’s connection and try again.",
+  "3864b677b06ab5f8": "Preview usage",
+  "86353e8afa8e14a2": ["View data for ", ["changed"], " of ", ["total"], " days with usage"],
+  "be08909e87c8b93c": "No changes to publish.",
+  "f3b0ce9661cf2ab5": "No supported usage in the last 30 days.",
+  "3f5ea14fd822d802": "Publish frequency",
+  "c6461af48f4762c4": "Publishing…",
+  "efdc6007de236c60": "Publish now",
+  "4a8daec59ecb841d": "Tokscale makes usage public. Preview the last 30 days on this machine before publishing. Running the Tokscale CLI too can count usage twice.",
+  "843b03d1638ad880": "Turn off the Tokscale CLI plugin before publishing here.",
+  "1430823b16eb2331": "This plugin uses a custom server. Only tokscale.ai is supported here.",
+  "a7eff49901b1e054": [
+    "Enter code",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "on Tokscale."
+  ],
+  "36cd63919d85bb60": "Check sign-in",
+  "0aab406a87489849": "Sign in to Tokscale",
+  "01ab9d4d7f88f252": "Skipped unsupported or empty models",
+  "c900145a20f90e30": "Publish automatically",
+  "6ae54e8a21bb2b68": "Preview usage to unlock publishing.",
+  "2b85e23828a01f36": "Set up plugins/test-vms/config.json on the selected machine. Check the Hetzner token and approve paid VM creation before enabling this plugin.",
+  "bdf6b79e2f6d3b5c": "Create plugins/multi-region/config.json in the selected machine’s p0code data folder and grant the server read access.",
+  "df0b195167dc9032": "Check the 2 to 8 regional HTTPS addresses, deployment tokens and unique pool IDs in config.json.",
+  "3d9715c91ed85657": "Check the Cloudflare hostname, zone ID, balancer ID and token in config.json.",
+  "5963b370058e9010": "Set relayUrl to an HTTPS origin without a path or trailing slash.",
+  "96b55f04c438137d": "Check the app name, image repository and port in config.json.",
+  "2b9c0e100740b7bf": "Check plugins/multi-region/config.json in the selected machine’s p0code data folder.",
+  "b2d3a07a15a30e2e": [
+    "Stored only in the OS keychain on ",
+    ["label"],
+    ". Pick Local secret as the source of a provider variable to use one."
+  ],
+  "936b145a56407b94": "Managing local secrets requires permission to manage providers.",
+  "2bf5a6f7a76bc243": ["Could not open the OS keychain on ", ["label"], "."],
+  "6223a4fce955fa75": "Check that the keychain is available and unlocked on this machine.",
+  "edd46a2568c00846": "No local secrets saved.",
+  "04adb1ab2de4d28c": "Enter a secret value.",
+  "0672a1d16e9f49bb": "Remove references to this secret in Settings first.",
+  "d4f3bc1fabd21bb9": [
+    "Could not change this secret. Check your permissions and the keychain on ",
+    ["label"],
+    "."
+  ],
+  "dac59f5bea410c9a": "Add local secret",
+  "3d82e47755a19e14": ["Remove ", ["name"], "?"],
+  "fbf914272f5242ba": ["Replace ", ["name"]],
+  "2a3fb5d7391611a6": "Add secret",
+  "521dd2b2290682fd": [
+    "Remove this secret from ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Running processes may still have the old value."
+  ],
+  "a932f8f0362f060f": [
+    "Save only on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". A provider you assign this to can read and use the value."
+  ],
+  "8c6487de3eab3b30": "Local secret",
+  "9aedf9fcac8f9016": "Retry loading local secrets",
+  "2220fcba072632fe": "Add a local secret in Settings → Secrets.",
+  "82cf1b9098832a6b": [["label"], " local secret"],
+  "f0a70f88c86e9ba2": "Unavailable on this machine",
+  "503a743b0fd26d5f": "Choose local secret",
+  "49c45f858e4dedb6": [
+    "Server credentials: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b8517dcb81119f70": "Local secrets",
+  "1b3aba75f6383d02": "keychain machine password add secret api key",
   "c1e653d0332573b4": ["Share port ", ["port"], " from ", ["environment"], " with paired devices"],
   "237c1f9d0db4d173": [
     "Share port ",

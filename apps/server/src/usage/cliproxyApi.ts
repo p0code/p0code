@@ -372,8 +372,7 @@ const HUB_PROVIDERS = new Map<string, HubProvider>([
       header: () => ({
         Authorization: "Bearer $TOKEN$",
         "anthropic-beta": "oauth-2025-04-20",
-        // The OAuth usage endpoint can return 429 without a Claude Code user agent.
-        "User-Agent": "claude-code/2.1.273",
+        "User-Agent": "p0code",
       }),
       read: Effect.fnUntraced(function* ({ account, call, checkedAt }) {
         const usage = yield* decodeClaudeUsage(

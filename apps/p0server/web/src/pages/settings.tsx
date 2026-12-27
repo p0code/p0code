@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { api, type Provider, type Session, usePoll } from "../api";
 import { ConnectSteps } from "../connect";
+import { PortTrustCard } from "../ports";
 import {
   Button,
   Card,
@@ -45,6 +46,7 @@ export function SettingsPage({ session, onSaved }: { session: Session; onSaved: 
         </Card>
         <div className="space-y-4">
           <McpCard url={session.mcpUrl} />
+          <PortTrustCard />
           <UpdateCard />
           <DiagnosticsCard />
           <AccountCard who={session.who} />

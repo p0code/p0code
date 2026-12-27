@@ -14,6 +14,9 @@ const mocks = vi.hoisted(() => ({
   connectPairing: vi.fn<(input: unknown) => Promise<AtomCommandResult<void, Error>>>(async () =>
     AsyncResult.success(undefined),
   ),
+  requestCode: vi.fn<(input: unknown) => Promise<unknown>>(),
+  requestLinkedCode: vi.fn<(input: unknown) => Promise<unknown>>(),
+  useAddableMachines: vi.fn(),
   refresh: () => {},
 }));
 
@@ -35,18 +38,29 @@ vi.mock(import("~/state/query"), async (original) => ({
     refresh: mocks.refresh,
   })) as never,
 }));
-vi.mock(import("~/state/environments"), async (original) => ({
-  ...(await original()),
-  useRelayEnvironmentDiscovery: (() => ({ environments: new Map() })) as never,
+vi.mock(import("~/state/addableMachines"), () => ({
+  useAddableMachines: mocks.useAddableMachines as never,
 }));
-vi.mock(import("~/state/server"), async (original) => ({
-  ...(await original()),
+vi.mock(import("~/state/peerLinks"), () => ({
+  peerLinkEnvironment: { pairClient: mocks.requestLinkedCode } as never,
+}));
+vi.mock(import("~/state/server"), () => ({
   primaryServerKeybindingsAtom: Atom.make([]) as never,
+  serverEnvironment: { t3ConnectPair: mocks.requestCode } as never,
 }));
 
 import { EnvironmentId } from "@t3tools/contracts";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
+import type { AddableMachine } from "~/state/addableMachines";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
+
+const bridge = EnvironmentId.make("bridge");
+const machine = (source: AddableMachine["source"]): AddableMachine => ({
+  environmentId: EnvironmentId.make("7f3a-opaque"),
+  label: "Studio",
+  host: "https://k2j9.example",
+  source,
+});
 
 function Owner({ prefill = null }: { readonly prefill?: AddEnvironmentPrefill | null }) {
   const [open, setOpen] = useState(prefill !== null);
@@ -56,6 +70,7 @@ function Owner({ prefill = null }: { readonly prefill?: AddEnvironmentPrefill | 
       <AddEnvironmentDialog
         open={open}
         prefill={prefill}
+        relayEnvironmentId={bridge}
         routeTarget={null}
         error={error}
         savedEnvironments={[]}
@@ -66,13 +81,28 @@ function Owner({ prefill = null }: { readonly prefill?: AddEnvironmentPrefill | 
   );
 }
 
-function setup() {
+function setup(machines: ReadonlyArray<AddableMachine> = []) {
+  mocks.requestCode.mockReset();
+  mocks.requestLinkedCode.mockReset();
+  mocks.useAddableMachines.mockReturnValue({
+    machines,
+    someUnreachable: false,
+    bridgeEnvironmentId: bridge,
+    hasAccount: true,
+    isPending: false,
+    error: null,
+    refresh: mocks.refresh,
+  });
   mocks.connectSshEnvironment.mockClear();
   mocks.connectPairing.mockClear();
   return stubGlobal("desktopBridge", {});
 }
 
-const remoteCard = () => page.getByRole("button", { name: /Remote link/ });
+const linkCard = () => page.getByRole("button", { name: /^Pairing link/ });
+const studio = () => page.getByRole("button", { name: /^Studio/ });
+const openDialog = () => userEvent.click(page.getByRole("button", { name: "Add environment" }));
+const submit = () =>
+  userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Add environment" }));
 const sshCard = () => page.getByRole("button", { name: /^SSH/ });
 
 async function openDialogOnSsh() {
@@ -84,9 +114,9 @@ async function openDialogOnSsh() {
 async function expectDefaultModeAfterReopen() {
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   await userEvent.click(page.getByRole("button", { name: "Add environment" }));
-  await expect.element(remoteCard()).toHaveAttribute("aria-pressed", "true");
+  await expect.element(linkCard()).toHaveAttribute("aria-pressed", "true");
   await expect.element(sshCard()).toHaveAttribute("aria-pressed", "false");
-  await expect.element(page.getByPlaceholder("backend.example.com")).toBeInTheDocument();
+  await expect.element(page.getByRole("textbox", { name: "Pairing link" })).toBeInTheDocument();
 }
 
 describe("AddEnvironmentDialog", () => {
@@ -125,7 +155,7 @@ describe("AddEnvironmentDialog", () => {
     });
   });
 
-  it("reopens on Remote link after adding an SSH environment", async () => {
+  it("reopens on Pairing link after adding an SSH environment", async () => {
     using _bridge = setup();
     await using _screen = await render(<Owner />);
 
@@ -137,5 +167,93 @@ describe("AddEnvironmentDialog", () => {
     expect(mocks.connectSshEnvironment).toHaveBeenCalledOnce();
 
     await expectDefaultModeAfterReopen();
+  });
+
+  it("connects a T3 Connect machine in one click and shows its name, not its ID or address", async () => {
+    using _bridge = setup([machine("t3-connect")]);
+    mocks.requestCode.mockResolvedValue(
+      AsyncResult.success({ host: "https://k2j9.example", pairingCode: "ONETIME" }),
+    );
+    await using _screen = await render(<Owner />);
+
+    await openDialog();
+    await expect.element(studio()).toHaveTextContent("StudioT3 ConnectConnect");
+    await userEvent.click(studio());
+
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(mocks.requestCode).toHaveBeenCalledExactlyOnceWith({
+      environmentId: bridge,
+      input: { environmentId: "7f3a-opaque" },
+    });
+    expect(mocks.connectPairing).toHaveBeenCalledExactlyOnceWith({
+      host: "https://k2j9.example",
+      pairingCode: "ONETIME",
+      expectedEnvironmentId: "7f3a-opaque",
+    });
+  });
+
+  it("asks for a code when a relay machine cannot supply one, then pairs only with that machine", async () => {
+    using _bridge = setup([machine("self-relay")]);
+    mocks.requestLinkedCode.mockResolvedValue(AsyncResult.fail(new Error("Not linked")));
+    await using _screen = await render(<Owner />);
+
+    await openDialog();
+    await userEvent.click(studio());
+    await expect.element(page.getByRole("heading", { name: "Connect to Studio" })).toBeVisible();
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    expect(mocks.connectPairing).not.toHaveBeenCalled();
+    await userEvent.fill(page.getByPlaceholder("PAIRCODE"), "TYPED");
+    await submit();
+
+    await vi.waitFor(() =>
+      expect(mocks.connectPairing).toHaveBeenCalledExactlyOnceWith({
+        host: "https://k2j9.example",
+        pairingCode: "TYPED",
+        expectedEnvironmentId: "7f3a-opaque",
+      }),
+    );
+  });
+
+  it("does not redeem a code that arrives after the dialog closes", async () => {
+    using _bridge = setup([machine("t3-connect")]);
+    const issued = Promise.withResolvers<unknown>();
+    mocks.requestCode.mockReturnValue(issued.promise);
+    await using _screen = await render(<Owner />);
+
+    await openDialog();
+    await userEvent.click(studio());
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    issued.resolve(AsyncResult.success({ host: "https://k2j9.example", pairingCode: "LATE" }));
+    await issued.promise;
+    await openDialog();
+    await expect.element(studio()).toBeEnabled();
+    expect(mocks.connectPairing).not.toHaveBeenCalled();
+  });
+
+  it("pairs from an app link and refuses a link without a code", async () => {
+    using _bridge = setup();
+    await using _screen = await render(<Owner />);
+
+    await openDialog();
+    const field = page.getByRole("textbox", { name: "Pairing link" });
+    await userEvent.fill(field, "https://box.example/");
+    await submit();
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        "That link has no pairing code. Paste the whole link, or use Host and code.",
+      );
+    expect(mocks.connectPairing).not.toHaveBeenCalled();
+
+    const url = encodeURIComponent("https://box.example/pair#token=CODE");
+    await userEvent.fill(field, `t3code://pair#pairingUrl=${url}`);
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(mocks.connectPairing).toHaveBeenCalledExactlyOnceWith({
+        host: "https://box.example",
+        pairingCode: "CODE",
+      }),
+    );
   });
 });

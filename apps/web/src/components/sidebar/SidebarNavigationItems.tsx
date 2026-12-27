@@ -5,6 +5,7 @@ import {
   SIDEBAR_NAVIGATION_ENTRIES,
   useHiddenNavigationEntries,
 } from "../../hooks/useHiddenNavigationEntries";
+import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { MenuCheckboxItem, MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator } from "../ui/menu";
@@ -24,7 +25,17 @@ export function useSidebarLinks() {
   };
 }
 
+export function useAvailableSidebarEntries() {
+  const pullRequests = usePullRequestsSupported();
+  const issues = useIssuesSupported();
+  return SIDEBAR_NAVIGATION_ENTRIES.filter((entry) =>
+    entry === "pullRequests" ? pullRequests : entry === "issues" ? issues : true,
+  );
+}
+
 export function SidebarNavigationItems() {
+  const gt = useGT();
+  const available = useAvailableSidebarEntries();
   const links = useSidebarLinks();
   const [hidden, setHidden] = useHiddenNavigationEntries();
   return (
@@ -35,10 +46,12 @@ export function SidebarNavigationItems() {
         </MenuGroupLabel>
         {SIDEBAR_NAVIGATION_ENTRIES.map((entry) => {
           const { Icon, label } = links[entry];
+          const supported = available.includes(entry);
           return (
             <MenuCheckboxItem
               key={entry}
               indicatorPlacement="end"
+              disabled={!supported}
               checked={!hidden.includes(entry)}
               onCheckedChange={(checked) =>
                 setHidden((current) =>
@@ -49,6 +62,7 @@ export function SidebarNavigationItems() {
               <span className="flex items-center gap-2">
                 <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
                 <span>{label}</span>
+                {!supported ? <span className="text-xs">{gt`Unavailable`}</span> : null}
               </span>
             </MenuCheckboxItem>
           );

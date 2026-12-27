@@ -1,7 +1,9 @@
 import { DeployStore } from "../deploy/DeployStore.ts";
 import { DataBackup } from "../persistence/DataBackup.ts";
 import {
+  EnvironmentId,
   type PluginManifest,
+  ThreadId,
   USAGE_CONTRACT_VERSION,
   UsageDay,
   type UsageSummary,
@@ -12,6 +14,7 @@ import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpServer from "effect/http/HttpServer";
@@ -208,7 +211,7 @@ const stubDependencies = Layer.mergeAll(
   Layer.succeed(
     ServerEnvironment.ServerEnvironment,
     ServerEnvironment.ServerEnvironment.of({
-      getEnvironmentId: Effect.die("unused"),
+      getEnvironmentId: Effect.succeed(EnvironmentId.make("test")),
       getDescriptor: Effect.die("unused"),
     }),
   ),
@@ -221,10 +224,22 @@ const stubDependencies = Layer.mergeAll(
   } as unknown as HttpServer.HttpServer["Service"]),
   Layer.succeed(ThreadManagement.ThreadManagementService, {
     streamDomainEvents: Stream.empty,
-    getAgentAwarenessSnapshot: () => Effect.die("unused"),
+    getAgentAwarenessSnapshot: () =>
+      Effect.succeed({
+        threads: [2, 1].map((runningSubagentCount, index) => ({
+          id: ThreadId.make("parent-" + index),
+          title: "private thread",
+          lineage: { relationshipToParent: null },
+          status: "running",
+          pendingRuntimeRequest: null,
+          modelSelection: { model: "test" },
+          updatedAt: DateTime.makeUnsafe(0),
+          runningSubagentCount,
+        })),
+      }),
   } as unknown as ThreadManagement.ThreadManagementService["Service"]),
   Layer.succeed(ProjectService.ProjectService, {
-    getById: () => Effect.succeedNone,
+    getById: () => Effect.succeedSome({ title: "private project" }),
   } as unknown as ProjectService.ProjectService["Service"]),
 ).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)));
 
@@ -291,6 +306,23 @@ describe("PluginHostBindings usage:read", () => {
             assert.strictEqual(new TextDecoder().decode(stored.value), "real-builtin-token");
           }
         }),
+    );
+
+    it.effect("only shares listed IDs and a child count with activity readers", () =>
+      Effect.gen(function* () {
+        const bindings = yield* PluginHostBindings;
+        const denied = yield* bindings.contextFor(manifest("no-access", []), () => Effect.void);
+        const failure = yield* Effect.flip(denied.agentActivity.activeSummary!);
+        assert.equal(failure.message, "The plugin did not declare this capability.");
+        const allowed = yield* bindings.contextFor(
+          manifest("reader", ["orchestration:read-activity"]),
+          () => Effect.void,
+        );
+        assert.deepEqual(yield* allowed.agentActivity.activeSummary!, {
+          threadIds: [ThreadId.make("parent-0"), ThreadId.make("parent-1")],
+          workingSubagentCount: 3,
+        });
+      }),
     );
 
     it.effect("refuses every backup operation without data:backup", () =>

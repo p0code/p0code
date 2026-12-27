@@ -192,13 +192,14 @@ export function endShareAgentGrant(binding: RemoteComputerBinding, message: stri
   }
 }
 
-export function openShare(preload: string) {
+/** With `view`, the panel can only watch another computer: this one is never offered or captured. */
+export function openShare(preload: string, view?: { readonly returnToChat: () => void }) {
   if (panel) {
     if (!panel.isDestroyed()) return panel.focus();
     closeSharePanel();
   }
   const isolated = session.fromPartition("share-" + crypto.randomUUID());
-  const url = "https://share.invalid/";
+  const url = "https://share.invalid/" + (view ? "#view" : "");
   isolated.protocol.handle(
     "https",
     () =>
@@ -214,11 +215,11 @@ export function openShare(preload: string) {
       ),
   );
   const win = new BrowserWindow({
-    width: 560,
-    height: 620,
+    width: view ? 1100 : 560,
+    height: view ? 760 : 620,
     minWidth: 400,
     minHeight: 340,
-    alwaysOnTop: true,
+    alwaysOnTop: !view,
     minimizable: false,
     fullscreenable: false,
     webPreferences: {
@@ -282,7 +283,8 @@ export function openShare(preload: string) {
   };
   panel = win;
   closePanel = stop;
-  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  if (view) win.maximize();
+  else win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   const deadline = setTimeout(stop, 10 * 60_000);
   win.once("closed", () => {
     clearTimeout(deadline);
@@ -306,7 +308,9 @@ export function openShare(preload: string) {
   let selected: DesktopCapturerSource | undefined;
   let viewing = false;
   const trusted = (event: { readonly senderFrame?: unknown }) => event.senderFrame === wc.mainFrame;
+  wc.ipc.on("share-return-to-chat", () => view?.returnToChat());
   wc.ipc.handle("share-sources", async () => {
+    if (view) return [];
     sources = (
       await desktopCapturer.getSources({
         types: ["screen", "window"],
@@ -322,6 +326,7 @@ export function openShare(preload: string) {
     const video = selected;
     selected = undefined;
     if (
+      view ||
       !video ||
       viewing ||
       request.frame !== wc.mainFrame ||
@@ -340,6 +345,7 @@ export function openShare(preload: string) {
   );
   wc.ipc.handle("share-relay-host", () => {
     if (win.isDestroyed()) return { ok: false, message: "The sharing panel is closed." };
+    if (view) return { ok: false, message: "This panel only views another computer." };
     closeRelay();
     return screenSharePairing.createHostCode();
   });

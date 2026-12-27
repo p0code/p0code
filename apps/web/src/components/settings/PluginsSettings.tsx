@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import type { EnvironmentId, PluginInfo } from "@t3tools/contracts";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import { PuzzleIcon, RocketIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -20,10 +20,11 @@ import {
 } from "./settingsLayout";
 import { PluginEnableDialog } from "./PluginEnableDialog";
 import { PluginInstaller } from "./PluginInstaller";
+import { MultiRegionSetup } from "./MultiRegionSetup";
 import { PluginConfigureButton, PluginMessage, PluginPermissionList, PluginRow } from "./PluginRow";
+import { PluginSettingsPanel } from "./PluginSettingsPanel";
 import { PluginSignInPanel } from "./PluginSignInPanel";
 import { PluginShopTab } from "./PluginShopTab";
-import { pluginInstallError } from "./pluginInstall.logic";
 import { PLUGIN_PANELS, pluginConfiguration } from "./pluginPanels";
 
 export function PluginsSettingsPanel() {
@@ -81,7 +82,7 @@ function EnvironmentPlugins({
 }) {
   const gt = useGT();
   const snapshot = useEnvironmentQuery(serverEnvironment.plugins({ environmentId, input: {} }));
-  const m = useMessages();
+  const configured = useSettingsScope().environment?.serverConfig?.settings.plugins;
   const navigate = useNavigate();
   const [tab, setTab] = useState<"installed" | "shop">("installed");
   const targetId = useSettingsSearchTargetId();
@@ -103,14 +104,19 @@ function EnvironmentPlugins({
   const managed = new Set(
     installed.data?.installations.filter((item) => item.versions.length).map((item) => item.id),
   );
-  const plugins = snapshot.data?.plugins ?? [];
-  const bundled = plugins.filter((plugin) => plugin.origin === "bundled");
-  const unmanaged =
-    installed.isPending && !installed.data
-      ? []
-      : plugins.filter(
-          (plugin) => plugin.origin === "installed" && !managed.has(plugin.manifest.id),
-        );
+  const plugins = snapshot.data?.plugins ?? installed.data?.snapshot.plugins ?? [];
+  // A saved off switch still belongs to this machine. Keep direct settings links usable too.
+  const bundled = plugins.filter(
+    (plugin) =>
+      plugin.origin === "bundled" &&
+      (plugin.enabled ||
+        plugin.state !== "disabled" ||
+        plugin.manifest.id === openId ||
+        (configured && Object.hasOwn(configured, plugin.manifest.id))),
+  );
+  const unmanaged = installed.data
+    ? plugins.filter((plugin) => plugin.origin === "installed" && !managed.has(plugin.manifest.id))
+    : [];
   return (
     <>
       <div className="px-3 sm:px-4">
@@ -140,10 +146,21 @@ function EnvironmentPlugins({
             onBrowse={() => setTab("shop")}
             onChange={snapshot.refresh}
           />
-          {snapshot.error ? (
-            <p role="alert" className="px-3 text-sm text-destructive sm:px-4">
-              {m(pluginInstallError(snapshot.failure ?? snapshot.error))}
-            </p>
+          {snapshot.error && !installed.error ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 px-3 text-sm text-destructive sm:px-4"
+            >
+              {snapshot.error}
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={snapshot.isPending}
+                onClick={snapshot.refresh}
+              >
+                <T>Retry</T>
+              </Button>
+            </div>
           ) : null}
           {unmanaged.length > 0 ? (
             <SettingsSection title={gt`Other plugins`}>
@@ -262,6 +279,16 @@ function PluginRows({
               }
               details={
                 <>
+                  {manifest.id === "multi-region" && plugin.origin === "bundled" ? (
+                    <MultiRegionSetup />
+                  ) : null}
+                  {plugin.state === "running" && manifest.settings?.length ? (
+                    <PluginSettingsPanel
+                      key={`settings-${environmentId}-${manifest.version}`}
+                      environmentId={environmentId}
+                      manifest={manifest}
+                    />
+                  ) : null}
                   {Panel ? (
                     <Panel environmentId={environmentId} />
                   ) : plugin.state === "running" && manifest.signIn ? (

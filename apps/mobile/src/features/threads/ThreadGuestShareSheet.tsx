@@ -18,6 +18,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { useDeadlinePassed } from "../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
@@ -26,6 +27,7 @@ import { serverEnvironment } from "../../state/server";
 import { environmentThreadDetails } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useThreadGuestShare } from "./ThreadGuestShareBar";
+import { type McpApprovalState, ThreadMcpShare } from "./ThreadMcpShare";
 
 const TITLE = msg("Share with guest");
 const COPY_FEEDBACK_DURATION_MS = 1200;
@@ -77,10 +79,12 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
     copiedAtMs === null ? null : copiedAtMs + COPY_FEEDBACK_DURATION_MS,
   );
   const copied = copiedAtMs !== null && !copyFeedbackEnded;
+  const [via, setVia] = useState<"guest" | "mcp">("guest");
+  const [mcpApproval, setMcpApproval] = useState<McpApprovalState>({ status: "idle" });
   const creating = state.status === "creating";
   const close = () => navigation.goBack();
   // The link is shown only once, so any dismiss mid-request (swipe, header, Android back) would lose it.
-  usePreventRemove(creating, () => {});
+  usePreventRemove(creating || mcpApproval.status === "creating", () => {});
 
   const create = async () => {
     if (hasPendingMessages) {
@@ -142,7 +146,27 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
       contentContainerClassName="gap-5 px-5 pt-4"
       contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
     >
-      {createdLink !== null ? (
+      <View className="gap-2">
+        <Text className="px-1 text-sm font-t3-medium text-foreground-muted">
+          <T>Share via</T>
+        </Text>
+        <SegmentedControl
+          options={[
+            { value: "guest", label: gt`Guest link` },
+            { value: "mcp", label: gt`Agent (MCP)` },
+          ]}
+          selected={via}
+          onSelect={setVia}
+          role="tab"
+        />
+      </View>
+      {via === "mcp" ? (
+        <ThreadMcpShare
+          environmentId={environmentId}
+          approval={mcpApproval}
+          setApproval={setMcpApproval}
+        />
+      ) : createdLink !== null ? (
         <>
           <View className="gap-2">
             <View className="rounded-2xl border border-input-border bg-input px-3.5 py-3">
@@ -186,8 +210,9 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
             </View>
             <Text className="min-w-0 flex-1 text-sm leading-normal text-foreground-secondary">
               <T>
-                The guest sees the thread as you do, including command output and the agent's
-                reasoning. Each message they send waits for you.
+                The guest sees messages, replies and which files changed in this thread only.
+                Command output, diffs and reasoning stay private. Each message they send waits for
+                you.
               </T>
             </Text>
           </View>
@@ -246,7 +271,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
           presentation="native"
           title={m(TITLE)}
           onClose={close}
-          dismissDisabled={creating}
+          dismissDisabled={creating || mcpApproval.status === "creating"}
         />
         {content}
       </View>

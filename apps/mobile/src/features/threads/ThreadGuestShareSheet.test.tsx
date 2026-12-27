@@ -75,6 +75,8 @@ vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/AppBar", () => ({ AppBar: () => null }));
 vi.mock("../../components/ui/SheetHeader", () => ({ SheetHeader: () => null }));
 vi.mock("../../components/ui/ScreenContent", () => ({ ScreenContent: Slot }));
+vi.mock("../../components/ui/SegmentedControl", () => ({ SegmentedControl: () => null }));
+vi.mock("./ThreadMcpShare", () => ({ ThreadMcpShare: () => null }));
 vi.mock("../../components/ui/Dialog", () => ({}));
 vi.mock("../../native/StackHeader", () => ({ NativeStackScreenOptions: () => null }));
 vi.mock("../../lib/copyTextWithHaptic", () => ({ tryCopyTextWithHaptic: () => true }));
@@ -135,7 +137,8 @@ it.each(["expired", "stopped", "redeemed"] as const)(
       }
       expect(container.textContent).not.toContain(url);
       expect(container.textContent).not.toContain("Copy");
-      expect(container.textContent).not.toContain("Share");
+      const labels = [...container.querySelectorAll("button")].map((item) => item.textContent);
+      expect(labels).not.toContain("Share");
     } finally {
       act(() => root.unmount());
       vi.useRealTimers();

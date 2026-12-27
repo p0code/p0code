@@ -6,6 +6,7 @@ import "~/index.css";
 
 const state = vi.hoisted(() => ({
   canManage: true,
+  inventoryFailed: false,
   pluginSubscribes: 0,
   plugins: [] as PluginInfo[],
   setEnabled: vi.fn(),
@@ -15,13 +16,16 @@ const state = vi.hoisted(() => ({
   } | null,
 }));
 vi.mock("../../state/query", () => ({
-  useEnvironmentQuery: () => ({ data: { plugins: state.plugins, installations: [] } }),
+  useEnvironmentQuery: (query: string) =>
+    query === "inventory" && state.inventoryFailed
+      ? { data: null, error: "offline", isPending: false }
+      : { data: { plugins: state.plugins, installations: [] } },
 }));
 vi.mock("../../state/server", async () => {
   const { Atom } = await import("effect/reactivity");
   return {
     serverEnvironment: {
-      pluginsInstalledList: () => undefined,
+      pluginsInstalledList: () => "inventory",
       plugins: () => {
         state.pluginSubscribes += 1;
         return undefined;
@@ -39,7 +43,10 @@ vi.mock("./SettingsScopeContext", () => ({
       environmentId: "local",
       entry: { target: { _tag: "BearerConnectionTarget", connectionId: "local:local" } },
       connection: { phase: "connected" },
-      serverConfig: { environment: { capabilities: { plugins: true } } },
+      serverConfig: {
+        environment: { capabilities: { plugins: true } },
+        settings: { plugins: { backup: { enabled: false }, "test-reader": { enabled: false } } },
+      },
     },
   }),
 }));
@@ -170,6 +177,19 @@ const backup = (enabled: boolean): PluginInfo => ({
   message: null,
 });
 
+it("does not treat managed plugins as other plugins if the inventory is unavailable", async () => {
+  state.plugins = [{ ...backup(true), origin: "installed" }];
+  state.inventoryFailed = true;
+  try {
+    await using screen = await render(<PluginsSettingsPanel />);
+    await expect.element(screen.getByRole("button", { name: "Installed" })).toBeVisible();
+    await expect.element(screen.getByText("Other plugins")).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("switch", { name: "Backups" })).not.toBeInTheDocument();
+  } finally {
+    state.inventoryFailed = false;
+  }
+});
+
 it("warns before Backups is turned on, then opens its settings", async () => {
   state.plugins = [backup(false)];
   state.setEnabled = vi.fn(async ({ input }: { input: { enabled: boolean } }) => {
@@ -189,15 +209,32 @@ it("warns before Backups is turned on, then opens its settings", async () => {
   });
 });
 
-it("opens the plugin a settings link points at, from either view", async () => {
-  state.plugins = [backup(true)];
+it("keeps failed plugins visible and reveals unused add-ons only when linked directly", async () => {
+  state.plugins = [
+    backup(true),
+    {
+      ...backup(false),
+      manifest: { ...backup(false).manifest, id: "unused", name: "Unused helper" },
+    },
+    {
+      ...backup(false),
+      state: "failed",
+      manifest: { ...backup(false).manifest, id: "failed", name: "Failed helper" },
+    },
+  ];
   await using screen = await render(<PluginsSettingsPanel />);
+  await expect.element(screen.getByRole("switch", { name: "Failed helper" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("switch", { name: "Unused helper" }))
+    .not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Shop" }).click();
   await expect.element(screen.getByTestId("plugin-shop-tab")).toBeVisible();
   await screen.router?.navigate({ to: ".", hash: "plugin-backup" });
   await expect.element(screen.getByText("Backup settings")).toBeVisible();
   await screen.router?.navigate({ to: ".", hash: "" });
   await expect.element(screen.getByText("Backup settings")).toBeVisible();
+  await screen.router?.navigate({ to: ".", hash: "plugin-unused" });
+  await expect.element(screen.getByRole("switch", { name: "Unused helper" })).toBeVisible();
 });
 
 it("explains that owner access is required without subscribing when plugins:manage is missing", async () => {

@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as SchemaIssue from "effect/SchemaIssue";
 import { routeRegions, routingConfig } from "./regionRouting.ts";
 
 const fail = (message: string) => new PluginError({ message });
@@ -66,6 +67,41 @@ const isPluginError = Schema.is(PluginError);
 const decodeApp = Schema.decodeUnknownEffect(appView);
 const decodeDetail = Schema.decodeUnknownEffect(detail);
 const decodeConfig = Schema.decodeEffect(Schema.fromJsonString(regionalConfig));
+// A schema error can contain the entire file, including every deployment token.
+const configIssues = SchemaIssue.makeFormatterStandardSchemaV1({
+  leafHook: () => "",
+  checkHook: () => "",
+});
+export const parseRegionalConfig = (text: string) =>
+  decodeConfig(text).pipe(
+    Effect.mapError(({ issue }) => {
+      const field = configIssues(issue).issues[0]?.path?.[0];
+      switch (field) {
+        case "regions":
+          return fail(
+            "Invalid multi-region server list. Specify 2 to 8 distinct HTTPS servers, deployment tokens and unique pool IDs.",
+          );
+        case "routing":
+          return fail(
+            "Invalid multi-region routing. Check the Cloudflare hostname, zone ID, balancer ID and token.",
+          );
+        case "relayUrl":
+          return fail(
+            "Invalid multi-region relayUrl. Use an HTTPS origin with no path or trailing slash.",
+          );
+        case "app":
+        case "repository":
+        case "port":
+          return fail(
+            `Invalid multi-region ${field}. Check the application settings in config.json.`,
+          );
+        default:
+          return fail(
+            "Invalid multi-region configuration. Check the JSON in plugins/multi-region/config.json.",
+          );
+      }
+    }),
+  );
 const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 /** The relay advertises candidates. Only locally configured exact origins ever receive credentials. */
@@ -267,10 +303,12 @@ export const makeRegionalPlugin = (relay: Relay) =>
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const config = yield* fs.readFileString(path.join(context.dataDir, "config.json")).pipe(
-        Effect.flatMap(decodeConfig),
         Effect.mapError(() =>
-          fail("Check plugins/multi-region/config.json, relay and region settings."),
+          fail(
+            "Cannot read plugins/multi-region/config.json. Create it in this server’s data directory and check its permissions.",
+          ),
         ),
+        Effect.flatMap(parseRegionalConfig),
       );
       return {
         actions: yield* makeRegionalActions(config, relay, fetch),

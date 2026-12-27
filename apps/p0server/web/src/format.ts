@@ -1,3 +1,5 @@
+import type { DomainCheck, DatabaseEngine } from "./api";
+
 export function bytes(value: number): string {
   const units = ["B", "KB", "MB", "GB", "TB"];
   let unit = 0;
@@ -78,6 +80,41 @@ export function appNameProblem(name: string): string | undefined {
   return undefined;
 }
 
+/** Why a database name would be refused, or undefined when it is fine. */
+export function databaseNameProblem(name: string): string | undefined {
+  if (!name) return "Enter a database name.";
+  if (name.length > 32) return "Keep the name to 32 characters or fewer.";
+  if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(name)) {
+    return "Use lowercase letters, digits and dashes, starting and ending with a letter or digit.";
+  }
+  return undefined;
+}
+
+const DATABASE_SCHEMES: Record<string, DatabaseEngine> = {
+  "postgres:": "postgres",
+  "postgresql:": "postgres",
+  "mysql:": "mysql",
+};
+
+/**
+ * Why a connection string would be refused, or undefined when it is fine. The messages never
+ * repeat the string, because it holds a password.
+ */
+export function databaseUrlProblem(url: string, engine?: DatabaseEngine): string | undefined {
+  const scheme = DATABASE_SCHEMES[/^[a-z]+:(?=\/\/)/i.exec(url)?.[0].toLowerCase() ?? ""];
+  if (!scheme) return "Start with postgres://, postgresql:// or mysql://.";
+  if (engine && scheme !== engine) {
+    return engine === "postgres"
+      ? "This database is Postgres, so use a postgres:// connection string."
+      : "This database is MySQL, so use a mysql:// connection string.";
+  }
+  if (/\s/.test(url)) return "Remove the spaces or line breaks.";
+  if (!URL.canParse(url) || !new URL(url).hostname) {
+    return "This isn't a complete connection string. Percent-encode special characters in the password.";
+  }
+  return undefined;
+}
+
 /** Why a subdomain would be refused, or undefined when it is fine. */
 export function subdomainProblem(subdomain: string): string | undefined {
   if (!subdomain) return undefined;
@@ -108,6 +145,17 @@ export function envValueProblem(value: string): string | undefined {
   if (/[\r\n\0]/.test(value)) return "Values must be a single line without line breaks.";
   return undefined;
 }
+
+const portBetween = (port: string, first: number): string | undefined =>
+  /^\d{1,5}$/.test(port) && Number(port) >= first && Number(port) <= 65535
+    ? undefined
+    : `Enter a whole number between ${first} and 65535.`;
+
+/** Why a container port would be refused, or undefined when it is fine. */
+export const portProblem = (port: string) => portBetween(port, 1);
+
+/** Why a public port would be refused, or undefined. The server also checks for conflicts. */
+export const publicPortProblem = (port: string) => portBetween(port, 1024);
 
 /** Why a storage folder would be refused next to `others`, or undefined when it is fine. */
 export function storagePathProblem(path: string, others: readonly string[]): string | undefined {
@@ -186,4 +234,28 @@ export function buildDuration(
   const minutes = Math.floor(seconds / 60);
   const rem = seconds % 60;
   return rem ? `${minutes}m ${rem}s` : `${minutes}m`;
+}
+
+/** The badge for one custom domain; the server's message says what to do about it. */
+export function domainState(
+  check: DomainCheck | undefined,
+  checking: boolean,
+): { tone: "good" | "warn" | "bad" | "idle"; text: string } {
+  if (!check) return { tone: "idle", text: checking ? "Checking…" : "Not checked" };
+  switch (check.status) {
+    case "ready":
+      return { tone: "good", text: check.proxied ? "Working through Cloudflare" : "Working" };
+    case "dns-missing":
+      return { tone: "warn", text: "Waiting for DNS" };
+    case "certificate-pending":
+      return { tone: "warn", text: "Waiting for HTTPS certificate" };
+    case "dns-elsewhere":
+      return { tone: "bad", text: "DNS points somewhere else" };
+    case "not-proxied":
+      return { tone: "bad", text: "Not going through Cloudflare" };
+    case "cloudflare-error":
+      return { tone: "bad", text: "Cloudflare can't open it" };
+    default:
+      return { tone: "warn", text: "Check failed" };
+  }
 }

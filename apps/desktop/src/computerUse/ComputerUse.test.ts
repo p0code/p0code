@@ -38,7 +38,9 @@ function setup() {
     click: vi.fn(async () => {}),
     close: vi.fn(),
   };
+  const endPreview = vi.fn();
   const host = {
+    preview: vi.fn((_app: unknown, _threadId: string) => endPreview),
     accessibilityGranted: vi.fn(() => true),
     find: async () => app,
     bar: vi.fn((_title: string, _stop: () => void, _threadId: string) => bar),
@@ -62,16 +64,17 @@ function setup() {
       ready,
     );
   const start = () => call({ action: "start", app: "Example" });
-  return { ready, app, bar, control, client, confirm, cursor, host, call, start };
+  return { endPreview, ready, app, bar, control, client, confirm, cursor, host, call, start };
 }
 afterEach(() => {
   vi.useRealTimers();
 });
 it("does not read the app before consent", async () => {
-  const { confirm, start, app } = setup();
+  const { confirm, start, app, host } = setup();
   confirm.mockResolvedValueOnce(false);
   expect((await start()).ok).toBe(false);
   expect(app.children).not.toHaveBeenCalled();
+  expect(host.preview).not.toHaveBeenCalled();
 });
 it("ends the grant if Accessibility is revoked during local approval", async () => {
   const { call, start, host, confirm, control, bar } = setup();
@@ -149,18 +152,22 @@ it("checks the target again after confirmation", async () => {
 });
 it("closes on turn end, cancellation and idle expiry", async () => {
   vi.useFakeTimers();
-  const { call, start, client, bar } = setup();
+  const { call, start, client, bar, endPreview, app, host } = setup();
   await start();
+  expect(host.preview).toHaveBeenCalledExactlyOnceWith(app, "thread");
   client.endTurn("other");
+  expect(endPreview).not.toHaveBeenCalled();
   expect(bar.close).not.toHaveBeenCalled();
   client.endTurn("thread");
   expect(bar.close).toHaveBeenCalledOnce();
+  expect(endPreview).toHaveBeenCalledOnce();
   const second = start();
   client.cancel("2");
   expect((await second).ok).toBe(false);
   await start();
   await vi.advanceTimersByTimeAsync(90001);
   expect(bar.close).toHaveBeenCalledTimes(2);
+  expect(endPreview).toHaveBeenCalledTimes(2);
   expect((await call({ action: "snapshot" })).ok).toBe(false);
 });
 it("points the agent cursor at the control before approval and before acting", async () => {

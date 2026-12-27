@@ -1,4 +1,12 @@
-import type { HostDiskSnapshot, HostResourcesSnapshot } from "@t3tools/contracts";
+import type {
+  HostDiskSnapshot,
+  HostPressureLevel,
+  HostResourcesSnapshot,
+} from "@t3tools/contracts";
+import type { UsageTone } from "./ThreadDetailsUsage";
+
+export const hostPressureTone = (level: HostPressureLevel | undefined): UsageTone =>
+  level === "severe" ? "error" : level === "elevated" ? "warning" : null;
 
 export const percentOf = (fraction: number) => Math.round(Math.max(0, Math.min(1, fraction)) * 100);
 
