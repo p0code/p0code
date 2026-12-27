@@ -37,6 +37,8 @@ const runServerCommand = Effect.fnUntraced(function* (
   const logLevel = yield* GlobalFlag.LogLevel;
   const selectAutomaticPort = yield* AutomaticPort.make.pipe(Effect.provide(ProcessRunner.layer));
   const config = yield* resolveServerConfig(flags, logLevel, { ...options, selectAutomaticPort });
+  // The config holds the collector's credentials now; agents started later must not inherit them.
+  delete (yield* HostProcess.Environment).T3CODE_OTLP_HEADERS;
   // Stored project roots are trimmed, so bootstrapping here could open a sibling instead.
   if (config.autoBootstrapProjectFromCwd && config.cwd !== config.cwd.trimEnd()) {
     return yield* new CliError.UserError({

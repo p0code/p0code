@@ -46,6 +46,9 @@ async function dialLoopbackSocket(port: number): Promise<NodeNet.Socket> {
   }
 }
 
+/** A redirect to `path` on this host: leading slashes would otherwise name another one. */
+export const sameOriginLocation = (path: string) => path.replace(/^[/\\]+/, "/");
+
 export function stripHopByHopHeaders(
   headers: NodeHttp.IncomingHttpHeaders,
   options?: { readonly keepUpgrade?: boolean },

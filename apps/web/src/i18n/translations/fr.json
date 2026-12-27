@@ -2754,6 +2754,7 @@
   "9e0bfb0117e752dd": "L’URL de l’environnement n’est pas valide.",
   "78b74c9039fcde9a": "Seuls les environnements bearer enregistrés peuvent être modifiés.",
   "3aebd53b885b54da": "Les identifiants bearer enregistrés ne sont pas disponibles.",
+  "337e89ed531328ff": "Associez à nouveau cet environnement pour utiliser une adresse HTTP non chiffrée.",
   "7d33ee28e54291d0": [
     "Mettez à jour p0code sur ",
     ["host"],

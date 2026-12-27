@@ -41,11 +41,11 @@ it("isolates forwarded origins, preserves app authentication, accepts WS token g
   await NodeEvents.EventEmitter.once(listener, "listening");
   const bound = listener.address();
   if (!bound || typeof bound === "string") throw new Error("Missing address");
-  const request = (method: string, headers: NodeHttp.OutgoingHttpHeaders) =>
+  const request = (method: string, headers: NodeHttp.OutgoingHttpHeaders, path = "/") =>
     new Promise<{ status: number; headers: NodeHttp.IncomingHttpHeaders; body: string }>(
       (resolve, reject) => {
         const req = NodeHttp.request(
-          { host: "127.0.0.1", port: bound.port, method, headers, agent: false },
+          { host: "127.0.0.1", port: bound.port, method, headers, path, agent: false },
           (res) => {
             const chunks: Buffer[] = [];
             res.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -80,6 +80,9 @@ it("isolates forwarded origins, preserves app authentication, accepts WS token g
       expect((await request("POST", { ...headers, origin: malicious })).status).toBe(303);
     }
     expect(requests).toBe(1);
+    const redirect = await request("GET", {}, "/.//elsewhere.test/x?t=grant");
+    expect(redirect.status).toBe(303);
+    expect(new URL(redirect.headers.location ?? "", origin).origin).toBe(origin);
     const rejected = new WebSocket(`ws://127.0.0.1:${bound.port}/`, {
       headers: { ...headers, origin: "https://other.relay.test" },
     });

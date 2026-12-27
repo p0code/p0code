@@ -278,6 +278,16 @@ it("refuses denylist roots, state/secrets directories, home directories, and sym
       NodePath.join(fakeHome, ".config", "gcloud"),
       NodePath.join(fakeHome, ".gnupg"),
     ];
+    // Serving a parent would serve them too, unless the way down is a dot folder no request passes.
+    expect(await isDeniedPublicTunnelPath(root, roots)).toBe(true);
+    const project = NodePath.join(root, "project");
+    expect(
+      await isDeniedPublicTunnelPath(project, {
+        ...roots,
+        stateDir: NodePath.join(project, ".t3", "state"),
+        secretsDir: NodePath.join(project, ".t3", "state", "secrets"),
+      }),
+    ).toBe(false);
     for (const candidate of deniedCandidates) {
       expect(await isDeniedPublicTunnelPath(candidate, roots), candidate).toBe(true);
     }

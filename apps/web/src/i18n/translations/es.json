@@ -2737,6 +2737,7 @@
   "9e0bfb0117e752dd": "La URL del entorno no es válida.",
   "78b74c9039fcde9a": "Solo se pueden editar los entornos bearer guardados.",
   "3aebd53b885b54da": "La credencial bearer guardada no está disponible.",
+  "337e89ed531328ff": "Vuelve a emparejar este entorno para usar una dirección HTTP sin cifrar.",
   "7d33ee28e54291d0": [
     "Actualiza p0code en ",
     ["host"],

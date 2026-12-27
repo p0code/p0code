@@ -64,7 +64,7 @@ const echo = definePlugin({
 });
 
 const broken = definePlugin({
-  manifest: manifest("broken", []),
+  manifest: manifest("broken", ["auth:issue-device-credentials"]),
   actions: {},
   start: Effect.fail(new PluginError({ message: "No network today." })),
 });
@@ -288,7 +288,9 @@ describe("PluginHost", () => {
     it.effect("isolates a plugin that fails to start", () =>
       Effect.gen(function* () {
         const host = yield* PluginHost;
+        revoked.length = 0;
         yield* host.setEnabled({ pluginId: "broken", enabled: true });
+        assert.include(revoked, "broken");
         yield* host.setEnabled({ pluginId: "echo", enabled: true });
         const failed = yield* snapshotOf("broken");
         assert.strictEqual(failed?.state, "failed");
@@ -439,6 +441,13 @@ describe("PluginHost", () => {
           error,
           "The plugin did not load, so it cannot be turned on: Version 1.0.0 is not active: plugin.mjs is missing.",
         );
+
+        // An earlier version may have issued access, so turning it off or removing it still ends it.
+        revoked.length = 0;
+        yield* host.setEnabled({ pluginId: "unloaded", enabled: false });
+        assert.deepEqual(revoked, ["unloaded"]);
+        yield* host.replace("unloaded", null);
+        assert.deepEqual(revoked, ["unloaded", "unloaded"]);
       }),
     );
   });

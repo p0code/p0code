@@ -487,7 +487,7 @@ export const swap = Effect.fn("p0deploy.swap")(function* (
   yield* shell.note(`${target.name}: starting ${image}`);
   const started = yield* shell.exec(
     onHost(
-      host,
+      withIdentity(host, shell.identity),
       runScript({
         engine,
         name: next,

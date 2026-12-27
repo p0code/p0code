@@ -98,6 +98,12 @@ const clientLaunchHarness = (input: {
         ? {}
         : {
             projectSettingsFolded: true,
+            providerInstances: Object.fromEntries(
+              (input.providers ?? []).map(({ instanceId, driver }) => [
+                instanceId,
+                { driver, enabled: true },
+              ]),
+            ),
             projectSettingsOverrides: {
               [projectId]: {
                 defaultModelSelection: input.overrideModel,
@@ -712,12 +718,22 @@ it.effect(
 it.effect("only a full-access client may pick the agent's own mode at launch", () =>
   Effect.gen(function* () {
     const agent = ProviderInstanceId.make("acp-agent");
-    const launchAs = (runtimeModeCeiling: "approval-required" | "full-access") =>
+    const picked = {
+      instanceId: agent,
+      model: "default",
+      options: [{ id: "_t3/session-mode", value: "yolo" }],
+    };
+    const launchAs = (
+      runtimeModeCeiling: "approval-required" | "full-access",
+      from: "caller" | "project default" = "caller",
+    ) =>
       Effect.gen(function* () {
+        const byDefault = from === "project default" ? { overrideModel: picked } : {};
         const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
         const { projectId, dependencies } = clientLaunchHarness({
           runtimeModeCeiling,
           launched,
+          ...byDefault,
           providers: [
             {
               instanceId: agent,
@@ -766,11 +782,7 @@ it.effect("only a full-access client may pick the agent's own mode at launch", (
             projectId,
             title: "Fix",
             message: "Fix the bug",
-            modelSelection: {
-              instanceId: agent,
-              model: "default",
-              options: [{ id: "_t3/session-mode", value: "yolo" }],
-            },
+            ...(from === "caller" ? { modelSelection: picked } : {}),
           })
           .pipe(
             Stream.unwrap,
@@ -786,9 +798,15 @@ it.effect("only a full-access client may pick the agent's own mode at launch", (
     expect(supervised.launched).toHaveLength(0);
 
     const fullAccess = yield* launchAs("full-access");
-    expect(fullAccess.launched.map((launch) => launch.modelSelection.options)).toEqual([
-      [{ id: "_t3/session-mode", value: "yolo" }],
+    expect(fullAccess.launched.map((launch) => launch.modelSelection)).toEqual([picked]);
+
+    // A project default the owner set to that mode does not hand it to a narrower client.
+    const inherited = yield* launchAs("approval-required", "project default");
+    expect(inherited.launched.map((launch) => launch.modelSelection)).toEqual([
+      { ...picked, options: [] },
     ]);
+    const inheritedInFull = yield* launchAs("full-access", "project default");
+    expect(inheritedInFull.launched.map((launch) => launch.modelSelection)).toEqual([picked]);
   }),
 );
 

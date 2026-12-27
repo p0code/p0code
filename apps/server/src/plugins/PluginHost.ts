@@ -12,6 +12,7 @@ import {
 import {
   type Plugin,
   PluginContext,
+  PluginError,
   type PluginRouteHandler,
   type PluginServices,
   type StartedDeployProvider,
@@ -189,6 +190,8 @@ const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const platform = bindings.platform;
   const lock = yield* Semaphore.make(1);
+  // Separate from the lifecycle lock because plugins may issue links while starting.
+  const issuance = yield* Semaphore.make(1);
   const running = new Map<string, Running>();
   const infos = new Map<string, PluginInfo>(
     plugins.map((plugin) => [
@@ -250,10 +253,25 @@ const make = Effect.gen(function* () {
           : Effect.void,
       ),
     );
+    let starting = true;
     const exit = yield* plugin.start.pipe(
       // Innermost, so the plugin's finalizers land in its own scope and not one `platform` carries.
       Scope.provide(scope),
-      Effect.provideService(PluginContext, context),
+      Effect.provideService(PluginContext, {
+        ...context,
+        deviceAccess: {
+          ...context.deviceAccess,
+          // A request still in flight when the plugin stops must not mint access after the revoke.
+          issueCredential: (input) =>
+            issuance.withPermits(1)(
+              Effect.suspend(() =>
+                running.get(id)?.scope === scope || starting
+                  ? context.deviceAccess.issueCredential(input)
+                  : Effect.fail(new PluginError({ message: "The plugin is not running." })),
+              ),
+            ),
+        },
+      }),
       Effect.provideContext(platform),
       Effect.timeoutOrElse({
         duration: START_TIMEOUT,
@@ -261,7 +279,9 @@ const make = Effect.gen(function* () {
       }),
       Effect.exit,
     );
+    starting = false;
     if (Exit.isFailure(exit)) {
+      if (holdsDeviceAccess(plugin)) yield* issuance.withPermits(1)(bindings.revokeIssued(id));
       yield* Scope.close(scope, exit).pipe(Effect.timeout(STOP_TIMEOUT), Effect.ignore);
       yield* Effect.logWarning("Plugin failed to start", { plugin: id, cause: exit.cause });
       return yield* updateInfo(id, { state: "failed", message: failureMessage(exit.cause) });
@@ -283,7 +303,7 @@ const make = Effect.gen(function* () {
       );
     }
     // Sessions outlive the plugin's scope, so the host ends them even if the plugin forgot.
-    if (holdsDeviceAccess(plugin)) yield* bindings.revokeIssued(id);
+    if (holdsDeviceAccess(plugin)) yield* issuance.withPermits(1)(bindings.revokeIssued(id));
     yield* updateInfo(id, { enabled: false, state: "disabled", message: null });
   });
 
@@ -303,6 +323,10 @@ const make = Effect.gen(function* () {
 
   const reconcile = (settings: PluginSettings) => lock.withPermits(1)(reconcileUnlocked(settings));
 
+  const isUnloaded = (pluginId: string) =>
+    !plugins.some((candidate) => candidate.manifest.id === pluginId) &&
+    hosted.failures.some((candidate) => candidate.manifest.id === pluginId);
+
   const pluginById = (pluginId: string) => {
     const plugin = plugins.find((candidate) => candidate.manifest.id === pluginId);
     if (plugin !== undefined) return Effect.succeed(plugin);
@@ -319,6 +343,19 @@ const make = Effect.gen(function* () {
 
   const setEnabled: PluginHost["Service"]["setEnabled"] = Effect.fn("PluginHost.setEnabled")(
     function* (input) {
+      // A plugin that did not load can still be turned off, which ends the access it issued before.
+      if (!input.enabled && isUnloaded(input.pluginId)) {
+        yield* settingsService
+          .updateSettings({ plugins: { [input.pluginId]: { enabled: false } } })
+          .pipe(
+            Effect.mapError(
+              (error) =>
+                new PluginOperationError({ pluginId: input.pluginId, message: error.message }),
+            ),
+          );
+        yield* lock.withPermits(1)(bindings.revokeIssued(input.pluginId));
+        return yield* SubscriptionRef.get(snapshotRef);
+      }
       const plugin = yield* pluginById(input.pluginId);
       const settings = yield* settingsService
         .updateSettings({ plugins: { [plugin.manifest.id]: { enabled: input.enabled } } })
@@ -452,6 +489,12 @@ const make = Effect.gen(function* () {
     (plugin) => bindings.revokeIssued(plugin.manifest.id),
     { discard: true },
   );
+  // The version that failed to load may not be the one that issued them, so its manifest is no guide.
+  yield* Effect.forEach(
+    hosted.failures.filter((failure) => !isEnabled(initial, failure.manifest.id)),
+    (failure) => bindings.revokeIssued(failure.manifest.id),
+    { discard: true },
+  );
   yield* Effect.addFinalizer(() =>
     lock.withPermits(1)(
       Effect.forEach(
@@ -508,6 +551,8 @@ const make = Effect.gen(function* () {
           if (current) {
             yield* stop(current);
             plugins.splice(index, 1);
+          } else if (plugin === null) {
+            yield* bindings.revokeIssued(id);
           }
           infos.delete(id);
           if (plugin) {

@@ -8,6 +8,7 @@ import {
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
   type RuntimeMode,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import { ACP_SESSION_MODE_OPTION_ID } from "@t3tools/provider-acp/server/sessionConfig";
 import * as Effect from "effect/Effect";
@@ -160,6 +161,22 @@ export const providerOptionDescriptors = (
     | undefined,
 ): ReadonlyArray<ProviderOptionDescriptor> =>
   provider?.models.flatMap((model) => model.capabilities?.optionDescriptors ?? []) ?? [];
+
+/**
+ * An owner's default selection for work a caller starts at `callerRuntimeMode`. The default may
+ * hold an agent mode only full access may pick, so a narrower caller starts in the agent's own.
+ */
+export const defaultSelectionWithin = (
+  selection: ModelSelection,
+  callerRuntimeMode: RuntimeMode,
+  providers: ReadonlyArray<ServerProvider>,
+): ModelSelection => {
+  if (callerRuntimeMode === "full-access" || selection.options === undefined) return selection;
+  const descriptors = providerOptionDescriptors(
+    providers.find((provider) => provider.instanceId === selection.instanceId),
+  );
+  return { ...selection, options: withoutAgentModePicks(selection.options, descriptors) ?? [] };
+};
 
 /** The task as its child receives it, with the role the caller asked for. */
 export function taskPrompt(input: OrchestratorMcpDelegateTaskInput): string {

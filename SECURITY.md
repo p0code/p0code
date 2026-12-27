@@ -233,7 +233,7 @@ anything is replaced.
 ## Where enforcement lives
 
 - Session issuance, pairing, token exchange: [`auth/http.ts`](apps/server/src/auth/http.ts), [`auth/EnvironmentAuth.ts`](apps/server/src/auth/EnvironmentAuth.ts), [`auth/dpop.ts`](apps/server/src/auth/dpop.ts)
-- Credential storage: [`ServerSecretStore.ts`](apps/server/src/auth/ServerSecretStore.ts), [`credentialKeychain.ts`](packages/shared/src/credentialKeychain.ts) (OS keychain by default; owner-only file fallback only when no keychain is available; single-use replay markers stay on disk).
+- Credential storage: [`ServerSecretStore.ts`](apps/server/src/auth/ServerSecretStore.ts), [`credentialKeychain.ts`](packages/shared/src/credentialKeychain.ts) (owner-only files by default; the OS keychain with `P0CODE_SECRET_BACKEND=keychain`; single-use replay markers stay on disk).
 - Per-RPC scopes: [`auth/RpcAuthorization.ts`](apps/server/src/auth/RpcAuthorization.ts). It also enforces the scopes [`clientRpcPermissions.ts`](packages/contracts/src/clientRpcPermissions.ts) declares for client UI.
 - MCP: [`auth/McpOAuth.ts`](apps/server/src/auth/McpOAuth.ts), [`mcp/McpToolAccess.ts`](apps/server/src/mcp/McpToolAccess.ts), [`mcp/threadAccess.ts`](apps/server/src/mcp/threadAccess.ts), [`mcp/linkOrigin.ts`](apps/server/src/mcp/linkOrigin.ts)
 - Guest links: [`guest/GuestShareService.ts`](apps/server/src/guest/GuestShareService.ts), [`guestProjection.ts`](apps/server/src/guest/guestProjection.ts), [`guestView.ts`](apps/server/src/guest/guestView.ts), [`guest/http.ts`](apps/server/src/guest/http.ts)

@@ -1142,6 +1142,49 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
+  it.effect("an MCP server's kept secrets are dropped when its address changes", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const saved = { value: "saved-fixture", sensitive: true };
+      const kept = { value: "", sensitive: true, valueRedacted: true };
+      const server = (url: string, from?: string) => ({
+        enabled: true,
+        transport: {
+          type: "http" as const,
+          url,
+          headers: [
+            from === undefined
+              ? { name: "Authorization", ...saved }
+              : {
+                  name: "Authorization",
+                  ...kept,
+                  storedAs: { server: from, variable: "Authorization" },
+                },
+          ],
+          oauth: {
+            clientId: "client",
+            clientSecret: from === undefined ? saved : { ...kept, storedAs: { server: from } },
+          },
+        },
+      });
+      const secrets = (settings: ServerSettings) =>
+        Object.values(settings.mcpServers).flatMap(({ transport }) =>
+          transport.type === "http"
+            ? [transport.headers[0]?.value, transport.oauth?.clientSecret?.value]
+            : [],
+        );
+      yield* service.updateSettings({ mcpServers: { a: server("https://a.test/mcp") } });
+      const renamed = yield* service.updateSettings({
+        mcpServers: { a: null, b: server("https://a.test/mcp/", "a") },
+      });
+      assert.deepEqual(secrets(renamed), ["saved-fixture", "saved-fixture"]);
+      const moved = yield* service.updateSettings({
+        mcpServers: { b: null, c: server("https://elsewhere.test/mcp", "b") },
+      });
+      assert.deepEqual(secrets(moved), ["", ""]);
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
   it.effect("a kept secret is dropped when the address it is sent to changes", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;

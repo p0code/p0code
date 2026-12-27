@@ -18,6 +18,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { branchNameFromHeadRef } from "../../vcs/gitRefs.ts";
+import { HOOK_EVENT_DISABLES } from "../../vcs/hookSwitches.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 
 /** A bundle larger than one upload can carry is refused; push the branch first. */
@@ -368,15 +369,6 @@ const handoffRef = (handoffId: string, name: string) => `refs/t3code/handoff/${h
 const NO_HOOKS_ARGS = ["-c", "core.hooksPath=/dev/null", "-c", "submodule.recurse=false"];
 
 const SUBMODULE_PROBE_BRANCH = "t3-handoff-init";
-
-/** Git 2.55+ event-level switches that shut off hooks even from unseen conditional includes. */
-const HOOK_EVENT_DISABLES: ReadonlyArray<readonly [string, string]> = [
-  ["hook.post-checkout.enabled", "false"],
-  ["hook.reference-transaction.enabled", "false"],
-  ["hook.post-merge.enabled", "false"],
-  ["hook.post-rewrite.enabled", "false"],
-  ["hook.post-index-change.enabled", "false"],
-];
 
 const make = Effect.gen(function* () {
   const processes = yield* VcsProcess.VcsProcess;

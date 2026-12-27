@@ -63,7 +63,11 @@ import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as SelfRelay from "../selfRelay/SelfRelay.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import { createPublicHttpServer, type PublicTunnelRuntimeRecord } from "./publicHttp.ts";
-import { validateStaticTarget, type StaticFileIdentity } from "./staticFiles.ts";
+import {
+  isDeniedPublicTunnelPath,
+  validateStaticTarget,
+  type StaticFileIdentity,
+} from "./staticFiles.ts";
 import { makeVisitLog } from "./visitLog.ts";
 
 const CROCKFORD_ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
@@ -619,7 +623,12 @@ const make = Effect.gen(function* () {
     `;
     for (const row of rows) {
       const target = decodeTargetJson(row.target_json);
-      if (target.kind === "port" && knownOwnPorts.has(target.port)) {
+      // The server's port and directories may have moved since the tunnel was published.
+      const refused =
+        target.kind === "port"
+          ? knownOwnPorts.has(target.port)
+          : yield* Effect.promise(() => isDeniedPublicTunnelPath(target.path, deniedRoots));
+      if (refused) {
         yield* sql`UPDATE public_tunnels SET status = 'paused' WHERE id = ${row.id}`;
         continue;
       }
@@ -1154,7 +1163,6 @@ const make = Effect.gen(function* () {
           const currentNow = nowMs();
 
           if (input.enabled === true) {
-            yield* requireReadyToPublish();
             if (row.status === "denied" || row.status === "pending_approval") {
               return yield* fail("invalid_input", `Cannot enable tunnel in status ${row.status}.`);
             }
@@ -1218,10 +1226,17 @@ const make = Effect.gen(function* () {
             nextSlug = input.slug;
           }
 
+          // Changing only the expiry can also publish a previously expired tunnel.
+          const renewing =
+            input.enabled === undefined &&
+            row.status === "expired" &&
+            nextExpiresAt !== null &&
+            nextExpiresAt > currentNow;
           let nextStatus = row.status;
           if (input.enabled === false) {
             if (row.status === "live") nextStatus = "paused";
-          } else if (input.enabled === true) {
+          } else if (input.enabled === true || renewing) {
+            yield* requireReadyToPublish();
             if (nextExpiresAt !== null && nextExpiresAt <= currentNow) {
               return yield* fail(
                 "invalid_input",
@@ -1236,12 +1251,6 @@ const make = Effect.gen(function* () {
               target_dev: validated.identity?.dev ?? null,
               target_ino: validated.identity?.ino ?? null,
             };
-            nextStatus = "live";
-          } else if (
-            row.status === "expired" &&
-            nextExpiresAt !== null &&
-            nextExpiresAt > currentNow
-          ) {
             nextStatus = "live";
           }
 

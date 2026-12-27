@@ -129,6 +129,8 @@ Commit `p0deploy.json` with the rest of the project so a deploy from any checkou
 servers. Variables come from each target's `envFile` or `forwardEnv`; the provider's **Env vars**
 button explains this instead of writing variables into the config.
 
+Remote status and logs require the same `p0deploy.json` settings that were used for the deployment. If you edit the settings, restore them to inspect the original deployment or deploy again to use the new settings. Older deployments without a saved configuration fingerprint require a new deployment for remote status and logs. Rollback still uses its own approval.
+
 ## AI-hosted pages
 
 **Claude Artifacts** and **ChatGPT sites** publish a project's static output through an agent on

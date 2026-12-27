@@ -58,6 +58,17 @@ async function resolveRealOrNormalized(targetPath: string): Promise<string> {
   }
 }
 
+/**
+ * Whether serving `folder` would reach `tree` below it. Requests never get past a dot segment, so
+ * a project whose state lives in `.t3` stays publishable.
+ */
+function servesDirectory(folder: string, tree: string): boolean {
+  if (folder === tree || !isWithinDirectory(tree, folder)) return false;
+  return !NodePath.relative(folder, tree)
+    .split(NodePath.sep)
+    .some((segment) => segment.startsWith("."));
+}
+
 export async function isDeniedPublicTunnelPath(
   candidatePath: string,
   roots: StaticDeniedRoots,
@@ -88,7 +99,12 @@ export async function isDeniedPublicTunnelPath(
     const fsRoot = NodePath.parse(checkPath).root;
     if (checkPath === fsRoot) return true;
     if (checkPath === resolvedHome || checkPath === realHome) return true;
-    if (deniedTrees.some((tree) => isWithinDirectory(checkPath, tree))) return true;
+    if (
+      deniedTrees.some(
+        (tree) => isWithinDirectory(checkPath, tree) || servesDirectory(checkPath, tree),
+      )
+    )
+      return true;
   }
   return false;
 }

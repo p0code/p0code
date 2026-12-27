@@ -16,6 +16,7 @@ import {
   buildPublicProxyResponseHeaders,
   proxyHttpRequest,
   proxyUpgradeRequest,
+  sameOriginLocation,
 } from "../selfRelay/loopbackProxy.ts";
 import { serveStaticTunnelRequest, type StaticFileIdentity } from "./staticFiles.ts";
 import type { PendingPublicTunnelVisit } from "./visitLog.ts";
@@ -429,7 +430,7 @@ export function createPublicHttpServer(options: PublicHttpOptions): PublicHttpSe
       if (auth.suppliedQueryToken && auth.token) {
         const redirectTarget = `${pathPrefix ?? ""}${subpath}${auth.cleanQuery ? `?${auth.cleanQuery}` : ""}`;
         response.writeHead(303, {
-          location: redirectTarget,
+          location: sameOriginLocation(redirectTarget),
           "set-cookie": linkCookieHeader(tunnel.id, auth.token),
           "cache-control": "no-store",
           "referrer-policy": "no-referrer",

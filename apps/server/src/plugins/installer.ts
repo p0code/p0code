@@ -521,14 +521,26 @@ export const makeInstaller = Effect.fn("PluginInstaller.make")(function* (
                 pluginId: input.id,
                 message: "Secret store cannot enumerate secrets for purge.",
               });
+            // The separator also occurs in ids. Exclude nested namespaces, including
+            // plugins removed without a purge and plugins that failed to load.
+            const prefix = `plugin-${input.id}-`;
+            const installedIds = yield* io(input.id, () => NodeFSP.readdir(root));
+            const protectedPrefixes = [...bundledIds, ...installedIds.filter(isValidPluginId)]
+              .map((id) => `plugin-${id}-`)
+              .filter((other) => other !== prefix && other.startsWith(prefix));
             const names = (yield* secrets
-              .list(`plugin-${input.id}-`)
+              .list(prefix)
               .pipe(
                 Effect.mapError(
                   (error) =>
                     new PluginOperationError({ pluginId: input.id, message: error.message }),
                 ),
-              )).filter((name) => !name.startsWith(BUILTIN_DEPLOY_SECRET_PREFIX));
+              )).filter(
+              (name) =>
+                !name.startsWith(BUILTIN_DEPLOY_SECRET_PREFIX) &&
+                !name.startsWith("plugin-route-secret-") &&
+                !protectedPrefixes.some((other) => name.startsWith(other)),
+            );
             yield* Effect.forEach(names, (name) => secrets.remove(name), { discard: true }).pipe(
               Effect.mapError(
                 (error) => new PluginOperationError({ pluginId: input.id, message: error.message }),
