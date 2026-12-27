@@ -6168,6 +6168,8 @@
   "380b52407948a23a": "Uruchamianie, aktualizowanie i zatrzymywanie zadań.",
   "1a1d465c97518165": "Zmienianie ustawień środowiska",
   "246548713fddbef9": "Edytowanie preferencji środowiska i skrótów klawiszowych.",
+  "9f5f43ce3886031f": "Instaluje nowsze CLI dostawców, gdy żaden agent nie pracuje. Wymaga sprawdzania aktualizacji dostawców; przypięte lub ręcznie zainstalowane CLI pozostają bez zmian.",
+  "43ce31475247915b": "Automatycznie aktualizuj CLI dostawców",
   "50313f4fcf8196cb": "Zarządzanie dostawcami",
   "500858aa642a94f8": "Konfigurowanie, instalowanie, logowanie się do i aktualizowanie dostawców oraz źródeł użycia.",
   "e2a136edc524cf3a": "Utrzymywanie środowiska",

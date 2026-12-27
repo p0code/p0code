@@ -139,6 +139,42 @@ class KeepAwakeInhibitorExited extends Schema.TaggedError<KeepAwakeInhibitorExit
   }
 }
 
+const RUN_EVENTS: ReadonlySet<string> = new Set(["run.created", "run.updated"]);
+
+/** What `check` reads from the projections, read again on every event in `eventTypes`. */
+export const activeWork = Effect.fn("KeepAwake.activeWork")(function* (
+  check: typeof ActiveRuns.hasActiveRun,
+  eventTypes: ReadonlySet<string>,
+) {
+  const events = yield* OrchestrationEventStore.OrchestrationEventStore;
+  const sql = yield* SqlClient.SqlClient;
+  const hasWork = check.pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+    retryWithBackoff("keep-awake could not read active runs"),
+  );
+  // Read the cursor before the snapshot so a run changing in between is replayed, not missed.
+  return Stream.unwrap(
+    events.latestApplicationSequence.pipe(
+      retryWithBackoff("keep-awake could not read the event cursor"),
+      Effect.map((afterSequence) =>
+        Stream.concat(
+          Stream.succeed(undefined),
+          events
+            .streamApplicationEvents({ afterSequence })
+            .pipe(
+              Stream.filter((stored) => "event" in stored && eventTypes.has(stored.event.type)),
+            ),
+        ),
+      ),
+    ),
+  ).pipe(
+    Stream.mapEffect(() => hasWork),
+    // A failed subscription resubscribes, which re-reads the cursor and the snapshot.
+    Stream.tapCause((cause) => Effect.logWarning("keep-awake run event stream failed", { cause })),
+    Stream.retry(backoff),
+  );
+});
+
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const platform = yield* HostProcess.Platform;
@@ -153,41 +189,9 @@ export const layer = Layer.effectDiscard(
     const command = inhibitorCommand(platform, process.pid, isWsl, yield* HostProcess.Environment);
     if (command === undefined) return;
     const settings = yield* Settings.ServerSettingsService;
-    const events = yield* OrchestrationEventStore.OrchestrationEventStore;
-    const sql = yield* SqlClient.SqlClient;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-    const hasActiveRun = ActiveRuns.hasActiveRun.pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      retryWithBackoff("keep-awake could not read active runs"),
-    );
-    // Read the cursor before the snapshot so a run changing in between is replayed, not missed.
-    const active = Stream.unwrap(
-      events.latestApplicationSequence.pipe(
-        retryWithBackoff("keep-awake could not read the event cursor"),
-        Effect.map((afterSequence) =>
-          Stream.concat(
-            Stream.succeed(undefined),
-            events
-              .streamApplicationEvents({ afterSequence })
-              .pipe(
-                Stream.filter(
-                  (stored) =>
-                    "event" in stored &&
-                    (stored.event.type === "run.created" || stored.event.type === "run.updated"),
-                ),
-              ),
-          ),
-        ),
-      ),
-    ).pipe(
-      Stream.mapEffect(() => hasActiveRun),
-      // A failed subscription resubscribes, which re-reads the cursor and the snapshot.
-      Stream.tapCause((cause) =>
-        Effect.logWarning("keep-awake run event stream failed", { cause }),
-      ),
-      Stream.retry(backoff),
-    );
+    const active = yield* activeWork(ActiveRuns.hasActiveRun, RUN_EVENTS);
     const enabled = Stream.unwrap(
       Effect.gen(function* () {
         const changes = yield* settings.subscribeChanges;

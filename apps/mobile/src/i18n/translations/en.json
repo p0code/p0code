@@ -5429,6 +5429,8 @@
   "380b52407948a23a": "Start, update, and stop tasks.",
   "1a1d465c97518165": "Change environment settings",
   "246548713fddbef9": "Edit environment preferences and keybindings.",
+  "9f5f43ce3886031f": "Installs newer provider CLIs when no agent is working. Needs provider update checks; pinned or manually installed CLIs are left alone.",
+  "43ce31475247915b": "Automatically update provider CLIs",
   "50313f4fcf8196cb": "Manage providers",
   "500858aa642a94f8": "Configure, install, sign in to, and update providers and usage sources.",
   "e2a136edc524cf3a": "Maintain environment",

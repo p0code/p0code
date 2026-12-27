@@ -5535,6 +5535,8 @@
   "380b52407948a23a": "Démarrer, mettre à jour et arrêter des tâches.",
   "1a1d465c97518165": "Modifier les paramètres de l’environnement",
   "246548713fddbef9": "Modifier les préférences et les raccourcis clavier de l’environnement.",
+  "9f5f43ce3886031f": "Installe les versions plus récentes des CLI de fournisseurs quand aucun agent ne travaille. Nécessite la vérification des mises à jour des fournisseurs ; les CLI épinglées ou installées manuellement ne sont pas modifiées.",
+  "43ce31475247915b": "Mettre à jour automatiquement les CLI des fournisseurs",
   "50313f4fcf8196cb": "Gérer les fournisseurs",
   "500858aa642a94f8": "Configurer, installer, mettre à jour les fournisseurs et les sources d’utilisation, et s’y connecter.",
   "e2a136edc524cf3a": "Maintenir l’environnement",

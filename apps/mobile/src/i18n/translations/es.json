@@ -5518,6 +5518,8 @@
   "380b52407948a23a": "Iniciar, actualizar y detener tareas.",
   "1a1d465c97518165": "Cambiar ajustes del entorno",
   "246548713fddbef9": "Editar las preferencias y los atajos de teclado del entorno.",
+  "9f5f43ce3886031f": "Instala versiones más recientes de las CLI de proveedores cuando no hay ningún agente trabajando. Requiere la comprobación de actualizaciones de proveedores; las CLI fijadas o instaladas manualmente no se modifican.",
+  "43ce31475247915b": "Actualizar automáticamente las CLI de proveedores",
   "50313f4fcf8196cb": "Gestionar proveedores",
   "500858aa642a94f8": "Configurar, instalar, iniciar sesión y actualizar proveedores y fuentes de uso.",
   "e2a136edc524cf3a": "Mantener el entorno",

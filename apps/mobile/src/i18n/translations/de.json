@@ -5563,6 +5563,8 @@
   "380b52407948a23a": "Aufgaben starten, aktualisieren und stoppen.",
   "1a1d465c97518165": "Umgebungseinstellungen ändern",
   "246548713fddbef9": "Umgebungseinstellungen und Tastenkürzel bearbeiten.",
+  "9f5f43ce3886031f": "Installiert neuere Anbieter-CLIs, wenn kein Agent arbeitet. Erfordert Update-Prüfungen für Anbieter; angeheftete oder manuell installierte CLIs bleiben unverändert.",
+  "43ce31475247915b": "Anbieter-CLIs automatisch aktualisieren",
   "50313f4fcf8196cb": "Anbieter verwalten",
   "500858aa642a94f8": "Anbieter und Nutzungsquellen konfigurieren, installieren, anmelden und aktualisieren.",
   "e2a136edc524cf3a": "Umgebung warten",

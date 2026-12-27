@@ -139,6 +139,10 @@ vi.mock(import("~/browser/openFileInPreview"), async (original) => {
 vi.mock(import("./OfficeFilePreview"), () => ({
   OfficeFilePreview: ({ src }: { src: string }) => <div data-testid="office-preview">{src}</div>,
 }));
+vi.mock(import("./kicadPlugin"), async (original) => ({
+  ...(await original()),
+  useKicadPlugin: (_environmentId: unknown, needed: boolean) => (needed ? "enabled" : "disabled"),
+}));
 vi.mock(import("./FileBreadcrumbs"), () => ({ FileBreadcrumbs: () => <></> }));
 vi.mock(import("./FileBrowserPanel"), () => ({
   default: ({ onRefreshSelectedFile }: { onRefreshSelectedFile?: () => void }) => (
@@ -187,6 +191,7 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
   confirmProjectFileQueryData: () => true,
 }));
 
+import { createKicadBoard } from "@t3tools/shared/kicadBoard";
 import { __resetClientSettingsPersistenceForTests } from "~/hooks/useSettings";
 import FilePreviewPanel from "./FilePreviewPanel";
 
@@ -986,4 +991,52 @@ describe("rendered Markdown relative images", () => {
       );
     },
   );
+});
+
+describe("KiCad boards", () => {
+  const boardFile = (contents: string, extra: Partial<ProjectReadFileResult> = {}) => {
+    state.file = {
+      relativePath: "main.kicad_pcb",
+      contents,
+      byteLength: contents.length,
+      truncated: false,
+      ...extra,
+    };
+    return <div style={{ display: "flex", height: 600 }}>{filePreview("main.kicad_pcb")}</div>;
+  };
+
+  it("saves a drawn trace and undoes it to the original file", async () => {
+    using _settings = setup();
+    const source = createKicadBoard(40, 30);
+    await using screen = await render(boardFile(source));
+    await userEvent.click(screen.getByRole("button", { name: "Draw" }));
+    const canvas = screen.getByRole("application", { name: "Board main.kicad_pcb" });
+    (canvas.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}{ArrowRight}{ArrowRight}{Enter}");
+    const drawn = state.optimistic?.contents ?? "";
+    expect(drawn.match(/\(segment/g)).toHaveLength(1);
+
+    await screen.rerender(boardFile(drawn));
+    await userEvent.click(screen.getByRole("button", { name: "Undo trace" }));
+    expect(state.optimistic?.contents).toBe(source);
+    await vi.waitFor(() =>
+      expect(state.writeFile).toHaveBeenLastCalledWith(
+        expect.objectContaining({ input: expect.objectContaining({ contents: source }) }),
+      ),
+    );
+  });
+
+  it("offers no drawing on a read-only board and no board for a partial file", async () => {
+    using _settings = setup();
+    const source = createKicadBoard(40, 30);
+    await using screen = await render(boardFile(source, { readOnly: true }));
+    await expect.element(screen.getByRole("application")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Draw" }).query()).toBeNull();
+
+    await screen.rerender(boardFile(source.slice(0, 200), { truncated: true }));
+    await expect
+      .element(screen.getByText("This board is over 1 MB, so it opens as source."))
+      .toBeVisible();
+    expect(screen.getByRole("application").query()).toBeNull();
+  });
 });
