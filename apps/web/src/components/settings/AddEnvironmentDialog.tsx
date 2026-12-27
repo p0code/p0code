@@ -550,6 +550,11 @@ export function AddEnvironmentDialog({
                           ) : (
                             <span className="flex-1" />
                           )}
+                          {target.zeroTier ? (
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                              {"ZeroTier"}
+                            </span>
+                          ) : null}
                           {shortcutLabel ? (
                             <CommandShortcut className="shrink-0">{shortcutLabel}</CommandShortcut>
                           ) : null}

@@ -92,6 +92,7 @@ import * as EventSink from "./EventSink.ts";
 import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
 import * as EventStore from "./EventStore.ts";
 import * as ProjectionReplay from "./testkit/ProjectionReplay.ts";
+import { makeSweep as makeGitHubActionSweep } from "./GitHubActionReactor.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as PullRequestWatchReactor from "./PullRequestWatchReactor.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
@@ -381,7 +382,7 @@ const layerTest = Layer.mergeAll(
 ).pipe(
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
-  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
   Layer.provideMerge(ServerSettings.layerTest()),
@@ -4400,6 +4401,117 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       assert.deepEqual((yield* orchestrator.getThreadShell(threadId))?.issues, []);
       assert.deepEqual((yield* orchestrator.getThreadProjection(threadId)).thread.issues, []);
     }),
+  );
+
+  it.effect(
+    "resumes a GitHub Actions watch from storage and wakes only once, unless dismissed",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadId = ThreadId.make("runtime-actions-watch");
+        const projectId = ProjectId.make("gha-project");
+        yield* seedProject({
+          projectId,
+          title: "Watch publish",
+          workspaceRoot: "/workspace/watch-publish",
+          defaultModelSelection: null,
+          createdAt: "2026-10-01T00:00:00.000Z",
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("gha-create"),
+          threadId,
+          projectId,
+          title: "Watch",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        const url = "https://github.com/Org/Web/actions/runs/123";
+        const watch = (id: string, target = url) =>
+          orchestrator.dispatch({
+            type: "thread.github-action.watch",
+            commandId: CommandId.make(id),
+            threadId,
+            url: target,
+          });
+        const projection = orchestrator.getThreadProjection(threadId);
+        yield* Effect.flip(watch("gha-wrong", "https://evil.example/org/web/actions/runs/123"));
+        yield* watch("gha-start");
+        yield* Effect.flip(watch("gha-duplicate", url.toLowerCase()));
+        const run = {
+          name: "Untrusted workflow text",
+          headSha: "a".repeat(40),
+          status: "in_progress",
+          conclusion: null,
+          etag: '"one"',
+        };
+        let reads = 0;
+        const check = yield* makeGitHubActionSweep((input) => {
+          reads++;
+          assert.equal(input.owner, "org");
+          assert.equal(input.repo, "web");
+          assert.equal(input.runId, 123);
+          if (reads === 1) return Effect.succeed(run);
+          assert.equal(input.etag, run.etag);
+          return Effect.succeed(null);
+        }).pipe(Effect.provide(NodeCrypto.layer));
+        yield* check();
+        yield* check();
+        assert.equal(reads, 2);
+        const active = (yield* projection).thread.githubActionRuns?.[0];
+        assert.equal(active?.status, "in_progress");
+        assert.isTrue(
+          (yield* orchestrator.getThreadShell(threadId))?.pendingBackgroundTasks?.some(
+            (task) => task.taskId === "github-action:gha-start",
+          ),
+        );
+        yield* orchestrator.dispatch({
+          type: "thread.github-action.remove",
+          threadId,
+          commandId: CommandId.make("gha-dismiss"),
+          watchId: "gha-start",
+        });
+        yield* watch("gha-restart");
+        if (!active) return;
+        const completed = { ...run, status: "completed", conclusion: "success" };
+        yield* Effect.flip(
+          orchestrator.dispatch({
+            type: "thread.github-action.sync",
+            threadId,
+            commandId: CommandId.make("gha-late"),
+            watch: { ...active, ...completed },
+          }),
+        );
+        assert.equal((yield* projection).messages.length, 0);
+        const restarted = yield* makeGitHubActionSweep(() => Effect.succeed(completed)).pipe(
+          Effect.provide(NodeCrypto.layer),
+        );
+        yield* restarted();
+        yield* restarted();
+        const done = yield* projection;
+        assert.equal(done.thread.githubActionRuns?.[0]?.conclusion, "success");
+        assert.equal(done.messages.length, 1);
+        assert.include(done.messages[0]?.text, url.toLowerCase());
+        assert.include(done.messages[0]?.text, run.headSha);
+        assert.notInclude(done.messages[0]?.text, run.name);
+        yield* watch("gha-stop", url + "4");
+        yield* orchestrator.dispatch({
+          type: "thread.stop",
+          threadId,
+          commandId: CommandId.make("gha-user-stop"),
+        });
+        yield* restarted();
+        assert.deepEqual(
+          (yield* projection).thread.githubActionRuns?.map((item) => item.conclusion),
+          ["success"],
+        );
+        yield* Effect.flip(watch("gha-after-stop", url + "5"));
+      }),
   );
 
   it.effect("starts, records, and stops a pull request watch", () =>

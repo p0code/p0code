@@ -1047,6 +1047,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["GitHub Actions wird beobachtet: ", ["count"]],
+        "other": ["GitHub Actions wird beobachtet: ", ["count"]]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Beobachtung von GitHub Actions versucht: ", ["count"]],
+        "other": ["Beobachtung von GitHub Actions versucht: ", ["count"]]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -3907,6 +3927,20 @@
         "inProgress": "Verknüpfte Pull Requests werden geprüft",
         "other": "Verknüpfte Pull Requests werden geprüft",
         "stopped": "Prüfen verknüpfter Pull Requests abgebrochen"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "GitHub Actions wird beobachtet",
+        "declined": "Beobachtung von GitHub Actions abgelehnt",
+        "failed": "Beobachtung von GitHub Actions fehlgeschlagen",
+        "inProgress": "GitHub Actions wird beobachtet",
+        "other": "GitHub Actions wird beobachtet",
+        "stopped": "Beobachtung von GitHub Actions beendet"
       }
     ]
   ],
@@ -9917,6 +9951,19 @@
       }
     ]
   ],
+  "3453c4f772b5e8e7": "Fehlgeschlagen",
+  "00fa39796ba143d1": "Läuft",
+  "a6e002475b3f291c": "In Warteschlange",
+  "9ebfbb25fac124f7": "Wartet auf Aktion",
+  "15a10219aff982fb": "Bestanden",
+  "514534a3f529c3fa": "Zeitüberschreitung",
+  "3c49349959e8c1d3": "Abgebrochen",
+  "2f58184a4d874f06": "Übersprungen",
+  "c3b74ba91e0e8485": "Status nicht verfügbar",
+  "fb1d937d259786d4": "Beobachtung abgelaufen",
+  "14849de8959406d8": "Abgeschlossen",
+  "8f65553e1be0c926": ["Weitere Workflowläufe: ", ["count"]],
+  "6bb0bcaf2fcf5b62": ["Beobachtung beenden für ", ["name"]],
   "63f75ec36920cae5": "Die Zwischenablage-API ist beim Kopieren des Gast-Links nicht verfügbar.",
   "c7ba48a2a49be332": "Der Gast-Link konnte nicht in die Zwischenablage kopiert werden.",
   "8d28dd7db37deb81": "Gastlink konnte nicht erstellt werden.",
@@ -15474,12 +15521,6 @@
   "331f996f662b518c": "Wartet auf Review",
   "4fc09b0b8e318d50": ["Konflikte mit ", ["baseBranch"]],
   "d967b0104ee266d8": "Hat Konflikte",
-  "00fa39796ba143d1": "Läuft",
-  "9ebfbb25fac124f7": "Wartet auf Aktion",
-  "15a10219aff982fb": "Bestanden",
-  "3453c4f772b5e8e7": "Fehlgeschlagen",
-  "3c49349959e8c1d3": "Abgebrochen",
-  "2f58184a4d874f06": "Übersprungen",
   "5bce0f9d1eb41c39": "Neutral",
   "0b232608131cc08f": "Wartet auf Genehmigung",
   "573791b020560b33": "Alle Checks wurden bestanden",

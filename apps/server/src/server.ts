@@ -29,6 +29,7 @@ import * as WorkspacePreviewRevisions from "./assets/WorkspacePreviewRevisions.t
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
+import * as GitHubActionReactor from "./orchestration-v2/GitHubActionReactor.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
 import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQuestionReactor.ts";
 import * as AgentTunnelDecisions from "./tunnels/AgentTunnelDecisions.ts";
@@ -802,6 +803,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(layerServerRestart),
   ),
   layerThreadPullRequestWorker,
+  GitHubActionReactor.layer.pipe(
+    Layer.provide(ProjectionStoreV2.layer),
+    Layer.provide(SourceControlBuiltInDrivers.layer),
+  ),
   KeepAwake.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {

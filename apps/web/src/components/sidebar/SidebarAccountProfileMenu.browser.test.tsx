@@ -135,8 +135,7 @@ it("keeps the fifth profile visible and reports hidden activity", async () => {
     const more = page.getByRole("button", { name: /Switch account profile .*2 more/ });
     await expect
       .element(more)
-      .toHaveAttribute("aria-description", "3 need you, 0 failed, 0 done, 0 working");
-    await expect.element(more).toHaveAttribute("title", expect.stringContaining("3 need you"));
+      .toHaveAttribute("aria-description", "Research Lab: 3 need you, 0 failed, 0 done, 0 working");
     expect(more.element().querySelector(".rounded-full")).toBeNull();
     await more.click();
     const lab = page.getByRole("menuitemradio", { name: "Research Lab" });

@@ -967,6 +967,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["正在追蹤 GitHub Actions：", ["count"]],
+        "other": ["正在追蹤 GitHub Actions：", ["count"]]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["嘗試追蹤 GitHub Actions：", ["count"]],
+        "other": ["嘗試追蹤 GitHub Actions：", ["count"]]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -3709,6 +3729,20 @@
         "inProgress": "Checking linked pull requests",
         "other": "Checking linked pull requests",
         "stopped": "Stopped checking linked pull requests"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "正在追蹤 GitHub Actions",
+        "declined": "已拒絕追蹤 GitHub Actions",
+        "failed": "無法追蹤 GitHub Actions",
+        "inProgress": "正在追蹤 GitHub Actions",
+        "other": "正在追蹤 GitHub Actions",
+        "stopped": "已停止追蹤 GitHub Actions"
       }
     ]
   ],

@@ -1142,6 +1142,25 @@ describe("source control tools", () => {
     }),
   );
 
+  it.effect("watches a GitHub Actions run on the calling thread and passes on a refusal", () =>
+    Effect.gen(function* () {
+      const url = "https://github.com/acme/app/actions/runs/17200000002";
+      const harness = yield* makeHarness();
+      const result = yield* harness.call("watch_github_action", { url });
+      expect(result).toMatchObject({ url, watching: true });
+      expect(result.next).toContain("End your turn");
+      expect(yield* Ref.get(harness.commands)).toMatchObject([
+        { type: "thread.github-action.watch", threadId: THREAD_ID, url },
+      ]);
+      const refused = yield* makeHarness({ reject: () => "This run is already watched." });
+      const error = yield* refused.call("watch_github_action", { url }).pipe(Effect.flip);
+      expect(error).toMatchObject({
+        _tag: "GitHubActionWatchFailedError",
+        message: "This run is already watched.",
+      });
+    }),
+  );
+
   it.effect("opens a PR from the thread's worktree and links it even if dismissed", () =>
     Effect.gen(function* () {
       const opened: Array<{

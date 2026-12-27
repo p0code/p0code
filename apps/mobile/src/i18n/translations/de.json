@@ -1047,6 +1047,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["GitHub Actions wird beobachtet: ", ["count"]],
+        "other": ["GitHub Actions wird beobachtet: ", ["count"]]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Beobachtung von GitHub Actions versucht: ", ["count"]],
+        "other": ["Beobachtung von GitHub Actions versucht: ", ["count"]]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -3907,6 +3927,20 @@
         "inProgress": "Verknüpfte Pull Requests werden geprüft",
         "other": "Verknüpfte Pull Requests werden geprüft",
         "stopped": "Prüfen verknüpfter Pull Requests abgebrochen"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "GitHub Actions wird beobachtet",
+        "declined": "Beobachtung von GitHub Actions abgelehnt",
+        "failed": "Beobachtung von GitHub Actions fehlgeschlagen",
+        "inProgress": "GitHub Actions wird beobachtet",
+        "other": "GitHub Actions wird beobachtet",
+        "stopped": "Beobachtung von GitHub Actions beendet"
       }
     ]
   ],

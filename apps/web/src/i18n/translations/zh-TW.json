@@ -967,6 +967,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["正在追蹤 GitHub Actions：", ["count"]],
+        "other": ["正在追蹤 GitHub Actions：", ["count"]]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["嘗試追蹤 GitHub Actions：", ["count"]],
+        "other": ["嘗試追蹤 GitHub Actions：", ["count"]]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -3709,6 +3729,20 @@
         "inProgress": "Checking linked pull requests",
         "other": "Checking linked pull requests",
         "stopped": "Stopped checking linked pull requests"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "正在追蹤 GitHub Actions",
+        "declined": "已拒絕追蹤 GitHub Actions",
+        "failed": "無法追蹤 GitHub Actions",
+        "inProgress": "正在追蹤 GitHub Actions",
+        "other": "正在追蹤 GitHub Actions",
+        "stopped": "已停止追蹤 GitHub Actions"
       }
     ]
   ],
@@ -9553,6 +9587,19 @@
       }
     ]
   ],
+  "3453c4f772b5e8e7": "失敗",
+  "00fa39796ba143d1": "執行中",
+  "a6e002475b3f291c": "排隊中",
+  "9ebfbb25fac124f7": "等待處理",
+  "15a10219aff982fb": "已透過",
+  "514534a3f529c3fa": "已逾時",
+  "3c49349959e8c1d3": "已取消",
+  "2f58184a4d874f06": "已跳過",
+  "c3b74ba91e0e8485": "無法取得狀態",
+  "fb1d937d259786d4": "追蹤已到期",
+  "14849de8959406d8": "已完成",
+  "8f65553e1be0c926": ["其他工作流程執行次數：", ["count"]],
+  "6bb0bcaf2fcf5b62": ["停止追蹤「", ["name"], "」"],
   "63f75ec36920cae5": "複製訪客連結時剪貼簿 API 不可用。",
   "c7ba48a2a49be332": "無法將訪客連結複製到剪貼簿。",
   "8d28dd7db37deb81": "無法建立訪客連結。",
@@ -15039,12 +15086,6 @@
   "331f996f662b518c": "等待審查",
   "4fc09b0b8e318d50": ["與 ", ["baseBranch"], " 衝突"],
   "d967b0104ee266d8": "存在衝突",
-  "00fa39796ba143d1": "執行中",
-  "9ebfbb25fac124f7": "等待處理",
-  "15a10219aff982fb": "已透過",
-  "3453c4f772b5e8e7": "失敗",
-  "3c49349959e8c1d3": "已取消",
-  "2f58184a4d874f06": "已跳過",
   "5bce0f9d1eb41c39": "中性",
   "0b232608131cc08f": "等待批准",
   "573791b020560b33": "所有檢查均已透過",

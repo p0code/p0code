@@ -108,6 +108,7 @@ import {
   turnItemsSinceContextBoundary,
 } from "./contextBoundary.ts";
 import { isPlaceholderThreadTitle } from "./placeholderThreadTitle.ts";
+import { changeActionWatches, actionWake } from "./githubActionWatch.ts";
 import { combinePullRequestWatchWakes, type PullRequestWatchWake } from "./pullRequestWatch.ts";
 import { outputRequestProblem } from "./runOutput.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
@@ -777,6 +778,9 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.pull-request.unlink":
     case "thread.pull-request-link.sync":
     case "thread.issue.link":
+    case "thread.github-action.watch":
+    case "thread.github-action.remove":
+    case "thread.github-action.sync":
     case "thread.issue.unlink":
     case "thread.pull-request.watch":
     case "thread.pull-request-watch.sync":
@@ -4923,6 +4927,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return decided.success;
   });
 
+  const refuseStoppedWatch = Effect.fnUntraced(function* (
+    command: Extract<
+      OrchestrationV2ServerCommand,
+      { type: "thread.pull-request.watch" | "thread.github-action.watch" }
+    >,
+  ) {
+    const { runs } = yield* projectionStore
+      .getThreadRecords(command.threadId, ["runs"])
+      .pipe(mapDispatchError(command));
+    const latest = latestExecutedRun(runs);
+    if (latest !== null && (yield* stopReachedRun(command, command.threadId, latest.id))) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Thread ${command.threadId} was stopped.`,
+      });
+    }
+  });
+
   const dispatchThreadMutation = Effect.fn("orchestrationV2.dispatch.threadMutation")(function* (
     command: Extract<
       OrchestrationV2ServerCommand,
@@ -5022,17 +5045,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.watching &&
       command.link?.source === "agent"
     ) {
-      const { runs } = yield* projectionStore
-        .getThreadRecords(command.threadId, ["runs"])
-        .pipe(mapDispatchError(command));
-      const latest = latestExecutedRun(runs);
-      if (latest !== null && (yield* stopReachedRun(command, command.threadId, latest.id))) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Thread ${command.threadId} was stopped.`,
-        });
-      }
+      yield* refuseStoppedWatch(command);
     }
     if (command.type === "thread.group.set") {
       const sameGroup = (group: ThreadGroup | null | undefined) =>
@@ -5685,6 +5698,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             archivedAt: now,
             titleRegeneration: null,
             guestShare: null,
+            githubActionRuns: undefined,
             pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
             updatedAt: now,
           };
@@ -5702,6 +5716,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             limitRecovery: thread.limitRecovery
               ? { ...thread.limitRecovery, autoResume: false, snooze: false }
               : thread.limitRecovery,
+            githubActionRuns: undefined,
             pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
             unsettledAt: null,
             pinnedAt: null,
@@ -15398,7 +15413,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     const pullRequests = thread.pullRequests ?? [];
-    if (pullRequests.some((link) => link.watch !== undefined)) {
+    if (
+      pullRequests.some((link) => link.watch !== undefined) ||
+      thread.githubActionRuns?.some((run) => run.conclusion === null)
+    ) {
       yield* emitEvent({
         type: "thread.pull-request-synced",
         threadId: thread.id,
@@ -15406,6 +15424,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: input.now,
         payload: {
           ...thread,
+          githubActionRuns: thread.githubActionRuns?.filter((run) => run.conclusion !== null),
           pullRequests: pullRequests.map((link) => withPullRequestWatch(link, undefined)),
         },
       });
@@ -18284,6 +18303,51 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         if (continuation !== undefined) {
           cancelUnsettledEffects = yield* dispatchMessage(continuation, events, effects);
           yield* recordSubagentFollowup(continuation, events).pipe(mapDispatchError(command));
+        }
+        break;
+      }
+      case "thread.github-action.watch":
+      case "thread.github-action.remove":
+      case "thread.github-action.sync": {
+        const thread = yield* refuseNativeSubagentMessage(command);
+        yield* refuseMovedThread(command, thread.handoff);
+        const now = yield* DateTime.now;
+        if (command.type === "thread.github-action.watch") yield* refuseStoppedWatch(command);
+        const result = changeActionWatches(thread, command, DateTime.formatIso(now));
+        if ("error" in result || thread.deletedAt !== null) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "error" in result ? result.error : "Thread was deleted.",
+          });
+        }
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: thread.id,
+          providerInstanceId: thread.providerInstanceId,
+          occurredAt: now,
+          payload: { ...thread, githubActionRuns: result.runs.length ? result.runs : undefined },
+        });
+        if (result.finished) {
+          // Commit the terminal state and follow-up together under the thread lock.
+          yield* dispatchMessage(
+            {
+              type: "message.dispatch",
+              commandId: command.commandId,
+              threadId: thread.id,
+              messageId: MessageId.make("message:github-action:" + result.finished.id),
+              ...actionWake(result.finished),
+              attachments: [],
+              dispatchMode: { type: "queue_after_active" },
+              createdBy: "agent",
+              creationSource: "server",
+            },
+            events,
+            effects,
+          );
         }
         break;
       }

@@ -238,6 +238,37 @@ scheme uses HTTP, so include `https://` when your server uses HTTPS.
 
 p0code learns which machines stay online. A machine that is online less than 22 hours on most days, such as a laptop, counts as often offline after two days of use. While another machine is connected or connecting, mobile loads without waiting for it and does not report it as failing to connect. Load balancing picks it only when no other machine can take the thread, also while it is online. There is no setting.
 
+## Forward a port over SSH
+
+To open a service running on a remote machine without installing p0code there,
+run `p0 forward devbox 3000 --local-port 8080` on your computer. Open
+`http://127.0.0.1:8080` and press Ctrl+C in the terminal when you're done.
+The new listener is local to your computer. The service must be reachable at
+`127.0.0.1:3000` from the SSH server. Use a trusted [OpenSSH](https://man.openbsd.org/ssh.1)
+host or alias. Normal SSH configuration applies, including any extra forwards
+defined for that host.
+
+### Use an existing ZeroTier network
+
+Run `p0 zerotier` to see network IDs, connection status and assigned addresses.
+Get the peer's IP from that machine using the [ZeroTier CLI](https://docs.zerotier.com/cli/).
+Both machines must already be authorized on the same private network.
+
+```sh
+p0 forward user@10.25.1.23 3000 --local-port 8080 --zerotier 0123456789abcdef
+```
+
+Replace the example IP and network ID. This mode requires a literal peer IP
+in an assigned subnet and binds the SSH client to the corresponding local
+address. Your OS still selects the route. SSH skips config files in this mode,
+so use a default key or an SSH agent and specify `--ssh-port` if needed.
+Check the host key before trusting a new server.
+
+The desktop SSH picker labels existing IP matches with **ZeroTier** when the
+local CLI is available. The label indicates a subnet match. It cannot verify
+peer identity or distinguish overlapping networks. p0code never joins a
+network or scans for peers.
+
 ## Desktop-managed SSH
 
 In the desktop app, open **Settings → Environments → Add environment**, choose

@@ -1008,6 +1008,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Watching ", ["count"], " GitHub Actions run"],
+        "other": ["Watching ", ["count"], " GitHub Actions runs"]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to watch ", ["count"], " GitHub Actions run"],
+        "other": ["Tried to watch ", ["count"], " GitHub Actions runs"]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -3791,6 +3811,20 @@
         "inProgress": "Checking linked pull requests",
         "other": "Checking linked pull requests",
         "stopped": "Stopped checking linked pull requests"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Watching a GitHub Actions run",
+        "declined": "Declined to watch a GitHub Actions run",
+        "failed": "Failed to watch a GitHub Actions run",
+        "inProgress": "Watching a GitHub Actions run",
+        "other": "Watching a GitHub Actions run",
+        "stopped": "Stopped watching a GitHub Actions run"
       }
     ]
   ],

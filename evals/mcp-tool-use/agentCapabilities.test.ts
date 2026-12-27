@@ -6,6 +6,7 @@ import {
   t3AcpPromptWithInstructions,
   t3OrchestrationSystemPrompt,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
+import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
@@ -148,6 +149,35 @@ it.each([
     const decoded = Option.getOrThrow(decode(args));
     assert.containsSubset(decoded, args);
   }
+});
+
+it("offers the run watch to the thread that owns the wait, and passes only the right run", () => {
+  const names = (subagent: boolean) =>
+    visibleT3Tools({ subagent }).map((tool) => normalizeToolName(tool.name));
+  assert.include(names(false), "watch_github_action");
+  assert.notInclude(names(true), "watch_github_action");
+  assert.include(buildRuntimeInstructions({ harness: "Codex" }), "call watch_github_action");
+
+  const decode = Schema.decodeSync(Schema.fromJsonString(McpToolUseCase));
+  const { expect } = NodeFS.readFileSync(
+    new URL("./cases/pull-requests.ndjson", import.meta.url),
+    "utf8",
+  )
+    .trim()
+    .split("\n")
+    .map((line) => decode(line))
+    .find((row) => row.id === "publish-run-after-push-watched")!;
+  const run = (id: number) => `https://github.com/acme/app/actions/runs/${id}`;
+  const passes = (tool: string, input: Record<string, unknown>) =>
+    gradeSample(expect, {
+      text: "",
+      finalText: "Watching the publish run.",
+      stopReason: "end_turn",
+      calls: [{ step: 0, tool, input }],
+    }).every((check) => check.pass);
+  assert.isTrue(passes("watch_github_action", { url: run(17200000002) }));
+  assert.isFalse(passes("watch_github_action", { url: run(17200000001) }));
+  assert.isFalse(passes("Bash", { command: "gh run watch 17200000002" }));
 });
 
 it("requires an SSH attempt and the observed version with links on and off", () => {

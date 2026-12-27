@@ -854,6 +854,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "watch-github-action": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Watching ${{ count }} GitHub Actions run`,
+                other: part`Watching ${{ count }} GitHub Actions runs`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to watch ${{ count }} GitHub Actions run`,
+                other: part`Tried to watch ${{ count }} GitHub Actions runs`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "unwatch-pr": {
       const count = selected.length;
       label = done

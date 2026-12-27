@@ -8,7 +8,7 @@ import {
   SettingsIcon,
 } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
-import { memo } from "react";
+import { memo, useState } from "react";
 
 import { useAtomValue } from "@effect/atom-react";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
@@ -16,6 +16,7 @@ import { observeResize } from "~/lib/observeResize";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { shortcutLabelForCommand } from "../../keybindings";
+import { useThreadUndoNotice } from "../../hooks/showThreadUndoNotice";
 import { cn } from "../../lib/utils";
 import {
   navigateHistory,
@@ -189,10 +190,10 @@ function SidebarUtilityItem({
   onClick: () => void;
 }) {
   return (
-    <SidebarMenuItem className="shrink-0">
+    <SidebarMenuItem className="-mr-0.5 min-w-0 basis-8">
       <SharedTooltipTrigger
         render={
-          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
+          <SidebarMenuButton aria-label={label} className="w-full" onClick={onClick} size="icon">
             {icon}
           </SidebarMenuButton>
         }
@@ -202,7 +203,26 @@ function SidebarUtilityItem({
   );
 }
 
-const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+// Rem widths the row keeps for its other controls before profiles get separate shortcuts.
+// The update button is always counted, so one appearing never moves the shortcuts.
+const UTILITY_WIDTH = 1.75;
+const BACK_WIDTH = 5;
+const UPDATE_WIDTH = 2.25;
+const UNDO_WIDTH = 1.75;
+
+const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
+  contentRef,
+}: {
+  contentRef: RefObject<HTMLDivElement | null>;
+}) {
+  const [rowWidth, setRowWidth] = useState(Infinity);
+  const observeRow = (row: HTMLUListElement) =>
+    observeResize(row, ([entry]) => {
+      if (!entry) return;
+      const rem = Number.parseFloat(getComputedStyle(row.ownerDocument.documentElement).fontSize);
+      setRowWidth(entry.contentRect.width / rem);
+    });
+  const hasUndo = useThreadUndoNotice((state) => state.notice !== null);
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
@@ -214,6 +234,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
+  const showPullRequests = pullRequestsSupported && !hiddenEntries.includes("pullRequests");
+  const showIssues = issuesSupported && !hiddenEntries.includes("issues");
+  const showUsage = !hiddenEntries.includes("usage");
+  // Settings and Wrapped are always there.
+  const utilityCount = 2 + [showPullRequests, showIssues, showUsage].filter(Boolean).length;
+  const profileWidth =
+    rowWidth -
+    (isOnUtilityPage ? BACK_WIDTH : utilityCount * UTILITY_WIDTH) -
+    UPDATE_WIDTH -
+    (hasUndo ? UNDO_WIDTH : 0);
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -253,7 +283,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   };
 
   return (
-    <SidebarMenu className="flex-row items-center">
+    // The undo notice normally yields all its width; here it keeps room for its icon.
+    <SidebarMenu ref={observeRow} className="flex-row items-center [&>.flex-1.min-w-0]:min-w-6">
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
@@ -270,21 +301,21 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={gt`Settings`}
             onClick={handleSettingsClick}
           />
-          {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
+          {showPullRequests ? (
             <SidebarUtilityItem
               icon={<PullRequestGlyph.pullRequest />}
               label={gt`Pull requests`}
               onClick={handlePullRequestsClick}
             />
           ) : null}
-          {issuesSupported && !hiddenEntries.includes("issues") ? (
+          {showIssues ? (
             <SidebarUtilityItem
               icon={<IssueGlyph.issue />}
               label={gt({ context: "sidebar link to the list of issues" })`Issues`}
               onClick={handleIssuesClick}
             />
           ) : null}
-          {!hiddenEntries.includes("usage") ? (
+          {showUsage ? (
             <SidebarUtilityItem
               icon={<ChartNoAxesColumnIcon />}
               label={gt`Usage`}
@@ -308,6 +339,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           />
         </>
       )}
+      <SidebarAccountProfileToggle contentRef={contentRef} availableWidth={profileWidth} />
       <SidebarThreadUndoNotice />
       <SidebarUpdatePill />
     </SidebarMenu>
@@ -329,8 +361,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         <SidebarUpdateArchitectureWarning />
         <SidebarYearReviewNudge />
       </div>
-      <SidebarAccountProfileToggle contentRef={contentRef} />
-      <SidebarUtilityMenu />
+      <SidebarUtilityMenu contentRef={contentRef} />
     </SidebarFooter>
   );
 });

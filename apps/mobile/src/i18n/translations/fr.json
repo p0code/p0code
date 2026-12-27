@@ -1047,6 +1047,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Suivi de GitHub Actions : ", ["count"]],
+        "other": ["Suivi de GitHub Actions : ", ["count"]]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de suivi de GitHub Actions : ", ["count"]],
+        "other": ["Tentative de suivi de GitHub Actions : ", ["count"]]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -3897,6 +3917,20 @@
         "inProgress": "Vérification des pull requests associées",
         "other": "Vérification des pull requests associées",
         "stopped": "Arrêt de la vérification des pull requests associées"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Suivi de GitHub Actions",
+        "declined": "Suivi de GitHub Actions refusé",
+        "failed": "Échec du suivi de GitHub Actions",
+        "inProgress": "Suivi de GitHub Actions",
+        "other": "Suivi de GitHub Actions",
+        "stopped": "Suivi de GitHub Actions arrêté"
       }
     ]
   ],

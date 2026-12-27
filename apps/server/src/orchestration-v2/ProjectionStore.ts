@@ -2219,6 +2219,7 @@ export function threadShellFromProjection(
     activeProviderThreadId: projection.thread.activeProviderThreadId,
     runs,
     pullRequests: projection.thread.pullRequests,
+    githubActionRuns: projection.thread.githubActionRuns,
   });
   const runningSubagentCount = deriveRunningSubagentCount({
     latestRun,
@@ -11954,6 +11955,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     activeProviderThreadId: thread.activeProviderThreadId,
                     hasActiveRun: false,
                     pullRequests: thread.pullRequests,
+                    githubActionRuns: thread.githubActionRuns,
                   }),
                 } satisfies ProjectionSettlementCandidate;
               }),
@@ -12223,6 +12225,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             activeProviderThreadId: thread.activeProviderThreadId,
             hasActiveRun: row.active_run_id !== null,
             pullRequests: thread.pullRequests,
+            githubActionRuns: thread.githubActionRuns,
           }),
         ];
         const runningSubagentCount = deriveRunningSubagentCount({

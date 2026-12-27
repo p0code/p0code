@@ -903,6 +903,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["正在跟踪 GitHub Actions：", ["count"]],
+        "other": ["正在跟踪 GitHub Actions：", ["count"]]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["尝试跟踪 GitHub Actions：", ["count"]],
+        "other": ["尝试跟踪 GitHub Actions：", ["count"]]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -3377,6 +3397,20 @@
         "inProgress": "正在检查关联的 PR",
         "other": "正在检查关联的 PR",
         "stopped": "已停止检查关联的 PR"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "正在跟踪 GitHub Actions",
+        "declined": "已拒绝跟踪 GitHub Actions",
+        "failed": "无法跟踪 GitHub Actions",
+        "inProgress": "正在跟踪 GitHub Actions",
+        "other": "正在跟踪 GitHub Actions",
+        "stopped": "已停止跟踪 GitHub Actions"
       }
     ]
   ],

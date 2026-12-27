@@ -1442,6 +1442,11 @@ const make = Effect.gen(function* () {
       if (Option.isSome(unsettled)) return true;
       // Settling ends every watch; one the agent started after asking to settle must outlive it.
       if (
+        records.thread.githubActionRuns?.some(
+          (watch) =>
+            watch.conclusion === null &&
+            !DateTime.isLessThan(DateTime.makeUnsafe(watch.startedAt), requestedAt),
+        ) ||
         threadPullRequestsOf(records.thread).some(
           (link) =>
             link.watch !== undefined &&

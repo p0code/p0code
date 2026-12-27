@@ -1038,6 +1038,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Siguiendo GitHub Actions: ", ["count"]],
+        "other": ["Siguiendo GitHub Actions: ", ["count"]]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Se intentó seguir GitHub Actions: ", ["count"]],
+        "other": ["Se intentó seguir GitHub Actions: ", ["count"]]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -3880,6 +3900,20 @@
         "inProgress": "Consultando las pull requests vinculadas",
         "other": "Consultando las pull requests vinculadas",
         "stopped": "Se dejó de consultar las pull requests vinculadas"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Siguiendo GitHub Actions",
+        "declined": "Se rechazó el seguimiento de GitHub Actions",
+        "failed": "No se pudo seguir GitHub Actions",
+        "inProgress": "Siguiendo GitHub Actions",
+        "other": "Siguiendo GitHub Actions",
+        "stopped": "Se dejó de seguir GitHub Actions"
       }
     ]
   ],
@@ -9845,6 +9879,19 @@
       }
     ]
   ],
+  "3453c4f772b5e8e7": "Fallida",
+  "00fa39796ba143d1": "En curso",
+  "a6e002475b3f291c": "En cola",
+  "9ebfbb25fac124f7": "Esperando una acción",
+  "15a10219aff982fb": "Superada",
+  "514534a3f529c3fa": "Tiempo agotado",
+  "3c49349959e8c1d3": "Cancelada",
+  "2f58184a4d874f06": "Omitida",
+  "c3b74ba91e0e8485": "Estado no disponible",
+  "fb1d937d259786d4": "Seguimiento caducado",
+  "14849de8959406d8": "Completado",
+  "8f65553e1be0c926": ["Otras ejecuciones: ", ["count"]],
+  "6bb0bcaf2fcf5b62": ["Dejar de seguir ", ["name"]],
   "63f75ec36920cae5": "La API del portapapeles no está disponible al copiar el enlace de invitado.",
   "c7ba48a2a49be332": "No se pudo copiar el enlace de invitado al portapapeles.",
   "8d28dd7db37deb81": "No se pudo crear un enlace de invitado.",
@@ -15432,12 +15479,6 @@
   "331f996f662b518c": "Esperando revisión",
   "4fc09b0b8e318d50": ["Conflictos con ", ["baseBranch"]],
   "d967b0104ee266d8": "Tiene conflictos",
-  "00fa39796ba143d1": "En curso",
-  "9ebfbb25fac124f7": "Esperando una acción",
-  "15a10219aff982fb": "Superada",
-  "3453c4f772b5e8e7": "Fallida",
-  "3c49349959e8c1d3": "Cancelada",
-  "2f58184a4d874f06": "Omitida",
   "5bce0f9d1eb41c39": "Neutral",
   "0b232608131cc08f": "Esperando aprobación",
   "573791b020560b33": "Todas las comprobaciones se superaron",

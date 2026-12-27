@@ -1,5 +1,6 @@
 import { pluginCommand } from "./cli/plugin.ts";
 import { relayCommand } from "./cli/relay.ts";
+import { forwardCommand, zeroTierCommand } from "./cli/forward.ts";
 import { tunnelsCommand } from "./cli/tunnels.ts";
 import { doctorCommand } from "./cli/doctor.ts";
 import { policyCommand } from "./cli/policy.ts";
@@ -71,6 +72,8 @@ export const makeCli = (_options: { cloudEnabled?: boolean } = {}) =>
       pairCommand,
       relayCommand,
       tunnelsCommand,
+      forwardCommand,
+      zeroTierCommand,
       authCommand,
       environmentCommand,
       browserCommand,

@@ -633,6 +633,17 @@ export const OrchestrationV2ThreadLaunchWorkspaceStrategy = Schema.Union([
 export type OrchestrationV2ThreadLaunchWorkspaceStrategy =
   typeof OrchestrationV2ThreadLaunchWorkspaceStrategy.Type;
 
+export const GitHubActionWatch = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  url: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  headSha: Schema.String,
+  status: TrimmedNonEmptyString,
+  conclusion: Schema.NullOr(TrimmedNonEmptyString),
+  startedAt: TrimmedNonEmptyString,
+});
+export type GitHubActionWatch = typeof GitHubActionWatch.Type;
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -654,6 +665,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   ),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   pullRequests: Schema.optional(Schema.Array(ThreadPullRequestLink)),
+  githubActionRuns: Schema.optional(Schema.Array(GitHubActionWatch)),
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   /** Issues linked to this thread; optional so pre-linking servers still decode. */
   issues: Schema.optional(Schema.Array(ThreadIssueLink)),
@@ -4010,6 +4022,12 @@ export const OrchestrationV2Command = Schema.Union([
     ...ThreadIssueKey.fields,
   }),
   Schema.Struct({
+    type: Schema.Literal("thread.github-action.remove"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    watchId: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({
     type: Schema.Literal("thread.pull-request.watch"),
     commandId: CommandId,
     threadId: ThreadId,
@@ -4400,6 +4418,18 @@ const OrchestrationV2InternalCommand = Schema.Union([
    * After a push, the thread's watches forget whether their checks were running, since the push
    * can start new ones. Applied to the watches as they are then, so no earlier read overwrites them.
    */
+  Schema.Struct({
+    type: Schema.Literal("thread.github-action.watch"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    url: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.github-action.sync"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    watch: GitHubActionWatch,
+  }),
   Schema.Struct({
     type: Schema.Literal("thread.pull-request-watch.checks-reopen"),
     commandId: CommandId,

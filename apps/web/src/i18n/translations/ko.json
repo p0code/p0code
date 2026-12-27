@@ -944,6 +944,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["GitHub Actions 추적 중: ", ["count"]],
+        "other": ["GitHub Actions 추적 중: ", ["count"]]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["GitHub Actions 추적 시도: ", ["count"]],
+        "other": ["GitHub Actions 추적 시도: ", ["count"]]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -3496,6 +3516,20 @@
         "inProgress": "연결된 풀 리퀘스트 확인 중",
         "other": "연결된 풀 리퀘스트 확인 중",
         "stopped": "연결된 풀 리퀘스트 확인 중지됨"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "GitHub Actions 추적 중",
+        "declined": "GitHub Actions 추적 거부됨",
+        "failed": "GitHub Actions 추적 실패",
+        "inProgress": "GitHub Actions 추적 중",
+        "other": "GitHub Actions 추적 중",
+        "stopped": "GitHub Actions 추적 중지됨"
       }
     ]
   ],
@@ -9282,6 +9316,19 @@
       }
     ]
   ],
+  "3453c4f772b5e8e7": "실패",
+  "00fa39796ba143d1": "실행 중",
+  "a6e002475b3f291c": "대기 중",
+  "9ebfbb25fac124f7": "작업 대기 중",
+  "15a10219aff982fb": "통과",
+  "514534a3f529c3fa": "시간 초과",
+  "3c49349959e8c1d3": "취소됨",
+  "2f58184a4d874f06": "건너뜀",
+  "c3b74ba91e0e8485": "상태 확인 불가",
+  "fb1d937d259786d4": "추적 만료",
+  "14849de8959406d8": "완료",
+  "8f65553e1be0c926": ["다른 워크플로 실행: ", ["count"]],
+  "6bb0bcaf2fcf5b62": [["name"], " 추적 중지"],
   "63f75ec36920cae5": "게스트 링크를 복사하는 중 클립보드 API를 사용할 수 없습니다.",
   "c7ba48a2a49be332": "게스트 링크를 클립보드에 복사하지 못했습니다.",
   "8d28dd7db37deb81": "게스트 링크를 만들 수 없습니다.",
@@ -14626,12 +14673,6 @@
   "331f996f662b518c": "검토 대기 중",
   "4fc09b0b8e318d50": [["baseBranch"], "와(과) 충돌"],
   "d967b0104ee266d8": "충돌 있음",
-  "00fa39796ba143d1": "실행 중",
-  "9ebfbb25fac124f7": "작업 대기 중",
-  "15a10219aff982fb": "통과",
-  "3453c4f772b5e8e7": "실패",
-  "3c49349959e8c1d3": "취소됨",
-  "2f58184a4d874f06": "건너뜀",
   "5bce0f9d1eb41c39": "중립",
   "0b232608131cc08f": "승인 대기 중",
   "573791b020560b33": "모든 검사를 통과했습니다",

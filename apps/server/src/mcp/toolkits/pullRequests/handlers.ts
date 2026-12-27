@@ -57,6 +57,8 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { threadNotFound } from "../../threadAccess.ts";
 import {
+  GITHUB_ACTION_WATCH_NEXT,
+  GitHubActionWatchFailedError,
   type ListThreadPullRequestsResult,
   PullRequestBranchHasNoneError,
   PullRequestCursorInvalidError,
@@ -401,6 +403,7 @@ const make = Effect.gen(function* () {
       | typeof PullRequestLinkFailedError
       | typeof PullRequestUnlinkFailedError
       | typeof PullRequestListFailedError
+      | typeof GitHubActionWatchFailedError
       | typeof PullRequestForgeError,
     requested: ThreadId | undefined,
   ) {
@@ -489,6 +492,38 @@ const make = Effect.gen(function* () {
             threadNotFound(engine, scope, error.threadId, error.message),
         }),
       );
+  });
+
+  const watchGitHubAction = Effect.fn("PullRequestsToolkit.watchGitHubAction")(function* (input: {
+    readonly url: string;
+  }) {
+    const thread = yield* requireThread(GitHubActionWatchFailedError, undefined);
+    if (thread.lineage.relationshipToParent === "subagent") {
+      return yield* new GitHubActionWatchFailedError({
+        detail:
+          "This thread is a subagent, so it cannot watch runs. Report the run URL to its parent instead.",
+      });
+    }
+    yield* engine
+      .dispatch({
+        type: "thread.github-action.watch",
+        commandId: yield* commandId("mcp-github-action-watch", thread.id),
+        threadId: thread.id,
+        url: input.url,
+      })
+      .pipe(
+        Effect.mapError(
+          (error) =>
+            new GitHubActionWatchFailedError({
+              // The engine gives a refusal's reason as text; other causes are internal.
+              ...("cause" in error && typeof error.cause === "string"
+                ? { detail: error.cause }
+                : {}),
+              cause: error,
+            }),
+        ),
+      );
+    return { url: input.url, watching: true as const, next: GITHUB_ACTION_WATCH_NEXT };
   });
 
   const locateAll = Effect.fn("PullRequestsToolkit.locateAll")(function* (
@@ -1071,6 +1106,7 @@ const make = Effect.gen(function* () {
     ),
     watch_pull_request: writesThread((input) => setWatching(input, true)),
     unwatch_pull_request: writesThread((input) => setWatching(input, false)),
+    watch_github_action: McpToolAccess.actsAsCaller(watchGitHubAction),
     write_pull_request_guides: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const located = yield* locateAll(input.pullRequests);

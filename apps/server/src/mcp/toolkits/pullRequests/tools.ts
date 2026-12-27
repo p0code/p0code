@@ -119,6 +119,15 @@ export class PullRequestListFailedError extends Schema.TaggedError<PullRequestLi
   }
 }
 
+export class GitHubActionWatchFailedError extends Schema.TaggedError<GitHubActionWatchFailedError>()(
+  "GitHubActionWatchFailedError",
+  { detail: Schema.optional(Schema.String), cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return this.detail ?? "Could not watch the GitHub Actions run.";
+  }
+}
+
 export class PullRequestProjectNotFoundError extends Schema.TaggedError<PullRequestProjectNotFoundError>()(
   "PullRequestProjectNotFoundError",
   { repository: Schema.String },
@@ -207,6 +216,7 @@ export const PullRequestToolError = Schema.Union([
   PullRequestWatchService.PullRequestWatchFailedError,
   PullRequestUnavailableError,
   PullRequestWatchService.PullRequestWatchFromSubagentError,
+  GitHubActionWatchFailedError,
   PullRequestProjectNotFoundError,
   PullRequestGuideFailedError,
   PullRequestForgeError,
@@ -456,6 +466,32 @@ const UnwatchPullRequestTool = Tool.make("unwatch_pull_request", {
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromSubagents);
+
+export const GITHUB_ACTION_WATCH_NEXT =
+  "End your turn now. T3 wakes this thread once, when the run completes or monitoring fails.";
+
+const WatchGitHubActionTool = Tool.make("watch_github_action", {
+  description:
+    "Watch one GitHub Actions run outside a PR, such as a publish or deploy, for this thread. T3 wakes you once, when it completes or monitoring fails. After this call, end your turn. For PR checks, use watch_pull_request instead.",
+  parameters: Schema.Struct({
+    url: TrimmedNonEmptyString.annotate({
+      description: "Exactly https://github.com/OWNER/REPO/actions/runs/ID.",
+    }),
+  }),
+  success: Schema.Struct({
+    url: Schema.String,
+    watching: Schema.Literal(true),
+    next: Schema.String,
+  }),
+  failure: PullRequestToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Watch GitHub Actions run")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromSubagentsAndOutsideClients);
 
 const GuideTarget = Schema.Struct({
   url: PullRequestTargetInput.fields.url,
@@ -921,6 +957,7 @@ export const PullRequestsToolkit = Toolkit.make(
   ListThreadPullRequestsTool,
   WatchPullRequestTool,
   UnwatchPullRequestTool,
+  WatchGitHubActionTool,
   WritePullRequestGuidesTool,
   ReadPullRequestGuideTool,
   ReadPullRequestTool,

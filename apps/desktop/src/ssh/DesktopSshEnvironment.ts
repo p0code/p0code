@@ -9,6 +9,7 @@ import * as NetService from "@t3tools/shared/Net";
 import * as SshAuth from "@t3tools/ssh/auth";
 import { resolveSshTarget } from "@t3tools/ssh/command";
 import { discoverSshHosts } from "@t3tools/ssh/config";
+import { markZeroTierHosts } from "@t3tools/ssh/zeroTier";
 import {
   SshCommandError,
   SshHostDiscoveryError,
@@ -123,7 +124,7 @@ export const readOrCreateLauncherId = Effect.fn("desktop.ssh.readOrCreateLaunche
 );
 
 function discoverDesktopSshHostsEffect(input?: { readonly homeDir?: string }) {
-  return discoverSshHosts(input ?? {});
+  return discoverSshHosts(input ?? {}).pipe(Effect.flatMap(markZeroTierHosts));
 }
 
 const isSshPasswordPromptError = Schema.is(SshPasswordPromptError);

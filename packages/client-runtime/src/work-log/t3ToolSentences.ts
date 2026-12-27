@@ -184,6 +184,23 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Watch\nWatching\nWatching\na GitHub Actions run",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Watching a GitHub Actions run",
+            completed: "Watching a GitHub Actions run",
+            failed: "Failed to watch a GitHub Actions run",
+            declined: "Declined to watch a GitHub Actions run",
+            stopped: "Stopped watching a GitHub Actions run",
+            other: "Watching a GitHub Actions run",
+          },
+        )}`,
+    },
+  ],
+  [
     "Watch\nWatching\nWatching\na pull request",
     {
       detail: ({ status }: { status: string }) =>

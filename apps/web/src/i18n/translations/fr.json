@@ -1047,6 +1047,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Suivi de GitHub Actions : ", ["count"]],
+        "other": ["Suivi de GitHub Actions : ", ["count"]]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de suivi de GitHub Actions : ", ["count"]],
+        "other": ["Tentative de suivi de GitHub Actions : ", ["count"]]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -3897,6 +3917,20 @@
         "inProgress": "Vérification des pull requests associées",
         "other": "Vérification des pull requests associées",
         "stopped": "Arrêt de la vérification des pull requests associées"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Suivi de GitHub Actions",
+        "declined": "Suivi de GitHub Actions refusé",
+        "failed": "Échec du suivi de GitHub Actions",
+        "inProgress": "Suivi de GitHub Actions",
+        "other": "Suivi de GitHub Actions",
+        "stopped": "Suivi de GitHub Actions arrêté"
       }
     ]
   ],
@@ -9901,6 +9935,19 @@
       }
     ]
   ],
+  "3453c4f772b5e8e7": "En échec",
+  "00fa39796ba143d1": "En cours",
+  "a6e002475b3f291c": "En attente",
+  "9ebfbb25fac124f7": "En attente d’action",
+  "15a10219aff982fb": "Réussie",
+  "514534a3f529c3fa": "Délai dépassé",
+  "3c49349959e8c1d3": "Annulée",
+  "2f58184a4d874f06": "Ignorée",
+  "c3b74ba91e0e8485": "État indisponible",
+  "fb1d937d259786d4": "Suivi expiré",
+  "14849de8959406d8": "Terminé",
+  "8f65553e1be0c926": ["Autres exécutions : ", ["count"]],
+  "6bb0bcaf2fcf5b62": ["Ne plus suivre ", ["name"]],
   "63f75ec36920cae5": "L’API Presse-papiers n’est pas disponible pour copier le lien invité.",
   "c7ba48a2a49be332": "Impossible de copier le lien invité dans le presse-papiers.",
   "8d28dd7db37deb81": "Impossible de créer un lien invité.",
@@ -15491,12 +15538,6 @@
   "331f996f662b518c": "En attente de revue",
   "4fc09b0b8e318d50": ["En conflit avec ", ["baseBranch"]],
   "d967b0104ee266d8": "A des conflits",
-  "00fa39796ba143d1": "En cours",
-  "9ebfbb25fac124f7": "En attente d’action",
-  "15a10219aff982fb": "Réussie",
-  "3453c4f772b5e8e7": "En échec",
-  "3c49349959e8c1d3": "Annulée",
-  "2f58184a4d874f06": "Ignorée",
   "5bce0f9d1eb41c39": "Neutre",
   "0b232608131cc08f": "En attente d’approbation",
   "573791b020560b33": "Tous les checks sont passés",

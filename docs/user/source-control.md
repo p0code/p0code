@@ -390,6 +390,22 @@ closed reviews refresh periodically so reopening one on the host is detected. Me
 when requested. Settling a thread refreshes its open and closed reviews once; after that they stop refreshing until you unsettle it. With **Auto-settle merged threads** enabled, a thread can settle after every linked
 review is terminal. An open or unsynced link keeps it active.
 
+### GitHub Actions builds and deployments
+
+When a publish or deployment depends on a standalone GitHub Actions run, the agent can use
+`watch_github_action` with its github.com run URL. You can also paste a run URL and ask the agent to watch it.
+The server uses your existing GitHub connection, which needs permission to read Actions for that repository.
+The web and desktop apps show a compact status above the composer. Select the name to open GitHub or
+use the × to stop tracking that run. The workflow continues on GitHub.
+
+The agent can end its turn while it waits. The server checks about every 15 seconds and resumes the
+same thread once with the result, even if you closed the app and the server stayed online. Watches
+survive server restarts. A failed build, lost access or the 24-hour time limit also wakes the agent.
+A watch grants no additional deployment permissions. Stop, settle or archive the thread to end its watches.
+Each thread can watch five runs at a time. Dismiss a finished run to watch a rerun at the same URL.
+
+### Pull request watches
+
 Ask the agent to watch, monitor, or babysit a pull request and it calls `watch_pull_request`. While
 the thread is active, the server checks the pull request every two minutes and wakes the agent when a
 check fails or waits for a maintainer's approval, the required checks pass, the other checks finish after a failure, someone else comments or reviews, or the branch starts to
