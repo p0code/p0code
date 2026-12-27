@@ -9907,7 +9907,6 @@
   "b35682794f0edef1": "Anslutningar",
   "a2e7c3bdcb180f43": ["Inga inställningar matchar ”", ["query"], "”."],
   "3a062e698b951ddc": "Projektet är inte tillgängligt",
-  "6eefc4a4a2fea182": "Kod",
   "3da73251e71a30f9": "Arkiv",
   "e0aa6fd386bfdbbc": "Ny tråd vid varje körning",
   "2c4a1f91841daf05": "En tråd, samma konversation",
@@ -10086,7 +10085,6 @@
   "688fefe633059e3b": "Approvals",
   "4c9fe8fee66631ce": "Custom permission reviewer",
   "30afd2c44f5e825d": "I läget Auto skickas förfrågningar om godkännande som uppfyller villkoren till serverns granskare. Granskaren kan använda en extern modell och kan godkänna åtgärden en gång eller låta dig avgöra.",
-  "318507f4df33c981": "Ange en betrodd körbar fil eller en granskningsmodell för OpenCode med P0CODE_PERMISSION_REVIEWER på servern och starta sedan om servern.",
   "ab8c13ed56c1c28b": "Suggest next prompt",
   "ee38fbfe553dc9f0": "Show a predicted next message in the empty composer after a turn, for providers that support it. Press Tab on web or desktop to accept. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
   "080216bcb7953282": "Förhandsvisningswebbläsare",
@@ -13054,5 +13052,13 @@
   "729aee320c60dae6": "Dölj alla",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Verktygsanrop i chatten",
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "aba29d437ae25c42": "Preferences",
+  "0462710704f77d56": "System",
+  "6f58be92086f053d": "Set up custom permission reviewer",
+  "57acbcb448a04c70": [
+    "Set up a reviewer on ",
+    ["environments"],
+    " or select a machine that already has one."
+  ]
 }

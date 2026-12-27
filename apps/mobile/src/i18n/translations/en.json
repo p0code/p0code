@@ -9848,7 +9848,6 @@
   "b35682794f0edef1": "Connections",
   "a2e7c3bdcb180f43": ["No settings match “", ["query"], "”."],
   "3a062e698b951ddc": "Unavailable project",
-  "6eefc4a4a2fea182": "Code",
   "3da73251e71a30f9": "Archive",
   "e0aa6fd386bfdbbc": "New thread each run",
   "2c4a1f91841daf05": "One thread, same conversation",
@@ -10024,7 +10023,6 @@
   "688fefe633059e3b": "Approvals",
   "4c9fe8fee66631ce": "Custom permission reviewer",
   "30afd2c44f5e825d": "In Auto mode, share eligible prompts with the server’s reviewer, which may use an external model. It can approve once or leave the decision to you.",
-  "318507f4df33c981": "Configure a trusted executable or an OpenCode review model with P0CODE_PERMISSION_REVIEWER on the server, then restart it.",
   "ab8c13ed56c1c28b": "Suggest next prompt",
   "ee38fbfe553dc9f0": "Show a predicted next message in the empty composer after a turn, for providers that support it. Press Tab on web or desktop to accept. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
   "080216bcb7953282": "Preview browser",
@@ -13011,5 +13009,13 @@
   "729aee320c60dae6": "Hide all",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Tool calls in chat",
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "aba29d437ae25c42": "Preferences",
+  "0462710704f77d56": "System",
+  "6f58be92086f053d": "Set up custom permission reviewer",
+  "57acbcb448a04c70": [
+    "Set up a reviewer on ",
+    ["environments"],
+    " or select a machine that already has one."
+  ]
 }

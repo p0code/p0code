@@ -18,6 +18,7 @@ import {
   connectionErrorText,
   connectionRoutes,
   connectionStatusText,
+  connectionStatusTitle,
   environmentMcpUrl,
   hasSavedBearerRoute,
   localEnvironmentMcpUrl,
@@ -52,7 +53,12 @@ import {
   ConnectionDiagnosisSummary,
   useConnectionDiagnosis,
 } from "./ConnectionDiagnosisDetails";
-import { EnvironmentRow, environmentTransportLabel } from "./EnvironmentRow";
+import {
+  EnvironmentRow,
+  EnvironmentTransportLabel,
+  environmentTransportLabel,
+} from "./EnvironmentRow";
+import { EnvironmentSystem } from "./EnvironmentSystem";
 import { isLoopbackHostname } from "~/environments/primary/target";
 import { APP_VERSION } from "~/branding";
 import { environmentCatalog } from "~/connection/catalog";
@@ -72,8 +78,8 @@ type SavedBackendListRowProps = {
   onSetPinned: (environmentId: EnvironmentId, pinned: boolean) => void;
   onRemove: (environment: EnvironmentPresentation) => void;
   onAddRoute: (environment: EnvironmentPresentation) => void;
-  /** The map's details open on a machine's routes; the list keeps them folded. */
-  initialRoutesOpen?: boolean;
+  /** The map's details show the selected machine's system and routes; the list keeps them folded. */
+  initiallyExpanded?: boolean;
 };
 
 export function savedBackendStatus(
@@ -150,11 +156,12 @@ export function SavedBackendListRow({
   onSetPinned,
   onRemove,
   onAddRoute,
-  initialRoutesOpen = false,
+  initiallyExpanded = false,
 }: SavedBackendListRowProps) {
   const messages = useMessages();
   const gt = useGT();
-  const [routesOpen, setRoutesOpen] = useState(initialRoutesOpen);
+  const [routesOpen, setRoutesOpen] = useState(initiallyExpanded);
+  const [systemOpen, setSystemOpen] = useState(initiallyExpanded);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [diagnosisOpen, setDiagnosisOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
@@ -222,7 +229,9 @@ export function SavedBackendListRow({
     .filter((value): value is string => value !== null)
     .join(" · ");
 
+  // The open system view has its own, labelled update button.
   const showUpdateAction =
+    !systemOpen &&
     enabled &&
     isConnected &&
     versionMismatch !== null &&
@@ -247,7 +256,7 @@ export function SavedBackendListRow({
       label={environment.label}
       dimmed={!enabled}
       subtitle={
-        <span className="flex min-w-0 items-center gap-1">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-1 sm:flex-nowrap">
           <Tooltip>
             {/* The status can change while the tooltip is open, and base-ui only
                 re-measures the popup when the trigger's payload changes. */}
@@ -256,7 +265,7 @@ export function SavedBackendListRow({
               render={
                 <span
                   className={cn(
-                    "min-w-0 truncate",
+                    "min-w-0 truncate max-sm:basis-full",
                     enabled &&
                       status.tone === "error" &&
                       !resumingServerUpdate &&
@@ -272,6 +281,10 @@ export function SavedBackendListRow({
               {statusTooltip}
             </TooltipPopup>
           </Tooltip>
+          <span aria-hidden className="shrink-0 max-sm:hidden">
+            ·
+          </span>
+          <SystemToggle open={systemOpen} onToggle={() => setSystemOpen((open) => !open)} />
           <span aria-hidden className="shrink-0">
             ·
           </span>
@@ -347,6 +360,11 @@ export function SavedBackendListRow({
               onAddRoute={relayOnly ? () => onAddRoute(environment) : null}
             />
           ) : null}
+          {systemOpen && (
+            <div className="mt-2 border-t border-border/50 py-2">
+              <EnvironmentSystem environment={environment} />
+            </div>
+          )}
           {routesOpen && (
             <EnvironmentRoutesList
               environment={environment}
@@ -518,6 +536,81 @@ export function SavedBackendListRow({
         }}
       />
     </EnvironmentRow>
+  );
+}
+
+function SystemToggle({
+  open,
+  onToggle,
+}: {
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onToggle}
+      className="inline-flex shrink-0 items-center gap-0.5 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+    >
+      <T context="button: shows a machine's live status and maintenance">System</T>
+      <ChevronRightIcon
+        aria-hidden
+        className={cn(
+          "size-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+          open && "rotate-90",
+        )}
+      />
+    </button>
+  );
+}
+
+/** A machine this app connects to by itself, such as its own, which has no saved routes to edit. */
+export function LocalEnvironmentRow({
+  environment,
+  initiallyExpanded = false,
+}: {
+  readonly environment: EnvironmentPresentation;
+  readonly initiallyExpanded?: boolean;
+}) {
+  const messages = useMessages();
+  const [systemOpen, setSystemOpen] = useState(initiallyExpanded);
+  const updateState = useAtomValue(serverEnvironment.updateStateAtom(environment.environmentId));
+  return (
+    <EnvironmentRow
+      kind={resolveEnvironmentMachineKind(environment.serverConfig)}
+      label={environment.label}
+      subtitle={
+        <span className="flex min-w-0 items-center gap-1">
+          <span className="min-w-0 truncate">
+            <EnvironmentTransportLabel environment={environment} />
+            {" · "}
+            {connectionStatusTitle(environment.connection, messages)}
+            {environment.serverConfig
+              ? ` · ${environment.serverConfig.environment.serverVersion}`
+              : ""}
+          </span>
+          <span aria-hidden className="shrink-0">
+            ·
+          </span>
+          <SystemToggle open={systemOpen} onToggle={() => setSystemOpen((open) => !open)} />
+        </span>
+      }
+      below={
+        updateState.status === "idle" ? null : (
+          <div className="mt-1 max-w-md">
+            <ServerUpdateProgress state={updateState} />
+          </div>
+        )
+      }
+      detail={
+        systemOpen ? (
+          <div className="mt-2 border-t border-border/50 py-2">
+            <EnvironmentSystem environment={environment} />
+          </div>
+        ) : null
+      }
+    />
   );
 }
 

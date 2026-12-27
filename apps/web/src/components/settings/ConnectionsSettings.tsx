@@ -161,8 +161,13 @@ import {
 } from "./ConnectionsSettings.logic";
 import { ITEM_ROW_CLASSNAME } from "./itemRows";
 
+import { EnvironmentSandboxSettings } from "./EnvironmentSandboxSettings";
 import { MachineHealthOverview } from "./MachineHealthOverview";
-import { LocalEnvironmentMcpUrlRow, SavedBackendListRow } from "./SavedEnvironmentRows";
+import {
+  LocalEnvironmentMcpUrlRow,
+  LocalEnvironmentRow,
+  SavedBackendListRow,
+} from "./SavedEnvironmentRows";
 
 const DEFAULT_TAILSCALE_SERVE_PORT = 443;
 const EMPTY_ADVERTISED_ENDPOINTS: ReadonlyArray<AdvertisedEndpoint> = [];
@@ -185,13 +190,13 @@ function LocalVersionStatusLabel() {
 /** Environments lists the machines this app connects to; access covers who may reach one of them. */
 export function ConnectionsSettings({ view }: { readonly view: "environments" | "access" }) {
   return view === "access" ? (
-    <AccessSettings />
+    <EnvironmentOptions />
   ) : (
     <ConnectionsSettingsContent view="environments" accessEnvironmentId={null} />
   );
 }
 
-function AccessSettings() {
+function EnvironmentOptions({ sandbox = false }: { readonly sandbox?: boolean }) {
   const gt = useGT();
   // A link that names an environment, such as the MCP wizard's, opens the page on it. The
   // settings layout remounts this page when the link changes.
@@ -207,9 +212,7 @@ function AccessSettings() {
   const picker =
     candidates.length > 1 && accessEnvironmentId !== null ? (
       <div className="flex min-w-0 items-center gap-1.5 px-3 text-sm text-muted-foreground sm:px-4">
-        <span className="shrink-0">
-          <T>Showing access for</T>
-        </span>
+        <span className="shrink-0">{sandbox ? <T>Environment</T> : <T>Showing access for</T>}</span>
         <Select
           value={accessEnvironmentId}
           onValueChange={(next) => {
@@ -258,6 +261,14 @@ function AccessSettings() {
           </SelectPopup>
         </Select>
       </div>
+    ) : null;
+  if (sandbox)
+    return accessEnvironmentId ? (
+      <EnvironmentSandboxSettings
+        key={accessEnvironmentId}
+        environmentId={accessEnvironmentId}
+        picker={picker}
+      />
     ) : null;
   // Keyed so pairing credentials and pending work never carry over to another environment.
   return (
@@ -1929,7 +1940,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 <SavedBackendListRow
                   key={environment.environmentId}
                   environment={environment}
-                  initialRoutesOpen
+                  initiallyExpanded
                   removingEnvironmentId={removingSavedEnvironmentId}
                   onSetEnabled={handleSetSavedBackendEnabled}
                   onSetPinned={handleSetEnvironmentPinned}
@@ -1941,6 +1952,11 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           />
         ) : (
           <>
+            {environments
+              .filter((environment) => !listedEnvironments.includes(environment))
+              .map((environment) => (
+                <LocalEnvironmentRow key={environment.environmentId} environment={environment} />
+              ))}
             {listedEnvironments.map((environment, index) => {
               const showPinnedHeading = hasPinnedListedEnvironments && index === 0;
               const showOtherHeading =
@@ -1980,6 +1996,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       </SettingsSection>
 
       <MachineHealthOverview />
+      <EnvironmentOptions sandbox />
       {environmentsView === "list"
         ? peerLinkHosts.map((environment, index) => (
             <LinkedEnvironmentsSettings

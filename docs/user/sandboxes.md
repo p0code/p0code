@@ -13,6 +13,10 @@ non-root user with outbound network access. Use a trusted host and project. Host
 administrators can access the volume and credentials, and a container shares its
 host kernel.
 
+To check whether Docker is running on a connected environment, open
+**Settings → Environments → Sandboxing** and select **Check Docker**. This section also shows
+[which agents are sandboxed](./permission-modes.md#check-which-agents-are-sandboxed) without a container.
+
 ## Choose where to run
 
 - **Self-hosted or provider VM** — use an existing Docker context, or create one

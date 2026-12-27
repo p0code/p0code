@@ -9362,7 +9362,6 @@
   "b35682794f0edef1": "接続",
   "a2e7c3bdcb180f43": ["「", ["query"], "」に一致する設定はありません。"],
   "3a062e698b951ddc": "利用できないプロジェクト",
-  "6eefc4a4a2fea182": "コード",
   "3da73251e71a30f9": "アーカイブ",
   "e0aa6fd386bfdbbc": "実行ごとに新しいスレッド",
   "2c4a1f91841daf05": "1 つのスレッド、同じ会話",
@@ -9541,7 +9540,6 @@
   "688fefe633059e3b": "Approvals",
   "4c9fe8fee66631ce": "Custom permission reviewer",
   "30afd2c44f5e825d": "自動モードでは対象の権限リクエストをサーバーの審査機能と共有します。審査機能は外部モデルを使う場合があり、今回のみ許可するか、判断をあなたに委ねます。",
-  "318507f4df33c981": "サーバーの P0CODE_PERMISSION_REVIEWER に信頼できる実行ファイルまたは OpenCode の審査モデルを設定し、サーバーを再起動してください。",
   "ab8c13ed56c1c28b": "Suggest next prompt",
   "ee38fbfe553dc9f0": "Show a predicted next message in the empty composer after a turn, for providers that support it. Press Tab on web or desktop to accept. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
   "080216bcb7953282": "プレビューブラウザー",
@@ -12462,5 +12460,13 @@
   "729aee320c60dae6": "すべて非表示",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "チャット内のツール呼び出し",
-  "8d545d54c0a9e950": "エージェントが実行するコマンド、編集、検索を非表示にします。「成功したものを非表示」では失敗は表示されます。Zen では最終的な回答だけを表示します。承認、質問、エラーは常に表示されます。"
+  "8d545d54c0a9e950": "エージェントが実行するコマンド、編集、検索を非表示にします。「成功したものを非表示」では失敗は表示されます。Zen では最終的な回答だけを表示します。承認、質問、エラーは常に表示されます。",
+  "aba29d437ae25c42": "Preferences",
+  "0462710704f77d56": "System",
+  "6f58be92086f053d": "Set up custom permission reviewer",
+  "57acbcb448a04c70": [
+    "Set up a reviewer on ",
+    ["environments"],
+    " or select a machine that already has one."
+  ]
 }

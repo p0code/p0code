@@ -42,6 +42,7 @@ import {
 import {
   AudioLinesIcon,
   CheckIcon,
+  CloudIcon,
   DownloadIcon,
   LanguagesIcon,
   KeyRoundIcon,
@@ -86,7 +87,11 @@ import {
   resolveAppModelSelectionState,
 } from "../../modelSelection";
 import { useTextGenerationTargets } from "../../textGenerators";
-import { useEnvironmentProviders, useEnvironments } from "../../state/environments";
+import {
+  type EnvironmentPresentation,
+  useEnvironmentProviders,
+  useEnvironments,
+} from "../../state/environments";
 import { useEnvironmentScope } from "../../state/session";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import {
@@ -99,6 +104,14 @@ import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { SpeechProviderIcon as CloudSpeechLogo } from "./SpeechProviderIcon";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { VoiceInputSetup } from "../chat/VoiceInputSetup";
+import {
+  Dialog,
+  DialogDescription,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../ui/dialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
@@ -109,6 +122,7 @@ import {
   SelectGroupLabel,
   SelectItem,
   SelectPopup,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "../ui/select";
@@ -139,6 +153,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 const OFF = "off";
 const UNSET = "unset";
 const DEVICE = "device";
+const CLOUD = "cloud";
 const formatSize = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`;
 const SHORTCUT_MODES: Record<VoiceShortcutMode, { label: string | Msg; hint: string }> = {
   auto: {
@@ -1303,6 +1318,83 @@ function TranscriptionTest(props: {
   );
 }
 
+type CloudChoice = { provider: CloudSpeechProvider; environmentId: EnvironmentId };
+
+function CloudProviderPicker({
+  environments,
+  destination,
+  onChoose,
+  onClose,
+}: {
+  environments: readonly EnvironmentPresentation[];
+  destination: ReturnType<typeof useVoiceTranscriptionDestination>;
+  onChoose: (choice: CloudChoice) => void;
+  onClose: () => void;
+}) {
+  const gt = useGT();
+  // Keep the chosen route fixed even if a machine disconnects while the dialog is open.
+  const [environmentId, setEnvironmentId] = useState(
+    () =>
+      destination.environmentId ??
+      (environments.length === 1 ? (environments[0]?.environmentId ?? null) : null),
+  );
+  const selected = environments.find((env) => env.environmentId === environmentId);
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogPopup className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>
+            <T>Cloud dictation</T>
+          </DialogTitle>
+          <DialogDescription>
+            <T>The selected environment sends your recording to the provider you choose.</T>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <Select value={selected?.environmentId ?? null} onValueChange={setEnvironmentId}>
+            <SelectTrigger aria-label={gt`Environment`}>
+              <SelectValue>{selected?.label ?? gt`Choose an environment`}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup alignItemWithTrigger={false}>
+              {environments.map((env) => (
+                <SelectItem key={env.environmentId} value={env.environmentId}>
+                  <span className="block truncate">{env.label}</span>
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          <div className="mt-3 grid gap-1">
+            {CloudSpeechProvider.literals.map((provider) => (
+              <Button
+                type="button"
+                key={provider}
+                variant="ghost"
+                className="w-full justify-start"
+                disabled={!selected}
+                onClick={() => {
+                  if (selected) onChoose({ provider, environmentId: selected.environmentId });
+                }}
+              >
+                <CloudSpeechLogo provider={provider} />
+                {CLOUD_SPEECH_LABELS[provider]}
+                {destination.cloudProvider === provider &&
+                  destination.environmentId === environmentId && (
+                    <CheckIcon aria-hidden className="ms-auto size-4" />
+                  )}
+              </Button>
+            ))}
+          </div>
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
 export function VoiceSettingsPanel() {
   const messages = useMessages();
   const setting = useSearchableSetting();
@@ -1322,10 +1414,7 @@ export function VoiceSettingsPanel() {
     ? APPLE_SPEECH_LABEL
     : gt`Apple Speech (unavailable)`;
   const canManageKey = useEnvironmentScope(destination.environmentId, AuthSettingsWriteScope);
-  const [pendingCloud, setPendingCloud] = useState<{
-    provider: CloudSpeechProvider;
-    environmentId: EnvironmentId;
-  } | null>(null);
+  const [pendingCloud, setPendingCloud] = useState<CloudChoice | "choose" | null>(null);
   const { environments } = useEnvironments();
   const [microphones, setMicrophones] = useState<BrowserMicrophone[]>([]);
   const prepared = destination.cloudProvider ? null : destination.prepared;
@@ -1367,31 +1456,22 @@ export function VoiceSettingsPanel() {
     environment,
     value: JSON.stringify(["environment", environment.environmentId]),
   }));
-  const cloudGroups = environments
-    .filter(
-      (environment) => environment.serverConfig?.environment.capabilities.cloudVoiceTranscription,
-    )
-    .map((environment) => ({
-      environment,
-      choices: CloudSpeechProvider.literals.map((provider) => ({
-        environment,
-        provider,
-        value: JSON.stringify(["cloud", environment.environmentId, provider]),
-      })),
-    }));
-  const cloudChoices = cloudGroups.flatMap((group) => group.choices);
+  const cloudEnvironments = environments.filter(
+    (environment) => environment.serverConfig?.environment.capabilities.cloudVoiceTranscription,
+  );
   const destinationValue = destination.device
     ? DEVICE
     : destination.cloudProvider
-      ? JSON.stringify(["cloud", destination.environmentId, destination.cloudProvider])
+      ? CLOUD
       : destination.environmentId
         ? JSON.stringify(["environment", destination.environmentId])
         : destination.offerFirstRunSetup
           ? UNSET
           : OFF;
-  const cloudEnvironment = environments.find(
-    (env) => env.environmentId === pendingCloud?.environmentId,
-  );
+  const cloudEnvironment =
+    pendingCloud && pendingCloud !== "choose"
+      ? cloudEnvironments.find((env) => env.environmentId === pendingCloud.environmentId)
+      : undefined;
   const manageLabel = gt`Manage key`;
   const chosenEnvironment = environments.find(
     (environment) => environment.environmentId === destination.environmentId,
@@ -1429,7 +1509,9 @@ export function VoiceSettingsPanel() {
           description={
             destination.environmentId && chosenUnsupported
               ? gt`${{ label: chosenEnvironment.label }} can’t transcribe audio locally. Choose another destination.`
-              : gt`Stop dictation to edit the text before sending it to any agent. Cloud dictation sends audio to the selected speech provider.`
+              : destinationValue === OFF || destinationValue === UNSET
+                ? gt`For Wispr Flow or system dictation, choose Off and use your usual shortcut in the composer.`
+                : gt`Stop dictation to edit the text before sending it to any agent. Cloud dictation sends audio to the selected speech provider.`
           }
           control={
             <div className="flex w-full min-w-0 items-center gap-1.5 @min-[32rem]/settings-row:w-auto">
@@ -1437,12 +1519,8 @@ export function VoiceSettingsPanel() {
                 value={destinationValue}
                 onValueChange={(value) => {
                   if (!value) return;
-                  const cloud = cloudChoices.find((choice) => choice.value === value);
-                  if (cloud) {
-                    setPendingCloud({
-                      environmentId: cloud.environment.environmentId,
-                      provider: cloud.provider,
-                    });
+                  if (value === CLOUD) {
+                    setPendingCloud("choose");
                     return;
                   }
                   setPendingCloud(null);
@@ -1527,63 +1605,63 @@ export function VoiceSettingsPanel() {
                       ))}
                     </SelectGroup>
                   )}
-                  {cloudGroups.map(({ environment, choices }) => (
-                    <SelectGroup key={environment.environmentId}>
-                      <SelectGroupLabel>
-                        <T>
-                          Cloud via <Var>{environment.label}</Var>
-                        </T>
-                      </SelectGroupLabel>
-                      {choices.map(({ value, provider }) => (
-                        <SelectItem
-                          key={value}
-                          value={value}
-                          aria-label={`${CLOUD_SPEECH_LABELS[provider]} via ${environment.label}`}
-                        >
-                          <span className="flex items-center gap-2">
-                            <CloudSpeechLogo provider={provider} />
-                            {CLOUD_SPEECH_LABELS[provider]}
-                          </span>
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  ))}
-                  {destination.environmentId &&
-                  (!chosenEnvironment ||
-                    (destination.cloudProvider &&
-                      !cloudChoices.some((option) => option.value === destinationValue))) ? (
-                    <SelectItem value={destinationValue}>
+                  {cloudEnvironments.length > 0 && (
+                    <>
+                      <SelectSeparator />
+                      <SelectItem value={CLOUD}>
+                        <span className="flex items-center gap-2">
+                          <CloudIcon aria-hidden className="size-4" />
+                          <T>Cloud dictation</T>
+                        </span>
+                      </SelectItem>
+                    </>
+                  )}
+                  {((destination.cloudProvider && cloudEnvironments.length === 0) ||
+                    (!destination.cloudProvider &&
+                      destination.environmentId &&
+                      !chosenEnvironment)) && (
+                    <SelectItem value={destinationValue} disabled>
                       <T>Chosen environment (unavailable)</T>
                     </SelectItem>
-                  ) : null}
+                  )}
                 </SelectPopup>
               </Select>
-              {destination.cloudProvider && chosenEnvironment && canManageKey && (
-                <SharedTooltipTrigger
-                  render={
-                    <Button
-                      size="icon-sm"
-                      type="button"
-                      variant="ghost"
-                      aria-label={manageLabel}
-                      onClick={() => {
-                        if (destination.cloudProvider)
-                          setPendingCloud({
-                            provider: destination.cloudProvider,
-                            environmentId: chosenEnvironment.environmentId,
-                          });
-                      }}
-                    >
-                      <KeyRoundIcon aria-hidden className="size-4" />
-                    </Button>
-                  }
-                  label={manageLabel}
-                />
-              )}
+              {destination.cloudProvider &&
+                chosenEnvironment?.serverConfig?.environment.capabilities.cloudVoiceTranscription &&
+                canManageKey && (
+                  <SharedTooltipTrigger
+                    render={
+                      <Button
+                        size="icon-sm"
+                        type="button"
+                        variant="ghost"
+                        aria-label={manageLabel}
+                        onClick={() => {
+                          if (destination.cloudProvider)
+                            setPendingCloud({
+                              provider: destination.cloudProvider,
+                              environmentId: chosenEnvironment.environmentId,
+                            });
+                        }}
+                      >
+                        <KeyRoundIcon aria-hidden className="size-4" />
+                      </Button>
+                    }
+                    label={manageLabel}
+                  />
+                )}
             </div>
           }
         />
-        {pendingCloud && cloudEnvironment && (
+        {pendingCloud === "choose" && (
+          <CloudProviderPicker
+            environments={cloudEnvironments}
+            destination={destination}
+            onChoose={setPendingCloud}
+            onClose={() => setPendingCloud(null)}
+          />
+        )}
+        {pendingCloud && pendingCloud !== "choose" && cloudEnvironment && (
           <CloudVoiceConfiguration
             key={JSON.stringify(pendingCloud)}
             provider={pendingCloud.provider}

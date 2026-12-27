@@ -17,6 +17,7 @@ import {
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 
 import {
   RUNTIME_MODE_CHOICES,
@@ -212,8 +213,8 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
     targets.length > 0 &&
     targets.every((target) => writableEnvironments.has(target.environment.environmentId));
   const displayTargets = pendingWrites > 0 && pendingTargets !== null ? pendingTargets : targets;
-  const reviewerReady = displayTargets.every(
-    (t) => t.environment.serverConfig.environment.capabilities.permissionReviewer === true,
+  const missingReviewers = displayTargets.filter(
+    (t) => t.environment.serverConfig.environment.capabilities.permissionReviewer === false,
   );
   const hasConnectedSelection = targets.length > 0;
   const reference = displayTargets[0] ?? null;
@@ -406,19 +407,34 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     undefined,
                 ) ? (
                   <SettingsSection title={gt`Approvals`}>
-                    <SettingsSwitchRow
-                      icon="checkmark.circle"
-                      label={gt`Custom permission reviewer`}
-                      subtitle={managedSubtitle(
-                        "permissionReviewerEnabled",
-                        reviewerReady
-                          ? gt`In Auto mode, share eligible prompts with the server’s reviewer, which may use an external model. It can approve once or leave the decision to you.`
-                          : gt`Configure a trusted executable or an OpenCode review model with P0CODE_PERMISSION_REVIEWER on the server, then restart it.`,
-                      )}
-                      value={reviewerReady ? uniform("permissionReviewerEnabled") : false}
-                      disabled={!reviewerReady || disabledFor("permissionReviewerEnabled")}
-                      onValueChange={(value) => write({ permissionReviewerEnabled: value })}
-                    />
+                    {missingReviewers.length === 0 ? (
+                      <SettingsSwitchRow
+                        icon="checkmark.circle"
+                        label={gt`Custom permission reviewer`}
+                        subtitle={managedSubtitle(
+                          "permissionReviewerEnabled",
+                          gt`In Auto mode, share eligible prompts with the server’s reviewer, which may use an external model. It can approve once or leave the decision to you.`,
+                        )}
+                        value={uniform("permissionReviewerEnabled")}
+                        disabled={disabledFor("permissionReviewerEnabled")}
+                        onValueChange={(value) => write({ permissionReviewerEnabled: value })}
+                      />
+                    ) : (
+                      <SettingsRow
+                        icon="checkmark.circle"
+                        label={gt`Set up custom permission reviewer`}
+                        valuePosition="below"
+                        value={managedSubtitle(
+                          "permissionReviewerEnabled",
+                          gt`Set up a reviewer on ${{ environments: missingReviewers.map((t) => t.environment.label).join(", ") }} or select a machine that already has one.`,
+                        )}
+                        onPress={() =>
+                          void tryOpenExternalUrl(
+                            "https://p0code.github.io/docs/permission-modes/#use-a-model-to-review-opencode-commands",
+                          )
+                        }
+                      />
+                    )}
                   </SettingsSection>
                 ) : null}
                 {projectSelected ? null : (

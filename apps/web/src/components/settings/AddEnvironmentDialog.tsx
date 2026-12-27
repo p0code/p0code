@@ -1,4 +1,3 @@
-import { RelayOriginPicker } from "./RelayOriginPicker";
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -13,7 +12,15 @@ import {
 import { pipe } from "effect/Function";
 import * as Option from "effect/Option";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { ChevronsLeftRightEllipsisIcon, PlusIcon, TerminalIcon } from "lucide-react";
+import { readPairingAppLink } from "@t3tools/shared/remote";
+import {
+  ArrowLeftIcon,
+  ChevronsLeftRightEllipsisIcon,
+  CloudIcon,
+  LinkIcon,
+  PlusIcon,
+  TerminalIcon,
+} from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { m } from "~/i18n/messages";
 
@@ -21,11 +28,14 @@ import {
   connectPairing as connectPairingAtom,
   connectSshEnvironment as connectSshEnvironmentAtom,
 } from "~/connection/onboarding";
+import { type AddableMachine, useAddableMachines } from "~/state/addableMachines";
 import { desktopSshHostsStateAtom, filterDiscoveredSshHosts } from "~/state/desktopSshHosts";
 import { type EnvironmentPresentation } from "~/state/environments";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
+import { peerLinkEnvironment } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
-import { primaryServerKeybindingsAtom } from "~/state/server";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
+import { hostOf } from "~/state/t3Connect";
 import {
   resolveShortcutCommand,
   shortcutLabelForCommand,
@@ -59,6 +69,7 @@ import { Input } from "../ui/input";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
+import { AddableMachineList } from "./AddableMachineList";
 import {
   formatDesktopSshConnectionError,
   parseManualDesktopSshTarget,
@@ -68,6 +79,7 @@ import {
 import { formatDesktopSshTarget } from "./EnvironmentRow";
 
 const SSH_PROTOCOL_NAME = "SSH";
+type ConnectionMode = "link" | "remote" | "tunnel" | "ssh";
 const EMPTY_DISCOVERED_SSH_HOSTS: ReadonlyArray<DesktopDiscoveredSshHost> = [];
 // known_hosts can list one host on several ports. Its own bracketed form keeps an IPv6
 // host's port separate from the address; no portless known_hosts entry has that form.
@@ -77,7 +89,7 @@ const sshHostSuggestionValue = (target: DesktopDiscoveredSshHost) =>
 export function AddEnvironmentDialog({
   open,
   relayEnvironmentId,
-  prefill = null,
+  prefill: requestedPrefill = null,
   routeTarget,
   error,
   savedEnvironments,
@@ -85,8 +97,9 @@ export function AddEnvironmentDialog({
   onErrorChange,
 }: {
   readonly open: boolean;
-  /** A machine the user chose elsewhere to pair with; they supply only the pairing code. */
+  /** The environment whose self-hosted relay account is asked for other machines. */
   readonly relayEnvironmentId?: EnvironmentId | null;
+  /** A machine the user chose elsewhere to pair with; they supply only the pairing code. */
   readonly prefill?: AddEnvironmentPrefill | null;
   readonly routeTarget: EnvironmentPresentation | null;
   readonly error: string | null;
@@ -101,6 +114,18 @@ export function AddEnvironmentDialog({
   const connectSshEnvironment = useAtomCommand(connectSshEnvironmentAtom, {
     reportFailure: false,
   });
+  const requestConnectCode = useAtomCommand(serverEnvironment.t3ConnectPair, {
+    reportFailure: false,
+  });
+  const requestLinkedCode = useAtomCommand(peerLinkEnvironment.pairClient, {
+    reportFailure: false,
+  });
+  // A listed machine that needs a pairing code from the user.
+  const [chosenMachine, setChosenMachine] = useState<AddEnvironmentPrefill | null>(null);
+  const [connectingMachineId, setConnectingMachineId] = useState<EnvironmentId | null>(null);
+  const prefill = requestedPrefill ?? chosenMachine;
+  const listsMachines = prefill === null && routeTarget === null;
+  const addable = useAddableMachines(relayEnvironmentId ?? null, open && listsMachines);
   const savedDesktopSshEnvironmentKeys = (() => {
     const keys = new Set<string>();
     for (const environment of savedEnvironments) {
@@ -118,8 +143,11 @@ export function AddEnvironmentDialog({
     }
     return keys;
   })();
-  const [savedBackendMode, setSavedBackendMode] = useState<"remote" | "ssh">("remote");
-  const [savedBackendHost, setSavedBackendHost] = useState(prefill?.host ?? "");
+  // Null until the user picks one: a known machine needs only its code, a new one a whole link.
+  const [pickedMode, setSavedBackendMode] = useState<ConnectionMode | null>(null);
+  const savedBackendMode = pickedMode ?? (listsMachines ? "link" : "remote");
+  const [savedBackendLink, setSavedBackendLink] = useState("");
+  const [savedBackendHost, setSavedBackendHost] = useState(requestedPrefill?.host ?? "");
   const [savedBackendPairingCode, setSavedBackendPairingCode] = useState("");
   const [savedBackendSshHost, setSavedBackendSshHost] = useState("");
   const [savedBackendSshUsername, setSavedBackendSshUsername] = useState("");
@@ -160,14 +188,88 @@ export function AddEnvironmentDialog({
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       savedBackendSessionRef.current += 1;
-      setSavedBackendMode("remote");
-      setSavedBackendHost(prefill?.host ?? "");
+      setSavedBackendMode(null);
+      setChosenMachine(null);
+      setConnectingMachineId(null);
+      setSavedBackendLink("");
+      setSavedBackendHost(requestedPrefill?.host ?? "");
       setSavedBackendPairingCode("");
       setSavedBackendSshHost("");
       setSavedBackendSshUsername("");
       setSavedBackendSshPort("");
     }
     onOpenChange(nextOpen);
+  };
+  const pairWithCode = (machine: AddableMachine, message: string | null) => {
+    setChosenMachine({
+      environmentId: machine.environmentId,
+      label: machine.label ?? hostOf(machine.host),
+      host: machine.host,
+    });
+    setSavedBackendMode(null);
+    setSavedBackendHost(machine.host);
+    setSavedBackendPairingCode("");
+    onErrorChange(message);
+  };
+  const backToMachines = () => {
+    setChosenMachine(null);
+    setSavedBackendMode(null);
+    setSavedBackendHost("");
+    setSavedBackendPairingCode("");
+    onErrorChange(null);
+  };
+  /** T3 Connect, or a full-access link, fetches the one-time code. Otherwise the user enters one. */
+  const connectMachine = async (machine: AddableMachine) => {
+    const viaConnect = machine.source === "t3-connect";
+    const via = viaConnect ? addable.bridgeEnvironmentId : (relayEnvironmentId ?? null);
+    if (via === null) {
+      pairWithCode(machine, null);
+      return;
+    }
+    const session = savedBackendSessionRef.current;
+    const request = { environmentId: via, input: { environmentId: machine.environmentId } };
+    setIsAddingSavedBackend(true);
+    setConnectingMachineId(machine.environmentId);
+    onErrorChange(null);
+    let code: { readonly host: string; readonly pairingCode: string } | null = null;
+    let failure: unknown = null;
+    if (viaConnect) {
+      const issued = await requestConnectCode(request);
+      if (issued._tag === "Success") code = issued.value;
+      else if (!isAtomCommandInterrupted(issued)) failure = squashAtomCommandFailure(issued);
+    } else {
+      // Fails when this environment holds no link to that machine, which is not an error here.
+      const issued = await requestLinkedCode(request);
+      if (issued._tag === "Success" && issued.value.type === "credential") {
+        code = { host: machine.host, pairingCode: issued.value.credential };
+      }
+    }
+    const isCurrent = session === savedBackendSessionRef.current;
+    if (code !== null && isCurrent) {
+      const result = await connectPairing({
+        ...code,
+        expectedEnvironmentId: machine.environmentId,
+      });
+      if (result._tag === "Success") {
+        setIsAddingSavedBackend(false);
+        if (session !== savedBackendSessionRef.current) return;
+        handleOpenChange(false);
+        toastManager.add({ type: "success", title: gt`Environment connected` });
+        return;
+      }
+      if (!isAtomCommandInterrupted(result)) failure = squashAtomCommandFailure(result);
+    }
+    setIsAddingSavedBackend(false);
+    if (session !== savedBackendSessionRef.current) return;
+    setConnectingMachineId(null);
+    pairWithCode(
+      machine,
+      failure === null
+        ? null
+        : failure instanceof Error
+          ? (thrownErrorMessage(failure, m) ?? failure.message)
+          : gt`Automatic pairing failed. Retry or use a pairing code from the other machine.`,
+    );
   };
   const connectSavedBackendSshTarget = async (target: DesktopSshEnvironmentTarget) => {
     const session = savedBackendSessionRef.current;
@@ -224,11 +326,22 @@ export function AddEnvironmentDialog({
     onErrorChange(null);
     const session = savedBackendSessionRef.current;
     let remotePairingInput: ReturnType<typeof parseRemotePairingFields>;
+    const usesLink = savedBackendMode !== "remote";
+    const link = usesLink
+      ? parsePairingUrlFields(readPairingAppLink(savedBackendLink.trim()) ?? savedBackendLink)
+      : null;
+    if (usesLink && link === null) {
+      onErrorChange(gt`That link has no pairing code. Paste the whole link, or use Host and code.`);
+      setIsAddingSavedBackend(false);
+      return;
+    }
     try {
-      remotePairingInput = parseRemotePairingFields({
-        host: savedBackendHost,
-        pairingCode: savedBackendPairingCode,
-      });
+      remotePairingInput =
+        link ??
+        parseRemotePairingFields({
+          host: savedBackendHost,
+          pairingCode: savedBackendPairingCode,
+        });
     } catch (error) {
       const message =
         error instanceof Error
@@ -367,7 +480,7 @@ export function AddEnvironmentDialog({
   };
 
   const handleSavedBackendHostChange = (value: string) => {
-    const parsedPairingUrl = parsePairingUrlFields(value);
+    const parsedPairingUrl = parsePairingUrlFields(readPairingAppLink(value.trim()) ?? value);
     if (parsedPairingUrl) {
       setSavedBackendHost(parsedPairingUrl.host);
       setSavedBackendPairingCode(parsedPairingUrl.pairingCode);
@@ -376,7 +489,7 @@ export function AddEnvironmentDialog({
     setSavedBackendHost(value);
   };
   const renderConnectionModeCard = (input: {
-    readonly mode: "remote" | "ssh";
+    readonly mode: ConnectionMode;
     readonly title: string;
     readonly description: string;
     readonly icon?: ReactNode;
@@ -387,7 +500,7 @@ export function AddEnvironmentDialog({
         type="button"
         aria-pressed={selected}
         className={cn(
-          "group flex min-h-24 items-start gap-3 rounded-lg border p-4 text-left",
+          "group flex items-start gap-3 rounded-lg border p-3 text-left",
           selected
             ? "border-primary/50 bg-primary/5 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2 forced-colors:focus-visible:outline-4 forced-colors:focus-visible:-outline-offset-4"
             : "border-border/60 hover:bg-muted/40",
@@ -422,18 +535,6 @@ export function AddEnvironmentDialog({
 
   const renderRemoteFields = () => (
     <div className="space-y-3">
-      {open && relayEnvironmentId && !prefill && !routeTarget && (
-        <RelayOriginPicker
-          environmentId={relayEnvironmentId}
-          kind="peerOrigins"
-          value={savedBackendHost}
-          disabled={isAddingSavedBackend}
-          onChange={(host) => {
-            setSavedBackendHost(host);
-            setSavedBackendPairingCode("");
-          }}
-        />
-      )}
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
         <label className="block">
           <span className="mb-1.5 block text-xs font-medium text-foreground">
@@ -467,20 +568,59 @@ export function AddEnvironmentDialog({
       </div>
     </div>
   );
+  const renderLinkFields = () => (
+    <div className="space-y-3">
+      {savedBackendMode === "tunnel" ? (
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          <T>
+            On the other machine, turn on its tunnel plugin and create a pairing link. For the
+            Cloudflare Tunnel plugin, run <code>p0 pair --cloudflare</code>. Cloudflare can read
+            traffic through its tunnel.
+          </T>
+        </p>
+      ) : null}
+      <label className="block">
+        <span className="mb-1.5 block text-xs font-medium text-foreground">
+          <T>Pairing link</T>
+        </span>
+        <Input
+          value={savedBackendLink}
+          onChange={(event) => setSavedBackendLink(event.target.value)}
+          placeholder="https://backend.example.com/pair#token=…"
+          disabled={isAddingSavedBackend}
+          spellCheck={false}
+          autoComplete="off"
+        />
+      </label>
+      {savedBackendMode === "link" ? (
+        <p className="text-2xs text-muted-foreground">
+          <T>
+            Create one on the other machine in Settings → Sharing & access, or run{" "}
+            <code>p0 pair</code>.
+          </T>
+        </p>
+      ) : null}
+    </div>
+  );
   const renderRemoteModeBody = () => (
-    <div className="space-y-4">
-      {renderRemoteFields()}
-      {error ? <p className="text-xs text-destructive">{error}</p> : null}
-      <Button
-        variant="outline"
-        className="w-full"
-        disabled={isAddingSavedBackend}
-        onClick={() => void handleAddSavedBackend()}
-      >
+    <form
+      className="space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!isAddingSavedBackend) void handleAddSavedBackend();
+      }}
+    >
+      {savedBackendMode === "remote" ? renderRemoteFields() : renderLinkFields()}
+      {error ? (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <Button type="submit" variant="outline" className="w-full" disabled={isAddingSavedBackend}>
         <PlusIcon className="size-3.5" />
         {isAddingSavedBackend ? gt`Adding…` : routeTarget ? gt`Add route` : gt`Add environment`}
       </Button>
-    </div>
+    </form>
   );
   const renderSshFields = () => (
     <div className="space-y-4">
@@ -655,17 +795,53 @@ export function AddEnvironmentDialog({
               ? gt`Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.`
               : prefill
                 ? gt`Create a pairing code on ${{ environment: prefill.label }}, in its Settings → Sharing & access or with \`p0 auth pairing create\`, and enter it here.`
-                : gt`Pair another environment to this client.`}
+                : gt`Pick one of your machines, or connect another one.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
+            {listsMachines ? (
+              <AddableMachineList
+                {...addable}
+                connectingId={connectingMachineId}
+                disabled={isAddingSavedBackend}
+                onSelect={(machine) => void connectMachine(machine)}
+              />
+            ) : null}
+            {chosenMachine ? (
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                disabled={isAddingSavedBackend}
+                onClick={backToMachines}
+              >
+                <ArrowLeftIcon />
+                {gt`Back to your machines`}
+              </Button>
+            ) : null}
+            {listsMachines ? (
+              <h3 className="text-sm font-medium text-foreground">
+                <T>Other ways to connect</T>
+              </h3>
+            ) : null}
+            <div className="grid gap-2 sm:grid-cols-2">
+              {renderConnectionModeCard({
+                mode: "link",
+                title: gt`Pairing link`,
+                description: gt`Paste a setup link or URL from the other machine.`,
+                icon: <LinkIcon aria-hidden className="size-4" />,
+              })}
               {renderConnectionModeCard({
                 mode: "remote",
-                title: gt`Remote link`,
+                title: gt`Host and code`,
                 description: gt`Enter a backend host and pairing code.`,
                 icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,
+              })}
+              {renderConnectionModeCard({
+                mode: "tunnel",
+                title: gt`Tunnel or plugin`,
+                description: gt`Use a link from Cloudflare Tunnel or another plugin.`,
+                icon: <CloudIcon aria-hidden className="size-4" />,
               })}
               {desktopBridge
                 ? renderConnectionModeCard({
