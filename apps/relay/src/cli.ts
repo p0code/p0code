@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import * as NodeUtil from "node:util";
 import * as NodePath from "node:path";
-import { RelayState } from "./state.ts";
+import { MIN_PASSWORD_LENGTH, RelayState } from "./state.ts";
 import { RelayServer } from "./server.ts";
 import { localHealthProblem, runRelayDoctor } from "./doctor.ts";
 import {
@@ -30,7 +30,7 @@ Commands:
   doctor                       Check local health, DNS, routing, and HTTPS
   user add|passwd|list|rm      Manage password accounts
   connect [--user <name>]      Print a one-time setup link to paste into p0code (valid 1 hour)
-  admin                        Print a one-time operator code for /portal (valid 5 minutes)
+  admin                        Print a one-time operator code for /portal/operator (valid 5 minutes)
   enroll                       Mint a one-time enrollment token (valid 1 hour)
   ls                           List enrolled environments as JSON
   revoke <slug>                Revoke an environment and reserve its slug for its key
@@ -73,11 +73,9 @@ function parseBoolEnv(value: string | undefined): boolean {
 function readPassword(prompt: string): Promise<string> {
   if (!process.stdin.isTTY || !process.stdin.setRawMode)
     throw new Error("Password prompts need a TTY; set P0_RELAY_USER_PASSWORD for automation");
-  process.stdout.write(prompt);
   return new Promise((resolve, reject) => {
     process.stdin.setEncoding("utf8");
     process.stdin.setRawMode(true);
-    process.stdin.resume();
     let value = "";
     const finish = (error?: Error): void => {
       process.stdin.off("data", onData);
@@ -102,20 +100,30 @@ function readPassword(prompt: string): Promise<string> {
       }
     };
     process.stdin.on("data", onData);
+    process.stdout.write(prompt);
+    process.stdin.resume();
   });
 }
 
 async function passwordFor(username: string) {
   const fromEnv = process.env.P0_RELAY_USER_PASSWORD;
   if (fromEnv !== undefined) return { password: fromEnv, generated: false };
-  const first = await readPassword(`Password for ${username} (Enter to generate one): `);
-  if (first === "") {
-    if (!process.stdout.isTTY) throw new Error("Generating a password requires a terminal");
-    return { password: generatePassword(), generated: true };
+  for (;;) {
+    const first = await readPassword(`Password for ${username} (Enter to generate one): `);
+    if (first === "") {
+      if (!process.stdout.isTTY) throw new Error("Generating a password requires a terminal");
+      return { password: generatePassword(), generated: true };
+    }
+    if (first.length < MIN_PASSWORD_LENGTH) {
+      console.error(
+        `Password must be at least ${MIN_PASSWORD_LENGTH} characters. Please try again.`,
+      );
+      continue;
+    }
+    const second = await readPassword("Confirm password: ");
+    if (first === second) return { password: first, generated: false };
+    console.error("Passwords do not match. Please try again.");
   }
-  const second = await readPassword("Confirm password: ");
-  if (first !== second) throw new Error("Passwords do not match");
-  return { password: first, generated: false };
 }
 
 async function main(): Promise<void> {
@@ -242,7 +250,7 @@ async function main(): Promise<void> {
     try {
       console.log(state.issueOperatorCode());
       console.error(
-        "Enter this private code under Operator sign-in at /portal on your relay’s HTTPS address. It works once within 5 minutes and grants control of all relay enrollments.",
+        "Enter this private code at /portal/operator on your relay’s HTTPS address. It works once within 5 minutes and grants control of all relay enrollments.",
       );
     } finally {
       state.close();
