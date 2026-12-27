@@ -1,3 +1,4 @@
+import { kicadPlugin } from "./kicad.ts";
 import { t3AnalyticsPlugin } from "./t3Analytics.ts";
 import { makeRegionalPlugin } from "./multiRegion.ts";
 import { SelfRelay } from "../selfRelay/SelfRelay.ts";
@@ -23,6 +24,7 @@ import { BundledPlugins } from "./PluginHost.ts";
 
 /** First-party plugins shipped in this build; installed ones join them from the plugin folder. */
 const bundledPlugins = [
+  kicadPlugin,
   proxmoxPlugin,
   testVmPlugin,
   t3AnalyticsPlugin,

@@ -191,7 +191,7 @@ it.live("returns the API declarations from p0.help", () =>
     expect(result).toEqual({
       result: [
         declarationsFor(P0_NAMESPACES, "cost"),
-        "No p0 API matches. Namespaces: usage, tunnels, plugins, proxmox, testVm, regions.",
+        "No p0 API matches. Namespaces: usage, tunnels, plugins, proxmox, testVm, regions, kicad.",
       ],
     });
   }),
