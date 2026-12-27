@@ -8736,6 +8736,7 @@
       }
     ]
   ],
+  "fcfd9931dae568c4": "Conecte um ambiente para alterar as configurações dele.",
   "8b0e2886155800bd": [
     "Permitir que os workflows ",
     [
@@ -10229,6 +10230,18 @@
   "e24e7413a7f190ff": "A entrada de voz usa o primeiro microfone conectado desta lista. Um microfone com fio ou Bluetooth é adicionado pelo nome na primeira vez que você dita com ele conectado; até lá, ele fica em Outros. Deslize para a esquerda em um microfone com nome para esquecê-lo. O Android ainda pode usar outro microfone se o preferido não puder ser roteado.",
   "a8d3f1c412a28aa6": "A entrada de voz usa o primeiro microfone conectado desta lista. Um microfone com fio ou Bluetooth é adicionado pelo nome na primeira vez que você dita com ele conectado; até lá, ele fica em Outros. Deslize para a esquerda em um microfone com nome para esquecê-lo.",
   "149b7764c5cbf7b3": [["title"], ", ", ["kind"], ", ", ["position"], " de ", ["count"]],
+  "d625821545e3ae43": "Sessões nativas",
+  "e516960215bf709e": "Adicione um projeto antes de importar sessões.",
+  "c4f2e7b1283ce298": "Não foi possível importar a sessão ACP",
+  "ad1ef7833f46d69f": "Excluir esta sessão?",
+  "3b9d0db798240a55": ["“", ["name"], "” é excluída permanentemente de ", ["environment"], "."],
+  "3862574b70773511": "Não foi possível excluir a sessão ACP",
+  "5225dbce031c356d": "Não foi possível listar as sessões ACP",
+  "67a4000edcc7641e": "Nenhuma sessão neste projeto.",
+  "d732f806391636c1": "Importar",
+  "c6ab5df45811c818": "Excluir",
+  "95b073613e3f05cc": "Sessão sem título",
+  "72c4913365ddfd69": "A operação ACP falhou.",
   "de8c535b20542f32": "Esquecer",
   "c067130b3f0daf9d": ["Esquecer ", ["title"]],
   "a71ffae963a09dca": "Selecione uma configuração",

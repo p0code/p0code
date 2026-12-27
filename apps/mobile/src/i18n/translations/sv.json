@@ -8672,6 +8672,7 @@
       }
     ]
   ],
+  "fcfd9931dae568c4": "Anslut en miljö för att ändra dess inställningar.",
   "8b0e2886155800bd": [
     "Tillåta att arbetsflödena för den här ",
     [
@@ -10152,6 +10153,18 @@
   "e24e7413a7f190ff": "Röstinmatning använder den första anslutna mikrofonen i listan. En trådbunden mikrofon eller Bluetooth-mikrofon läggs till med namn första gången du dikterar med den ansluten; fram till dess hamnar den under Annan. Svep åt vänster på en namngiven mikrofon för att glömma den. Android kan ändå använda en annan mikrofon om den föredragna inte kan dirigeras.",
   "a8d3f1c412a28aa6": "Röstinmatning använder den första anslutna mikrofonen i listan. En trådbunden mikrofon eller Bluetooth-mikrofon läggs till med namn första gången du dikterar med den ansluten; fram till dess hamnar den under Annan. Svep åt vänster på en namngiven mikrofon för att glömma den.",
   "149b7764c5cbf7b3": [["title"], ", ", ["kind"], ", ", ["position"], " av ", ["count"]],
+  "d625821545e3ae43": "Inbyggda sessioner",
+  "e516960215bf709e": "Lägg till ett projekt innan du importerar sessioner.",
+  "c4f2e7b1283ce298": "Kunde inte importera ACP-sessionen",
+  "ad1ef7833f46d69f": "Vill du ta bort den här sessionen?",
+  "3b9d0db798240a55": ["”", ["name"], "” tas bort permanent från ", ["environment"], "."],
+  "3862574b70773511": "Kunde inte ta bort ACP-sessionen",
+  "5225dbce031c356d": "Kunde inte lista ACP-sessioner",
+  "67a4000edcc7641e": "Inga sessioner i det här projektet.",
+  "d732f806391636c1": "Importera",
+  "c6ab5df45811c818": "Ta bort",
+  "95b073613e3f05cc": "Namnlös session",
+  "72c4913365ddfd69": "ACP-åtgärden misslyckades.",
   "de8c535b20542f32": "Glöm",
   "c067130b3f0daf9d": ["Glöm ", ["title"]],
   "a71ffae963a09dca": "Välj en inställning",
