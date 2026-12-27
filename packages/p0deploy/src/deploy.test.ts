@@ -17,7 +17,10 @@ interface Call {
 }
 
 /** Answers each command by the first rule whose pattern occurs in its script; everything else succeeds silently. */
-const fakeShell = (rules: ReadonlyArray<readonly [string, Partial<ExecResult>]>) => {
+const fakeShell = (
+  rules: ReadonlyArray<readonly [string, Partial<ExecResult>]>,
+  identity?: string,
+) => {
   const calls: Array<Call> = [];
   const answer = (argv: Argv): ExecResult => {
     const script = argv.join(" ");
@@ -27,6 +30,7 @@ const fakeShell = (rules: ReadonlyArray<readonly [string, Partial<ExecResult>]>)
   const layer = Layer.succeed(
     Shell,
     Shell.of({
+      ...(identity === undefined ? {} : { identity }),
       exec: (argv, options) =>
         Effect.sync(() => {
           calls.push(options?.stdin === undefined ? { argv } : { argv, stdin: options.stdin });
@@ -105,13 +109,14 @@ const lastIndexOf = (scripts: ReadonlyArray<string>, pattern: string) =>
 describe("swap", () => {
   it.effect("keeps the old container serving until the new one is healthy", () =>
     Effect.gen(function* () {
-      const shell = fakeShell([PROXY, RUNNING_OLD]);
+      const shell = fakeShell([PROXY, RUNNING_OLD], "/keys/deploy");
       const loaded = yield* webConfig();
       const target = loaded.config.targets[0]!;
       const result = yield* swap(loaded, target, "web:new").pipe(
         Effect.provide(shell.layer),
         withEnv({}),
       );
+      for (const { argv } of shell.calls) assert.include(argv, "/keys/deploy");
       const scripts = shell.scripts();
       const run = indexOf(scripts, "docker run -d --name web-next");
       const health = indexOf(scripts, "wget -q -O /dev/null -T 5 http://web-next:3000/healthz");

@@ -123,7 +123,7 @@ function runtimeMode(): RuntimeMode {
     value === "auto" ||
     value === "full-access"
     ? value
-    : "full-access";
+    : "approval-required";
 }
 
 function isInside(root: string, target: string): boolean {

@@ -112,8 +112,14 @@ func New(home string) (*Authenticator, error) {
 
 func statePath(home string) string { return filepath.Join(home, "statev2.sqlite") }
 
+// stateDSN escapes the path: a "#", "?" or "%" in it would otherwise cut the name short and drop
+// the open mode.
+func stateDSN(home, params string) string {
+	return "file:" + (&url.URL{Path: statePath(home)}).EscapedPath() + "?" + params
+}
+
 func openState(home string) (*sql.DB, error) {
-	return sql.Open("sqlite", "file:"+statePath(home)+"?mode=ro&_pragma=busy_timeout(5000)")
+	return sql.Open("sqlite", stateDSN(home, "mode=ro&_pragma=busy_timeout(5000)"))
 }
 
 // ReloadIfReplaced drops the open database and the cached signing key when statev2.sqlite is

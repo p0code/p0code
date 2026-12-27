@@ -17,6 +17,7 @@ import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
+import { destination } from "../../../settingsSecrets.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller, unavailable } from "../../threadAccess.ts";
@@ -133,10 +134,13 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
   const entries = Object.entries(
     (server.command === undefined ? server.headers : server.env) ?? {},
   );
-  // Keys are stored per transport (env or header), so one survives only on the same transport.
+  // Keys are stored per transport (env or header) and go only to the address they were saved for.
   const transport = existing?.transport;
+  const sameAddress =
+    transport?.type === "http" && destination(transport.url) === destination(server.url);
   const sameTransport =
-    transport !== undefined && (server.command !== undefined) === (transport.type === "stdio");
+    transport !== undefined &&
+    (server.command === undefined ? sameAddress : transport.type === "stdio");
   const stored = new Set(
     (!sameTransport ? [] : transport.type === "stdio" ? transport.env : transport.headers).flatMap(
       (variable) => (variable.sensitive && variable.value !== "" ? [variable.name] : []),
@@ -155,6 +159,7 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
   const oauthSecret = server.oauth?.clientSecret;
   const storedOAuthSecret =
     transport?.type === "http" &&
+    sameAddress &&
     transport.oauth?.clientSecret?.sensitive === true &&
     transport.oauth.clientSecret.value !== "";
   if (oauthSecret !== undefined && typeof oauthSecret !== "string") {

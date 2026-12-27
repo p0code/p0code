@@ -694,6 +694,8 @@ describe("Pages", () => {
           await NodeFSP.writeFile(NodePath.join(tmpDir, "index.html"), "<h1>Safe</h1>");
           await NodeFSP.writeFile(NodePath.join(tmpDir, ".env"), "SECRET=1");
           await NodeFSP.writeFile(NodePath.join(tmpDir, ".env.local"), "SECRET=2");
+          await NodeFSP.writeFile(NodePath.join(tmpDir, ".git-credentials"), "x");
+          await NodeFSP.writeFile(NodePath.join(tmpDir, "AuthKey.p8"), "P8");
           await NodeFSP.writeFile(NodePath.join(tmpDir, ".dev.vars"), "CF_SECRET=3");
           await NodeFSP.writeFile(NodePath.join(tmpDir, ".npmrc"), "//registry/:_authToken=x");
           await NodeFSP.writeFile(NodePath.join(tmpDir, ".netrc"), "password x");

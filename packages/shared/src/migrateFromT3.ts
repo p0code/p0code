@@ -430,21 +430,41 @@ interface Plan {
   readonly rewritten: Array<MigrationEntry>;
 }
 
-const openSourceDatabase = (source: string) => {
+const withSourceDatabase = <A>(
+  source: string,
+  use: (database: NodeSqlite.DatabaseSync) => A,
+): A => {
+  const open = (path: string, search: string) => {
+    const url = NodeURL.pathToFileURL(path);
+    url.search = search;
+    const database = new NodeSqlite.DatabaseSync(url, { readOnly: true });
+    try {
+      return use(database);
+    } finally {
+      database.close();
+    }
+  };
   // Without a WAL or shared-memory file, opening normally would create them in the
   // source directory; immutable reads the file as is and never touches the source.
-  const hasLiveSideFiles = NodeFS.existsSync(`${source}-wal`) || NodeFS.existsSync(`${source}-shm`);
-  const url = NodeURL.pathToFileURL(source);
-  url.search = hasLiveSideFiles ? "mode=ro" : "mode=ro&immutable=1";
-  return new NodeSqlite.DatabaseSync(url, { readOnly: true });
+  if (NodeFS.existsSync(`${source}-shm`)) return open(source, "mode=ro");
+  if (!NodeFS.existsSync(`${source}-wal`)) return open(source, "mode=ro&immutable=1");
+  // A WAL left without its shared-memory file: even a read-only open would create that file.
+  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "p0-t3-source-"));
+  try {
+    const copy = NodePath.join(directory, "source.sqlite");
+    NodeFS.copyFileSync(source, copy);
+    NodeFS.copyFileSync(`${source}-wal`, `${copy}-wal`);
+    return open(copy, "mode=ro");
+  } finally {
+    NodeFS.rmSync(directory, { recursive: true, force: true });
+  }
 };
 
 /** Migration history a source database records, read-only; empty when it has none. */
 const readSourceMigrations = (
   source: string,
-): ReadonlyArray<{ readonly id: number; readonly name: string }> => {
-  const database = openSourceDatabase(source);
-  try {
+): ReadonlyArray<{ readonly id: number; readonly name: string }> =>
+  withSourceDatabase(source, (database) => {
     const hasTable = database
       .prepare(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'",
@@ -455,19 +475,12 @@ const readSourceMigrations = (
       .prepare("SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id")
       .all()
       .map((row) => ({ id: Number(row.migration_id), name: String(row.name) }));
-  } finally {
-    database.close();
-  }
-};
+  });
 
-const snapshotDatabase = (source: string, destination: string) => {
-  const database = openSourceDatabase(source);
-  try {
+const snapshotDatabase = (source: string, destination: string) =>
+  withSourceDatabase(source, (database) => {
     database.prepare("VACUUM INTO ?").run(destination);
-  } finally {
-    database.close();
-  }
-};
+  });
 
 const TEXT_COLUMN = /^(|TEXT|.*CHAR.*|CLOB|JSON)$/i;
 
@@ -540,10 +553,9 @@ const rewriteDatabasePaths = (databasePath: string, from: string, to: string) =>
   return total;
 };
 
-const countDatabaseReferences = (source: string, prefixes: ReadonlyArray<string>) => {
-  const database = openSourceDatabase(source);
-  const counts = prefixes.map(() => 0);
-  try {
+const countDatabaseReferences = (source: string, prefixes: ReadonlyArray<string>) =>
+  withSourceDatabase(source, (database) => {
+    const counts = prefixes.map(() => 0);
     const virtualTables = database
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL%'")
       .all()
@@ -573,11 +585,8 @@ const countDatabaseReferences = (source: string, prefixes: ReadonlyArray<string>
         });
       }
     }
-  } finally {
-    database.close();
-  }
-  return counts;
-};
+    return counts;
+  });
 
 const copyFile = async (source: string, destination: string) => {
   await NodeFSP.mkdir(NodePath.dirname(destination), { recursive: true });

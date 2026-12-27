@@ -4,11 +4,14 @@ import (
 	"cmp"
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -74,7 +77,8 @@ func (h *LocalHost) Running() []string {
 	for _, c := range []struct {
 		pid    int
 		origin string
-	}{{ready.PID, ready.URL}, {runtime.PID, runtime.Origin}} {
+		proves bool
+	}{{ready.PID, ready.URL, true}, {runtime.PID, runtime.Origin, false}} {
 		// A dead backend leaves its file behind and another process may now own the
 		// port; it must not receive the bootstrap token or a saved session.
 		if !processAlive(c.pid) {
@@ -86,10 +90,39 @@ func (h *LocalHost) Running() []string {
 		}
 		if conn, err := net.DialTimeout("tcp", u.Host, time.Second); err == nil {
 			conn.Close()
+			// The pid may have been reused too, so p0d proves it holds this install's secret.
+			// The Node server's proof uses a secret of its own launch, which is not on disk.
+			if c.proves && !h.isOurs(c.origin) {
+				continue
+			}
 			up = append(up, strings.TrimSuffix(c.origin, "/"))
 		}
 	}
 	return up
+}
+
+// isOurs asks origin for a proof only a holder of the desktop bootstrap secret can give.
+func (h *LocalHost) isOurs(origin string) bool {
+	secret, err := os.ReadFile(h.secretPath())
+	if err != nil {
+		return false
+	}
+	challenge := rand.Text()
+	client := http.Client{
+		Timeout:       2 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	res, err := client.Get(strings.TrimSuffix(origin, "/") + "/.well-known/t3/desktop-readiness?challenge=" + challenge)
+	if err != nil {
+		return false
+	}
+	defer res.Body.Close()
+	proof, err := io.ReadAll(io.LimitReader(res.Body, 256))
+	if err != nil || res.StatusCode != http.StatusOK {
+		return false
+	}
+	want := desktopMAC(strings.TrimSpace(string(secret)), "t3-desktop-readiness:"+challenge)
+	return hmac.Equal([]byte(strings.TrimSpace(string(proof))), []byte(want))
 }
 
 // Pick returns the first of urls that serves the whole API. A p0d started without
@@ -152,8 +185,12 @@ func (h *LocalHost) SignIn(ctx context.Context, origin, label string) (*Credenti
 // packages/shared/src/desktopBootstrapToken.ts: the HMAC is keyed with the secret's text.
 func desktopBootstrapToken(secret string, now time.Time) string {
 	const window = 12 * time.Hour
+	return desktopMAC(secret, "t3-desktop-bootstrap:"+strconv.FormatInt(now.UnixMilli()/window.Milliseconds(), 10))
+}
+
+func desktopMAC(secret, message string) string {
 	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte("t3-desktop-bootstrap:" + strconv.FormatInt(now.UnixMilli()/window.Milliseconds(), 10)))
+	mac.Write([]byte(message))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 

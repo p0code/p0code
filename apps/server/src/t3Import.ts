@@ -245,6 +245,14 @@ export const applyPendingT3Import = async (
   }
 
   const reportPath = userdataPath(appHome, T3_IMPORT_REPORT_FILE);
+  // The home may have been used since the import was accepted, and it would be moved aside.
+  if (!(await isT3ImportHomeFresh(appHome))) {
+    await removePendingT3Import(appHome).catch(() => undefined);
+    return {
+      status: "failed",
+      error: "This p0code home has been used since the import was accepted, so it was left as is.",
+    };
+  }
   try {
     const keychain = await (input.keychain === undefined && input.keychainLoader !== undefined
       ? input.keychainLoader()

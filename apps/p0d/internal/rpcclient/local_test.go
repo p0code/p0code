@@ -7,6 +7,8 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -82,5 +84,31 @@ func TestRunningSkipsBackendsWhosePidIsDead(t *testing.T) {
 	write("server-runtime.json", map[string]any{"pid": os.Getpid(), "origin": origin})
 	if got := h.Running(); len(got) != 1 || got[0] != origin {
 		t.Fatalf("Running = %v; want the live backend", got)
+	}
+}
+
+func TestRunningListsOnlyAP0dThatProvesItsSecret(t *testing.T) {
+	const secret = "synthetic-bootstrap-secret"
+	h := &LocalHost{userData: t.TempDir()}
+	if err := os.Mkdir(filepath.Join(h.userData, "secrets"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.secretPath(), []byte(secret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for held, want := range map[string]int{secret: 1, "another-secret": 0} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, desktopMAC(held, "t3-desktop-readiness:"+r.URL.Query().Get("challenge")))
+		}))
+		// The pid is live either way, as when another process has taken over a stale one.
+		b, _ := json.Marshal(map[string]any{"pid": os.Getpid(), "url": srv.URL})
+		if err := os.WriteFile(filepath.Join(h.userData, "p0d-ready.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got := h.Running()
+		srv.Close()
+		if len(got) != want {
+			t.Errorf("Running = %v with a server holding %q; want %d", got, held, want)
+		}
 	}
 }

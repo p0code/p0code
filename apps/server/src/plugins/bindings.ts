@@ -108,16 +108,17 @@ export const layer = Layer.effect(
     const revokeIssued = Effect.fn("PluginHostBindings.revokeIssued")(
       function* (pluginId: string) {
         const subject = pluginSubject(pluginId);
-        const active = yield* sessions.listActive();
-        yield* Effect.forEach(
-          active.filter((session) => session.subject === subject),
-          (session) => sessions.revoke(session.sessionId),
-          { discard: true },
-        );
+        // Links first: one redeemed while its sessions were being listed would leave a new session.
         const links = yield* pairingLinks.listActive();
         yield* Effect.forEach(
           links.filter((link) => link.subject === subject),
           (link) => pairingLinks.revoke(link.id),
+          { discard: true },
+        );
+        const active = yield* sessions.listActive();
+        yield* Effect.forEach(
+          active.filter((session) => session.subject === subject),
+          (session) => sessions.revoke(session.sessionId),
           { discard: true },
         );
       },

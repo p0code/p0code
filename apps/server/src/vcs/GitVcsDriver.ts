@@ -58,6 +58,7 @@ import {
   macosAppDataRepoExclusions,
   repoAppDataPathspecs,
 } from "./macosAppDataGitExclusions.ts";
+import { HOOK_EVENT_DISABLES } from "./hookSwitches.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 
@@ -760,6 +761,10 @@ const gitCommand = Effect.fn("GitVcsDriver.gitCommand")(
     }),
 );
 
+const NO_HOOKS_ARGS = [["core.hooksPath", "/dev/null"] as const, ...HOOK_EVENT_DISABLES].flatMap(
+  ([key, value]) => ["-c", `${key}=${value}`],
+);
+
 const HEAD_MOVES_SCAN_LIMIT = 512;
 const HEAD_MARK_TRAILER = "T3-Head-Moved-At";
 const HEAD_MARK_TRAILER_PATTERN = new RegExp(`^${HEAD_MARK_TRAILER}: (\\d+) (\\d+)$`, "m");
@@ -776,14 +781,13 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const processes = yield* VcsProcess.VcsProcess;
-  // Checkpoints and status run unasked in folders an agent can write, so no hook found there runs.
+  // Checkpoints and status run unasked in folders an agent can write, so no hook found there runs:
+  // not a hook file, nor one that Git 2.55 and later take from the configuration.
   const vcsProcess: VcsProcess.VcsProcess["Service"] = {
     ...processes,
     run: (input) =>
       processes.run(
-        input.command === "git"
-          ? { ...input, args: ["-c", "core.hooksPath=/dev/null", ...input.args] }
-          : input,
+        input.command === "git" ? { ...input, args: [...NO_HOOKS_ARGS, ...input.args] } : input,
       ),
   };
   const random = yield* SecureRandom.SecureRandom;

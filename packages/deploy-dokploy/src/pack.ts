@@ -1,5 +1,5 @@
 import dockerignore from "@balena/dockerignore";
-import { PluginError } from "@t3tools/plugin-api";
+import { isPrivateFileName, PluginError } from "@t3tools/plugin-api";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -10,45 +10,17 @@ import { zip } from "fflate";
 const MAX_BYTES = 100 * 1024 * 1024;
 const MAX_FILES = 10_000;
 const isPluginError = Schema.is(PluginError);
-const privateNames = new Set([
+// The upload is the whole project, so names a static site could publish are left out here too.
+const projectOnlyNames = new Set([
   ".git",
-  ".git-credentials",
   ".hg",
   ".svn",
-  ".docker",
-  ".terraform",
   "node_modules",
-  ".ssh",
-  ".aws",
-  ".gnupg",
-  ".gcloud",
-  ".azure",
-  ".kube",
-  ".wrangler",
-  ".vercel",
-  ".npmrc",
-  ".netrc",
-  ".yarnrc",
-  ".yarnrc.yml",
-  ".pypirc",
-  ".dockercfg",
-  ".pgpass",
-  ".htpasswd",
-  ".credentials",
-  "credentials.json",
   "credentials",
   "auth.json",
 ]);
-const forbidden = (name: string) => {
-  const lower = name.toLowerCase();
-  return (
-    privateNames.has(lower) ||
-    lower.startsWith(".env") ||
-    /^\.dev\.vars(?:\..+)?$/.test(lower) ||
-    /(?:^|_)id_(?:rsa|ed25519|ecdsa|dsa)(?:[._].+)?$/.test(lower) ||
-    /\.(?:pem|key|p8|ppk|tfstate|p12|pfx|jks|keystore|kdbx)(?:\.backup)?$/.test(lower)
-  );
-};
+const forbidden = (name: string) =>
+  projectOnlyNames.has(name.toLowerCase()) || isPrivateFileName(name);
 
 export const packProject = Effect.fn("Dokploy.packProject")(
   function* (directory: string, projectRoot: string) {

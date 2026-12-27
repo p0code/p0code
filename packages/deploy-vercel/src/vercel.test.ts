@@ -1038,6 +1038,10 @@ describe("account isolation and env targets", () => {
           await NodeFSP.writeFile(NodePath.join(tmpDir, "index.html"), "<h1>Public</h1>");
           await NodeFSP.writeFile(NodePath.join(tmpDir, ".env"), "SECRET=1");
           await NodeFSP.writeFile(NodePath.join(tmpDir, ".env.production"), "SECRET=2");
+          await NodeFSP.symlink(".env", NodePath.join(tmpDir, "public.txt"));
+          await NodeFSP.symlink(".aws", NodePath.join(tmpDir, "docs"));
+          await NodeFSP.writeFile(NodePath.join(tmpDir, ".git-credentials"), "x");
+          await NodeFSP.writeFile(NodePath.join(tmpDir, "AuthKey.p8"), "P8");
           await NodeFSP.writeFile(NodePath.join(tmpDir, ".dev.vars"), "CF_SECRET=3");
           await NodeFSP.writeFile(NodePath.join(tmpDir, ".npmrc"), "//registry/:_authToken=x");
           await NodeFSP.writeFile(NodePath.join(tmpDir, ".netrc"), "password x");
@@ -1074,6 +1078,7 @@ describe("account isolation and env targets", () => {
         );
         const warningText = warnings.join("\n");
         assert.include(warningText, ".env");
+        assert.include(warningText, "public.txt");
         assert.include(warningText, ".dev.vars");
         assert.include(warningText, ".npmrc");
         assert.include(warningText, "tls.pem");

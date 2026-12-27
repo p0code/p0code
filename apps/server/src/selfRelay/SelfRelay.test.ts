@@ -89,13 +89,12 @@ type StoredPort = {
   readonly expiresAt: number;
   readonly id: string;
 };
-const layerConfig = (ports: ReadonlyArray<StoredPort> = []) =>
+const layerConfig = (ports: ReadonlyArray<StoredPort> = [], keys = generateEnvironmentKeyPair()) =>
   Layer.effect(
     ServerConfig.ServerConfig,
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
       const fs = yield* FileSystem.FileSystem;
-      const keys = generateEnvironmentKeyPair();
       yield* fs.makeDirectory(`${config.stateDir}/self-relay`, { recursive: true });
       yield* fs.makeDirectory(`${config.stateDir}/self-relay/certificates`, { recursive: true });
       yield* fs.writeFileString(
@@ -109,12 +108,16 @@ const layerConfig = (ports: ReadonlyArray<StoredPort> = []) =>
       return config;
     }),
   ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "self-relay-test-" })));
-const makeLayer = (document?: ManagedPolicyDocument, ports: ReadonlyArray<StoredPort> = []) => {
+const makeLayer = (
+  document?: ManagedPolicyDocument,
+  ports: ReadonlyArray<StoredPort> = [],
+  keys?: ReturnType<typeof generateEnvironmentKeyPair>,
+) => {
   const keychain = memoryKeychainStore();
   return SelfRelay.layer.pipe(
     Layer.provideMerge(ServerSecretStore.layerWithKeychain(keychain)),
     Layer.provide(ManagedPolicy.layerTest(document)),
-    Layer.provideMerge(layerConfig(ports)),
+    Layer.provideMerge(layerConfig(ports, keys)),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer)),
   );
 };
@@ -272,6 +275,40 @@ it.effect("refuses links to a port exposed before the policy denied preview tunn
       ]),
     ),
   ),
+);
+
+it.effect(
+  "a stored exposure grants nothing once the policy or the server's port rules it out",
+  () =>
+    Effect.gen(function* () {
+      const stored = { port: 3000, access: "link", expiresAt: 4_102_444_800_000, id: "p" } as const;
+      const keys = generateEnvironmentKeyPair();
+      const payload = Buffer.from(
+        JSON.stringify({ port: stored.port, id: stored.id, expiresAt: stored.expiresAt }),
+      ).toString("base64url");
+      const signature = NodeCrypto.createHmac(
+        "sha256",
+        Buffer.from(
+          NodeCrypto.hkdfSync("sha256", keys.privateKey, "p0code-self-relay", "port-link-v1", 32),
+        ),
+      )
+        .update(`port:${payload}`)
+        .digest("base64url");
+      const grantUnder = (document?: ManagedPolicyDocument, serverPort?: number) =>
+        Effect.gen(function* () {
+          const relay = yield* SelfRelay.SelfRelay;
+          if (serverPort !== undefined) {
+            const server = NodeHttp.createServer();
+            server.address = () => ({ address: "127.0.0.1", family: "IPv4", port: serverPort });
+            yield* relay.attach(server, () => {});
+          }
+          return yield* relay.authorizePort(stored.port, `${payload}.${signature}`);
+        }).pipe(Effect.provide(makeLayer(document, [stored], keys)));
+
+      expect(yield* grantUnder()).toEqual({});
+      expect(yield* grantUnder(noPreviewTunnel)).toBeNull();
+      expect(yield* grantUnder(undefined, stored.port)).toBeNull();
+    }),
 );
 
 const httpRelay = (statusCode: number, onEnroll: (body: unknown) => void = () => {}) =>

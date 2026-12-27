@@ -2701,6 +2701,7 @@
   "9e0bfb0117e752dd": "The environment URL is invalid.",
   "78b74c9039fcde9a": "Only saved bearer environments can be edited.",
   "3aebd53b885b54da": "The saved bearer credential is unavailable.",
+  "337e89ed531328ff": "Pair this environment again to use a plain HTTP address.",
   "7d33ee28e54291d0": ["Update p0code on ", ["host"], " manually; it cannot update itself."],
   "0f372edd83c5e722": [["host"], " did not come back on a compatible p0code version."],
   "967e098b5f1cd486": "Available",

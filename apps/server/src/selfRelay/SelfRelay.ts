@@ -349,6 +349,20 @@ const make = Effect.gen(function* () {
     certificateProblem = null;
     notifyPublicTunnels();
   };
+  const ownPort = () => {
+    const address = target?.server.address();
+    return typeof address === "object" && address ? address.port : config.port;
+  };
+  /**
+   * The exposure that lets `port` be reached now. Exposures are stored, so they can predate the
+   * managed policy or the port this server listens on.
+   */
+  const forwardable = (port: number) =>
+    ManagedLimits.allowsPreviewTunnel(policy) && port !== ownPort()
+      ? state?.ports.find(
+          (entry) => entry.port === port && entry.expiresAt > clock.currentTimeMillisUnsafe(),
+        )
+      : undefined;
   const start = () => {
     stop();
     if (!state || !target || !ManagedLimits.allowsConnect(policy)) return;
@@ -404,10 +418,7 @@ const make = Effect.gen(function* () {
         : {}),
       allowLabel: (label) =>
         "port" in label
-          ? (state?.ports.some(
-              (entry) =>
-                entry.port === label.port && entry.expiresAt > clock.currentTimeMillisUnsafe(),
-            ) ?? false)
+          ? forwardable(label.port) !== undefined
           : !publicDomainChanged() && (publicTunnels?.allowName(label.name) ?? false),
       getSecureContext: async (hostname) => {
         if (!manager) throw new Error("Certificates are terminated by the relay reverse proxy");
@@ -428,8 +439,8 @@ const make = Effect.gen(function* () {
       },
       onSecureConnection: (socket, metadata) => {
         if (metadata.port !== undefined) {
-          const record = state?.ports.find((entry) => entry.port === metadata.port);
-          if (!record || record.expiresAt <= clock.currentTimeMillisUnsafe()) {
+          const record = forwardable(metadata.port);
+          if (!record) {
             socket.destroy();
             return;
           }
@@ -699,9 +710,7 @@ const make = Effect.gen(function* () {
       });
     return yield* Effect.try({
       try: () => {
-        const record = state?.ports.find(
-          (entry) => entry.port === port && entry.expiresAt > clock.currentTimeMillisUnsafe(),
-        );
+        const record = forwardable(port);
         if (!record) throw new Error("Port is not exposed");
         const token = sign({ port, id: record.id, expiresAt: record.expiresAt, sessionId });
         return { url: `${portOrigin(port)}/?t=${token}` };
@@ -898,14 +907,12 @@ const make = Effect.gen(function* () {
             operation: "expose",
             cause: ManagedLimits.refusePreviewTunnel(policy),
           });
-        const address = target?.server.address();
-        const ownPort = typeof address === "object" && address ? address.port : config.port;
         if (
           !state ||
           !Number.isInteger(input.port) ||
           input.port < 1 ||
           input.port > 65535 ||
-          input.port === ownPort ||
+          input.port === ownPort() ||
           input.expiresInSeconds < 60 ||
           input.expiresInSeconds > 2592000
         )
@@ -965,14 +972,9 @@ const make = Effect.gen(function* () {
           if (actual.length !== expected.length || !NodeCrypto.timingSafeEqual(actual, expected))
             return null;
           const claims = decodeClaims(Buffer.from(payload, "base64url").toString());
-          const record = state.ports.find(
-            (entry) =>
-              entry.port === port &&
-              entry.id === claims.id &&
-              entry.expiresAt > clock.currentTimeMillisUnsafe(),
-          );
+          const record = forwardable(port);
           if (
-            !record ||
+            record?.id !== claims.id ||
             claims.port !== port ||
             claims.expiresAt > record.expiresAt ||
             claims.expiresAt <= clock.currentTimeMillisUnsafe() ||

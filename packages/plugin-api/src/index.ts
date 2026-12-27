@@ -502,3 +502,39 @@ export function defineDeployProvider<Actions extends PluginActionSchemas = {}>(d
     ),
   };
 }
+
+const PRIVATE_FILE_NAMES = new Set([
+  ".ssh",
+  ".aws",
+  ".gnupg",
+  ".gcloud",
+  ".azure",
+  ".kube",
+  ".docker",
+  ".terraform",
+  ".wrangler",
+  ".vercel",
+  ".git-credentials",
+  ".npmrc",
+  ".netrc",
+  ".yarnrc",
+  ".yarnrc.yml",
+  ".pypirc",
+  ".dockercfg",
+  ".pgpass",
+  ".htpasswd",
+  ".credentials",
+  "credentials.json",
+]);
+
+/** Whether a deploy must leave out a file or folder of this name because it usually holds secrets. */
+export const isPrivateFileName = (name: string) => {
+  const lower = name.toLowerCase();
+  return (
+    PRIVATE_FILE_NAMES.has(lower) ||
+    lower.startsWith(".env") ||
+    /^\.dev\.vars(?:\..+)?$/.test(lower) ||
+    /(?:^|_)id_(?:rsa|ed25519|ecdsa|dsa)(?:[._].+)?$/.test(lower) ||
+    /\.(?:pem|key|p8|ppk|tfstate|p12|pfx|jks|keystore|kdbx)(?:\.backup)?$/.test(lower)
+  );
+};

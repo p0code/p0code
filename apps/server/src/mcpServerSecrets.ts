@@ -8,6 +8,7 @@ import type {
   McpServerOAuth,
   McpServerProjectOverride,
   McpServerVariable,
+  ProjectId,
   ProjectSettingsOverrides,
   ServerSettings,
 } from "@t3tools/contracts";
@@ -176,6 +177,33 @@ function mapVariables(
     ]),
   ) as ServerSettings["projectSettingsOverrides"];
   return { ...settings, mcpServers, projectSettingsOverrides };
+}
+
+/**
+ * `next` with each kept secret cleared when its server's address changed, following a rename.
+ * A newly typed value stays.
+ */
+export function withoutRedirectedMcpSecrets(
+  current: ServerSettings,
+  next: ServerSettings,
+  sameDestination: (saved: string, next: string) => boolean,
+): ServerSettings {
+  const urlOf = (settings: ServerSettings, owner: McpServerOwner, server: string) => {
+    const servers: Readonly<Record<string, ServerEntry>> | undefined =
+      owner.kind === "environment"
+        ? settings.mcpServers
+        : settings.projectSettingsOverrides[owner.id as ProjectId]?.mcpServers;
+    const transport = servers?.[server]?.transport;
+    return transport?.type === "http" ? transport.url : undefined;
+  };
+  return mapVariables(next, ({ owner, server, variableKind, variable }) => {
+    if (variableKind === "env" || !variable.valueRedacted || variable.value !== "") return variable;
+    const saved = urlOf(current, owner, variable.storedAs?.server ?? server);
+    const url = urlOf(next, owner, server);
+    if (saved === undefined || url === undefined || sameDestination(saved, url)) return variable;
+    const { valueRedacted: _redacted, storedAs: _storedAs, ...cleared } = variable;
+    return cleared;
+  });
 }
 
 /** What a client sees: sensitive values blanked, with a flag that one is stored. */
