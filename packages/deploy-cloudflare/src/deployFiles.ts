@@ -3,7 +3,7 @@
  * Copyright (c) 2026 p0code
  * Ported from https://github.com/p0code/deploy-cloudflare (v0.3.0)
  */
-import { PluginError } from "@t3tools/plugin-api";
+import { isPrivateFileName, PluginError } from "@t3tools/plugin-api";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -20,37 +20,6 @@ const MAX_PAGES_ASSET_FILES = 500;
 const MAX_PAGES_ASSET_BYTES = 50 * 1024 * 1024;
 const MAX_WORKER_SCRIPT_BYTES = 10 * 1024 * 1024;
 const IGNORED_ENTRIES = new Set([".git", "node_modules", ".DS_Store"]);
-const EXCLUDED_SECRET_DIRS = new Set([
-  ".ssh",
-  ".aws",
-  ".gnupg",
-  ".gcloud",
-  ".azure",
-  ".kube",
-  ".wrangler",
-  ".vercel",
-]);
-const EXCLUDED_SECRET_FILES = new Set([
-  ".npmrc",
-  ".netrc",
-  ".yarnrc",
-  ".yarnrc.yml",
-  ".pypirc",
-  ".dockercfg",
-  ".pgpass",
-  ".htpasswd",
-  ".credentials",
-  "credentials.json",
-]);
-
-function isExcludedSecretEntry(name: string): boolean {
-  const lower = name.toLowerCase();
-  if (EXCLUDED_SECRET_DIRS.has(lower) || EXCLUDED_SECRET_FILES.has(lower)) return true;
-  if (/^\.env(?:\..+)?$/.test(lower) || /^\.dev\.vars(?:\..+)?$/.test(lower)) return true;
-  if (/^id_(?:rsa|ed25519|ecdsa|dsa)(?:\..+)?$/.test(lower)) return true;
-  if (/\.(?:pem|key|p12|pfx|jks|keystore|kdbx)$/.test(lower)) return true;
-  return false;
-}
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
@@ -205,7 +174,7 @@ export const collectPagesAssets = Effect.fn("deployFiles.collectPagesAssets")(fu
     for (const entry of [...entries].sort()) {
       if (IGNORED_ENTRIES.has(entry)) continue;
       const fullPath = path.join(current, entry);
-      if (isExcludedSecretEntry(entry)) {
+      if (isPrivateFileName(entry)) {
         const relExcluded = path.relative(rootDir, fullPath).split(path.sep).join("/");
         excludedFiles.push(relExcluded);
         continue;
