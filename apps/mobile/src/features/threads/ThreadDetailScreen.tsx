@@ -223,6 +223,7 @@ import {
 } from "./ThreadComposer";
 import { ThreadCreationFailedCard } from "./ThreadCreationFailedCard";
 import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
+import { ThreadGitHubActionStatus } from "./ThreadGitHubActionStatus";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
@@ -2020,6 +2021,11 @@ function ThreadDetailBody(
                     <ReadAloudBar
                       environmentId={props.environmentId}
                       threadId={props.selectedThread.id}
+                    />
+                    <ThreadGitHubActionStatus
+                      key={`github-actions:${selectedThreadKey}`}
+                      threadRef={props.selectedThreadDetailRef}
+                      canOperateThread={props.canOperateThread}
                     />
                     {props.activePendingApproval || props.activePendingUserInput ? (
                       <Animated.View
