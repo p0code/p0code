@@ -8,6 +8,7 @@ import {
   filterSetCookieHeaders,
   proxyHttpRequest,
   proxyUpgradeRequest,
+  sameOriginLocation,
   stripCookiesFromHeader,
   stripHopByHopHeaders,
 } from "./loopbackProxy.ts";
@@ -101,7 +102,7 @@ export function createPortProxy(options: {
       if (auth.suppliedToken) {
         response
           .writeHead(303, {
-            location: auth.path,
+            location: sameOriginLocation(auth.path),
             "set-cookie": cookieHeader(auth.token),
             "cache-control": "no-store",
             "referrer-policy": "no-referrer",

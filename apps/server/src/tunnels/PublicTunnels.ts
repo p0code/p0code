@@ -63,7 +63,11 @@ import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as SelfRelay from "../selfRelay/SelfRelay.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import { createPublicHttpServer, type PublicTunnelRuntimeRecord } from "./publicHttp.ts";
-import { validateStaticTarget, type StaticFileIdentity } from "./staticFiles.ts";
+import {
+  isDeniedPublicTunnelPath,
+  validateStaticTarget,
+  type StaticFileIdentity,
+} from "./staticFiles.ts";
 import { makeVisitLog } from "./visitLog.ts";
 
 const CROCKFORD_ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
@@ -619,7 +623,12 @@ const make = Effect.gen(function* () {
     `;
     for (const row of rows) {
       const target = decodeTargetJson(row.target_json);
-      if (target.kind === "port" && knownOwnPorts.has(target.port)) {
+      // The server's port and directories may have moved since the tunnel was published.
+      const refused =
+        target.kind === "port"
+          ? knownOwnPorts.has(target.port)
+          : yield* Effect.promise(() => isDeniedPublicTunnelPath(target.path, deniedRoots));
+      if (refused) {
         yield* sql`UPDATE public_tunnels SET status = 'paused' WHERE id = ${row.id}`;
         continue;
       }
