@@ -140,7 +140,9 @@ import {
   FileSurfaceAction,
   FileSurfaceFailure,
   FileSurfaceLoading,
+  FileSurfaceNotice,
 } from "./fileSurfaceChrome";
+import { useKicadPlugin } from "./kicadPlugin";
 import SourceFilePreview from "./ReadOnlySourcePreview";
 import LargeFilePreview from "./LargeFilePreview";
 import { FULL_TEXT_MAX_BYTES } from "./largeTextProtocol";
@@ -197,6 +199,10 @@ interface FilePreviewPanelProps {
 
 const MermaidFilePreview = lazy(() =>
   import("./MermaidFilePreview").then((module) => ({ default: module.MermaidFilePreview })),
+);
+
+const KicadBoardPreview = lazy(() =>
+  import("./KicadBoardPreview").then((module) => ({ default: module.KicadBoardPreview })),
 );
 
 const FILE_EXPLORER_STORAGE_KEY = "t3code.fileExplorerOpen";
@@ -1318,12 +1324,14 @@ function RenderedMarkdownSurface({
 }
 
 function renderedToggleLabel(
-  mode: "markdown" | "mermaid" | "html" | "table",
+  mode: "markdown" | "mermaid" | "kicad" | "html" | "table",
   rendered: boolean,
   resolve: MessageResolver,
 ): string {
   if (mode === "mermaid")
     return rendered ? resolve(msg("Show Mermaid source")) : resolve(msg("Show rendered diagram"));
+  if (mode === "kicad")
+    return rendered ? resolve(msg("Show board source")) : resolve(msg("Show board"));
   if (mode === "markdown")
     return rendered ? resolve(msg("Show markdown source")) : resolve(msg("Show rendered markdown"));
   if (mode === "table") return rendered ? resolve(msg("Show source")) : resolve(msg("Show table"));
@@ -1490,6 +1498,15 @@ function FilePreviewPanelContent({
     true,
     Schema.Boolean,
   );
+  const isKicadPath =
+    previewPath !== null && attachment === undefined && /\.kicad_pcb$/i.test(previewPath);
+  const kicadPlugin = useKicadPlugin(environmentId, isKicadPath);
+  const isKicad = isKicadPath && kicadPlugin !== "disabled";
+  const [renderKicadPreferred, setRenderKicadPreferred] = useLocalStorage(
+    "t3code.renderKicad",
+    true,
+    Schema.Boolean,
+  );
   const tableDelimiter =
     previewPath && attachment === undefined ? filePreviewDelimiter({ name: previewPath }) : null;
   const revealHandled =
@@ -1498,17 +1515,22 @@ function FilePreviewPanelContent({
   const markdownRenderable = isMarkdown && (file.data?.byteLength ?? 0) <= FULL_TEXT_MAX_BYTES;
   const renderMarkdown = markdownRenderable && renderMarkdownPreferred && revealHandled;
   const renderMermaid = isMermaid && renderMermaidPreferred && revealHandled;
+  // A partial board cannot be parsed, and saving an edit to one would drop the rest of the file.
+  const kicadTooLarge = isKicad && file.data?.truncated === true;
+  const renderKicad = isKicad && !kicadTooLarge && renderKicadPreferred && revealHandled;
   const renderBrowserFile = isPdf || (isHtml && renderBrowserFilePreferred && revealHandled);
   const renderTable = tableDelimiter !== null && renderTablePreferred && revealHandled;
   const renderedMode = isMermaid
     ? ("mermaid" as const)
-    : isMarkdown
-      ? ("markdown" as const)
-      : tableDelimiter
-        ? ("table" as const)
-        : isHtml
-          ? ("html" as const)
-          : null;
+    : isKicad
+      ? ("kicad" as const)
+      : isMarkdown
+        ? ("markdown" as const)
+        : tableDelimiter
+          ? ("table" as const)
+          : isHtml
+            ? ("html" as const)
+            : null;
   // Document and binary file previews render their own actions, including the rendered toggle.
   const rendersDocumentPreview =
     !isMedia && !renderBrowserFile && (isDocument || file.readError?.failure === "binary_file");
@@ -1518,13 +1540,15 @@ function FilePreviewPanelContent({
     renderedMode !== null &&
     // HTML keeps it: it swaps in the browser preview, which the document preview cannot.
     (isHtml || !rendersDocumentPreview) &&
-    (!isMarkdown || markdownRenderable);
+    (!isMarkdown || markdownRenderable) &&
+    !kicadTooLarge;
   const showsRawText =
     previewPath !== null &&
     !isMedia &&
     file.data !== null &&
     !(isMarkdown && renderMarkdown) &&
     !renderMermaid &&
+    !renderKicad &&
     !(tableDelimiter && renderTable) &&
     !renderBrowserFile &&
     !isDocument;
@@ -1539,6 +1563,7 @@ function FilePreviewPanelContent({
     !isDocument &&
     !renderBrowserFile &&
     !renderMermaid &&
+    !renderKicad &&
     !(isMarkdown && renderMarkdown) &&
     !(tableDelimiter && renderTable);
   const copyableContents =
@@ -1611,18 +1636,22 @@ function FilePreviewPanelContent({
   };
   const rendered = isMermaid
     ? renderMermaid
-    : isMarkdown
-      ? renderMarkdown
-      : tableDelimiter
-        ? renderTable
-        : renderBrowserFile;
+    : isKicad
+      ? renderKicad
+      : isMarkdown
+        ? renderMarkdown
+        : tableDelimiter
+          ? renderTable
+          : renderBrowserFile;
   const setRenderedPreferred = isMermaid
     ? setRenderMermaidPreferred
-    : isMarkdown
-      ? setRenderMarkdownPreferred
-      : tableDelimiter
-        ? setRenderTablePreferred
-        : setRenderBrowserFilePreferred;
+    : isKicad
+      ? setRenderKicadPreferred
+      : isMarkdown
+        ? setRenderMarkdownPreferred
+        : tableDelimiter
+          ? setRenderTablePreferred
+          : setRenderBrowserFilePreferred;
   const canOpenInBrowser =
     canOperatePreview &&
     previewPath !== null &&
@@ -1912,6 +1941,11 @@ function FilePreviewPanelContent({
           )}`}
         </div>
       ) : null}
+      {kicadTooLarge ? (
+        <FileSurfaceNotice>
+          <T>This board is over 1 MB, so it opens as source.</T>
+        </FileSurfaceNotice>
+      ) : null}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div
           className={cn("min-w-0 flex-1 flex-col overflow-hidden", previewPath ? "flex" : "hidden")}
@@ -2066,6 +2100,23 @@ function FilePreviewPanelContent({
               <Suspense fallback={<FileSurfaceLoading />}>
                 <MermaidFilePreview text={file.data.contents} />
               </Suspense>
+            ) : renderKicad ? (
+              kicadPlugin === "pending" ? (
+                <FileSurfaceLoading />
+              ) : (
+                <Suspense fallback={<FileSurfaceLoading />}>
+                  <KicadBoardPreview
+                    key={`${threadRef.threadId}:${relativePath}`}
+                    environmentId={environmentId}
+                    cwd={cwd}
+                    relativePath={relativePath}
+                    contents={file.data.contents}
+                    readOnly={file.data.readOnly === true || isHostFile || !canWriteFiles}
+                    onPendingChange={handlePendingChange}
+                    onShowSource={() => setRenderKicadPreferred(false)}
+                  />
+                </Suspense>
+              )
             ) : isMarkdown && renderMarkdown ? (
               <RenderedMarkdownSurface
                 key={relativePath}

@@ -186,7 +186,7 @@ func TestMissingBuildxNamesThePackage(t *testing.T) {
 			t.Fatal(err)
 		}
 		v := &buildView{Image: "p0s-build/web:1", Name: "web", State: "queued"}
-		s.runBuild(v, upload, "Dockerfile", nil)
+		s.runBuild(v, upload, "Dockerfile", nil, nil)
 		if v.State != "failed" || strings.Contains(v.Error, "apt-get install docker-buildx") != named {
 			t.Fatalf("%q: %+v", output, v)
 		}

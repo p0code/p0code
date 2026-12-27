@@ -16,6 +16,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -151,6 +152,88 @@ func TestBuildUpload(t *testing.T) {
 	if done := settle(started.Image); done.State != "failed" || !strings.Contains(done.Error, "ghcr.io/me/shop:1") {
 		t.Fatalf("registry app appearing mid-build: %+v", done)
 	}
+}
+
+func TestSourceBuildStorage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, docker := reliabilityService(t)
+		var token string
+		if err := s.store.access(func(st *state) error {
+			_, token = issue(st, "p0code", false)
+			return s.store.save(st)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		changeDuringBuild := false
+		s.docker.build = func(context.Context, io.Reader, string, ...string) ([]byte, error) {
+			if changeDuringBuild {
+				return nil, s.store.access(func(st *state) error {
+					return s.setStorage(context.Background(), st, "web", []string{"/other"})
+				})
+			}
+			return nil, nil
+		}
+		h := s.handler()
+		post := func(path, header, bearer string, status int) {
+			t.Helper()
+			req := httptest.NewRequest("POST", buildPath+path+"?name=web", strings.NewReader("tarball"))
+			req.Header.Set("Authorization", "Bearer "+bearer)
+			if header != "" {
+				req.Header.Set("X-Deploy-Storage", header)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			// Let the worker take the build slot, then advance the fake clock
+			// through container readiness by waiting for it to release the slot.
+			synctest.Wait()
+			s.builds.slot <- struct{}{}
+			<-s.builds.slot
+			synctest.Wait()
+			if w.Code != status {
+				t.Fatalf("upload: got %d, want %d: %s", w.Code, status, w.Body)
+			}
+		}
+		read := func(name string) []string {
+			t.Helper()
+			req := httptest.NewRequest("GET", appPath+"/"+name, nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			var detail appDetailView
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &detail) != nil || detail.App.Storage == nil {
+				t.Fatalf("missing storage in status: %d %s", w.Code, w.Body)
+			}
+			return detail.App.Storage
+		}
+		encode := func(value string) string { return base64.StdEncoding.EncodeToString([]byte(value)) }
+		const route = "/with-storage"
+		data := encode(`["/data"]`)
+		post(route, data, "wrong", 401)
+		post("", data, token, 400)
+		for _, header := range []string{"", "!", encode("null"), encode("[]"), encode(`["/proc"]`), encode(`["/data","/data/logs"]`)} {
+			post(route, header, token, 400)
+		}
+		if len(read("one")) != 0 {
+			t.Fatal("unexpected folders on an app without storage")
+		}
+		for _, upload := range []struct{ path, header string }{{route, data}, {route, data}, {"", ""}} {
+			post(upload.path, upload.header, token, 202)
+			if v := s.builds.list("web")[0]; v.State != "ready" {
+				t.Fatalf("deploy: %+v", v)
+			}
+			a := s.testApp(t, "web")
+			mounts := docker.containers[a.ID].mounts
+			if !slices.Equal(read("web"), []string{"/data"}) || len(mounts) != 1 || !strings.Contains(mounts[0], "target=/data,") {
+				t.Fatalf("%+v lost storage: status=%v mounts=%v", upload, read("web"), mounts)
+			}
+		}
+		post(route, encode(`["/other"]`), token, 409)
+		changeDuringBuild = true
+		post(route, data, token, 202)
+		if v := s.builds.list("web")[0]; v.FailedStage != "deploying" || !strings.Contains(v.Error, "storage") || !slices.Equal(read("web"), []string{"/other"}) {
+			t.Fatalf("build overwrote the panel's storage change: %+v", v)
+		}
+	})
 }
 
 func TestBuiltImagesSkipPullAndArePruned(t *testing.T) {

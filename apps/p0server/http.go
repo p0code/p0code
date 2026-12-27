@@ -362,6 +362,7 @@ type appView struct {
 	LocalURL      *string   `json:"localUrl"`
 	CanRollback   bool      `json:"canRollback"`
 	Domains       []string  `json:"domains,omitempty"`
+	Storage       []string  `json:"storage"`
 	// Custom domains answer only connections from Cloudflare's network.
 	CloudflareOnly bool   `json:"cloudflareOnly,omitempty"`
 	Subdomain      string `json:"subdomain"`
@@ -397,6 +398,7 @@ type appDetailView struct {
 
 func view(st *state, name string, a app, c container) appView {
 	v := appView{OOMKilled: c.State.OOMKilled, Domains: a.Domains, CloudflareOnly: a.CloudflareOnly, RequireSignIn: a.SignInKey != "", Name: name, ContainerID: a.ID, Image: a.Current.Image, SourceKind: "image", State: c.State.Status, Health: "none", RestartCount: c.RestartCount, DeployedAt: a.Current.At, CanRollback: a.Previous != nil, Subdomain: a.Subdomain, URL: st.Config.url(a.Subdomain)}
+	v.Storage = append([]string{}, a.Storage...)
 	if v.State == "" {
 		v.State = "dead"
 	}

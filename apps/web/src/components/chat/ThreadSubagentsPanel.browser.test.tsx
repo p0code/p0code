@@ -202,3 +202,19 @@ it("filters a short list from the footer without adding the search toolbar", asy
   await done.click();
   await expect.element(screen.getByText("Agent 0", { exact: true })).toBeVisible();
 });
+
+it("keeps dates underneath an open settings dialog", async () => {
+  using _now = vi.spyOn(Date, "now").mockReturnValue(NOON);
+  await using screen = await renderPanel(280);
+  const today = screen.getByRole("heading", { name: "Today 7" });
+  await expect.element(today).toBeInViewport();
+  const { left, top, width, height } = today.element().getBoundingClientRect();
+  const dialog = document.createElement("div");
+  dialog.className = "fixed inset-0 z-50";
+  document.body.append(dialog);
+  try {
+    expect(document.elementFromPoint(left + width / 2, top + height / 2)).toBe(dialog);
+  } finally {
+    dialog.remove();
+  }
+});

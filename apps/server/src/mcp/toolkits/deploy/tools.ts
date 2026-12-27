@@ -9,6 +9,7 @@ import {
   DeployRecord,
   DeployResult,
   DeployStartResult,
+  DeployStorage,
   DeploymentStatus,
   OrchestratorMcpFailure,
   ProjectId,
@@ -100,6 +101,12 @@ const DeployProjectTool = Tool.make("deploy_project", {
       }),
     ),
     envVars: Schema.optional(DeployEnvVars),
+    storage: Schema.optional(
+      DeployStorage.annotate({
+        description:
+          "First p0server deploy only. Persist container folders across replacements, e.g. ['/data'] for SQLite and uploads. Omit to keep existing folders. Check deploy_status live.storage.",
+      }),
+    ),
   }),
   success: DeployStartResult,
 })

@@ -4602,6 +4602,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               key={`${environmentId}:${activeThreadId ?? "new"}`}
               threadRef={routeThreadRef}
               runs={props.githubActionRuns}
+              pullRequests={threadPullRequests}
               canOperate={canOperateThread}
             />
             {showComposerTopDrawer ? (
