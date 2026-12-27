@@ -11771,6 +11771,12 @@
   "fc03ea4f0b8998b7": "Identique à /side",
   "cdba0f49a3696806": "Démarrer une nouvelle session ; les messages précédents restent visibles",
   "5b64e8bec77304dd": "Exécuter une commande du fournisseur",
+  "e52765b6de6e856c": "Appliquer à tous",
+  "9b85cddd49582738": [
+    "Modèle indisponible sur ",
+    ["environments"],
+    ". La sélection actuelle y est conservée."
+  ],
   "e9be2b28ba668425": ["Skill ", ["scope"]],
   "574819fc38a37ad1": "Exécuter un skill du fournisseur",
   "aa0675d23935cd93": "Les pull requests ne sont pas disponibles pour ce projet.",
@@ -22827,7 +22833,6 @@
     ["environment"],
     ". Sélectionnez cet environnement pour choisir son modèle séparément."
   ],
-  "d0e044944aaf0bfb": "Ce modèle n’est pas disponible dans un environnement sélectionné. Sélectionnez cet environnement pour choisir son modèle séparément.",
   "b5550427288c7e1b": "Cette connexion n’est pas autorisée à modifier ces paramètres.",
   "1c87438d92076772": ["Impossible d’enregistrer sur ", ["label"], " : ", ["message"]],
   "ec5403735cffbcd4": "Impossible de démarrer l’enregistrement du raccourci.",

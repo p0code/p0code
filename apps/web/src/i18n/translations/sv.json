@@ -11681,6 +11681,12 @@
   "fc03ea4f0b8998b7": "Samma som /side",
   "cdba0f49a3696806": "Starta en ny session; tidigare meddelanden förblir synliga",
   "5b64e8bec77304dd": "Kör leverantörskommando",
+  "e52765b6de6e856c": "Tillämpa på alla",
+  "9b85cddd49582738": [
+    "Modellen är inte tillgänglig i ",
+    ["environments"],
+    ". Det tidigare valet behölls där."
+  ],
   "e9be2b28ba668425": [["scope"], "-färdighet"],
   "574819fc38a37ad1": "Kör leverantörsfärdighet",
   "aa0675d23935cd93": "Pull requests är inte tillgängliga för det här projektet.",
@@ -22642,7 +22648,6 @@
     ["environment"],
     ". Välj den miljön för att välja dess modell separat."
   ],
-  "d0e044944aaf0bfb": "Modellen är inte tillgänglig i en vald miljö. Välj den miljön för att välja dess modell separat.",
   "b5550427288c7e1b": "Den här anslutningen saknar behörighet att ändra de här inställningarna.",
   "1c87438d92076772": ["Kunde inte spara på ", ["label"], ": ", ["message"]],
   "ec5403735cffbcd4": "Kunde inte starta inspelning av kortkommando.",
