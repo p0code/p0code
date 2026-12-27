@@ -92,6 +92,7 @@ export function PullRequestsColumn({
   sortMenu,
   filtersMenu,
   savedViewsMenu,
+  mergeSelectToggle,
   rightPanelControl,
   titlebarControls,
   rightPanelOpen,
@@ -113,6 +114,7 @@ export function PullRequestsColumn({
   sortMenu: ReactNode;
   filtersMenu: ReactNode;
   savedViewsMenu: ReactNode;
+  mergeSelectToggle: ReactNode;
   rightPanelControl: ReactNode;
   titlebarControls: ReactNode;
   rightPanelOpen: boolean;
@@ -270,6 +272,7 @@ export function PullRequestsColumn({
                 options={hostMenuOptions}
                 onChange={(next) => onHost(next === "" ? undefined : next)}
               />
+              {mergeSelectToggle}
               {!condensed ? (
                 <PullRequestRefreshControl refreshing={refreshing} onRefresh={onRefresh} />
               ) : null}

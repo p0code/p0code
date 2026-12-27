@@ -202,3 +202,123 @@ NodeTest.test(
     }
   },
 );
+
+const preset = {
+  builder: "build-box",
+  platform: "linux/amd64,linux/arm64",
+  repository: repo,
+  app: "web",
+  port: 3000,
+  hostname: "shop.example.com",
+  regions: { eu: "https://admin.example.com:8443", us: "https://us.example.com" },
+};
+
+NodeTest.test(
+  "preview a preset locally, build once and update only the chosen region",
+  async (t) => {
+    const f = setup(t);
+    NodeFS.writeFileSync(f.config, JSON.stringify(preset));
+    const args = ["--preset", f.config];
+    NodeAssert.deepEqual(JSON.parse(await offload(args, {}, f.docker, f.request)), preset);
+    NodeAssert.equal(f.builds.length + f.requests.length, 0);
+
+    const image = await offload(
+      [...args, "--build-only", "--tag", "release", "--context", f.context],
+      env,
+      f.docker,
+      f.request,
+    );
+    NodeAssert.equal(image, pinned);
+    const [{ args: build, options }] = f.builds;
+    NodeAssert.equal(build[build.indexOf("--tag") + 1], tag);
+    NodeAssert.equal(build[build.indexOf("--builder") + 1], preset.builder);
+    NodeAssert.equal(build[build.indexOf("--platform") + 1], preset.platform);
+    NodeAssert.deepEqual(options.env, { DOCKER_CONFIG: "/docker" });
+    NodeAssert.equal(f.requests.length, 0);
+
+    const calls = [];
+    const request = async (url, init) => {
+      calls.push(url.href);
+      NodeAssert.equal(init.redirect, "error");
+      NodeAssert.equal(init.headers.Authorization, "Bearer test-token");
+      if (init.method === "GET") {
+        return Response.json({ app: { name: "web", domains: [preset.hostname] } });
+      }
+      return f.request(url, init);
+    };
+    NodeAssert.equal(
+      await offload(
+        [...args, "--deploy-only", "--region", "eu", "--image", image],
+        env,
+        f.docker,
+        request,
+      ),
+      image,
+    );
+    NodeAssert.equal(f.builds.length, 1);
+    NodeAssert.deepEqual(calls, [
+      env.P0S_URL + "api/deploy/docker/apps/web",
+      env.P0S_URL + "api/deploy/docker/apps",
+    ]);
+    NodeAssert.deepEqual(f.requests[0].body, {
+      name: "web",
+      port: 3000,
+      source: { _tag: "image", image },
+    });
+  },
+);
+
+NodeTest.test(
+  "a preset cannot override the trusted origin, repository or saved builder",
+  async (t) => {
+    const f = setup(t);
+    const args = ["--preset", f.config];
+    for (const override of [
+      { token: "private" },
+      { env: { KEY: "private" } },
+      { builder: "--push" },
+      { hostname: "shop.example.com/secret" },
+      { regions: { eu: "https://admin.example.com:8443", us: env.P0S_URL } },
+      { regions: { eu: "https://secret@admin.example.com" } },
+    ]) {
+      NodeFS.writeFileSync(f.config, JSON.stringify({ ...preset, ...override }));
+      await NodeAssert.rejects(offload(args, env, f.docker, f.request), /preset|builder|regions/);
+    }
+    NodeFS.writeFileSync(f.config, JSON.stringify(preset));
+    for (const flags of [
+      ["--app", f.config, "--image", tag],
+      ["--deploy-only", "--image", pinned],
+      ["--deploy-only", "--region", "us", "--image", pinned],
+      ["--deploy-only", "--region", "eu", "--image", "other.example.com/web@" + digest],
+      ["--build-only", "--deploy-only", "--tag", "release"],
+      ["--build-only", "--tag", "release", "--builder", "other"],
+    ]) {
+      await NodeAssert.rejects(
+        offload([...args, ...flags], env, f.docker, f.request),
+        /Usage|region|repository/,
+      );
+    }
+    NodeAssert.equal(f.builds.length + f.requests.length, 0);
+  },
+);
+
+NodeTest.test("an unavailable app or mismatched hostname blocks the preset upload", async (t) => {
+  const f = setup(t);
+  NodeFS.writeFileSync(f.config, JSON.stringify(preset));
+  const args = ["--preset", f.config, "--deploy-only", "--region", "eu", "--image", pinned];
+  for (const response of [
+    new Response("private", { status: 404 }),
+    Response.json({ app: { name: "wrong", domains: [preset.hostname] } }),
+    Response.json({ app: { name: "web", url: "https://wrong.example.com", domains: [] } }),
+  ]) {
+    const calls = [];
+    await NodeAssert.rejects(
+      offload(args, env, f.docker, async (_, init) => {
+        calls.push(init.method);
+        return response;
+      }),
+      /existing app|hostname/,
+    );
+    NodeAssert.deepEqual(calls, ["GET"]);
+  }
+});

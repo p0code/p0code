@@ -3877,6 +3877,26 @@
       }
     ]
   ],
+  "eb63bac3e61e6d62": "Parado por um limite de uso",
+  "708b7f827271c16b": ["Subagente de ", ["parent"]],
+  "6b93f6d3492fc57b": ["Reverter ", ["target"]],
+  "9b78a3de72531a63": ["Implantar em ", ["target"]],
+  "abcf000ed92b58d6": [["provider"], ": ", ["used"], "% usado"],
+  "c37dddc8b3a5a072": "Solicitações de resposta",
+  "b2aa6fb05d67719f": "Implantações com falha",
+  "2a1adc374948a52f": "Nada precisa da sua atenção",
+  "1d9511ccf1bc7f39": "Status da implantação não carregado",
+  "1d8d992f311ad550": "Atividade dos agentes",
+  "5c48403aa344bbf4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " item precisa da sua atenção"],
+        "other": [["count"], " itens precisam da sua atenção"]
+      }
+    ]
+  ],
   "340cc1b374fc2446": [
     [
       "status",
@@ -7534,6 +7554,33 @@
   "e5fd2e5bc474f6f6": "Nenhum item vinculado disponível.",
   "386a6a7a91f8971f": "Disponível a partir de uma thread.",
   "af78759c2937cec5": "Ainda não há subagentes nesta conversa.",
+  "c6ad468dc2a63292": ["Perfil · ", ["name"]],
+  "aebda87094539c2e": "Todos os chats visíveis",
+  "37303f3851f78a17": ["Bot · ", ["name"]],
+  "d8059fdd2eb9bdd5": ["Conta · ", ["name"]],
+  "1aba15d288267a0f": "Diário",
+  "b3f11f03195b5d6b": "Semanal",
+  "b442f0e546ffdbd7": "USD estimados",
+  "21910326c0fcf7a7": "Atualizar orçamento",
+  "90cc1d221f091d4c": "Salvar orçamento",
+  "25dcb22fbee013ca": "Carregando detalhes de uso…",
+  "b67eb955c84eaaae": "Uso indisponível. O relatório falhou, mudou durante o carregamento ou excede 2.000 linhas.",
+  "1e8e4f40c7281c79": ["Até ", ["date"], " UTC"],
+  "a1837e8970bd115d": [["count"], " tokens"],
+  "0cd9686adc15599a": "Os orçamentos são lembretes neste dispositivo. Eles nunca param os agentes. Cada máquina conta os chats registrados visíveis no perfil atual. Os totais de um bot abrangem apenas a thread dele. Os totais de uma conta seguem a instância do provedor, mesmo após uma mudança de login.",
+  "0f2a3cb99dfff4ef": "Os dias começam à meia-noite UTC e as semanas, na segunda-feira. Os tokens incluem leituras e gravações de cache. Os custos usam os preços de tabela dos modelos. Registros ausentes podem reduzir os totais. Atualize para ver a atividade recente.",
+  "a31c68aae3d192b7": "O uso não está disponível nesta máquina.",
+  "7582a950fecd3c6c": "Aguardando as configurações do perfil…",
+  "d473c44e24a1abea": "Selecione um perfil para gerenciar os orçamentos.",
+  "f4fbd44a167a1822": "Orçamento para",
+  "49d735ceec394d34": "Período",
+  "e7a74de5e9622666": "Medida",
+  "a9342025638bf955": "Limite",
+  "a3dc41f01e801517": "Adicionar orçamento",
+  "10b61ae8794df8cb": "Limite atingido",
+  "cf0d5022070545f0": "Nenhum uso registrado",
+  "0d3b786db2af1295": "Estimativa de custo incompleta",
+  "0ba0d1d29225bef5": "Orçamentos",
   "a431afada3e32d25": "Disponível após a primeira mensagem.",
   "e16e8202786b7d0a": "Ativar som da aba",
   "b9a80f392159f169": "Silenciar aba",
@@ -10104,6 +10151,31 @@
   "273bbf3c4e0ccbe3": "Caminho relativo",
   "1b701d046029f013": "Não foi possível abrir o arquivo no navegador",
   "e302f2ff8b95e12b": "Falha ao copiar o caminho relativo",
+  "78eacf8d4e0788cf": "Os turnos e arquivos vêm do histórico recente da thread. O trabalho dos subagentes não está incluído.",
+  "78f383cadb87f83c": "Nenhum turno ainda",
+  "26ea1bc60a71e117": "Aguardando você",
+  "cd510d9826cff631": "Pergunta",
+  "891eff213602bd66": "Solicitação de aprovação",
+  "2f68f37a7b3a0543": "Uso, últimos 30 dias",
+  "7ec4f657951250ce": "Turnos recentes",
+  "c2dc332461f5d05a": "Conecte esta máquina para carregar o histórico do bot.",
+  "f0844fb773bdf7ed": "Mensagem não carregada",
+  "0b03bc2c5d351a8e": "Arquivos alterados",
+  "4d76c55c33a91e34": ["Mais ", ["count"]],
+  "fb0f8045dfb0b78c": [["input"], " tokens de entrada, ", ["output"], " de saída"],
+  "a93d0830f80bfba6": ["pelo menos ", ["cost"], " a preços de tabela da API"],
+  "fd1ac2ed7d290368": ["cerca de ", ["cost"], " a preços de tabela da API"],
+  "1ed6e45b06d36140": "Falhou",
+  "d85a96ba78ce76af": "Parado",
+  "ccdf7dd601f083df": "Aprovação pendente",
+  "8a2e151cb9d41617": "Precisa de resposta",
+  "66736b9d861d6fd0": "Solicitação de um subagente",
+  "802d1e901743f5ab": "Nenhum turno ainda",
+  "a02dacf1c258ab5f": "Nenhuma alteração de arquivo registrada",
+  "c19e9be0299a2916": "Turnos ou arquivos mais antigos foram omitidos.",
+  "7ef3c7cb1b590473": "Não disponível offline",
+  "d4cdc9b05b70f742": "Esta conexão não pode ler o uso.",
+  "1ecf6779953066ec": "Nenhum uso registrado",
   "62464c2e857ca14f": "Falha ao copiar o caminho completo",
   "c0da2587fc795ced": "Pré-visualizar mídia",
   "ca22903258f8a238": "Abrir no navegador integrado",
@@ -10959,6 +11031,59 @@
   "6984eaf8ef935d1e": "Mover thread",
   "66e4b3e778f6dc5b": ["Mover para ", ["machine"]],
   "5c22704c8f35eb62": "Continuar em outra máquina",
+  "35a1e7011bb1d820": "Selecionar pull requests para mesclar",
+  "328a20e633edc308": "Pull requests selecionados",
+  "3d4100a88648be13": ["Seleção: ", ["count"]],
+  "80573729671bc914": "Cancelar seleção",
+  "310586b81f8214e9": "Não foi possível ler",
+  "b0e5c62a64e1a9b7": [
+    "Mesclar ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "solicitação de alteração",
+              "mr": "merge request",
+              "other": "pull request"
+            }
+          ]
+        ],
+        "other": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "solicitações de alteração",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
+          ]
+        ]
+      }
+    ]
+  ],
+  "234fac2ecd5c6c22": "Nenhum commit informado",
+  "d2c246e37330e119": ["Remover #", ["number"]],
+  "a06584f643a66a85": "Revisar merge",
+  "feb947df13f0cde0": "Um agente os mescla quando as verificações passam. Ele começa quando você envia a mensagem dele.",
+  "bfd11814782d03e6": "Abrir rascunho do agente",
+  "4f45e7200e7318c0": ["Selecionar #", ["number"]],
+  "4fcb0b52495d93a4": "Não está aberto",
+  "220414497ac0ac97": "Faz parte de uma pilha",
+  "1489cf1734c744cf": "Selecione de um repositório por vez",
+  "dfdbb8621e93b906": "Novos commits desde que você o selecionou",
+  "2c93b7b92a27d288": "Você não pode mesclá-lo",
+  "31267e9436f284dd": "Verificações com falha",
+  "289d2c869345a163": ["Depende de #", ["number"]],
   "f174b5d3c91658f9": "A thread é movida com a conversa e o código, incluindo commits que você não enviou e alterações não commitadas. Esta cópia passa a ser somente leitura.",
   "619892264737e0aa": "Consultando as máquinas vinculadas…",
   "1010946cd5a4bd20": "Ative o armazenamento no keychain do sistema na máquina da thread para usar as chaves da thread.",
@@ -19865,6 +19990,8 @@
   "217b8df0fc8e3f8c": "A API da área de transferência não está disponível ao copiar a URL do MCP.",
   "1cd9f4b9279781b9": "Falha ao copiar a URL do MCP para a área de transferência.",
   "874677ba5dd6e121": "URL do MCP copiada",
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "6595ad358d877e28": "Filtrar ambientes",
   "1c2db511899e1153": ["Adicione-a a um agente, ex.: claude mcp add --transport http t3 ", ["url"]],
   "2fb402f2177b704f": "Não foi possível copiar a URL do MCP",
   "98bf1d8f67015315": "Não foi possível copiar o ID do trace",

@@ -11,6 +11,10 @@ import {
   type EnvironmentPullRequestEntry,
   type PullRequestGroup,
 } from "./pullRequestList.logic";
+import {
+  mergeSelectionBlockedReason,
+  type PullRequestMergeSelection,
+} from "./pullRequestMergeSelection.logic";
 import { PullRequestRow, type PullRequestRowTarget } from "./PullRequestRow";
 import {
   PullRequestSpeedModeProvider,
@@ -69,6 +73,8 @@ export function PullRequestListGroups({
   closingKeys,
   sweepingKeys,
   onCloseSweepStart,
+  mergeSelection,
+  onPick,
 }: {
   groups: ReadonlyArray<PullRequestGroup<EnvironmentPullRequestEntry>>;
   /** Only when rows come from more than one server, so each says which. */
@@ -89,7 +95,11 @@ export function PullRequestListGroups({
   closingKeys: ReadonlySet<string>;
   sweepingKeys: ReadonlySet<string>;
   onCloseSweepStart: (entry: EnvironmentPullRequestEntry, event: PointerEvent) => void;
+  /** The rows picked for merging, or null while the list is not picking. */
+  mergeSelection: PullRequestMergeSelection | null;
+  onPick: (entry: EnvironmentPullRequestEntry) => void;
 }) {
+  const resolve = useMessages();
   // Every row mounts tooltips and actions; painting a first screenful before the rest keeps
   // opening the page from blocking on the whole list.
   const shownGroups = useDeferredValue(groups, firstPaintGroups(groups));
@@ -135,6 +145,13 @@ export function PullRequestListGroups({
                     closing={closingKeys.has(entryKey)}
                     sweeping={sweepingKeys.has(entryKey)}
                     onCloseSweepStart={onCloseSweepStart}
+                    picked={mergeSelection?.has(entryKey)}
+                    pickBlocked={
+                      mergeSelection === null
+                        ? null
+                        : mergeSelectionBlockedReason(entry, mergeSelection, resolve)
+                    }
+                    onPick={onPick}
                   />
                 </Fragment>
               );

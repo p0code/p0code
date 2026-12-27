@@ -3892,6 +3892,26 @@
       }
     ]
   ],
+  "eb63bac3e61e6d62": "Arrêté à une limite d’utilisation",
+  "708b7f827271c16b": ["Sous-agent de ", ["parent"]],
+  "6b93f6d3492fc57b": ["Restaurer la version précédente de ", ["target"]],
+  "9b78a3de72531a63": ["Déployer sur ", ["target"]],
+  "abcf000ed92b58d6": [["provider"], " : ", ["used"], " % utilisé"],
+  "c37dddc8b3a5a072": "Demandes de réponse",
+  "b2aa6fb05d67719f": "Déploiements en échec",
+  "2a1adc374948a52f": "Rien ne requiert votre attention",
+  "1d9511ccf1bc7f39": "Statut du déploiement non chargé",
+  "1d8d992f311ad550": "Activité des agents",
+  "5c48403aa344bbf4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " élément requiert votre attention"],
+        "other": [["count"], " éléments requièrent votre attention"]
+      }
+    ]
+  ],
   "340cc1b374fc2446": [
     [
       "status",
@@ -7566,6 +7586,33 @@
   "e5fd2e5bc474f6f6": "Aucun élément associé disponible.",
   "386a6a7a91f8971f": "Disponible depuis un fil.",
   "af78759c2937cec5": "Aucun sous-agent dans ce fil pour le moment.",
+  "c6ad468dc2a63292": ["Profil · ", ["name"]],
+  "aebda87094539c2e": "Toutes les discussions visibles",
+  "37303f3851f78a17": ["Bot · ", ["name"]],
+  "d8059fdd2eb9bdd5": ["Compte · ", ["name"]],
+  "1aba15d288267a0f": "Quotidien",
+  "b3f11f03195b5d6b": "Hebdomadaire",
+  "b442f0e546ffdbd7": "USD estimés",
+  "21910326c0fcf7a7": "Mettre à jour le budget",
+  "90cc1d221f091d4c": "Enregistrer le budget",
+  "25dcb22fbee013ca": "Chargement des détails d’utilisation…",
+  "b67eb955c84eaaae": "Utilisation indisponible. Le rapport a échoué, a changé pendant le chargement ou dépasse 2 000 lignes.",
+  "1e8e4f40c7281c79": ["Jusqu’au ", ["date"], " UTC"],
+  "a1837e8970bd115d": [["count"], " tokens"],
+  "0cd9686adc15599a": "Les budgets sont des rappels sur cet appareil. Ils n’arrêtent jamais les agents. Chaque machine compte les discussions enregistrées visibles dans le profil actuel. Les totaux d’un bot couvrent uniquement son fil. Les totaux d’un compte suivent l’instance du fournisseur, même après un changement de connexion.",
+  "0f2a3cb99dfff4ef": "Les jours commencent à minuit UTC et les semaines le lundi. Les tokens incluent les lectures et écritures du cache. Les coûts utilisent les tarifs publics des modèles. Des enregistrements manquants peuvent réduire les totaux. Actualisez pour voir l’activité récente.",
+  "a31c68aae3d192b7": "L’utilisation n’est pas disponible sur cette machine.",
+  "7582a950fecd3c6c": "En attente des paramètres du profil…",
+  "d473c44e24a1abea": "Sélectionnez un profil pour gérer les budgets.",
+  "f4fbd44a167a1822": "Budget pour",
+  "49d735ceec394d34": "Période",
+  "e7a74de5e9622666": "Mesure",
+  "a9342025638bf955": "Limite",
+  "a3dc41f01e801517": "Ajouter un budget",
+  "10b61ae8794df8cb": "Limite atteinte",
+  "cf0d5022070545f0": "Aucune utilisation enregistrée",
+  "0d3b786db2af1295": "Estimation du coût incomplète",
+  "0ba0d1d29225bef5": "Budgets",
   "a431afada3e32d25": "Disponible après le premier message.",
   "e16e8202786b7d0a": "Réactiver le son de l’onglet",
   "b9a80f392159f169": "Couper le son de l’onglet",
@@ -10119,6 +10166,31 @@
   "273bbf3c4e0ccbe3": "Chemin relatif",
   "1b701d046029f013": "Impossible d’ouvrir le fichier dans le navigateur",
   "e302f2ff8b95e12b": "Échec de la copie du chemin relatif",
+  "78eacf8d4e0788cf": "Les tours et les fichiers proviennent de l’historique récent du fil. Le travail des sous-agents n’est pas inclus.",
+  "78f383cadb87f83c": "Aucun tour pour l’instant",
+  "26ea1bc60a71e117": "En attente de votre part",
+  "cd510d9826cff631": "Question",
+  "891eff213602bd66": "Demande d’approbation",
+  "2f68f37a7b3a0543": "Utilisation, 30 derniers jours",
+  "7ec4f657951250ce": "Tours récents",
+  "c2dc332461f5d05a": "Connectez cette machine pour charger l’historique du bot.",
+  "f0844fb773bdf7ed": "Message non chargé",
+  "0b03bc2c5d351a8e": "Fichiers modifiés",
+  "4d76c55c33a91e34": [["count"], " de plus"],
+  "fb0f8045dfb0b78c": [["input"], " tokens en entrée, ", ["output"], " en sortie"],
+  "a93d0830f80bfba6": ["au moins ", ["cost"], " aux tarifs publics de l’API"],
+  "fd1ac2ed7d290368": ["environ ", ["cost"], " aux tarifs publics de l’API"],
+  "1ed6e45b06d36140": "Échec",
+  "d85a96ba78ce76af": "Arrêté",
+  "ccdf7dd601f083df": "Approbation en attente",
+  "8a2e151cb9d41617": "Réponse requise",
+  "66736b9d861d6fd0": "Demande d’un sous-agent",
+  "802d1e901743f5ab": "Aucun tour pour l’instant",
+  "a02dacf1c258ab5f": "Aucune modification de fichier enregistrée",
+  "c19e9be0299a2916": "Des tours ou fichiers plus anciens sont omis.",
+  "7ef3c7cb1b590473": "Non disponible hors ligne",
+  "d4cdc9b05b70f742": "Cette connexion ne peut pas lire l’utilisation.",
+  "1ecf6779953066ec": "Aucune utilisation enregistrée",
   "62464c2e857ca14f": "Échec de la copie du chemin complet",
   "c0da2587fc795ced": "Aperçu du média",
   "ca22903258f8a238": "Ouvrir dans le navigateur intégré",
@@ -10981,6 +11053,59 @@
   "6984eaf8ef935d1e": "Déplacer le fil",
   "66e4b3e778f6dc5b": ["Déplacer vers ", ["machine"]],
   "5c22704c8f35eb62": "Continuer sur une autre machine",
+  "35a1e7011bb1d820": "Sélectionner les pull requests à fusionner",
+  "328a20e633edc308": "Pull requests sélectionnées",
+  "3d4100a88648be13": ["Sélection : ", ["count"]],
+  "80573729671bc914": "Annuler la sélection",
+  "310586b81f8214e9": "Lecture impossible",
+  "b0e5c62a64e1a9b7": [
+    "Fusionner ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "demande de modification",
+              "mr": "merge request",
+              "other": "pull request"
+            }
+          ]
+        ],
+        "other": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "demandes de modification",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
+          ]
+        ]
+      }
+    ]
+  ],
+  "234fac2ecd5c6c22": "Aucun commit signalé",
+  "d2c246e37330e119": ["Retirer #", ["number"]],
+  "a06584f643a66a85": "Vérifier la fusion",
+  "feb947df13f0cde0": "Un agent les fusionne une fois leurs vérifications réussies. Il démarre quand vous envoyez son message.",
+  "bfd11814782d03e6": "Ouvrir le brouillon de l’agent",
+  "4f45e7200e7318c0": ["Sélectionner #", ["number"]],
+  "4fcb0b52495d93a4": "Non ouverte",
+  "220414497ac0ac97": "Fait partie d’une pile",
+  "1489cf1734c744cf": "Sélectionnez dans un seul dépôt à la fois",
+  "dfdbb8621e93b906": "Nouveaux commits depuis votre sélection",
+  "2c93b7b92a27d288": "Vous ne pouvez pas la fusionner",
+  "31267e9436f284dd": "Vérifications en échec",
+  "289d2c869345a163": ["Dépend de #", ["number"]],
   "f174b5d3c91658f9": "Le fil est déplacé avec sa conversation et son code, y compris les commits non poussés et les modifications non commitées. Cette copie passe en lecture seule.",
   "619892264737e0aa": "Interrogation des machines associées…",
   "1010946cd5a4bd20": "Activez le stockage dans le trousseau du système sur la machine du fil pour utiliser les clés du fil.",
@@ -19922,6 +20047,8 @@
   "217b8df0fc8e3f8c": "L’API Presse-papiers n’est pas disponible pour copier l’URL MCP.",
   "1cd9f4b9279781b9": "Impossible de copier l’URL MCP dans le presse-papiers.",
   "874677ba5dd6e121": "URL MCP copiée",
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "6595ad358d877e28": "Filtrer les environnements",
   "1c2db511899e1153": [
     "Ajoutez-la à un agent, par ex. claude mcp add --transport http t3 ",
     ["url"]
