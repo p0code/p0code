@@ -131,6 +131,34 @@ it.effect.each([
     }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
+// Git before 2.55 has no hooks in its configuration, so this checks what git is told.
+it.effect("turns off every kind of hook for a checkpoint", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-checkpoint-hooks-" });
+    const process = yield* VcsProcess.VcsProcess;
+    const ran: Array<ReadonlyArray<string>> = [];
+    const driver = yield* GitVcsDriver.makeVcsDriverShape().pipe(
+      Effect.provideService(VcsProcess.VcsProcess, {
+        ...process,
+        run: (input) => {
+          ran.push(input.args);
+          return process.run(input);
+        },
+      }),
+    );
+    const { checkpointRef } = yield* makeCheckpointFixture(driver, cwd);
+    ran.length = 0;
+    yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef });
+    assert.isNotEmpty(ran);
+    for (const args of ran) {
+      assert.include(args, "core.hooksPath=/dev/null");
+      assert.include(args, "hook.reference-transaction.enabled=false");
+      assert.include(args, "hook.post-index-change.enabled=false");
+    }
+  }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
 // Forking the server for every git call stalls its event loop in proportion to its RSS.
 it.live.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
   "runs git from the process launcher instead of forking the server",
