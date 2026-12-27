@@ -634,6 +634,8 @@ export type OrchestrationV2ThreadLaunchWorkspaceStrategy =
   typeof OrchestrationV2ThreadLaunchWorkspaceStrategy.Type;
 
 export const GitHubActionWatch = Schema.Struct({
+  /** Earliest accepted attempt while waiting, actual attempt once observed. */
+  runAttempt: Schema.optionalKey(PositiveInt),
   id: TrimmedNonEmptyString,
   url: TrimmedNonEmptyString,
   name: TrimmedNonEmptyString,

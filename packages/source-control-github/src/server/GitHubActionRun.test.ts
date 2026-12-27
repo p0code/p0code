@@ -14,6 +14,7 @@ import * as GitHubRest from "./GitHubRest.ts";
 const input = { owner: "acme", repo: "web.app", runId: 42 };
 const run = {
   id: 42,
+  run_attempt: 3,
   name: "CI",
   status: "completed",
   conclusion: "success",
@@ -67,6 +68,7 @@ describe("readGitHubActionRun", () => {
     return Effect.gen(function* () {
       const first = yield* readGitHubActionRun(input);
       expect(first).toEqual({
+        runAttempt: 3,
         status: "completed",
         conclusion: "success",
         name: "CI",
@@ -100,6 +102,7 @@ describe("readGitHubActionRun", () => {
 
   it.effect.each([
     { reason: "invalid-response", respond: () => Response.json({ ...run, id: 43 }) },
+    { reason: "invalid-response", respond: () => Response.json({ ...run, run_attempt: 0 }) },
     { reason: "invalid-response", respond: () => Response.json({ ...run, status: "queued" }) },
     {
       reason: "invalid-response",

@@ -4404,7 +4404,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
   );
 
   it.effect(
-    "resumes a GitHub Actions watch from storage and wakes only once, unless dismissed",
+    "resumes a GitHub Actions watch from storage and wakes once per attempt without stale results",
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -4445,6 +4445,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         yield* Effect.flip(watch("gha-duplicate", url.toLowerCase()));
         const run = {
           name: "Untrusted workflow text",
+          runAttempt: 1,
           headSha: "a".repeat(40),
           status: "in_progress",
           conclusion: null,
@@ -4478,7 +4479,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         });
         yield* watch("gha-restart");
         if (!active) return;
-        const completed = { ...run, status: "completed", conclusion: "success" };
+        const completed = { ...run, status: "completed", conclusion: "failure" };
         yield* Effect.flip(
           orchestrator.dispatch({
             type: "thread.github-action.sync",
@@ -4494,11 +4495,48 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         yield* restarted();
         yield* restarted();
         const done = yield* projection;
-        assert.equal(done.thread.githubActionRuns?.[0]?.conclusion, "success");
+        assert.equal(done.thread.githubActionRuns?.[0]?.conclusion, "failure");
         assert.equal(done.messages.length, 1);
         assert.include(done.messages[0]?.text, url.toLowerCase());
         assert.include(done.messages[0]?.text, run.headSha);
         assert.notInclude(done.messages[0]?.text, run.name);
+
+        // The URL doesn't change on a rerun. A stale response must not report the old failure.
+        yield* watch("gha-rerun", url.toLowerCase() + "/");
+        yield* Effect.flip(watch("gha-rerun-duplicate"));
+        yield* restarted();
+        const pending = yield* projection;
+        assert.equal(pending.messages.length, 1);
+        assert.lengthOf(pending.thread.githubActionRuns ?? [], 1);
+        assert.equal(pending.thread.githubActionRuns?.[0]?.id, "gha-rerun");
+        assert.equal(pending.thread.githubActionRuns?.[0]?.conclusion, null);
+
+        // Expiry stops polling. Resuming the watch must still ignore the last completed attempt.
+        yield* TestClock.adjust("24 hours");
+        yield* restarted();
+        yield* restarted();
+        assert.equal((yield* projection).thread.githubActionRuns?.[0]?.conclusion, "expired");
+        yield* watch("gha-resume");
+        yield* restarted();
+        const resumed = yield* projection;
+        assert.equal(resumed.messages.length, 2);
+        assert.equal(resumed.thread.githubActionRuns?.[0]?.runAttempt, 2);
+        assert.equal(resumed.thread.githubActionRuns?.[0]?.conclusion, null);
+
+        // The server can restart between polls and miss the entire running phase.
+        const rerun = yield* makeGitHubActionSweep(() =>
+          Effect.succeed({ ...completed, runAttempt: 2, conclusion: "success" }),
+        ).pipe(Effect.provide(NodeCrypto.layer));
+        yield* rerun();
+        yield* rerun();
+        const result = yield* projection;
+        assert.equal(result.messages.length, 3);
+        assert.equal(result.thread.githubActionRuns?.[0]?.runAttempt, 2);
+        assert.equal(result.thread.githubActionRuns?.[0]?.conclusion, "success");
+        assert.isTrue(
+          result.messages.some((message) => message.text.includes("success, attempt 2")),
+        );
+
         yield* watch("gha-stop", url + "4");
         yield* orchestrator.dispatch({
           type: "thread.stop",
