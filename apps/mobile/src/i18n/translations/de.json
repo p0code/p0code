@@ -2967,6 +2967,8 @@
   "a38602a0ece3f34d": "Die Umgebung hat die erneuerte Sitzungsautorisierung abgelehnt.",
   "83297c79d5753217": "Diese Umgebung ist nicht verbunden.",
   "c7d523a8080278d1": "Nutzungsanbieter",
+  "9445febcf106dd58": "Diese Anbieterinstanz ist auf diesem Gerät nicht mehr verfügbar.",
+  "bf8dc75bfb03ff52": "Anbieterinstanz konnte nicht aktualisiert werden",
   "e97081b544864b59": "Committen",
   "e7b903477a595cf7": "Pushen",
   "f6a09d428343a9b9": [["shortLabel"], " anzeigen"],
@@ -8803,7 +8805,144 @@
       }
     ]
   ],
+  "245c4473a9c5c88f": "Modelle",
+  "602dbc9e83d974ac": "Benutzerdefiniertes Modell",
+  "d410bd202b803e05": "Favoriten",
+  "3771eea5f0948aef": "Alle",
+  "b6fe0eff47b6e3ff": "In der Auswahl ausgeblendet",
+  "da82f21d1959a5dc": "Benutzerdefiniertes Modell hinzufügen",
+  "9a2449c6baaee57c": "Alle aktivieren",
+  "6b1b2a61ea19e415": "Alle deaktivieren",
+  "984d1a8ef47aef2a": "Keine passenden Modelle.",
+  "a75d7b59cdac8aa8": "Für diesen Anbieter wurden noch keine Modelle gemeldet.",
+  "f3f28e2408689268": "benutzerdefiniert",
+  "703c4066fe412be9": [["name"], " aus Favoriten entfernen"],
+  "ff2683cc0fc0098e": [["name"], " zu Favoriten hinzufügen"],
+  "3245c3d5a462059a": [["name"], " bearbeiten"],
+  "8108b43f25cfe8f1": "Benutzerdefinierte Modelle werden immer in der Auswahl angezeigt",
   "fcfd9931dae568c4": "Verbinde eine Umgebung, um ihre Einstellungen zu ändern.",
+  "e4bb872214805946": "Dieses benutzerdefinierte Modell existiert nicht mehr.",
+  "9527db5e298403cc": "Die Umgebung ist nicht verbunden. Verbinde sie erneut und versuche es noch einmal.",
+  "ecd06484cad72af0": "Optionen kopieren",
+  "2c8f22082a9342c3": "Ersetzt die Optionen, die dieses Modell jetzt hat.",
+  "a08041ce01ad26cd": "Modelle suchen",
+  "0bbd6d5274c50a2d": ["Alle ", ["count"], " Modelle anzeigen"],
+  "54d2358efdae8e57": "Modell-ID",
+  "c2beebce85252a36": "Anzeigename",
+  "612826ff2fa83b90": "Im Eingabefeld angezeigte Optionen",
+  "c103e3e2d8d4312c": "Keine benutzerdefinierten Optionen. Das Eingabefeld verwendet die Standardoptionen des Anbieters.",
+  "e3b6b26e53b7ef6f": "Unbenannt",
+  "d2b16daa789f3ca2": "Benutzerdefinierte Option",
+  "3679cb3d5dfacae3": "Optionen von einem integrierten Modell kopieren",
+  "97b6b88a5ee56086": "Hinzufügen",
+  "bc462e9e759a690e": "Speichern",
+  "16acdbf70471d4a5": "Benutzerdefiniertes Modell entfernen",
+  "3d82e47755a19e14": [["name"], " entfernen?"],
+  "1fa34ff5e07c8558": ["Es wird von ", ["environment"], " entfernt."],
+  "8903c3c58a4c1352": "Options-ID",
+  "bc5ec5a92e253965": "Benutzerdefiniert…",
+  "c64f9defbc09b0ce": "Optionsbezeichnung",
+  "a4524bd7e8edfab4": "Optionstyp",
+  "67e3377723770ded": "Auswahlmöglichkeiten",
+  "2b25e9b0219727b7": "Schalter",
+  "fc805a025dc72377": "Auswahl",
+  "ed9c8f4da4edf8e3": "Auswahlwert",
+  "05464c1206795a4e": "Auswahlbezeichnung",
+  "000846f1079f38a2": "Standard",
+  "34e636c7270974ef": "Auswahl entfernen",
+  "80dda7d46d5390cd": "Auswahl hinzufügen",
+  "f247c4aa7ee54eb2": "Option entfernen",
+  "c7e606cf784c839f": "Modelle filtern",
+  "abf30d2b57772b3b": "Niedrig",
+  "bba997742bff6876": "Mittel",
+  "822b2e379e3b5146": "Hoch",
+  "e2e8d16bb34d30c9": "Sehr hoch",
+  "58d130323d1dea57": "Denken",
+  "e3b9b812bf577bde": "Geschwindigkeit",
+  "cbe8fe54536d2f1a": "Standard",
+  "b708198b57dd1531": "Schnell",
+  "a2095e1dd5ceb0a2": "Max.",
+  "21c4783f565470ea": "Schnellmodus",
+  "6c454ad3dfb0f8f3": "Denkmodus",
+  "3b240ec4e6df5717": "Aus",
+  "a520461deea14bce": "Minimal",
+  "a78b9776c0784943": "Agent",
+  "9c53bd6985434b6b": "Build",
+  "6ed51e90d2c55baf": "Tarif",
+  "9e38d44d094d1f21": ["Option ", ["position"], " braucht eine ID."],
+  "83a7ec0c25191300": ["Option ", ["position"], ": ID „", ["id"], "“ wird doppelt verwendet."],
+  "be47f6895a3c32ec": ["Option ", ["position"], " braucht eine Bezeichnung."],
+  "d2093947a3362732": ["Option ", ["position"], " braucht mindestens eine Auswahl."],
+  "34a4998e4c2bc901": ["Option ", ["position"], " hat eine Auswahl ohne Wert."],
+  "57566b470456f551": [
+    "Option ",
+    ["position"],
+    ": Auswahl „",
+    ["choiceId"],
+    "“ wird doppelt verwendet."
+  ],
+  "b04661ee57be5a4b": "Gib einen Modell-Slug ein.",
+  "e636ebfc847ff8c6": "Dieses Modell ist bereits integriert.",
+  "ce06f2664d54ec51": ["Modell-Slugs dürfen höchstens ", ["max"], " Zeichen lang sein."],
+  "90c8a3431ca24c6e": "Dieses benutzerdefinierte Modell ist bereits gespeichert.",
+  "14ce896054d6b8ed": "Während des Speicherns schließen?",
+  "6d742512a8304825": "Das Schließen bricht es nicht ab. Falls es fehlschlägt, siehst du eine Meldung.",
+  "5ecf4ad2b003c0c6": "Geöffnet lassen",
+  "c91ec63c9409a518": "Ganz nach oben",
+  "9d72616168a15185": "Ganz nach unten",
+  "7a011c17a2c1423b": "Schnellmodus",
+  "5d6fbee1bb17357c": "Kein Reasoning",
+  "0b22b1c734847fe6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Modell"],
+        "other": [["count"], " Modelle"]
+      }
+    ]
+  ],
+  "d418eea30fe3a72c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Favorit"],
+        "other": [["count"], " Favoriten"]
+      }
+    ]
+  ],
+  "f79f885410fbd46f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ausgeblendet"],
+        "other": [["count"], " ausgeblendet"]
+      }
+    ]
+  ],
+  "4cdc2d7b7cd5c7bb": "Noch keine",
+  "0e59aa604cecfd47": [["shown"], " von ", ["total"], " angezeigt"],
+  "7cd30e259a6d0e7a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Modell deaktivieren?"],
+        "other": ["Alle ", ["count"], " Modelle deaktivieren?"]
+      }
+    ]
+  ],
+  "806253588c3c3610": [
+    "Sie verschwinden aus der Modellauswahl auf ",
+    ["environment"],
+    ". Welche du vorher ausgeblendet hattest, wird nicht gespeichert."
+  ],
+  "44b60fcd0e8fdf12": "Dieser Verbindung fehlt die Berechtigung, Einstellungen in der ausgewählten Umgebung zu ändern.",
+  "2b31a6cfb4988b01": "Zum Sortieren halten und ziehen.",
+  "506a52049f391bdb": ["Gespeichert auf ", ["environment"], " für alle deine Geräte."],
+  "21db41cd2ce37666": "Modelleinstellungen nicht gespeichert",
   "8b0e2886155800bd": [
     [
       "term",

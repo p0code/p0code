@@ -45,6 +45,7 @@ import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
 import { UpdateAllProviders } from "./UpdateAllProviders";
 import { AccountProfilesSection } from "./AccountProfilesSection";
 import { CLAUDE_DRIVER } from "./claude-accounts";
+import { ProviderModelsSection } from "./provider-models/ProviderModelsSection";
 import { NativeSessionsSection } from "./provider-sessions/NativeSessionsSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 import {
@@ -111,6 +112,13 @@ export function SettingsProviderAccountsRouteScreen() {
                   />
                 )}
               </SettingsSection>
+              {selectedProjectKey === null &&
+              permittedEnvironments.has(environment.environmentId) ? (
+                <ProviderModelsSection
+                  environment={environment}
+                  providers={managedProviders(environment, providersByEnvironment)}
+                />
+              ) : null}
             </View>
           ))
         )}

@@ -2925,6 +2925,8 @@
   "a38602a0ece3f34d": "Miljön avvisade den förnyade sessionsauktoriseringen.",
   "83297c79d5753217": "Den här miljön är inte ansluten.",
   "c7d523a8080278d1": "Användningsleverantörer",
+  "9445febcf106dd58": "Leverantörsinstansen är inte längre tillgänglig på den här enheten.",
+  "bf8dc75bfb03ff52": "Kunde inte uppdatera leverantörsinstansen",
   "e97081b544864b59": "Committa",
   "e7b903477a595cf7": "Pusha",
   "f6a09d428343a9b9": ["Visa ", ["shortLabel"]],
@@ -8708,7 +8710,144 @@
       }
     ]
   ],
+  "245c4473a9c5c88f": "Modeller",
+  "602dbc9e83d974ac": "Anpassad modell",
+  "d410bd202b803e05": "Favoriter",
+  "3771eea5f0948aef": "Alla",
+  "b6fe0eff47b6e3ff": "Dold i väljaren",
+  "da82f21d1959a5dc": "Lägg till anpassad modell",
+  "9a2449c6baaee57c": "Aktivera alla",
+  "6b1b2a61ea19e415": "Inaktivera alla",
+  "984d1a8ef47aef2a": "Inga modeller matchar.",
+  "a75d7b59cdac8aa8": "Inga modeller har rapporterats för den här leverantören än.",
+  "f3f28e2408689268": "anpassad",
+  "703c4066fe412be9": ["Ta bort ", ["name"], " från favoriter"],
+  "ff2683cc0fc0098e": ["Lägg till ", ["name"], " i favoriter"],
+  "3245c3d5a462059a": ["Redigera ", ["name"]],
+  "8108b43f25cfe8f1": "Anpassade modeller visas alltid i väljaren",
   "fcfd9931dae568c4": "Anslut en miljö för att ändra dess inställningar.",
+  "e4bb872214805946": "Den anpassade modellen finns inte längre.",
+  "9527db5e298403cc": "Miljön är inte ansluten. Anslut den igen och försök på nytt.",
+  "ecd06484cad72af0": "Kopiera alternativ",
+  "2c8f22082a9342c3": "Ersätter de alternativ som modellen har nu.",
+  "a08041ce01ad26cd": "Sök modeller",
+  "0bbd6d5274c50a2d": ["Visa alla ", ["count"], " modeller"],
+  "54d2358efdae8e57": "Modell-id",
+  "c2beebce85252a36": "Visningsnamn",
+  "612826ff2fa83b90": "Alternativ som visas i inmatningsfältet",
+  "c103e3e2d8d4312c": "Inga anpassade alternativ. Inmatningsfältet använder leverantörens standardalternativ.",
+  "e3b6b26e53b7ef6f": "Namnlös",
+  "d2b16daa789f3ca2": "Anpassat alternativ",
+  "3679cb3d5dfacae3": "Kopiera alternativ från en inbyggd modell",
+  "97b6b88a5ee56086": "Lägg till",
+  "bc462e9e759a690e": "Spara",
+  "16acdbf70471d4a5": "Ta bort anpassad modell",
+  "3d82e47755a19e14": ["Ta bort ", ["name"], "?"],
+  "1fa34ff5e07c8558": ["Den tas bort från ", ["environment"], "."],
+  "8903c3c58a4c1352": "Alternativ-id",
+  "bc5ec5a92e253965": "Anpassat…",
+  "c64f9defbc09b0ce": "Alternativets etikett",
+  "a4524bd7e8edfab4": "Alternativtyp",
+  "67e3377723770ded": "Val",
+  "2b25e9b0219727b7": "Växel",
+  "fc805a025dc72377": "Val",
+  "ed9c8f4da4edf8e3": "Valets värde",
+  "05464c1206795a4e": "Valets etikett",
+  "000846f1079f38a2": "Standard",
+  "34e636c7270974ef": "Ta bort val",
+  "80dda7d46d5390cd": "Lägg till val",
+  "f247c4aa7ee54eb2": "Ta bort alternativ",
+  "c7e606cf784c839f": "Filtrera modeller",
+  "abf30d2b57772b3b": "Låg",
+  "bba997742bff6876": "Medel",
+  "822b2e379e3b5146": "Hög",
+  "e2e8d16bb34d30c9": "Extra hög",
+  "58d130323d1dea57": "Resonemang",
+  "e3b9b812bf577bde": "Hastighet",
+  "cbe8fe54536d2f1a": "Standard",
+  "b708198b57dd1531": "Snabb",
+  "a2095e1dd5ceb0a2": "Max",
+  "21c4783f565470ea": "Snabbläge",
+  "6c454ad3dfb0f8f3": "Tänkande",
+  "3b240ec4e6df5717": "Av",
+  "a520461deea14bce": "Minimal",
+  "a78b9776c0784943": "Agent",
+  "9c53bd6985434b6b": "Bygg",
+  "6ed51e90d2c55baf": "Abonnemang",
+  "9e38d44d094d1f21": ["Alternativ ", ["position"], " behöver ett id."],
+  "83a7ec0c25191300": ["Alternativ ", ["position"], ": id:t ”", ["id"], "” används två gånger."],
+  "be47f6895a3c32ec": ["Alternativ ", ["position"], " behöver en etikett."],
+  "d2093947a3362732": ["Alternativ ", ["position"], " behöver minst ett val."],
+  "34a4998e4c2bc901": ["Alternativ ", ["position"], " har ett val utan värde."],
+  "57566b470456f551": [
+    "Alternativ ",
+    ["position"],
+    ": valet ”",
+    ["choiceId"],
+    "” används två gånger."
+  ],
+  "b04661ee57be5a4b": "Ange en modell-slug.",
+  "e636ebfc847ff8c6": "Den modellen är redan inbyggd.",
+  "ce06f2664d54ec51": ["Modell-slugs får vara högst ", ["max"], " tecken."],
+  "90c8a3431ca24c6e": "Den anpassade modellen är redan sparad.",
+  "14ce896054d6b8ed": "Stänga medan det sparas?",
+  "6d742512a8304825": "Att stänga avbryter det inte. Du får ett meddelande om det misslyckas.",
+  "5ecf4ad2b003c0c6": "Håll öppen",
+  "c91ec63c9409a518": "Flytta överst",
+  "9d72616168a15185": "Flytta nederst",
+  "7a011c17a2c1423b": "Snabbläge",
+  "5d6fbee1bb17357c": "Inget resonerande",
+  "0b22b1c734847fe6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " modell"],
+        "other": [["count"], " modeller"]
+      }
+    ]
+  ],
+  "d418eea30fe3a72c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " favorit"],
+        "other": [["count"], " favoriter"]
+      }
+    ]
+  ],
+  "f79f885410fbd46f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dold"],
+        "other": [["count"], " dolda"]
+      }
+    ]
+  ],
+  "4cdc2d7b7cd5c7bb": "Inga än",
+  "0e59aa604cecfd47": [["shown"], " av ", ["total"], " visas"],
+  "7cd30e259a6d0e7a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Inaktivera ", ["count"], " modell?"],
+        "other": ["Inaktivera alla ", ["count"], " modeller?"]
+      }
+    ]
+  ],
+  "806253588c3c3610": [
+    "De försvinner från modellväljaren på ",
+    ["environment"],
+    ". Vilka du hade dolt tidigare sparas inte."
+  ],
+  "44b60fcd0e8fdf12": "Den här anslutningen saknar behörighet att ändra inställningar i den valda miljön.",
+  "2b31a6cfb4988b01": "Håll och dra för att ändra ordning.",
+  "506a52049f391bdb": ["Sparas på ", ["environment"], " för alla dina enheter."],
+  "21db41cd2ce37666": "Modellinställningarna sparades inte",
   "8b0e2886155800bd": [
     "Tillåta att arbetsflödena för den här ",
     [
