@@ -20,7 +20,14 @@ case "$*" in
       exit 0
     fi
     echo configured; exit 42 ;;
-  *"pull relay"|*"up -d --pull never --no-build"|*"-- healthcheck") exit 0 ;;
+  *"pull relay")
+    [[ "${TEST_PULL_FAIL:-}" != 1 ]] || { echo 'error from registry: unauthorized' >&2; exit 1; } ;;
+  "build "*)
+    src=${!#}
+    echo "$*" >>"$TEST_LOG/build"
+    [[ -f "$src/apps/relay/Dockerfile" && -f "$src/apps/relay/Dockerfile.dockerignore" && ! -e "$src/.repos" && ! -e "$src/apps/web" ]] || exit 1
+    exit "${TEST_BUILD_STATUS:-0}" ;;
+  *"up -d --pull never --no-build"|*"-- healthcheck") exit 0 ;;
   *"-- doctor") echo "Checked wildcard routing"; exit "${TEST_DOCTOR_STATUS:-0}" ;;
   *"-- connect") touch "$RELAY_INSTALL_DIR/connect-called"; echo 'https://relay.test/#enroll=private' ;;
   *"-- user list") echo '[{"username":"admin"}]' ;;
@@ -30,7 +37,8 @@ esac
 SH
 cat >"$tmp/bin/curl" <<'SH'
 #!/usr/bin/env bash
-# Handle: curl -fsSL --retry 2 <url> -o <out>
+# Handle: curl [options] <url> -o <out>
+args=$*
 out="" url=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -44,7 +52,22 @@ if [[ "$url" == */healthz ]]; then
   printf 'HTTP/2 200\r\nX-P0code-Relay: health\r\n\r\nok\n'
   exit 0
 fi
+if [[ "$url" == https://codeload.github.com/* ]]; then
+  echo "$args" >>"$TEST_LOG/curl"
+  # TEST_CURL lists one "exit:http" result per attempt; later attempts succeed.
+  read -ra results <<<"${TEST_CURL:-}"
+  n=$(wc -l <"$TEST_LOG/curl")
+  result=${results[$((n - 1))]:-0:200}
+  printf '%s' "${result#*:}"
+  if [[ "${result%:*}" != 0 ]]; then
+    echo "curl: (${result%:*}) fixture failure" >&2
+    exit "${result%:*}"
+  fi
+  cp "$TEST_LOG/source.tar.gz" "$out"
+  exit 0
+fi
 cp "$RELAY_SOURCE_DIR/${url##*/}" "$out"
+printf 200
 SH
 chmod +x "$tmp/bin/"*
 
@@ -141,6 +164,46 @@ grep -q 'Checked wildcard routing' "$tmp/output"
 test ! -e "$RELAY_INSTALL_DIR/connect-called"
 grep -qx '# keep me' "$RELAY_INSTALL_DIR/docker-compose.yaml"
 test -z "$(ls -A "$tmp/cleanup")"
+
+# Source build after a failed pull: visible stages, a trimmed tree, retries and real errors.
+export TEST_LOG="$tmp/log"
+mkdir -p "$TEST_LOG" "$tmp/tree/p0code-x/"{.repos/big,apps/relay,apps/web}
+touch "$tmp/tree/p0code-x/"{.repos/big/file,apps/relay/Dockerfile,apps/relay/Dockerfile.dockerignore,apps/web/file}
+tar -C "$tmp/tree" -czf "$TEST_LOG/source.tar.gz" p0code-x
+printf '#!/bin/sh\n' >"$tmp/bin/sleep"
+chmod +x "$tmp/bin/sleep"
+source_install() { # source_install EXPECTED_STATUS EXPECTED_ATTEMPTS; piped like curl | bash
+  local status=0
+  rm -f "$TEST_LOG/curl" "$TEST_LOG/build"
+  PATH="$tmp/bin:$PATH" TMPDIR="$tmp/cleanup" TEST_SUCCESS=1 bash <install.sh >"$tmp/output" 2>&1 || status=$?
+  [[ "$status" == "$1" && $(wc -l <"$TEST_LOG/curl") -eq "$2" && -z "$(ls -A "$tmp/cleanup")" ]] ||
+    { cat "$tmp/output"; exit 1; }
+}
+TEST_PULL_FAIL=1 source_install 0 1
+for text in unauthorized 'Could not pull' '\[1/3\] Downloading' '\[2/3\] Unpacking' '\[3/3\] Building' 'behind-proxy mode'; do
+  grep -q "$text" "$tmp/output"
+done
+grep -q -- '--speed-time' "$TEST_LOG/curl"
+! grep -Eq -- '(^| )-[a-zA-Z]*s|--silent' "$TEST_LOG/curl" || exit 1
+grep -q '/tar.gz/main ' "$TEST_LOG/curl"
+cp "$RELAY_INSTALL_DIR/.env" "$tmp/original-env"
+echo 'RELAY_VERSION=v1.2.3-nightly.20261227.69' >> "$RELAY_INSTALL_DIR/.env"
+TEST_PULL_FAIL=1 source_install 0 1
+grep -Fq '/tar.gz/v1.2.3-nightly.20261227.69 ' "$TEST_LOG/curl"
+grep -Fq -- '--build-arg RELAY_RELEASE=1.2.3-nightly.20261227.69 ' "$TEST_LOG/build"
+mv "$tmp/original-env" "$RELAY_INSTALL_DIR/.env"
+P0CODE_REF=v9.9.9 TEST_CURL="28:200 18:200" source_install 0 3
+grep -q '/tar.gz/v9.9.9 ' "$TEST_LOG/curl"
+grep -q 'Retrying (3/3)' "$tmp/output"
+grep -q 'curl: (28)' "$tmp/output"
+P0CODE_REF=missing TEST_CURL="22:404" source_install 1 1
+grep -q 'HTTP 404' "$tmp/output"
+P0CODE_RAW=https://user:secret@mirror.test RELAY_BUILD_FROM_SOURCE=1 TEST_CURL="28:000 28:000 28:000" source_install 1 3
+! grep -q secret "$tmp/output" || exit 1
+test ! -e "$TEST_LOG/build"
+RELAY_BUILD_FROM_SOURCE=1 TEST_BUILD_STATUS=1 source_install 1 1
+grep -q 'image build failed' "$tmp/output"
+rm "$tmp/bin/sleep"
 
 # 3. Passthrough mode (local TCP/SNI proxy)
 export RELAY_INSTALL_DIR="$tmp/passthrough"
