@@ -82,6 +82,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [Proxmox LXC](./proxmox.md) — Create Debian and Alpine deployment containers or temporary test boxes from an agent thread.
 - [Disposable cloud VMs](./test-vms.md) — Configure paid Hetzner test machines with time and usage limits.
 - [Plugins](./plugins.md) — Adding plugins from GitHub, folders, or archives, building from source, and approving capabilities.
+- [KiCad PCB](./kicad.md) — Inspect boards, draw traces and check design rules in the file sidebar.
 - [Deploy a project](./deploy.md) — Choose a hosting account, server or AI publisher and link a project to an app.
 - [Build on another machine](./offload-builds.md) — Publish one image from Docker or GitHub Actions.
 - [Multi-region deployments](./multi-region.md) — Roll out one image and manage Cloudflare routing.

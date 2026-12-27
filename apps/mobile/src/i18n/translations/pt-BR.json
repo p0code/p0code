@@ -2932,6 +2932,8 @@
   "a38602a0ece3f34d": "O ambiente rejeitou a autorização da sessão renovada.",
   "83297c79d5753217": "Este ambiente não está conectado.",
   "c7d523a8080278d1": "Provedores de uso",
+  "9445febcf106dd58": "Esta instância do provedor não está mais disponível neste dispositivo.",
+  "bf8dc75bfb03ff52": "Não foi possível atualizar a instância do provedor",
   "e97081b544864b59": "Fazer commit",
   "e7b903477a595cf7": "Fazer push",
   "f6a09d428343a9b9": ["Ver ", ["shortLabel"]],
@@ -8772,7 +8774,150 @@
       }
     ]
   ],
+  "245c4473a9c5c88f": "Modelos",
+  "602dbc9e83d974ac": "Modelo personalizado",
+  "d410bd202b803e05": "Favoritos",
+  "3771eea5f0948aef": "Todos",
+  "b6fe0eff47b6e3ff": "Oculto no seletor",
+  "da82f21d1959a5dc": "Adicionar modelo personalizado",
+  "9a2449c6baaee57c": "Ativar todos",
+  "6b1b2a61ea19e415": "Desativar todos",
+  "984d1a8ef47aef2a": "Nenhum modelo corresponde.",
+  "a75d7b59cdac8aa8": "Nenhum modelo informado por este provedor ainda.",
+  "f3f28e2408689268": "personalizado",
+  "703c4066fe412be9": ["Remover ", ["name"], " dos favoritos"],
+  "ff2683cc0fc0098e": ["Adicionar ", ["name"], " aos favoritos"],
+  "3245c3d5a462059a": ["Editar ", ["name"]],
+  "8108b43f25cfe8f1": "Modelos personalizados sempre aparecem no seletor",
   "fcfd9931dae568c4": "Conecte um ambiente para alterar as configurações dele.",
+  "e4bb872214805946": "Este modelo personalizado não existe mais.",
+  "9527db5e298403cc": "O ambiente não está conectado. Reconecte-o e tente novamente.",
+  "ecd06484cad72af0": "Copiar opções",
+  "2c8f22082a9342c3": "Substitui as opções que este modelo tem agora.",
+  "a08041ce01ad26cd": "Pesquisar modelos",
+  "0bbd6d5274c50a2d": ["Mostrar todos os ", ["count"], " modelos"],
+  "54d2358efdae8e57": "ID do modelo",
+  "c2beebce85252a36": "Nome de exibição",
+  "612826ff2fa83b90": "Opções mostradas no editor de mensagens",
+  "c103e3e2d8d4312c": "Nenhuma opção personalizada. O editor de mensagens usa as opções padrão do provedor.",
+  "e3b6b26e53b7ef6f": "Sem nome",
+  "d2b16daa789f3ca2": "Opção personalizada",
+  "3679cb3d5dfacae3": "Copiar opções de um modelo integrado",
+  "97b6b88a5ee56086": "Adicionar",
+  "bc462e9e759a690e": "Salvar",
+  "16acdbf70471d4a5": "Remover modelo personalizado",
+  "3d82e47755a19e14": ["Remover ", ["name"], "?"],
+  "1fa34ff5e07c8558": ["Ele é removido de ", ["environment"], "."],
+  "8903c3c58a4c1352": "ID da opção",
+  "bc5ec5a92e253965": "Personalizado…",
+  "c64f9defbc09b0ce": "Rótulo da opção",
+  "a4524bd7e8edfab4": "Tipo de opção",
+  "67e3377723770ded": "Escolhas",
+  "2b25e9b0219727b7": "Alternância",
+  "fc805a025dc72377": "Escolha",
+  "ed9c8f4da4edf8e3": "Valor da opção",
+  "05464c1206795a4e": "Rótulo da opção",
+  "000846f1079f38a2": "Padrão",
+  "34e636c7270974ef": "Remover opção",
+  "80dda7d46d5390cd": "Adicionar escolha",
+  "f247c4aa7ee54eb2": "Remover opção",
+  "c7e606cf784c839f": "Filtrar modelos",
+  "abf30d2b57772b3b": "Baixo",
+  "bba997742bff6876": "Médio",
+  "822b2e379e3b5146": "Alto",
+  "e2e8d16bb34d30c9": "Muito alto",
+  "58d130323d1dea57": "Raciocínio",
+  "e3b9b812bf577bde": "Velocidade",
+  "cbe8fe54536d2f1a": "Padrão",
+  "b708198b57dd1531": "Rápido",
+  "a2095e1dd5ceb0a2": "Máximo",
+  "21c4783f565470ea": "Modo rápido",
+  "6c454ad3dfb0f8f3": "Raciocínio",
+  "3b240ec4e6df5717": "Desativado",
+  "a520461deea14bce": "Mínimo",
+  "a78b9776c0784943": "Agente",
+  "9c53bd6985434b6b": "Build",
+  "6ed51e90d2c55baf": "Plano",
+  "9e38d44d094d1f21": ["A opção ", ["position"], " precisa de um ID."],
+  "83a7ec0c25191300": [
+    "Opção ",
+    ["position"],
+    ": o ID \"",
+    ["id"],
+    "\" está sendo usado duas vezes."
+  ],
+  "be47f6895a3c32ec": ["A opção ", ["position"], " precisa de um rótulo."],
+  "d2093947a3362732": ["A opção ", ["position"], " precisa de pelo menos uma escolha."],
+  "34a4998e4c2bc901": ["A opção ", ["position"], " tem uma escolha sem valor."],
+  "57566b470456f551": [
+    "Opção ",
+    ["position"],
+    ": a escolha \"",
+    ["choiceId"],
+    "\" está sendo usada duas vezes."
+  ],
+  "b04661ee57be5a4b": "Informe o slug de um modelo.",
+  "e636ebfc847ff8c6": "Esse modelo já é integrado.",
+  "ce06f2664d54ec51": ["Os slugs de modelo devem ter no máximo ", ["max"], " caracteres."],
+  "90c8a3431ca24c6e": "Esse modelo personalizado já está salvo.",
+  "14ce896054d6b8ed": "Fechar enquanto está sendo salvo?",
+  "6d742512a8304825": "Fechar não interrompe. Você verá uma mensagem se falhar.",
+  "5ecf4ad2b003c0c6": "Manter aberta",
+  "c91ec63c9409a518": "Mover para o início",
+  "9d72616168a15185": "Mover para o fim",
+  "7a011c17a2c1423b": "Modo rápido",
+  "5d6fbee1bb17357c": "Sem raciocínio",
+  "0b22b1c734847fe6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " modelo"],
+        "other": [["count"], " modelos"]
+      }
+    ]
+  ],
+  "d418eea30fe3a72c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " favorito"],
+        "other": [["count"], " favoritos"]
+      }
+    ]
+  ],
+  "f79f885410fbd46f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " oculto"],
+        "other": [["count"], " ocultos"]
+      }
+    ]
+  ],
+  "4cdc2d7b7cd5c7bb": "Nenhum ainda",
+  "0e59aa604cecfd47": [["shown"], " de ", ["total"], " visíveis"],
+  "7cd30e259a6d0e7a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Desativar ", ["count"], " modelo?"],
+        "other": ["Desativar todos os ", ["count"], " modelos?"]
+      }
+    ]
+  ],
+  "806253588c3c3610": [
+    "Eles saem do seletor de modelos em ",
+    ["environment"],
+    ". Quais estavam ocultos antes não fica registrado."
+  ],
+  "44b60fcd0e8fdf12": "Esta conexão não tem permissão para alterar configurações no ambiente selecionado.",
+  "2b31a6cfb4988b01": "Segure e arraste para reordenar.",
+  "506a52049f391bdb": ["Salvo em ", ["environment"], " para todos os seus dispositivos."],
+  "21db41cd2ce37666": "Preferências de modelo não salvas",
   "8b0e2886155800bd": [
     "Permitir que os workflows ",
     [

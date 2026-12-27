@@ -125,7 +125,6 @@ const HOVER_HIDE_CLASS =
 const TRIGGER_CLASS =
   "flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
 const TOOLBAR_MIN_ROWS = 8;
-const SECTION_HEADER_HEIGHT = 28;
 const FOCUS_TARGETS = "[data-subagent-trigger]";
 
 const STATUS_FILTERS = [
@@ -1045,10 +1044,7 @@ function SubagentSectionHeader(props: {
   const locale = useLocale();
   const { line } = props;
   return (
-    <h3
-      style={{ height: SECTION_HEADER_HEIGHT }}
-      className="flex items-center gap-1.5 bg-background px-2 text-2xs font-medium text-muted-foreground"
-    >
+    <h3 className="flex h-7 items-center gap-1.5 px-2 text-2xs font-medium text-muted-foreground after:h-px after:flex-1 after:bg-border/60">
       {line.section === "working" ? (
         <span className="truncate text-info">
           <T>Working</T>
@@ -1062,7 +1058,7 @@ function SubagentSectionHeader(props: {
           )}
         </span>
       )}
-      <span className="font-normal tabular-nums">{line.count}</span>
+      <span className="rounded bg-muted px-1 font-normal tabular-nums">{line.count}</span>
     </h3>
   );
 }
@@ -1128,7 +1124,6 @@ function SubagentLineList(props: {
     void list.current?.scrollIndexIntoView({
       index,
       animated: false,
-      viewportMargin: { start: SECTION_HEADER_HEIGHT },
     });
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -1167,7 +1162,7 @@ function SubagentLineList(props: {
     <div
       role="list"
       aria-label={gt`Subagents`}
-      className="flex min-h-0 flex-1 flex-col"
+      className="isolate flex min-h-0 flex-1 flex-col overflow-hidden"
       onKeyDown={handleKeyDown}
       onFocus={(event) =>
         setFocusedKey(
@@ -1192,9 +1187,6 @@ function SubagentLineList(props: {
             focusRequest={focusRequest}
             onFocused={onFocused}
           />
-        )}
-        stickyHeaderIndices={lines.flatMap((line, index) =>
-          line.kind === "header" ? [index] : [],
         )}
         // Scrolling the focused row away must not unmount it and drop focus.
         alwaysRender={{

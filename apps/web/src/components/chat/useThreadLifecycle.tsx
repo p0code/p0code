@@ -125,6 +125,7 @@ interface ThreadLifecycleInput {
   /** Also true while the server prepares, starts, or queues a run this client did not send. */
   readonly runIsLive: boolean;
   readonly pendingBackgroundTasks: Parameters<typeof backgroundWorkNowItem>[0]["tasks"];
+  readonly composerShowsAllBackgroundTasks?: boolean;
   readonly turnItems: Parameters<typeof backgroundWorkNowItem>[0]["turnItems"];
   readonly activePendingApproval: PendingThreadRequests["activePendingApproval"];
   readonly activePendingUserInput: PendingThreadRequests["activePendingUserInput"];
@@ -647,22 +648,23 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
           onForceStop: () => void forceStop.forceStopThread(activeThread.id, runStop.runId),
         })
       : null;
-  const backgroundWorkNow = activeThread
-    ? backgroundWorkNowItem(
-        {
-          environmentId,
-          threadId: activeThread.id,
-          tasks: activeBackgroundTasks,
-          turnItems,
-          // Interrupt stops the active run first, not this work; the composer owns that Stop.
-          stopDisabled: runIsLive || !canOperateThread || isStoppingBackgroundWork,
-          stopping: isStoppingBackgroundWork,
-          onStop: handleStopBackgroundWorkStable,
-          onOpenThread: onOpenRelatedThreadStable,
-        },
-        messages,
-      )
-    : null;
+  const backgroundWorkNow =
+    activeThread && !input.composerShowsAllBackgroundTasks
+      ? backgroundWorkNowItem(
+          {
+            environmentId,
+            threadId: activeThread.id,
+            tasks: activeBackgroundTasks,
+            turnItems,
+            // Interrupt stops the active run first, not this work; the composer owns that Stop.
+            stopDisabled: runIsLive || !canOperateThread || isStoppingBackgroundWork,
+            stopping: isStoppingBackgroundWork,
+            onStop: handleStopBackgroundWorkStable,
+            onOpenThread: onOpenRelatedThreadStable,
+          },
+          messages,
+        )
+      : null;
   // The relative times read the clock; nowMinute re-renders them on the minute.
   const snoozedUntil = activeThreadShell?.snoozedUntil ?? null;
   const settledAt = activeThreadShell?.settledAt ?? null;

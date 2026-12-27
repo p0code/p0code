@@ -650,6 +650,7 @@ const make = Effect.gen(function* () {
           ...(providerConfigHash === undefined ? {} : { providerConfigHash }),
         },
         ...(input.envVars === undefined ? {} : { envVars: input.envVars }),
+        ...(input.storage === undefined ? {} : { storage: input.storage }),
       })
       .pipe(Effect.mapError(providerFailed()));
     const record: DeployRecord = {
@@ -750,6 +751,10 @@ const make = Effect.gen(function* () {
     directory: string,
   ) {
     const snapshot = yield* approvalSnapshot(account.pluginId, directory);
+    const details =
+      input.storage === undefined
+        ? snapshot.details
+        : [...snapshot.details, `Persistent folders: ${input.storage.join(", ")}`];
     const approval: DeployPendingApproval = {
       id: yield* random.uuidV4(),
       operation: "deploy",
@@ -760,7 +765,7 @@ const make = Effect.gen(function* () {
       environment: input.environment ?? mapping.defaultEnvironment,
       branch: input.branch ?? null,
       directory,
-      ...(snapshot.details.length === 0 ? {} : { details: snapshot.details }),
+      ...(details.length === 0 ? {} : { details }),
       ...(snapshot.configHash === null ? {} : { configHash: snapshot.configHash }),
       threadId,
       requestedAt: DateTime.formatIso(yield* DateTime.now),
@@ -1348,6 +1353,12 @@ const make = Effect.gen(function* () {
           "account-mismatch",
           "This project deploys to a different account than the one asked for.",
         );
+      }
+      if (
+        input.storage !== undefined &&
+        (account.pluginId !== P0SERVER_PROVIDER_ID || input.sourceKind !== "local-build")
+      ) {
+        return yield* fail("provider-failed", "Persistent folders require a p0server local build.");
       }
       const { directory, thread } = yield* resolveSource(input, mapping);
       if (input.threadId !== undefined && threadNeedsApproval(thread)) {

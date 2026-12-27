@@ -84,7 +84,7 @@ func TestCustomDomainConflictBeforeDocker(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	if err := uploadMayReplace(&st, "api"); err != errDomainConflict {
+	if err := uploadMayReplace(&st, "api", nil); err != errDomainConflict {
 		t.Fatal(err)
 	}
 }
