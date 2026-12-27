@@ -92,6 +92,7 @@ import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
+import { UsageBudgets } from "./UsageBudgets";
 import { UsageDetails } from "./UsageDetails";
 import { UsageShareBar } from "./UsageShareBar";
 import {
@@ -122,6 +123,7 @@ import {
 
 const VIEW_OPTIONS = [
   ...METRIC_OPTIONS,
+  { value: "budgets", label: msg("Budgets"), command: undefined },
   { value: "details", label: msg("Details"), command: undefined },
 ] as const;
 
@@ -219,7 +221,9 @@ export function UsagePage() {
   }));
   const metric = preferences.metric;
   const showingLimits = metric === "limits";
-  const showDetails = metric === "details";
+  const showBudgets = metric === "budgets";
+  const hasOwnFilters = metric === "details" || showBudgets;
+  const hasPeriod = !showingLimits && !showBudgets;
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [limitsNow, setLimitsNow] = useState(() => Date.now());
   const refreshingRef = useRef(false);
@@ -338,7 +342,7 @@ export function UsagePage() {
     event.preventDefault();
     event.stopPropagation();
     if (metricOption) selectMetric(metricOption.value);
-    if (periodOption && !showingLimits) selectWindow(periodOption.days);
+    if (periodOption && hasPeriod) selectWindow(periodOption.days);
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window capture keydown listener for usage metric, period, and close shortcuts
@@ -429,7 +433,7 @@ export function UsagePage() {
             selectedEnvironments={selectedEnvironments}
             selectedEnvironmentIds={selectedEnvironmentIds}
             onSelectionChange={setSelectedEnvironmentIds}
-            showUsageStatus={!showingLimits}
+            showUsageStatus={hasPeriod}
             refreshing={refreshingUsage}
             isPartial={isPartial}
             duplicateSources={merged.duplicateSources}
@@ -437,8 +441,8 @@ export function UsagePage() {
             onOpenModelPrices={() => setPriceDialog({})}
           />
         </WorkspaceBreadcrumbItem>
-        {showDetails ? null : <WorkspaceBreadcrumbSeparator />}
-        {showDetails ? null : (
+        {hasOwnFilters ? null : <WorkspaceBreadcrumbSeparator />}
+        {hasOwnFilters ? null : (
           <WorkspaceBreadcrumbItem current className="min-w-10">
             <UsageProviderFilter
               hiddenProviders={hiddenProviders}
@@ -447,15 +451,15 @@ export function UsagePage() {
           </WorkspaceBreadcrumbItem>
         )}
       </WorkspaceBreadcrumb>
-      {!showingLimits ? (
+      {hasPeriod ? (
         <span className="hidden min-w-0 truncate text-xs text-muted-foreground @7xl/usage-header:block">
           {windowLabel}
         </span>
       ) : null}
       <div className="ms-auto hidden shrink-0 items-center justify-end gap-2 @6xl/usage-header:flex">
-        {/* Limits are always current, so they have no period. The period sits before the metric
+        {/* Limits and budgets use their own periods. The period sits before the metric
             tabs so dropping it never moves them. */}
-        {showingLimits ? null : (
+        {!hasPeriod ? null : (
           <ToggleGroup
             aria-label={gt`Usage period`}
             variant="segmented"
@@ -487,7 +491,7 @@ export function UsagePage() {
             </Toggle>
           ))}
         </ToggleGroup>
-        {showDetails ? null : (
+        {hasOwnFilters ? null : (
           <Button
             onClick={refreshWindow}
             aria-label={showingLimits ? gt`Refresh limits` : gt`Refresh usage`}
@@ -501,7 +505,7 @@ export function UsagePage() {
         )}
       </div>
       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @6xl/usage-header:hidden">
-        {showingLimits ? null : (
+        {!hasPeriod ? null : (
           <Select value={String(windowDays)} onValueChange={(value) => selectWindow(Number(value))}>
             <SelectTrigger
               aria-label={gt`Usage period`}
@@ -546,7 +550,7 @@ export function UsagePage() {
             ))}
           </SelectPopup>
         </Select>
-        {showDetails ? null : (
+        {hasOwnFilters ? null : (
           <Button
             onClick={refreshWindow}
             aria-label={showingLimits ? gt`Refresh limits` : gt`Refresh usage`}
@@ -584,7 +588,9 @@ export function UsagePage() {
                     ? gt`Select an environment to see limits.`
                     : gt`Select an environment to see usage.`}
               </p>
-            ) : showDetails ? (
+            ) : showBudgets ? (
+              <UsageBudgets environments={selectedEnvironments} />
+            ) : metric === "details" ? (
               <UsageDetails
                 key={`${window.sinceDay}:${window.untilDay}`}
                 environments={selectedEnvironments}
