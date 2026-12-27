@@ -27,14 +27,15 @@ const state = vi.hoisted(() => ({
     }[];
   },
   shopQueryError: null as string | null,
+  inventoryError: null as string | null,
   queryRefresh: vi.fn(),
   commands: {} as Record<string, ReturnType<typeof vi.fn>>,
   pickFolder: vi.fn(async () => "/fixture/dist"),
 }));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: (query: string | null) => ({
-    data: query === "shop" ? state.shop : state.data,
-    error: query === "shop" ? state.shopQueryError : null,
+    data: query === "shop" ? state.shop : state.inventoryError ? null : state.data,
+    error: query === "shop" ? state.shopQueryError : state.inventoryError,
     refresh: state.queryRefresh,
   }),
 }));
@@ -130,6 +131,7 @@ function reset() {
   state.data = { snapshot: { plugins: [] }, installations: [], stagedManifests: [] };
   state.shop = { entries: [], stale: false, error: null };
   state.shopQueryError = null;
+  state.inventoryError = null;
   state.queryRefresh = vi.fn();
   state.commands = {
     pluginsSetEnabled: vi.fn(async () => ({ _tag: "Success" })),
@@ -153,6 +155,20 @@ function reset() {
     })),
   };
 }
+
+it("retries a failed inventory read without requesting a shop refresh", async () => {
+  reset();
+  state.inventoryError = "Connection lost";
+  await using screen = await render(
+    <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+  );
+  await expect
+    .element(screen.getByRole("alert").getByText("Could not load installed plugins."))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Retry" }).click();
+  expect(state.queryRefresh).toHaveBeenCalledTimes(1);
+  expect(state.commands.pluginsShopRefresh).not.toHaveBeenCalled();
+});
 
 it("preserves pending consent on a dropped archive and activates only after explicit confirmation", async () => {
   reset();

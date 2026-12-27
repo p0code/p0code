@@ -119,7 +119,13 @@ vi.mock("./components/SettingsSwitchRow", () => ({
     </button>
   ),
 }));
-vi.mock("./components/SettingsRow", () => ({ SettingsRow: () => null }));
+vi.mock("./components/SettingsRow", () => ({
+  SettingsRow: ({ label, onPress }: { label: string; onPress?: () => void }) => (
+    <button disabled={!onPress} onClick={onPress}>
+      {label}
+    </button>
+  ),
+}));
 vi.mock("./components/BranchNamingSettings", () => ({
   BranchNamingSettings: (props: { onChange: (patch: ServerSettingsPatch) => void }) => {
     mocks.branchNaming.onChange = props.onChange;
@@ -230,8 +236,12 @@ describe("SettingsServerControlsRouteScreen", () => {
     act(() => root.render(<SettingsThreadsRouteScreen />));
     const reviewer = [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
       (b) => b.textContent === "Custom permission reviewer",
-    )!;
-    expect(reviewer.disabled).toBe(true);
+    );
+    expect(reviewer).toBeUndefined();
+    const setup = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Set up custom permission reviewer",
+    );
+    expect(setup?.disabled).toBe(false);
   });
 
   it("disables auto-settle when a selected environment cannot save settings", () => {

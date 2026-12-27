@@ -41,6 +41,17 @@ vi.mock("../../state/environments", async (importOriginal) => {
             },
           },
         },
+        {
+          environmentId: "voice-desktop",
+          label: "Desktop",
+          connection: { phase: "available" },
+          serverConfig: {
+            environment: {
+              platform: { os: "linux", arch: "x64" },
+              capabilities: { voiceTranscription: true, cloudVoiceTranscription: true },
+            },
+          },
+        },
       ],
     }),
   };
@@ -92,6 +103,43 @@ async function withVoicePanel(
   );
 }
 
+async function chooseCloudProvider(name: string) {
+  await page.getByRole("option", { name: "Cloud dictation" }).click();
+  const picker = page.getByRole("dialog", { name: "Cloud dictation" });
+  await expect
+    .element(picker.getByRole("combobox", { name: "Environment" }))
+    .toHaveTextContent("Laptop");
+  await picker.getByRole("button", { name, exact: true }).click();
+}
+
+it("requires a machine before opening cloud setup and keeps dictation off on cancel", async () => {
+  chooseAudioDestination(null);
+  const requests: string[] = [];
+  await withVoicePanel(
+    (url) => {
+      if (!url.pathname.startsWith("/api/voice/cloud/")) return null;
+      requests.push(url.pathname);
+      return Promise.resolve(new Response(null, { status: 403 }));
+    },
+    async (screen) => {
+      const destination = screen.getByRole("combobox", { name: "Transcribe with" });
+      await expect.element(destination).toHaveTextContent("Off");
+      await destination.click();
+      await page.getByRole("option", { name: "Cloud dictation" }).click();
+      const picker = page.getByRole("dialog", { name: "Cloud dictation" });
+      const provider = picker.getByRole("button", { name: "OpenAI", exact: true });
+      await expect.element(provider).toBeDisabled();
+      await picker.getByRole("combobox", { name: "Environment" }).click();
+      await page.getByRole("option", { name: "Desktop" }).click();
+      await expect.element(provider).toBeEnabled();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(picker).not.toBeInTheDocument();
+      await expect.element(destination).toHaveTextContent("Off");
+      expect(requests).toEqual([]);
+    },
+  );
+});
+
 it("cancelling a provider's setup keeps the current destination and writes nothing", async () => {
   chooseAudioDestination({ kind: "environment", environmentId: id });
   const writes: unknown[] = [];
@@ -109,7 +157,8 @@ it("cancelling a provider's setup keeps the current destination and writes nothi
       const destination = screen.getByRole("combobox", { name: "Transcribe with" });
       await expect.element(destination).toHaveTextContent("Laptop");
       await destination.click();
-      await page.getByRole("option", { name: "OpenAI via Laptop" }).click();
+      await expect.element(page.getByRole("option", { name: "Cloud dictation" })).toBeVisible();
+      await chooseCloudProvider("OpenAI");
       const dialog = page.getByRole("dialog");
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect.element(dialog).not.toBeInTheDocument();
@@ -140,7 +189,7 @@ it("enables the chosen provider only after a successful setup", async () => {
     async (screen) => {
       const destination = screen.getByRole("combobox", { name: "Transcribe with" });
       await destination.click();
-      await page.getByRole("option", { name: "OpenAI via Laptop" }).click();
+      await chooseCloudProvider("OpenAI");
       const dialog = page.getByRole("dialog");
       await dialog.getByRole("combobox", { name: "OpenAI API key source" }).click();
       await page.getByRole("option", { name: "Work vault" }).click();
@@ -168,11 +217,16 @@ it("uses a provider's saved key without writing it, and turns dictation off", as
     async (screen) => {
       const destination = screen.getByRole("combobox", { name: "Transcribe with" });
       await destination.click();
-      await page.getByRole("option", { name: "Grok Voice Transcribe via Laptop" }).click();
+      await chooseCloudProvider("Grok Voice Transcribe");
       await page
         .getByRole("dialog")
         .getByRole("button", { name: "Use Grok Voice Transcribe" })
         .click();
+      await expect.element(destination).toHaveTextContent("Grok Voice Transcribe via Laptop");
+      await destination.click();
+      await page.getByRole("option", { name: "Cloud dictation" }).click();
+      await expect.element(page.getByRole("dialog", { name: "Cloud dictation" })).toBeVisible();
+      await userEvent.keyboard("{Escape}");
       await expect.element(destination).toHaveTextContent("Grok Voice Transcribe via Laptop");
       await destination.click();
       await page.getByRole("option", { name: "Off", exact: true }).click();
@@ -205,7 +259,7 @@ it("finishes an OpenRouter sign-in with a pasted code", async () => {
     async (screen) => {
       const destination = screen.getByRole("combobox", { name: "Transcribe with" });
       await destination.click();
-      await page.getByRole("option", { name: "OpenRouter via Laptop" }).click();
+      await chooseCloudProvider("OpenRouter");
       const dialog = page.getByRole("dialog");
       await dialog.getByRole("button", { name: "Sign in with OpenRouter" }).click();
       await dialog.getByLabelText("Code from OpenRouter").fill("test-code");
@@ -385,7 +439,7 @@ it("keeps Mistral dictation and playback opt-ins independent and rejects missing
         const option = page.getByRole("option", { name: "Mistral Voxtral via Laptop" });
         const dialog = page.getByRole("dialog");
         await dictation.click();
-        await option.click();
+        await chooseCloudProvider("Mistral Voxtral");
         await expect
           .element(dialog.getByText("Update Laptop to use Mistral Voxtral."))
           .toBeVisible();
@@ -393,7 +447,7 @@ it("keeps Mistral dictation and playback opt-ins independent and rejects missing
         await expect.element(dictation).toHaveTextContent("Laptop");
         supported = true;
         await dictation.click();
-        await option.click();
+        await chooseCloudProvider("Mistral Voxtral");
         await expect.element(dialog.getByText(/API quota/)).toBeVisible();
         await dialog.getByRole("button", { name: "Use Mistral Voxtral" }).click();
         await expect.element(dictation).toHaveTextContent("Mistral Voxtral via Laptop");

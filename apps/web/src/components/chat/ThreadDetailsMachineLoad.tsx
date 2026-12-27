@@ -1,4 +1,4 @@
-import { useServerConfigs } from "../../state/entities";
+import { useLiveHostResources } from "../../hooks/useLiveHostResources";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type EnvironmentId,
@@ -7,42 +7,24 @@ import {
   type HostResourcesSnapshot,
   worstHostPressureLevel,
 } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+
 import { useGT, plural, part } from "gt-react";
-import { use, useState, useSyncExternalStore } from "react";
+import { use } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
 import { cn } from "../../lib/utils";
-import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
-import { serverEnvironment } from "../../state/server";
+import { environmentHostPressureAtom } from "../../state/presentation";
+
 import { useCanOpenAgentStorage } from "../settings/AgentStorageUsage";
 import { HiddenThreadContext } from "./backgroundThread";
 import {
   type HostStorageSummary,
+  hostPressureTone as toneOf,
   percentOf,
   summarizeHostStorage,
 } from "./ThreadDetailsMachineLoad.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import { UsageRow, type UsageTone } from "./ThreadDetailsUsage";
-
-const IDLE_HOST_RESOURCES_ATOM = Atom.make(
-  AsyncResult.initial<HostResourcesSnapshot, never>(),
-).pipe(Atom.withLabel("thread-details:machine-load:idle"));
-
-function subscribeDocumentVisibility(onStoreChange: () => void): () => void {
-  if (typeof document === "undefined") return () => {};
-  document.addEventListener("visibilitychange", onStoreChange);
-  return () => document.removeEventListener("visibilitychange", onStoreChange);
-}
-
-function readDocumentVisible(): boolean {
-  return typeof document === "undefined" || document.visibilityState !== "hidden";
-}
-
-const readServerDocumentVisible = () => true;
-
-const toneOf = (level: HostPressureLevel | undefined): UsageTone =>
-  level === "severe" ? "error" : level === "elevated" ? "warning" : null;
+import { UsageRow } from "./ThreadDetailsUsage";
 
 function DiskTooltip({
   storage,
@@ -155,33 +137,11 @@ interface MachineLoad {
 
 /** The machine's live load, sampled only while `active` and the page is visible. Null without a fresh sample. */
 export function useMachineLoad(environmentId: EnvironmentId, active: boolean): MachineLoad | null {
-  const documentVisible = useSyncExternalStore(
-    subscribeDocumentVisibility,
-    readDocumentVisible,
-    readServerDocumentVisible,
-  );
-  const capabilities = useServerConfigs().get(environmentId)?.environment.capabilities;
-  // A server without the RPC would reject every poll, quietly and forever.
-  const supported = capabilities?.hostResources === true;
-  const result = useAtomValue(
-    active && supported && documentVisible
-      ? serverEnvironment.liveHostResources({ environmentId, input: {} })
-      : IDLE_HOST_RESOURCES_ATOM,
-  );
+  const resources = useLiveHostResources(environmentId, { paused: !active });
   const pressure = useAtomValue(environmentHostPressureAtom, (pressures) =>
     pressures.get(environmentId),
   );
-  const connected = useAtomValue(
-    environmentPresentations.presentationsAtom,
-    (presentations) => presentations.get(environmentId)?.connection.phase === "connected",
-  );
-  // A reconnecting query keeps its last sample, also briefly after it reconnects. Live gauges
-  // stay hidden until a sample newer than the one held when the connection dropped arrives.
-  const sample = result._tag === "Success" ? result.value : null;
-  const [staleSample, setStaleSample] = useState<typeof sample>(null);
-  if (!connected && sample !== null && sample !== staleSample) setStaleSample(sample);
-  if (!connected || sample === null || sample === staleSample) return null;
-  return { snapshot: sample, pressure };
+  return resources.status === "ready" ? { snapshot: resources.snapshot, pressure } : null;
 }
 
 /** CPU, memory and disk on the machine the thread runs on, colored by whether work there stalls. */

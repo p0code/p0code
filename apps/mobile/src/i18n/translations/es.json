@@ -10131,7 +10131,6 @@
   "b35682794f0edef1": "Conexiones",
   "a2e7c3bdcb180f43": ["Ningún ajuste coincide con «", ["query"], "»."],
   "3a062e698b951ddc": "Proyecto no disponible",
-  "6eefc4a4a2fea182": "Código",
   "3da73251e71a30f9": "Archivados",
   "e0aa6fd386bfdbbc": "Un hilo nuevo en cada ejecución",
   "2c4a1f91841daf05": "Un solo hilo, misma conversación",
@@ -10310,7 +10309,6 @@
   "688fefe633059e3b": "Approvals",
   "4c9fe8fee66631ce": "Custom permission reviewer",
   "30afd2c44f5e825d": "En modo Automático, compartir las solicitudes de permiso que cumplan los requisitos con el revisor del servidor, que puede usar un modelo externo. Puede conceder permiso una sola vez o dejar la decisión en tus manos.",
-  "318507f4df33c981": "Configura un ejecutable de confianza o un modelo de revisión de OpenCode con P0CODE_PERMISSION_REVIEWER en el servidor y luego reinicia el servidor.",
   "ab8c13ed56c1c28b": "Suggest next prompt",
   "ee38fbfe553dc9f0": "Show a predicted next message in the empty composer after a turn, for providers that support it. Press Tab on web or desktop to accept. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
   "080216bcb7953282": "Navegador de vista previa",
@@ -13318,5 +13316,13 @@
   "729aee320c60dae6": "Ocultar todo",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Llamadas a herramientas en el chat",
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
+  "aba29d437ae25c42": "Preferences",
+  "0462710704f77d56": "System",
+  "6f58be92086f053d": "Set up custom permission reviewer",
+  "57acbcb448a04c70": [
+    "Set up a reviewer on ",
+    ["environments"],
+    " or select a machine that already has one."
+  ]
 }

@@ -37,27 +37,35 @@ export function LabsSettingsPanel() {
   const gt = useGT();
   return (
     <SettingsPageContainer>
-      <SettingsSection id="beta" title={gt`Beta`}>
-        <BotsRow />
+      {/* Old links to the former single Beta section land on the first group. */}
+      <SettingsSection id="beta" title={gt`Interface`}>
         <BoringSidebarRow />
-
         <ThreadGroupsRow />
+        {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
+        <FoldBackgroundUpdatesRow />
+        <PromptSuggestionsRow />
+        {isElectron && !isMacPlatform(navigator.platform) ? <KeepRunningInTrayRow /> : null}
+      </SettingsSection>
+      <SettingsSection title={gt`Agents`}>
+        <BotsRow />
+        <WorkflowsRow />
+        <WorkflowSkippedRunsRow />
+        <BackgroundCompactionRow />
+        <McpGatewayRow />
+      </SettingsSection>
+      <SettingsSection title={gt`Providers & accounts`}>
         <AutoResetApplierRow />
         <AgentAccountSwitchingRow />
         <AgentAccountSwitchingForOutsideClientsRow />
-        {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
-        <FoldBackgroundUpdatesRow />
+      </SettingsSection>
+      <SettingsSection title={gt`Devices`}>
         <AgentScreensRow />
-        <DeploymentAdvisoriesRow />
-        <WorkflowsRow />
-        <WorkflowSkippedRunsRow />
-        <PromptSuggestionsRow />
-        <BackgroundCompactionRow />
-        <McpGatewayRow />
-        <SimlockHostsRow />
-        <FastWorktreeCheckoutRow />
-        {isElectron && !isMacPlatform(navigator.platform) ? <KeepRunningInTrayRow /> : null}
         <ScreenShareSettingsRow />
+        <SimlockHostsRow />
+      </SettingsSection>
+      <SettingsSection title={gt`Workspace`}>
+        <DeploymentAdvisoriesRow />
+        <FastWorktreeCheckoutRow />
       </SettingsSection>
     </SettingsPageContainer>
   );

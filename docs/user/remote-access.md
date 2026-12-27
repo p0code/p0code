@@ -509,6 +509,11 @@ pick one. If this app is connected to both machines, knows an address the first
 can reach the other at, and its session on the other one manages access there,
 it needs no pairing code.
 
+**System** on a machine shows whether it is online, its CPU, memory, uptime and
+drives, and maintenance such as updating or reconnecting. Older servers leave
+out what they do not report. The desktop app can also restart its own backend;
+restart other machines' servers on those machines.
+
 A machine this app is not connected to, shown only because another environment
 links to it, can still be linked without a code when that link has full access:
 drop the plus on it and the environment holding the link gets the pairing code

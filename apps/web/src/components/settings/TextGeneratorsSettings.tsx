@@ -384,22 +384,26 @@ function TextGeneratorWizard({
                       {TEXT_GENERATOR_PRESETS.map((candidate) => {
                         const selected = candidate.id === preset.id;
                         return (
-                          <button
+                          <label
                             key={candidate.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={selected}
                             className={
                               selected
-                                ? "flex flex-col items-center gap-2 rounded-lg border border-primary bg-primary/5 px-2 py-3 text-sm font-medium text-foreground ring-1 ring-primary ring-inset outline-none focus-visible:ring-2 focus-visible:ring-inset forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2 forced-colors:focus-visible:outline-4 forced-colors:focus-visible:outline-double forced-colors:focus-visible:-outline-offset-4"
-                                : "flex flex-col items-center gap-2 rounded-lg border bg-background px-2 py-3 text-sm text-muted-foreground outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-dashed forced-colors:focus-visible:-outline-offset-2"
+                                ? "relative flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-primary bg-primary/5 px-2 py-3 text-sm font-medium text-foreground ring-1 ring-primary ring-inset outline-none has-focus-visible:ring-2 has-focus-visible:ring-inset forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2 forced-colors:has-focus-visible:outline-4 forced-colors:has-focus-visible:outline-double forced-colors:has-focus-visible:-outline-offset-4"
+                                : "relative flex cursor-pointer flex-col items-center gap-2 rounded-lg border bg-background px-2 py-3 text-sm text-muted-foreground outline-none hover:bg-accent/50 hover:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-inset forced-colors:has-focus-visible:outline-2 forced-colors:has-focus-visible:outline-dashed forced-colors:has-focus-visible:-outline-offset-2"
                             }
-                            onClick={() => {
-                              setPreset(candidate);
-                              setBaseUrl(candidate.baseUrl);
-                              setCheckError(null);
-                            }}
                           >
+                            <input
+                              type="radio"
+                              className="absolute inset-0 size-full cursor-pointer opacity-0"
+                              name="service"
+                              value={candidate.id}
+                              checked={selected}
+                              onChange={() => {
+                                setPreset(candidate);
+                                setBaseUrl(candidate.baseUrl);
+                                setCheckError(null);
+                              }}
+                            />
                             {candidate.id === "custom" ? (
                               <ServerIcon className="size-5" aria-hidden />
                             ) : (
@@ -410,7 +414,7 @@ function TextGeneratorWizard({
                               />
                             )}
                             {candidate.id === "custom" ? gt`Custom` : candidate.label}
-                          </button>
+                          </label>
                         );
                       })}
                     </div>
@@ -430,7 +434,6 @@ function TextGeneratorWizard({
                         setCheckError(null);
                       }}
                       spellCheck={false}
-                      autoFocus={existing === null && preset.id === "custom"}
                     />
                   </div>
                 ) : null}

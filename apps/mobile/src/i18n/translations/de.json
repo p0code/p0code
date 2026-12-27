@@ -10127,7 +10127,6 @@
   "b35682794f0edef1": "Verbindungen",
   "a2e7c3bdcb180f43": ["Keine Einstellungen für „", ["query"], "“ gefunden."],
   "3a062e698b951ddc": "Projekt nicht verfügbar",
-  "6eefc4a4a2fea182": "Code",
   "3da73251e71a30f9": "Archivieren",
   "e0aa6fd386bfdbbc": "Neuer Thread bei jeder Ausführung",
   "2c4a1f91841daf05": "Ein Thread, gleiche Unterhaltung",
@@ -10306,7 +10305,6 @@
   "688fefe633059e3b": "Approvals",
   "4c9fe8fee66631ce": "Custom permission reviewer",
   "30afd2c44f5e825d": "Geeignete Genehmigungsanfragen im Modus „Automatisch“ an den Prüfer des Servers weiterleiten. Dieser kann ein externes Modell verwenden und die Aktion einmalig genehmigen oder dir die Entscheidung überlassen.",
-  "318507f4df33c981": "Konfiguriere auf dem Server mit P0CODE_PERMISSION_REVIEWER ein vertrauenswürdiges ausführbares Programm oder ein OpenCode-Prüfmodell und starte den Server dann neu.",
   "ab8c13ed56c1c28b": "Suggest next prompt",
   "ee38fbfe553dc9f0": "Show a predicted next message in the empty composer after a turn, for providers that support it. Press Tab on web or desktop to accept. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
   "080216bcb7953282": "Vorschau-Browser",
@@ -13346,5 +13344,13 @@
   "729aee320c60dae6": "Alle ausblenden",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Tool-Aufrufe im Chat",
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "aba29d437ae25c42": "Preferences",
+  "0462710704f77d56": "System",
+  "6f58be92086f053d": "Set up custom permission reviewer",
+  "57acbcb448a04c70": [
+    "Set up a reviewer on ",
+    ["environments"],
+    " or select a machine that already has one."
+  ]
 }

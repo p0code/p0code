@@ -435,14 +435,14 @@ export function SettingsRow({
       render={
         <span
           tabIndex={0}
-          className="flex w-full items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @min-[32rem]/settings-row:w-auto"
+          className="flex w-full min-w-0 items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @min-[32rem]/settings-row:w-auto"
         />
       }
       label={message}
     >
       <div
         inert
-        className="flex w-full items-center gap-2 opacity-50 @min-[32rem]/settings-row:w-auto"
+        className="flex w-full min-w-0 items-center gap-2 opacity-50 @min-[32rem]/settings-row:w-auto"
       >
         {control}
       </div>
@@ -543,26 +543,31 @@ export function SettingsRow({
         className,
       )}
     >
-      <div className="flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8">
+      <div className="flex flex-col gap-3 has-[>:last-child>[data-slot=switch]:first-child]:flex-row has-[>:last-child>[data-slot=switch]:first-child]:items-center @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_fit-content(max(60%,21rem))] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-6">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-h-5 items-center gap-1.5">
             <h3 className="min-w-0 text-sm font-medium text-foreground">{title}</h3>
-            {renderedReset ? (
-              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
-                {renderedReset}
-              </span>
-            ) : null}
-            {renderedInheritance ? (
-              <span
-                className={cn(
-                  "inline-flex h-5 w-5 shrink-0 items-center justify-center",
-                  // Values set right here explain nothing new, so their marker waits for hover or focus.
-                  (inheritance.state === "default" || inheritance.state === "environment") &&
-                    overridingProjects.length === 0 &&
-                    "opacity-0 group-hover/settings-row:opacity-100 has-focus-visible:opacity-100 has-data-popup-open:opacity-100",
-                )}
-              >
-                {renderedInheritance}
+            {renderedReset || renderedInheritance ? (
+              // Coarse pointers grow each button's hit area to 44px, so keep their centers that far apart.
+              <span className="flex shrink-0 items-center gap-1.5 any-pointer-coarse:gap-6">
+                {renderedReset ? (
+                  <span className="inline-flex size-5 items-center justify-center">
+                    {renderedReset}
+                  </span>
+                ) : null}
+                {renderedInheritance ? (
+                  <span
+                    className={cn(
+                      "inline-flex size-5 items-center justify-center",
+                      // Values set right here explain nothing new, so their marker waits for hover or focus.
+                      (inheritance.state === "default" || inheritance.state === "environment") &&
+                        overridingProjects.length === 0 &&
+                        "opacity-0 group-hover/settings-row:opacity-100 has-focus-visible:opacity-100 has-data-popup-open:opacity-100 any-pointer-coarse:opacity-100",
+                    )}
+                  >
+                    {renderedInheritance}
+                  </span>
+                ) : null}
               </span>
             ) : null}
           </div>
@@ -576,7 +581,7 @@ export function SettingsRow({
           ) : null}
         </div>
         {renderedControl ? (
-          <div className="flex w-full min-w-0 shrink-0 items-center gap-2 @min-[32rem]/settings-row:w-auto @min-[32rem]/settings-row:justify-end @min-[32rem]/settings-row:[&_[data-slot=select-trigger]]:min-w-40">
+          <div className="flex w-full min-w-0 shrink-0 items-center gap-2 has-[>[data-slot=switch]:first-child]:w-auto @min-[32rem]/settings-row:w-auto @min-[32rem]/settings-row:justify-end @min-[32rem]/settings-row:[&_[data-slot=select-trigger]]:min-w-40">
             {renderedControl}
           </div>
         ) : null}
