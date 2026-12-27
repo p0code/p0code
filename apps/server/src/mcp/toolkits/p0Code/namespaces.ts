@@ -1,3 +1,4 @@
+import { kicadNamespace } from "./kicad.ts";
 import { regionsNamespace } from "./regions.ts";
 import { testVmNamespace } from "./testVm.ts";
 import { proxmoxNamespace } from "./proxmox.ts";
@@ -15,6 +16,7 @@ export const P0_NAMESPACES: ReadonlyArray<P0Namespace<P0Services>> = [
   proxmoxNamespace,
   testVmNamespace,
   regionsNamespace,
+  kicadNamespace,
 ];
 
 /** The services the namespaces' methods use; `p0_code` declares them as its dependencies. */

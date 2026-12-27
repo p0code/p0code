@@ -13,6 +13,8 @@ import { P0CodeToolkit } from "./tools.ts";
 
 const HELP = "help";
 const MAX_FAILURE_LOG_CHARS = 1_000;
+// kicad-cli takes seconds even on an empty board, past the usual snippet limit.
+const DRC_TIMEOUT_MS = 60_000;
 
 const decodeResult = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -70,6 +72,7 @@ export const layer = McpToolAccess.toLayer(P0CodeToolkit, {
         code,
         paths: [...methodPaths(P0_NAMESPACES), HELP],
         call,
+        extendedTimeout: { path: "kicad.drc", timeoutMs: DRC_TIMEOUT_MS },
       }).pipe(Effect.mapError(failure));
       return {
         result: yield* decodeResult(output.json).pipe(Effect.mapError(unavailable)),
