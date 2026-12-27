@@ -2889,6 +2889,19 @@ export function createServerEnvironmentAtoms<R, E>(
         }),
       idleTtlMs: 0,
     }),
+    localSecretNames: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:server:local-secret-names",
+      execute: (input: { environmentId: EnvironmentId }) =>
+        requestGuarded(WS_METHODS.secretsLocal, {
+          action: "list",
+          environmentId: input.environmentId,
+        }),
+      idleTtlMs: 0,
+    }),
+    localSecrets: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:local-secrets",
+      tag: WS_METHODS.secretsLocal,
+    }),
     threadKeyNames: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:server:thread-key-names",
       execute: (input: { threadId: ThreadId }) =>

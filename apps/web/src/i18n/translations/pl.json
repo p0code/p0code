@@ -21716,13 +21716,6 @@
   "4982c7ed7e8ef9a3": "Dodaj go, a następnie wybierz jako źródło zmiennej dostawcy.",
   "89f807b5e63060fe": "Przełącz widoczność konta",
   "c65abbd37077ac5b": ["Nieobsługiwany dostawca (", ["kind"], ")"],
-  "9a3e6dad45c6c4fd": [
-    "Credentials: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "5a5577c337da761e": [
     "Zaktualizuj p0code na ",
     {
@@ -27838,5 +27831,56 @@
   "3d9715c91ed85657": "Check the Cloudflare hostname, zone ID, balancer ID and token in config.json.",
   "5963b370058e9010": "Set relayUrl to an HTTPS origin without a path or trailing slash.",
   "96b55f04c438137d": "Check the app name, image repository and port in config.json.",
-  "2b9c0e100740b7bf": "Check plugins/multi-region/config.json in the selected machine’s p0code data folder."
+  "2b9c0e100740b7bf": "Check plugins/multi-region/config.json in the selected machine’s p0code data folder.",
+  "b2d3a07a15a30e2e": [
+    "Stored only in the OS keychain on ",
+    ["label"],
+    ". Pick Local secret as the source of a provider variable to use one."
+  ],
+  "936b145a56407b94": "Managing local secrets requires permission to manage providers.",
+  "2bf5a6f7a76bc243": ["Could not open the OS keychain on ", ["label"], "."],
+  "6223a4fce955fa75": "Check that the keychain is available and unlocked on this machine.",
+  "edd46a2568c00846": "No local secrets saved.",
+  "04adb1ab2de4d28c": "Enter a secret value.",
+  "0672a1d16e9f49bb": "Remove references to this secret in Settings first.",
+  "d4f3bc1fabd21bb9": [
+    "Could not change this secret. Check your permissions and the keychain on ",
+    ["label"],
+    "."
+  ],
+  "dac59f5bea410c9a": "Add local secret",
+  "3d82e47755a19e14": ["Remove ", ["name"], "?"],
+  "fbf914272f5242ba": ["Replace ", ["name"]],
+  "2a3fb5d7391611a6": "Add secret",
+  "521dd2b2290682fd": [
+    "Remove this secret from ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Running processes may still have the old value."
+  ],
+  "a932f8f0362f060f": [
+    "Save only on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". A provider you assign this to can read and use the value."
+  ],
+  "8c6487de3eab3b30": "Local secret",
+  "9aedf9fcac8f9016": "Retry loading local secrets",
+  "2220fcba072632fe": "Add a local secret in Settings → Secrets.",
+  "82cf1b9098832a6b": [["label"], " local secret"],
+  "f0a70f88c86e9ba2": "Unavailable on this machine",
+  "503a743b0fd26d5f": "Choose local secret",
+  "49c45f858e4dedb6": [
+    "Server credentials: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b8517dcb81119f70": "Local secrets",
+  "1b3aba75f6383d02": "keychain machine password add secret api key"
 }

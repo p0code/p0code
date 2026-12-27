@@ -22,6 +22,7 @@ import {
   type ManagedPolicySummary,
   globalIdleCompaction,
   isSecretReference,
+  LOCAL_SECRET_PROVIDER,
   type SecretReference,
   withIdleCompaction,
 } from "@t3tools/contracts";
@@ -320,11 +321,13 @@ function ensureSecretProviderWritesAllowed(
     if (entry === null) continue;
     const isConfig = secretProviderConfigGuards.get(entry.kind);
     const problem =
-      isConfig === undefined
-        ? `Unsupported secret provider kind: ${entry.kind}.`
-        : isConfig(entry.config)
-          ? undefined
-          : `Invalid ${entry.kind} config for secret provider ${id}.`;
+      id === LOCAL_SECRET_PROVIDER
+        ? "This provider ID is reserved for local secrets."
+        : isConfig === undefined
+          ? `Unsupported secret provider kind: ${entry.kind}.`
+          : isConfig(entry.config)
+            ? undefined
+            : `Invalid ${entry.kind} config for secret provider ${id}.`;
     if (problem !== undefined) {
       return Effect.fail(
         new ServerSettingsError({

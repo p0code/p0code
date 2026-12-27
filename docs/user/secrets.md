@@ -1,10 +1,30 @@
 # Secrets
 
-p0code can read credentials from a secret provider, so the credential stays in your password
-manager and p0code saves only a reference to it. Agents can also ask you for a secret in a
-private card instead of in the chat.
+Save a secret on a single machine or connect an external secret provider. Settings store a
+reference in either case. Agents can also ask for a secret in a private card in chat.
 
 Web and desktop show **Settings → Secrets** by default on updated p0code servers. To hide the provider picker, set `T3CODE_FEATURE_FLAGS=secret_providers=0` on the server and restart it. Hiding the picker leaves existing references in effect.
+
+## Save a local secret
+
+1. In **Settings → Secrets**, select **All projects** and the machine that should keep the secret.
+   If you choose a remote machine, p0code sends the value to that server. Check the machine
+   name before saving and use a trusted connection.
+2. Under **Local secrets**, select **Add secret**, give it a name such as `OPENAI_API_KEY`, and
+   enter the value. You need permission to manage providers.
+3. In **Settings → Providers** on the same machine, add a sensitive environment variable, open its
+   source menu, choose **Local secret** and select the saved name. Start a new session to use it.
+
+The value stays in the selected machine's OS keychain even if the general credentials setting
+says **files**. p0code does not sync these values, copy them between machines or send them to
+a password manager. If the keychain is unavailable or locked, unlock it on the selected machine
+and retry. On Linux this needs a working Secret Service session.
+
+Only names are listed. **Replace** changes the stored value. Before using **Remove**, clear
+each field that still references it. A provider or command given the value can read it and send
+it to a service. Running processes may keep a previous value. Rotate the credential at its source
+if you need to invalidate it. Saving a local secret by itself gives no thread access. To grant
+a credential to one bot or thread, see [thread keys](#give-one-thread-or-bot-a-reusable-key).
 
 ## Add a secret to a message
 

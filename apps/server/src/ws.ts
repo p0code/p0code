@@ -183,6 +183,7 @@ import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
+import { manageLocalSecrets } from "./secrets/LocalSecrets.ts";
 import { manageThreadKeys, threadKeyScope } from "./secrets/ThreadKeys.ts";
 import { manageKeys, loadProjectKeys } from "./secrets/ProjectKeys.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -2581,6 +2582,7 @@ export const layerWsRpc = (
           threadFindServerSkills: true,
           secretProviderSettings: true,
           secretReferences: true,
+          localSecrets: keyStore?.localKeychain !== undefined,
           projectTestKeys: keyStore?.list !== undefined,
           pastedSecretFiles: true,
           pastedSecretReferences: true,
@@ -3261,6 +3263,19 @@ export const layerWsRpc = (
                 }),
             ),
           ),
+        [WS_METHODS.secretsLocal]: Effect.fn("LocalSecrets.manageForSession")(function* (input) {
+          if (!keyStore)
+            return yield* new SecretRequestError({ reason: "local_keychain_unavailable" });
+          return yield* manageLocalSecrets(
+            keyStore,
+            yield* serverEnvironment.getEnvironmentId,
+            input,
+            serverSettings.getSettings.pipe(
+              Effect.mapError(() => new SecretRequestError({ reason: "load_failed" })),
+            ),
+            providerRegistry.applySecretAndRefresh,
+          );
+        }),
         [WS_METHODS.secretsThreadKeys]: Effect.fn("ThreadKeys.manageForSession")(function* (input) {
           if (!keyStore || keyStore.storage?.backend !== "keychain")
             return yield* new SecretRequestError({ reason: "keychain_required" });

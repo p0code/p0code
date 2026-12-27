@@ -1,9 +1,11 @@
 import {
   SecretReference,
+  LOCAL_SECRET_PROVIDER,
+  localSecretReference,
   type EnvironmentId,
   type SecretProviderConfig,
   type SecretProviderId,
-  type SecretProviderKind,
+  SecretProviderKind,
 } from "@t3tools/contracts";
 import { builtInSecretProviderDefinitions } from "@t3tools/secret-provider-definitions/registry";
 import { invalidSecretReferenceText } from "@t3tools/client-runtime/secret-request";
@@ -16,6 +18,7 @@ import { AlertTriangleIcon, CheckIcon, KeyRoundIcon, RefreshCwIcon, TypeIcon } f
 import { useId, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
@@ -30,6 +33,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 export interface SecretSource {
   readonly id: SecretProviderId;
   readonly kind: SecretProviderKind;
+  readonly localEnvironmentId?: EnvironmentId;
   readonly label: string;
 }
 
@@ -39,15 +43,31 @@ const decodeSecretReference = Schema.decodeUnknownOption(SecretReference);
 
 /** Secret providers a setting can point at; empty when the environment cannot read references. */
 export function useSecretSources(environmentId: EnvironmentId): ReadonlyArray<SecretSource> {
+  const gt = useGT();
   const providers = useEnvironmentSettings(environmentId, (settings) => settings.secretProviders);
   const supported = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
     (config) => hasFeatureFlag(config, "secretProviders") && config?.secretReferences === true,
   );
+  const local = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.localSecrets === true,
+  );
+  const canManage = useAtomValue(serverEnvironment.localSecrets.permissionAtom(environmentId));
   if (!supported) return NO_SECRET_SOURCES;
-  return (Object.entries(providers) as Array<[SecretProviderId, SecretProviderConfig]>)
+  const sources: SecretSource[] = (
+    Object.entries(providers) as Array<[SecretProviderId, SecretProviderConfig]>
+  )
     .filter(([, config]) => classifySecretProvider(config).kind !== "unsupported")
     .map(([id, config]) => ({ id, kind: config.kind, label: config.label }));
+  if (local && canManage)
+    sources.unshift({
+      id: LOCAL_SECRET_PROVIDER,
+      kind: SecretProviderKind.make("local"),
+      label: gt`Local secret`,
+      localEnvironmentId: environmentId,
+    });
+  return sources;
 }
 
 /** Adds each source's kind, which picks its icon, from the settings it was configured in. */
@@ -132,6 +152,69 @@ export function SecretSourceSelect(props: {
             <SourceLabel icon={KeyRoundIcon} label={value} />
           </SelectItem>
         )}
+      </SelectPopup>
+    </Select>
+  );
+}
+
+function LocalSecretPicker({
+  environmentId,
+  label,
+  reference,
+  disabled,
+  onPick,
+}: {
+  environmentId: EnvironmentId;
+  label: string;
+  reference: string;
+  disabled?: boolean | undefined;
+  onPick: (reference: SecretReference) => void;
+}) {
+  const gt = useGT();
+  const query = useEnvironmentQuery(
+    serverEnvironment.localSecretNames({ environmentId, input: { environmentId } }),
+  );
+  if (query.error) {
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={query.refresh}
+        type="button"
+      >{gt`Retry loading local secrets`}</Button>
+    );
+  }
+  if (!query.data) return <Spinner />;
+  if (!query.data.length)
+    return (
+      <span className="text-xs text-muted-foreground">{gt`Add a local secret in Settings → Secrets.`}</span>
+    );
+  const selected = query.data.find(
+    (name) => localSecretReference(environmentId, name).reference === reference,
+  );
+  return (
+    <Select
+      value={selected ?? null}
+      disabled={disabled === true}
+      onValueChange={(name) => {
+        if (name) onPick(localSecretReference(environmentId, name));
+      }}
+    >
+      <SelectTrigger
+        size="sm"
+        className="min-w-0 flex-1"
+        aria-label={gt`${{ label }} local secret`}
+      >
+        <SelectValue
+          placeholder={reference ? gt`Unavailable on this machine` : gt`Choose local secret`}
+        />
+      </SelectTrigger>
+      <SelectPopup align="start">
+        {query.data.map((name) => (
+          <SelectItem key={name} value={name}>
+            {name}
+          </SelectItem>
+        ))}
       </SelectPopup>
     </Select>
   );
@@ -286,47 +369,65 @@ export function SecretSourceInput({
     ) : (
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex min-w-0 items-center gap-1.5">
-          <DraftInput
-            {...(input.id !== undefined ? { id: input.id } : {})}
-            size="sm"
-            font="mono"
-            className="min-w-0 flex-1"
-            value={rejectedReference ?? reference}
-            onCommit={(next) => {
-              if (next.trim().length === 0) {
+          {provider === LOCAL_SECRET_PROVIDER ? (
+            providerSource?.localEnvironmentId ? (
+              <LocalSecretPicker
+                environmentId={providerSource.localEnvironmentId}
+                label={label}
+                reference={reference}
+                disabled={input.disabled}
+                onPick={(next) => {
+                  setPendingProvider(null);
+                  onValidityChange?.(true);
+                  onSecretChange(next);
+                }}
+              />
+            ) : (
+              <span className="text-xs text-muted-foreground">{gt`Unavailable on this machine`}</span>
+            )
+          ) : (
+            <DraftInput
+              {...(input.id !== undefined ? { id: input.id } : {})}
+              size="sm"
+              font="mono"
+              className="min-w-0 flex-1"
+              value={rejectedReference ?? reference}
+              onCommit={(next) => {
+                if (next.trim().length === 0) {
+                  setRejectedReference(null);
+                  onValidityChange?.(pendingProvider === null && secret !== undefined);
+                  if (pendingProvider === null && secret !== undefined) onSecretChange(undefined);
+                  return;
+                }
+                const decoded = decodeSecretReference({ provider, reference: next });
+                if (
+                  Option.isNone(decoded) ||
+                  definition?.isReference(decoded.value.reference) === false
+                ) {
+                  setRejectedReference(next);
+                  onValidityChange?.(false);
+                  return;
+                }
                 setRejectedReference(null);
-                onValidityChange?.(pendingProvider === null && secret !== undefined);
-                if (pendingProvider === null && secret !== undefined) onSecretChange(undefined);
-                return;
+                setPendingProvider(null);
+                onValidityChange?.(true);
+                onSecretChange(decoded.value);
+              }}
+              autoComplete="off"
+              placeholder={definition?.referencePlaceholder}
+              spellCheck={false}
+              aria-label={gt`${{ label }} reference`}
+              aria-invalid={rejectedReference !== null}
+              aria-describedby={
+                [
+                  input["aria-describedby"],
+                  rejectedReference !== null ? rejectedReferenceErrorId : null,
+                ]
+                  .filter(Boolean)
+                  .join(" ") || undefined
               }
-              const decoded = decodeSecretReference({ provider, reference: next });
-              if (
-                Option.isNone(decoded) ||
-                definition?.isReference(decoded.value.reference) === false
-              ) {
-                setRejectedReference(next);
-                onValidityChange?.(false);
-                return;
-              }
-              setRejectedReference(null);
-              setPendingProvider(null);
-              onValidityChange?.(true);
-              onSecretChange(decoded.value);
-            }}
-            autoComplete="off"
-            placeholder={definition?.referencePlaceholder}
-            spellCheck={false}
-            aria-label={gt`${{ label }} reference`}
-            aria-invalid={rejectedReference !== null}
-            aria-describedby={
-              [
-                input["aria-describedby"],
-                rejectedReference !== null ? rejectedReferenceErrorId : null,
-              ]
-                .filter(Boolean)
-                .join(" ") || undefined
-            }
-          />
+            />
+          )}
           {environmentId !== undefined &&
           secret !== undefined &&
           pendingProvider === null &&
