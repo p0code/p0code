@@ -198,7 +198,11 @@ same user. The desktop stays open when you close the tab or disconnect.
 Save your work first. Stopping the p0code server also closes that desktop.
 Desktops started by other applications remain under their control.
 
-A running agent in Full access and Default mode with orchestration tools,
+To let agents see these desktops, turn on **Settings → Labs → Agent desktop access**
+for that machine. It starts off. This switch controls the MCP tool only. You can
+still open the viewer yourself. Reconnect clients that cache their tool list.
+
+Once enabled, a running agent in Full access and Default mode with orchestration tools,
 or a directly connected full-access MCP client, can call `agent_screens`
 with no arguments to list desktops. Pass a listed ID such as
 `{"screenId":"1"}` to get one JPEG. The agent can see everything in the
@@ -232,7 +236,10 @@ Claude, locally managed OpenCode 1.x and 2.x, and ACP agents. Delegated
 threads request their own approval. Only one session can control the
 desktop at a time. Agents that load tools on demand can search for
 `computer_use`. If it's missing, connect to the environment hosted by
-p0code Desktop. A standalone server has no desktop connection, and p0code
+p0code Desktop. On macOS and Linux, a p0d child started by the desktop
+app passes control requests to that app. A standalone service or a p0d
+already running before the app starts has no such connection. Restart
+the agent session if its tool list was cached before the upgrade. p0code
 doesn't pass the thread's MCP credential to an external OpenCode server.
 
 The work log shows each call as

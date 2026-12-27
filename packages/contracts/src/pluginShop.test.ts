@@ -68,12 +68,32 @@ describe("plugin shop contracts", () => {
     expect(selectPluginShopVersion(plugin, 1)?.version).toBe("1.2.0");
     expect(selectPluginShopVersion(plugin, 99)?.version).toBe("2.0.0");
     expect(selectPluginShopVersion(entry([version("2.0.0", 99)], "2.0.0"), 1)).toBeNull();
+
+    // With the latest release incompatible, catalog order must not change the fallback.
+    const two = version("1.0.0-2");
+    const ten = version("1.0.0-10");
+    const mixed = version("1.0.0-15a");
+    for (const order of [
+      [two, ten, mixed],
+      [two, mixed, ten],
+      [ten, two, mixed],
+      [ten, mixed, two],
+      [mixed, two, ten],
+      [mixed, ten, two],
+    ]) {
+      const catalogEntry = entry([...order, version("2.0.0", 99)]);
+      expect(selectPluginShopVersion(catalogEntry, 1)?.version).toBe(mixed.version);
+    }
   });
 
   it("orders pre-releases below their release", () => {
     expect(comparePluginVersions("1.10.0", "1.9.2")).toBeGreaterThan(0);
     expect(comparePluginVersions("1.0.0", "1.0.0-beta.2")).toBeGreaterThan(0);
     expect(comparePluginVersions("1.0.0-beta.10", "1.0.0-beta.2")).toBeGreaterThan(0);
+    expect(comparePluginVersions("1.0.0-1e2", "1.0.0-101")).toBeGreaterThan(0);
+    expect(
+      comparePluginVersions("1.0.0-10000000000000000", "1.0.0-9999999999999999"),
+    ).toBeGreaterThan(0);
     expect(comparePluginVersions("v1.0.0", "1.0.0")).toBe(0);
   });
 });

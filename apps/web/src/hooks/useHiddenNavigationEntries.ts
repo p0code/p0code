@@ -3,9 +3,14 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { useLocalStorage } from "./useLocalStorage";
 
-const HiddenNavigationEntries = Schema.Array(Schema.Literals(OPTIONAL_NAVIGATION_ENTRIES));
+export const SIDEBAR_NAVIGATION_ENTRIES = [
+  "settings",
+  ...OPTIONAL_NAVIGATION_ENTRIES,
+  "wrapped",
+] as const;
+const HiddenNavigationEntries = Schema.Array(Schema.Literals(SIDEBAR_NAVIGATION_ENTRIES));
 const StoredHiddenNavigationEntries = Schema.Array(
-  Schema.Literals([...OPTIONAL_NAVIGATION_ENTRIES, "board"]),
+  Schema.Literals([...SIDEBAR_NAVIGATION_ENTRIES, "board"]),
 ).pipe(
   Schema.decodeTo(
     HiddenNavigationEntries,

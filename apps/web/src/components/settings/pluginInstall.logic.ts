@@ -28,6 +28,13 @@ export function pluginInstallError(error: unknown) {
     return msg(
       "The plugin shop is unavailable. Check the server's internet connection, then Refresh.",
     );
+  // Before the version checks below: this one names a release without anything being wrong with it.
+  if (/Plugin update failed to start.*restored/i.test(text))
+    return msg("The new plugin failed to start. The previous version is running again.");
+  if (/Plugin update failed to start/i.test(text))
+    return msg("The plugin failed to start. Check its status in Settings → Plugins.");
+  if (/reviewed plugin/i.test(text))
+    return msg("This plugin or its release changed since you reviewed it. Review updates again.");
   if (/already up to date/i.test(text)) return msg("This plugin is already up to date.");
   if (/shop entry/i.test(text))
     return msg(

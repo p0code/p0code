@@ -28,7 +28,13 @@ the release page and keep it in a folder you can write to.
 
 ## Choose what to update
 
-Open **Update** at the bottom of the sidebar on web or desktop. In **Review updates**, clear a machine to leave it alone for this run. Expand your selection by checking individual providers, p0code servers or deploy servers. To update just one provider without restarting p0code, leave only that provider checked.
+Open **Update** at the bottom of the sidebar on web or desktop. In **Review updates**, clear a machine to leave it alone for this run. Expand your selection by checking individual providers, plugins, p0code servers or deploy servers. To update just one provider without restarting p0code, leave only that provider checked.
+
+For a plugin-only update, select the plugin on each machine you want to update
+and clear the other items. Click **Update** once. The server checks the exact
+shop release you reviewed. A change to permissions, external services, sign-in
+or HTTP routes requires [a separate review](./plugins.md#update-roll-back-or-remove).
+Updating a plugin alone does not restart the desktop app.
 
 A connected T3 Code server can appear alongside your p0code machines. Its row
 says **T3 Code**. Each T3 Code server checks its own registry for a newer
@@ -39,7 +45,12 @@ are skipped.
 
 The desktop app and its embedded server restart together. Check the selected version and interruption warning before continuing. Machines you skip can be updated later.
 
-Selected deploy servers (**Settings → Deploy → Your server**) move to the same release first. One that is skipped or fails is reported in the confirmation and does not stop the rest.
+A shared deploy server appears once under **Deploy servers**. The machine
+name below its address shows which connection sends the update request.
+If two machines can update the same host, p0code uses the first eligible
+connection. The deploy server checkbox counts toward that machine's selection,
+so the machine can show a dash even when **Desktop app** is unchecked.
+A skipped or failed deploy server does not stop the other updates.
 
 While it runs, the button widens to show progress. It names a machine that is
 taking longer than usual, and offers **Retry** for a p0code server that failed. Click

@@ -1,7 +1,13 @@
 import type { AccountProfileId } from "@t3tools/contracts";
 import { providerInstanceInitials } from "@t3tools/client-runtime/state/provider-instance-display";
 import { useGT } from "gt-react";
-import { BriefcaseIcon, EllipsisIcon, GraduationCapIcon, UserRoundIcon } from "lucide-react";
+import {
+  BriefcaseIcon,
+  ChevronDownIcon,
+  EllipsisIcon,
+  GraduationCapIcon,
+  UserRoundIcon,
+} from "lucide-react";
 import { lazy, Suspense, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { setActiveAccountProfile } from "../../state/accountProfiles";
@@ -159,6 +165,7 @@ function ProfileSwitches({
                   render={
                     <Toggle
                       value={profile.id}
+                      className="min-w-7"
                       ref={profile.id === activeAccountProfileId ? focusActiveProfile : undefined}
                       aria-label={profile.name}
                       aria-description={summary}
@@ -181,7 +188,8 @@ function ProfileSwitches({
                   render={
                     <Button
                       size="icon-sm"
-                      variant="ghost-muted"
+                      variant={compact ? "secondary" : "ghost-muted"}
+                      className={compact ? "w-8 sm:w-8" : "w-7"}
                       aria-label={menuLabel}
                       aria-description={hiddenSummary || undefined}
                       aria-busy={compact && pendingId !== null}
@@ -192,7 +200,10 @@ function ProfileSwitches({
               }
             >
               {compact && current >= 0 ? (
-                <ProfileGlyph name={selected.name} />
+                <span className="flex items-center gap-1">
+                  <ProfileGlyph name={selected.name} />
+                  <ChevronDownIcon className="size-3 opacity-70" aria-hidden />
+                </span>
               ) : count > 3 && !compact ? (
                 <span aria-hidden className="text-xs">
                   +{count - 3}

@@ -830,6 +830,8 @@ export const make = Effect.gen(function* () {
   const p0dToken = process.env.P0D_INTERNAL_TOKEN;
   // @effect-diagnostics-next-line processEnvInEffect:off -- Config cannot unset a variable.
   delete process.env.P0D_INTERNAL_TOKEN;
+  // @effect-diagnostics-next-line processEnvInEffect:off -- Child processes do not inherit these pipes.
+  delete process.env.P0D_DESKTOP_CHANNEL;
   const hasP0dSupervisorToken = (request: HttpServerRequest.HttpServerRequest) => {
     const token = request.headers["x-p0d-internal-token"];
     const encoder = new TextEncoder();

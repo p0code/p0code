@@ -47,6 +47,7 @@ export function LabsSettingsPanel() {
         <AgentAccountSwitchingForOutsideClientsRow />
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
         <FoldBackgroundUpdatesRow />
+        <AgentScreensRow />
         <DeploymentAdvisoriesRow />
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
@@ -204,6 +205,29 @@ function ThreadGroupsRow() {
           checked={settings.threadGroupsEnabled}
           onCheckedChange={(checked) => updateSettings({ threadGroupsEnabled: Boolean(checked) })}
           aria-label={gt`Thread groups`}
+        />
+      }
+    />
+  );
+}
+
+function AgentScreensRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("agent-screens")}
+      settingKeys={["agentScreensEnabled"]}
+      description={gt`Let full-access agents list desktops and view screenshots through this machine’s agent-screens adapter, even when the viewer is closed.`}
+      control={
+        <ScopedSwitch
+          settingKeys={["agentScreensEnabled"]}
+          checked={settings.agentScreensEnabled}
+          onCheckedChange={(checked) => updateSettings({ agentScreensEnabled: Boolean(checked) })}
+          aria-label={gt`Agent desktop access`}
         />
       }
     />

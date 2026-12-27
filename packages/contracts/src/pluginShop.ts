@@ -64,6 +64,8 @@ export const PluginShopListInput = Schema.Struct({
   search: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))),
   category: Schema.optionalKey(TrimmedNonEmptyString),
   installedOnly: Schema.optionalKey(Schema.Boolean),
+  /** Revalidate the catalog on an explicit update check, keeping the response filtered. */
+  refresh: Schema.optionalKey(Schema.Boolean),
 });
 export type PluginShopListInput = typeof PluginShopListInput.Type;
 
@@ -106,7 +108,18 @@ export const PluginShopInstallInput = Schema.Struct({
 });
 export type PluginShopInstallInput = typeof PluginShopInstallInput.Type;
 
-export const PluginShopUpdateInput = Schema.Struct({ id: PluginId });
+export const PluginShopUpdateInput = Schema.Struct({
+  id: PluginId,
+  /** Review updates pins the exact release shown. Ordinary shop updates only stage. */
+  reviewed: Schema.optionalKey(
+    Schema.Struct({
+      installedVersion: PluginVersion,
+      version: PluginVersion,
+      sha256: Sha256,
+      activateIfUnchanged: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
+});
 export type PluginShopUpdateInput = typeof PluginShopUpdateInput.Type;
 
 export const PluginShopUninstallInput = Schema.Struct({ id: PluginId, purgeData: Schema.Boolean });
@@ -137,11 +150,14 @@ export function comparePluginVersions(left: string, right: string): number {
     const two = b.prerelease[index];
     if (one === undefined) return -1;
     if (two === undefined) return 1;
-    const numericOne = Number(one);
-    const numericTwo = Number(two);
-    if (Number.isSafeInteger(numericOne) && Number.isSafeInteger(numericTwo)) {
-      if (numericOne !== numericTwo) return numericOne - numericTwo;
-    } else if (one !== two) return one < two ? -1 : 1;
+    if (one === two) continue;
+    // Numeric identifiers sort before all text, even when the text begins with digits.
+    const numericOne = /^\d+$/.test(one);
+    const numericTwo = /^\d+$/.test(two);
+    if (numericOne !== numericTwo) return numericOne ? -1 : 1;
+    if (!numericOne) return one < two ? -1 : 1;
+    const difference = BigInt(one) - BigInt(two);
+    if (difference !== 0n) return difference < 0n ? -1 : 1;
   }
   return 0;
 }

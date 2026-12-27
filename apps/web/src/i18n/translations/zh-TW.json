@@ -20239,7 +20239,6 @@
   "be82bbfef472ab44": "未找到設定",
   "6dc60d2bf74253b3": "Show all navigation entries",
   "4ffc7bec32e0b867": ["Navigation entries: ", ["enabled"], " of ", ["total"], " on"],
-  "e164e8883d084536": "Choose which links appear in the sidebar. Settings always stays visible. Saved on this device.",
   "7d79f3ae32610465": [
     {
       "i": 1,
@@ -20283,7 +20282,7 @@
   "8d4e9fe160369a13": "Studio Mac",
   "52d8225fa570dd7e": "Same height",
   "51b6768e2444e508": "Fit each thread",
-  "d2bbafbd1f0b3c3f": "Customize",
+  "d2bbafbd1f0b3c3f": "自訂",
   "d09966287c279086": "Sidebar thread rows",
   "7d30d1a52baa9b9e": "Choose what each thread row shows, and where.",
   "5a0b65cefe9ba43f": "Layout · drag items to move them",
@@ -24885,5 +24884,51 @@
   "8a7fde7c3ead39fc": "審查導覽已就緒",
   "6d7f7e9d1c304fbf": "審查導覽生成失敗",
   "3c0251c48f1b09b1": "開啟導覽",
-  "f105ebba00bd4f07": "無法開始生成審查導覽"
+  "f105ebba00bd4f07": "無法開始生成審查導覽",
+  "4944cf568389dd49": "允許擁有完整存取權的智慧體透過這台機器的 agent-screens 介面查看桌面清單和螢幕截圖，即使檢視器已關閉。",
+  "ed088616dda5b0bb": "智慧體桌面存取權",
+  "23ec8a7292ec71a0": "選擇要在這台裝置的側邊欄顯示的捷徑。也可以在捷徑上按右鍵編輯清單。隱藏「設定」後，就能在「更多」中找到它。",
+  "4f3db115b0a32a6a": "新版外掛啟動失敗，舊版已恢復執行。",
+  "bc68663cd5e13db9": "外掛啟動失敗。請前往設定 → 外掛查看狀態。",
+  "1229501ec6084149": "此外掛或版本已變更，請重新檢視更新。",
+  "ac15495214a67113": "agent_screens",
+  "d943400ad6c62785": "在側邊欄顯示",
+  "11eb706a179a439d": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 個外掛更新"]
+      }
+    ]
+  ],
+  "9469b47f7d5a48cc": "權限不變的外掛會在更新後啟用新版本。原本停用的外掛會維持停用。",
+  "d69a8e1938a64fda": ["新增權限：", ["permissions"], "。先下載，再到「設定 → 外掛」啟用。"],
+  "8f303b71ed2ac63b": ["權限：", ["permissions"]],
+  "49b313a0b45ed550": "不需要特殊權限",
+  "1d2d245b90fcb91d": ["請到「設定 → 外掛」審核 ", ["version"]],
+  "c27a48c0ca9c7185": "來源不是商店，請到「設定 → 外掛」更新",
+  "33901fd1f812ef44": "沒有相容於目前 p0code 的版本",
+  "bbc75873e29d879e": "正在更新外掛",
+  "aa89845a03a44e92": "外掛更新需要審核",
+  "29d3dc75a28b79e6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["更新 ", ["count"], " 個外掛"]
+      }
+    ]
+  ],
+  "e17660de4bd72da3": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已更新 ", ["count"], " 個外掛"]
+      }
+    ]
+  ],
+  "652580ab4d0fcce2": ["無法檢查 ", ["machine"], " 上的外掛更新。", ["reason"]],
+  "66b2146cff81ba84": [["machine"], "：請到「設定 → 外掛」審核 ", ["plugin"], " 以完成更新。"]
 }

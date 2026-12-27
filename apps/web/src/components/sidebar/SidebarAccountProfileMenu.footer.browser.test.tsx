@@ -1,6 +1,6 @@
 import { createRef } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
@@ -17,12 +17,14 @@ vi.mock("../../state/environments", async (importOriginal) => ({
   usePullRequestsSupported: () => true,
   useIssuesSupported: () => true,
 }));
+const profiles = () => ({
+  accountProfiles: fixture.names.map((name) => ({ id: name, name })),
+  activeAccountProfileId: "Personal",
+});
 vi.mock("../../hooks/useSettings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
-  usePrimarySettings: () => ({
-    accountProfiles: fixture.names.map((name) => ({ id: name, name })),
-    activeAccountProfileId: "Personal",
-  }),
+  usePrimarySettings: (selector: (settings: ReturnType<typeof profiles>) => unknown) =>
+    selector(profiles()),
 }));
 vi.mock("./useProfileActivity", () => ({
   useProfileActivity: () => new Map([["School", { needsYou: 2, failed: 0, done: 0, working: 1 }]]),
@@ -62,7 +64,7 @@ function expectOneCleanRow() {
   for (const button of row.querySelectorAll("button")) {
     const rect = button.getBoundingClientRect();
     expect(rect.left).toBeGreaterThanOrEqual(right - 0.5);
-    expect(rect.width).toBeGreaterThanOrEqual(16);
+    expect(rect.width).toBeGreaterThanOrEqual(24);
     right = rect.right;
   }
   expect(right).toBeLessThanOrEqual(bounds.right + 0.5);
@@ -77,6 +79,15 @@ it("shares the utility row, and folds profiles into one menu when the row is ful
 
   await expect.element(school).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Update" })).toBeVisible();
+  await vi.waitFor(expectOneCleanRow);
+  const more = page.getByRole("button", { name: "More", exact: true });
+  await more.click();
+  await expect.element(page.getByRole("menuitem", { name: "Usage" })).toBeVisible();
+  await expect.element(page.getByRole("menuitem", { name: "Wrapped 2026" })).toBeVisible();
+  await more.click();
+  await screen.rerender(footer(320));
+  await expect.element(more).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Usage", exact: true })).toBeVisible();
   await vi.waitFor(expectOneCleanRow);
   await school.click();
   expect(switchProfile).toHaveBeenCalledExactlyOnceWith("local", "School");
@@ -111,5 +122,43 @@ it("keeps undo reachable beside the profiles at every width", async () => {
     expect(undo).toHaveBeenCalledOnce();
   } finally {
     useThreadUndoNotice.setState({ notice: null });
+  }
+});
+
+it("can hide every shortcut and restore the row from More", async () => {
+  const storage = "t3code.hiddenNavigationEntries";
+  localStorage.removeItem(storage);
+  try {
+    await page.viewport(900, 500);
+    await using screen = await render(footer(320));
+    const settings = screen.getByRole("button", { name: "Settings", exact: true });
+    const wrapped = screen.getByRole("button", { name: "Wrapped 2026", exact: true });
+    await expect.element(wrapped).toBeVisible();
+    await settings.click({ button: "right" });
+    for (const name of ["Wrapped 2026", "Settings", "Pull requests", "Issues", "Usage"]) {
+      const item = page.getByRole("menuitemcheckbox", { name });
+      await expect.element(item).toHaveAttribute("aria-checked", "true");
+      await item.click();
+      await expect.element(item).toHaveAttribute("aria-checked", "false");
+    }
+    await userEvent.keyboard("{Escape}");
+    await expect.element(wrapped).not.toBeInTheDocument();
+    await expect.element(settings).not.toBeInTheDocument();
+    expect(localStorage.getItem(storage)).toBe(
+      JSON.stringify(["wrapped", "settings", "pullRequests", "issues", "usage"]),
+    );
+    await vi.waitFor(expectOneCleanRow);
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await expect.element(page.getByRole("menuitem", { name: "Settings" })).toBeVisible();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Wrapped 2026" }))
+      .not.toBeInTheDocument();
+    await page.getByRole("menuitem", { name: "Customize" }).click();
+    await page.getByRole("menuitem", { name: "Reset to default" }).click();
+    await expect.element(settings).toBeVisible();
+    await expect.element(wrapped).toBeVisible();
+    expect(localStorage.getItem(storage)).toBe("[]");
+  } finally {
+    localStorage.removeItem(storage);
   }
 });

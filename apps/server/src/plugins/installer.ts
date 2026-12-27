@@ -5,6 +5,9 @@ import {
   PluginCapability,
   PluginManifest,
   PluginOperationError,
+  pluginHttpRouteAuth,
+  pluginHttpRoutePath,
+  type PluginShopUpdateInput,
 } from "@t3tools/contracts";
 import { PLUGIN_API_VERSION } from "@t3tools/plugin-api";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -36,8 +39,45 @@ const decodeManifest = Schema.decodeSync(Schema.fromJsonString(PluginManifest));
 const sameSet = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
   a.length === b.length && [...a].sort().every((value, index) => value === [...b].sort()[index]);
 
+type ReviewedUpdate = NonNullable<PluginShopUpdateInput["reviewed"]>;
+export const reviewedPluginChanged =
+  "The reviewed plugin release changed. Check for updates and review again.";
+
+// Check before downloading, then under the installer lock before writing any files.
+export function matchesReviewedInstall(
+  record: PluginInstallRecord | null | undefined,
+  reviewed: ReviewedUpdate,
+) {
+  if (
+    !record ||
+    record.activeVersion !== reviewed.installedVersion ||
+    record.stagedVersion !== null ||
+    record.versions.some((v) => v.version === reviewed.version)
+  )
+    return false;
+  const active = record.versions.find((v) => v.version === record.activeVersion);
+  return (
+    active?.consented === true && active.source.kind === "catalog" && active.source.id === record.id
+  );
+}
+
+function sameAccess(active: PluginManifest, next: PluginManifest) {
+  const routes = (manifest: PluginManifest) =>
+    manifest.httpRoutes.map(
+      (route) => pluginHttpRouteAuth(route) + " " + pluginHttpRoutePath(route),
+    );
+  return (
+    sameSet(active.capabilities, next.capabilities) &&
+    sameSet(active.externalServices, next.externalServices) &&
+    sameSet(routes(active), routes(next)) &&
+    Boolean(active.signIn) === Boolean(next.signIn) &&
+    active.unofficial === next.unofficial
+  );
+}
+
 /** What a shop entry promised before the host downloaded its bundle. */
 export interface BundleExpectation {
+  readonly reviewed?: ReviewedUpdate;
   readonly id?: string;
   readonly version?: string;
   readonly capabilities?: ReadonlyArray<PluginCapability>;
@@ -223,6 +263,15 @@ export const makeInstaller = Effect.fn("PluginInstaller.make")(function* (
       const bundleSha256 = NodeCrypto.createHash("sha256").update(bundle.code).digest("hex");
       const old = await readInstallRecord(stateDir, manifest.id);
       if (old && old.id !== manifest.id) throw new Error("Install record id mismatch.");
+      if (
+        expected.reviewed &&
+        (origin.kind !== "catalog" ||
+          origin.id !== manifest.id ||
+          expected.reviewed.version !== manifest.version ||
+          !matchesReviewedInstall(old, expected.reviewed))
+      ) {
+        throw new Error(reviewedPluginChanged);
+      }
       if (old?.versions.some((version) => version.version === manifest.version))
         throw new Error("This version is already installed. Install a new version instead.");
       const parent = NodePath.join(root, manifest.id);
@@ -341,13 +390,6 @@ export const makeInstaller = Effect.fn("PluginInstaller.make")(function* (
       accept(resolved.bundle, resolved.origin, expectedId ? { id: expectedId } : {}),
     );
   });
-  const installBundle = Effect.fn("PluginInstaller.installBundle")(function* (input: {
-    readonly bundle: Bundle;
-    readonly origin: PluginInstallRecord["versions"][number]["source"];
-    readonly expected: BundleExpectation;
-  }) {
-    return yield* accept(input.bundle, input.origin, input.expected);
-  });
   const activate = Effect.fn("PluginInstaller.activate")(function* (
     next: PluginInstallRecord,
     manifest: PluginManifest,
@@ -363,6 +405,67 @@ export const makeInstaller = Effect.fn("PluginInstaller.make")(function* (
     yield* io(next.id, () => writeInstallRecord(stateDir, next));
     yield* host.replace(next.id, plugin);
     return { record: next, manifest, restartRequired: false };
+  });
+  const activateStaged = (record: PluginInstallRecord, manifest: PluginManifest) =>
+    activate(
+      {
+        ...record,
+        activeVersion: manifest.version,
+        previousVersion: record.activeVersion,
+        stagedVersion: null,
+        versions: record.versions.map((version) =>
+          version.version === manifest.version
+            ? { ...version, consented: true, consentedCapabilities: manifest.capabilities }
+            : version,
+        ),
+      },
+      manifest,
+    );
+  const installBundle = Effect.fn("PluginInstaller.installBundle")(function* (input: {
+    readonly bundle: Bundle;
+    readonly origin: PluginInstallRecord["versions"][number]["source"];
+    readonly expected: BundleExpectation;
+  }) {
+    const staged = yield* accept(input.bundle, input.origin, input.expected);
+    const reviewed = input.expected.reviewed;
+    if (!reviewed?.activateIfUnchanged) return staged;
+
+    // Keep the existing installation running if its effective access can't be verified.
+    const active = (yield* host.snapshot).plugins.find(
+      (plugin) =>
+        plugin.origin === "installed" &&
+        plugin.manifest.id === staged.record.id &&
+        plugin.manifest.version === reviewed.installedVersion,
+    );
+    const previous = staged.record.versions.find(
+      (version) => version.version === reviewed.installedVersion,
+    );
+    if (
+      !active ||
+      // A load failure has no live plugin. Replacing it would enable it as a new install.
+      (active.state === "failed" && !active.enabled) ||
+      !previous ||
+      !sameSet(previous.consentedCapabilities, staged.manifest.capabilities) ||
+      !sameAccess(active.manifest, staged.manifest)
+    )
+      return staged;
+    const updated = yield* activateStaged(staged.record, staged.manifest);
+    // Host.replace records startup failures in the snapshot instead of throwing. Keep the
+    // installer lock while restoring the old record and code so no other update can interleave.
+    const id = staged.record.id;
+    const status = (yield* host.snapshot).plugins.find((plugin) => plugin.manifest.id === id);
+    if (status?.state !== "failed") return updated;
+
+    // Keep the failed release on disk, unapproved, so the next check won't offer it again.
+    yield* activate({ ...staged.record, stagedVersion: null }, active.manifest);
+    const restored = (yield* host.snapshot).plugins.find((plugin) => plugin.manifest.id === id);
+    return yield* new PluginOperationError({
+      pluginId: id,
+      message:
+        restored?.state === "running"
+          ? "Plugin update failed to start. Previous version restored."
+          : "Plugin update failed to start. Check the plugin status.",
+    });
   });
   /**
    * Installs started by `installInBackground`, newest state per source. A source build takes
@@ -463,20 +566,7 @@ export const makeInstaller = Effect.fn("PluginInstaller.make")(function* (
               pluginId: input.id,
               message: "Consent must match all declared capabilities.",
             });
-          return yield* activate(
-            {
-              ...old,
-              activeVersion: input.version,
-              previousVersion: old.activeVersion,
-              stagedVersion: null,
-              versions: old.versions.map((version) =>
-                version.version === input.version
-                  ? { ...version, consented: true, consentedCapabilities: input.capabilities }
-                  : version,
-              ),
-            },
-            manifest,
-          );
+          return yield* activateStaged(old, manifest);
         }),
       ),
     rollback: (input: { readonly id: string }) =>

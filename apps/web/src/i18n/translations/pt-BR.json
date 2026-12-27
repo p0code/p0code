@@ -20756,7 +20756,6 @@
   "be82bbfef472ab44": "Nenhuma configuração encontrada",
   "6dc60d2bf74253b3": "Mostrar todos os itens de navegação",
   "4ffc7bec32e0b867": ["Itens de navegação: ", ["enabled"], " de ", ["total"], " ativados"],
-  "e164e8883d084536": "Escolha os links da barra lateral. Configurações fica sempre visível. Salvo neste dispositivo.",
   "7d79f3ae32610465": [
     {
       "i": 1,
@@ -25577,5 +25576,68 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
+  "4944cf568389dd49": "Permitir que agentes com acesso total listem áreas de trabalho e vejam capturas de tela pelo adaptador agent-screens desta máquina, mesmo com o visualizador fechado.",
+  "ed088616dda5b0bb": "Acesso às áreas de trabalho dos agentes",
+  "23ec8a7292ec71a0": "Escolha os atalhos da barra lateral neste dispositivo. Você também pode clicar com o botão direito em um atalho para editar a lista. Se ocultar Configurações, a opção aparecerá em Mais.",
+  "4f3db115b0a32a6a": "A nova versão do plugin não iniciou. A versão anterior está em execução novamente.",
+  "bc68663cd5e13db9": "O plugin não iniciou. Confira o status em Configurações → Plugins.",
+  "1229501ec6084149": "O plugin ou sua versão mudou. Revise as atualizações novamente.",
+  "ac15495214a67113": "agent_screens",
+  "d943400ad6c62785": "Mostrar na barra lateral",
+  "11eb706a179a439d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " atualização de plugin"],
+        "other": [["count"], " atualizações de plugins"]
+      }
+    ]
+  ],
+  "9469b47f7d5a48cc": "Se as permissões não mudarem, a nova versão será ativada. Os plugins desativados continuarão desativados.",
+  "d69a8e1938a64fda": [
+    "Novas permissões: ",
+    ["permissions"],
+    ". Baixe agora e ative em Configurações → Plugins."
+  ],
+  "8f303b71ed2ac63b": ["Permissões: ", ["permissions"]],
+  "49b313a0b45ed550": "Sem permissões especiais",
+  "1d2d245b90fcb91d": ["Revise ", ["version"], " em Configurações → Plugins"],
+  "c27a48c0ca9c7185": "instalado fora da loja, atualize em Configurações → Plugins",
+  "33901fd1f812ef44": "nenhuma versão é compatível com esta versão do p0code",
+  "bbc75873e29d879e": "atualizando plugins",
+  "aa89845a03a44e92": "Atualizações de plugins aguardando revisão",
+  "29d3dc75a28b79e6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Atualizar ", ["count"], " plugin"],
+        "other": ["Atualizar ", ["count"], " plugins"]
+      }
+    ]
+  ],
+  "e17660de4bd72da3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plugin atualizado"],
+        "other": [["count"], " plugins atualizados"]
+      }
+    ]
+  ],
+  "652580ab4d0fcce2": [
+    "Não foi possível verificar as atualizações de plugins em ",
+    ["machine"],
+    ". ",
+    ["reason"]
+  ],
+  "66b2146cff81ba84": [
+    ["machine"],
+    ": revise ",
+    ["plugin"],
+    " em Configurações → Plugins para concluir a atualização."
+  ]
 }

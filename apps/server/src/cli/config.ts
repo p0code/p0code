@@ -178,6 +178,7 @@ const EnvServerConfig = Config.all({
     Config.map(Option.getOrUndefined),
   ),
   lan: Config.Boolean("T3CODE_LAN").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  p0dDesktopChannel: Config.String("P0D_DESKTOP_CHANNEL").pipe(Config.withDefault("0")),
   p0dInternalToken: Config.String("P0D_INTERNAL_TOKEN").pipe(
     Config.option,
     Config.map(Option.getOrUndefined),
@@ -417,8 +418,11 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   const desktopTelemetryFd = bootstrap?.desktopTelemetryFd;
   const desktopTelemetryControlFd = bootstrap?.desktopTelemetryControlFd;
   const desktopAppUpdate = bootstrap?.desktopAppUpdate;
-  const desktopBrowserFd = bootstrap?.desktopBrowserFd;
-  const desktopBrowserControlFd = bootstrap?.desktopBrowserControlFd;
+  // p0d runs in web mode. Only the desktop-owned Unix sidecar has the two
+  // extra descriptors passed in this order by internal/sidecar.
+  const p0dDesktop = !bootstrap && Boolean(env.p0dInternalToken) && env.p0dDesktopChannel === "1";
+  const desktopBrowserFd = p0dDesktop ? 3 : bootstrap?.desktopBrowserFd;
+  const desktopBrowserControlFd = p0dDesktop ? 4 : bootstrap?.desktopBrowserControlFd;
   const resourceMonitorPath = bootstrap?.resourceMonitorPath;
   const autoBootstrapProjectFromCwd = Option.getOrElse(
     resolveOptionPrecedence(
