@@ -29,6 +29,9 @@ const ROOT_ONLY_PATH_PATTERN = /^(?:~\/|\.{1,2}\/|\/|[A-Za-z]:[\\/]|\\\\)$/;
 const RELATIVE_FILE_PATH_PATTERN =
   /^(?:[\p{L}\p{M}\p{N}._$+@()[\]&',!#%?-]+(?: +[\p{L}\p{M}\p{N}._$+@()[\]&',!#%?-]+)*\/)+(?:[\p{L}\p{M}\p{N}._$+@()[\]&',!#%?-]+(?: +[\p{L}\p{M}\p{N}._$+@()[\]&',!#%?-]+)*(?::\d+(?::\d+|-\d+)?)?)?$/u;
 
+// A bare dotfile (`.gitignore`, `.npmrc`) has no name before its only dot.
+const DOTFILE_NAME_PATTERN = /^\.[\p{L}\p{N}][\p{L}\p{N}_-]*$/u;
+
 // No `@` here: `me@example.com` is an address, not a file.
 const RELATIVE_FILE_NAME_PATTERN =
   /^[\p{L}\p{M}\p{N}._$+()[\]&',!#%?-]+(?: +[\p{L}\p{M}\p{N}._$+()[\]&',!#%?-]+)*\.[\p{L}\p{M}\p{N}_-]+(?::\d+(?::\d+|-\d+)?)?$/u;
@@ -122,6 +125,16 @@ const EXTENSIONLESS_FILE_NAMES: ReadonlySet<string> = new Set([
   "Jenkinsfile",
   "Podfile",
   "Fastfile",
+  "Appfile",
+  "Pipfile",
+  "Tiltfile",
+  "Earthfile",
+  "Snakefile",
+  "Dangerfile",
+  "Guardfile",
+  "Capfile",
+  "Cartfile",
+  "Berksfile",
   "BUILD",
   "WORKSPACE",
   "LICENSE",
@@ -471,7 +484,7 @@ function looksLikePosixFilesystemPath(path: string): boolean {
 function looksLikeFilePath(path: string, authoredPath: string): boolean {
   if (isWindowsAbsolutePath(path) || RELATIVE_PATH_PREFIX_PATTERN.test(path)) return true;
   if (path.startsWith("/")) return looksLikePosixFilesystemPath(authoredPath);
-  if (EXTENSIONLESS_FILE_NAMES.has(path)) return true;
+  if (EXTENSIONLESS_FILE_NAMES.has(path) || DOTFILE_NAME_PATTERN.test(path)) return true;
   return RELATIVE_FILE_PATH_PATTERN.test(authoredPath) || RELATIVE_FILE_NAME_PATTERN.test(path);
 }
 
@@ -990,7 +1003,8 @@ function linkScanSource(text: string) {
     if (boundary === "around") boundaries.push(start, start + line.length);
     else if (boundary === "start") boundaries.push(start);
     if (!code) return;
-    blanked += text.slice(copied, start) + line.replace(/[^\r]/g, " ");
+    const mask = line.includes("\r") ? line.replace(/[^\r]/g, " ") : " ".repeat(line.length);
+    blanked += text.slice(copied, start) + mask;
     copied = start + line.length;
   });
   return { markdown: blanked + text.slice(copied), boundaries };

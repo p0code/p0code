@@ -99,10 +99,13 @@ describe("workspace file previews", () => {
     expect(filePreviewKind({ name, mimeType: "application/zip" })).toBe("archive");
   });
 
-  it.each(["photo.heic", "photo.jfif"])("recognizes image preview path %s", (path) => {
-    expect(isWorkspaceImagePreviewPath(path)).toBe(true);
-    expect(isWorkspacePreviewEntryPath(path)).toBe(true);
-  });
+  it.each(["photo.heic", "photo.jfif", "spinner.apng"])(
+    "recognizes image preview path %s",
+    (path) => {
+      expect(isWorkspaceImagePreviewPath(path)).toBe(true);
+      expect(isWorkspacePreviewEntryPath(path)).toBe(true);
+    },
+  );
 
   it("serves a .jfif photo as JPEG", () => {
     expect(hostPreviewMimeTypeFromExtension(".JFIF")).toBe("image/jpeg");
@@ -139,6 +142,14 @@ describe("attachment preview classification", () => {
     ["page.HTML", "", "html"],
     ["diagram.mmd", "", "mermaid"],
     ["deploy.sh", "application/x-shellscript", "text"],
+    ["deploy.sh", "application/x-sh", "text"],
+    ["server.cjs", "application/node", "text"],
+    ["schema.sql", "application/x-sql", "text"],
+    ["index.php", "application/x-httpd-php", "text"],
+    ["build.tcl", "application/x-tcl", "text"],
+    ["paper.tex", "application/x-tex", "text"],
+    ["paper.latex", "application/x-latex", "text"],
+    ["manual.texi", "application/x-texinfo", "text"],
     ["setup.ps1", "application/x-powershell", "text"],
     ["Thread-0123456789abcdef.jsonl", "application/x-ndjson", "text"],
     ["build.bat", "application/x-bat", "text"],
@@ -180,8 +191,22 @@ describe("attachment preview classification", () => {
     ["BUILD.bazel", "", "text"],
     ["defs.bzl", "", "text"],
     ["flake.nix", "", "text"],
+    ["App.csproj", "application/octet-stream", "text"],
+    ["App.sln", "", "text"],
+    ["Module.vb", "", "text"],
+    ["project.pbxproj", "application/octet-stream", "text"],
+    ["AppDelegate.mm", "", "text"],
     ["Card.astro", "application/octet-stream", "text"],
     ["show.html.erb", "", "text"],
+    ["layout.hbs", "", "text"],
+    ["base.html.twig", "application/octet-stream", "text"],
+    ["config.yaml.j2", "application/octet-stream", "text"],
+    ["init.el", "", "text"],
+    ["CMakeLists.cmake", "application/octet-stream", "text"],
+    ["config.jsonnet", "", "text"],
+    ["top.sv", "application/octet-stream", "text"],
+    ["boot.asm", "", "text"],
+    ["solver.f90", "application/octet-stream", "text"],
     ["LICENSE-MIT", "", "text"],
     ["LICENCE", "", "text"],
     ["COPYING", "application/octet-stream", "text"],
