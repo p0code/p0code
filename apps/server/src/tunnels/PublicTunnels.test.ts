@@ -652,6 +652,15 @@ it.effect(
           yield* TestClock.adjust("305 seconds");
           yield* Effect.promise(() => closedOnExpiry);
           expect((yield* tunnels.get(expiring.tunnel.id)).status).toBe("expired");
+          tunnels.registerServerPort(wsPort);
+          const renewal = yield* tunnels
+            .update({
+              id: expiring.tunnel.id,
+              expiresAt: expiring.tunnel.createdAt + 600_000,
+            })
+            .pipe(Effect.flip);
+          expect(expectOperationReason(renewal)).toBe("port_refused");
+          expect((yield* tunnels.get(expiring.tunnel.id)).status).toBe("expired");
         }),
         Effect.sync(() => {
           echoWss.close();

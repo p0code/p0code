@@ -1163,7 +1163,6 @@ const make = Effect.gen(function* () {
           const currentNow = nowMs();
 
           if (input.enabled === true) {
-            yield* requireReadyToPublish();
             if (row.status === "denied" || row.status === "pending_approval") {
               return yield* fail("invalid_input", `Cannot enable tunnel in status ${row.status}.`);
             }
@@ -1227,10 +1226,17 @@ const make = Effect.gen(function* () {
             nextSlug = input.slug;
           }
 
+          // Changing only the expiry can also publish a previously expired tunnel.
+          const renewing =
+            input.enabled === undefined &&
+            row.status === "expired" &&
+            nextExpiresAt !== null &&
+            nextExpiresAt > currentNow;
           let nextStatus = row.status;
           if (input.enabled === false) {
             if (row.status === "live") nextStatus = "paused";
-          } else if (input.enabled === true) {
+          } else if (input.enabled === true || renewing) {
+            yield* requireReadyToPublish();
             if (nextExpiresAt !== null && nextExpiresAt <= currentNow) {
               return yield* fail(
                 "invalid_input",
@@ -1245,12 +1251,6 @@ const make = Effect.gen(function* () {
               target_dev: validated.identity?.dev ?? null,
               target_ino: validated.identity?.ino ?? null,
             };
-            nextStatus = "live";
-          } else if (
-            row.status === "expired" &&
-            nextExpiresAt !== null &&
-            nextExpiresAt > currentNow
-          ) {
             nextStatus = "live";
           }
 
