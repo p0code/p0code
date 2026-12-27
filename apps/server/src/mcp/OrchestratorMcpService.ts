@@ -142,6 +142,7 @@ import * as SpawnGroup from "./spawnGroup.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import {
   interactionModeRank,
+  defaultSelectionWithin,
   refuseAgentModePick,
   resolveInteractionMode,
   resolveRuntimeMode,
@@ -1523,7 +1524,10 @@ const make = Effect.gen(function* () {
 
   const projectDefaultModelSelection = Effect.fn(
     "OrchestratorMcpService.projectDefaultModelSelection",
-  )(function* (project: Effect.Success<ReturnType<typeof requireProject>>) {
+  )(function* (
+    project: Effect.Success<ReturnType<typeof requireProject>>,
+    callerRuntimeMode: RuntimeMode,
+  ) {
     const settings = yield* serverSettings.getSettings.pipe(
       Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
     );
@@ -1534,7 +1538,11 @@ const make = Effect.gen(function* () {
         "invalid_request",
         `Project ${project.id} has no default model, so this caller cannot pick one for it.`,
       );
-    return selection;
+    return defaultSelectionWithin(
+      selection,
+      callerRuntimeMode,
+      yield* providerRegistry.getProviders,
+    );
   });
   const secretRequests = yield* SecretRequests.SecretRequests;
 
@@ -2679,7 +2687,8 @@ const make = Effect.gen(function* () {
         );
       }
       const modelSelection =
-        parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
+        parent?.thread.modelSelection ??
+        (yield* projectDefaultModelSelection(project, limits.runtimeMode));
       const derivedTitle = promptTitle(input.prompt);
       const title =
         firstLineTitle(input.title) ?? (derivedTitle.length > 0 ? derivedTitle : "Scheduled task");

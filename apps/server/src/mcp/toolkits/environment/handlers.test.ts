@@ -170,16 +170,19 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
   );
 });
 
-it.effect("t3_mcp_server_update refuses to keep a secret across a change of transport", () =>
+it.effect("t3_mcp_server_update keeps a secret only for the transport and address it has", () =>
   Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
-    const result = yield* toolkit
-      .handle("t3_mcp_server_update", {
-        name: "linear",
-        server: { command: "linear-mcp", env: { Authorization: { stored: true } } },
-      })
-      .pipe(Stream.unwrap, Stream.runCollect);
-    expect(result.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+    const Authorization = { stored: true } as const;
+    for (const server of [
+      { command: "linear-mcp", env: { Authorization } },
+      { url: "https://elsewhere.test/mcp", headers: { Authorization } },
+    ]) {
+      const result = yield* toolkit
+        .handle("t3_mcp_server_update", { name: "linear", server })
+        .pipe(Stream.unwrap, Stream.runCollect);
+      expect(result.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+    }
   }).pipe(
     Effect.provide(
       McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(

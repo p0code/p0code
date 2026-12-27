@@ -46,6 +46,7 @@ import {
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import {
+  defaultSelectionWithin,
   providerOptionDescriptors,
   refuseAgentModePick,
   resolveRuntimeMode,
@@ -479,13 +480,17 @@ const launchesThread = McpToolAccess.startsThreads(
             }).selection;
             return selection === null
               ? null
-              : routeSelectionToAccountProfile({
-                  selection,
+              : defaultSelectionWithin(
+                  routeSelectionToAccountProfile({
+                    selection,
+                    providers,
+                    settings: projectDefaults,
+                    projectId,
+                    now,
+                  }),
+                  context.limits.runtimeMode,
                   providers,
-                  settings: projectDefaults,
-                  projectId,
-                  now,
-                });
+                );
           })
         : null;
       const modelSelection =

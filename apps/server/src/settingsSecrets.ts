@@ -22,6 +22,7 @@ import { kiroClient } from "@t3tools/provider-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
 import { openCodeClient } from "@t3tools/provider-opencode/client";
 import { piClient } from "@t3tools/provider-pi/client";
+import { withoutRedirectedMcpSecrets } from "./mcpServerSecrets.ts";
 import {
   readSecretFieldValues,
   SOURCE_CONTROL_HOST_SECRET_FIELDS,
@@ -288,7 +289,7 @@ export function withoutRemovedSecretProviderReferences(
 }
 
 /** A URL in the form two spellings of one address share: `URL` normalization, no trailing slash on the path. */
-const destination = (url: unknown) => {
+export const destination = (url: unknown) => {
   if (typeof url !== "string" || !URL.canParse(url)) return url;
   const parsed = new URL(url);
   parsed.pathname = parsed.pathname.replace(/\/+$/, "");
@@ -328,9 +329,14 @@ export function withoutRedirectedSecrets(
       ? { ...entry, [secret]: "" }
       : entry;
   };
+  const rest = withoutRedirectedMcpSecrets(
+    current,
+    next,
+    (saved, url) => destination(saved) === destination(url),
+  );
   const simlockHosts = new Map(current.simlockDeviceHosts.map((host) => [host.id, host]));
   return {
-    ...next,
+    ...rest,
     providerInstances: Object.fromEntries(
       Object.entries(next.providerInstances).map(([instanceId, instance]) => {
         const fields = providerSecretDestinations.get(instance.driver);
