@@ -1008,6 +1008,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Watching ", ["count"], " GitHub Actions run"],
+        "other": ["Watching ", ["count"], " GitHub Actions runs"]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to watch ", ["count"], " GitHub Actions run"],
+        "other": ["Tried to watch ", ["count"], " GitHub Actions runs"]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -3791,6 +3811,20 @@
         "inProgress": "Checking linked pull requests",
         "other": "Checking linked pull requests",
         "stopped": "Stopped checking linked pull requests"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Watching a GitHub Actions run",
+        "declined": "Declined to watch a GitHub Actions run",
+        "failed": "Failed to watch a GitHub Actions run",
+        "inProgress": "Watching a GitHub Actions run",
+        "other": "Watching a GitHub Actions run",
+        "stopped": "Stopped watching a GitHub Actions run"
       }
     ]
   ],
@@ -9711,6 +9745,19 @@
       }
     ]
   ],
+  "3453c4f772b5e8e7": "Failed",
+  "00fa39796ba143d1": "Running",
+  "a6e002475b3f291c": "Queued",
+  "9ebfbb25fac124f7": "Awaiting action",
+  "15a10219aff982fb": "Passed",
+  "514534a3f529c3fa": "Timed out",
+  "3c49349959e8c1d3": "Cancelled",
+  "2f58184a4d874f06": "Skipped",
+  "c3b74ba91e0e8485": "Status unavailable",
+  "fb1d937d259786d4": "Tracking expired",
+  "14849de8959406d8": "Completed",
+  "8f65553e1be0c926": ["Other workflow runs: ", ["count"]],
+  "6bb0bcaf2fcf5b62": ["Stop tracking ", ["name"]],
   "63f75ec36920cae5": "Clipboard API is unavailable while copying guest link.",
   "c7ba48a2a49be332": "Failed to copy guest link to the clipboard.",
   "8d28dd7db37deb81": "Could not create a guest link.",
@@ -15268,12 +15315,6 @@
   "331f996f662b518c": "Awaiting review",
   "4fc09b0b8e318d50": ["Conflicts with ", ["baseBranch"]],
   "d967b0104ee266d8": "Has conflicts",
-  "00fa39796ba143d1": "Running",
-  "9ebfbb25fac124f7": "Awaiting action",
-  "15a10219aff982fb": "Passed",
-  "3453c4f772b5e8e7": "Failed",
-  "3c49349959e8c1d3": "Cancelled",
-  "2f58184a4d874f06": "Skipped",
   "5bce0f9d1eb41c39": "Neutral",
   "0b232608131cc08f": "Awaiting approval",
   "573791b020560b33": "All checks have passed",

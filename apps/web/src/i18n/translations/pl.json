@@ -1167,6 +1167,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Śledzenie GitHub Actions: ", ["count"]],
+        "other": ["Śledzenie GitHub Actions: ", ["count"]]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próba śledzenia GitHub Actions: ", ["count"]],
+        "other": ["Próba śledzenia GitHub Actions: ", ["count"]]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -4572,6 +4592,20 @@
         "inProgress": "Sprawdzanie powiązanych pull requestów",
         "other": "Sprawdzanie powiązanych pull requestów",
         "stopped": "Zatrzymano sprawdzanie powiązanych pull requestów"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Śledzenie GitHub Actions",
+        "declined": "Odrzucono śledzenie GitHub Actions",
+        "failed": "Nie udało się śledzić GitHub Actions",
+        "inProgress": "Śledzenie GitHub Actions",
+        "other": "Śledzenie GitHub Actions",
+        "stopped": "Zatrzymano śledzenie GitHub Actions"
       }
     ]
   ],
@@ -10810,6 +10844,19 @@
       }
     ]
   ],
+  "3453c4f772b5e8e7": "Nieudane",
+  "00fa39796ba143d1": "Uruchomione",
+  "a6e002475b3f291c": "W kolejce",
+  "9ebfbb25fac124f7": "Oczekujące na działanie",
+  "15a10219aff982fb": "Zakończone powodzeniem",
+  "514534a3f529c3fa": "Upłynął limit czasu",
+  "3c49349959e8c1d3": "Anulowane",
+  "2f58184a4d874f06": "Pominięte",
+  "c3b74ba91e0e8485": "Stan niedostępny",
+  "fb1d937d259786d4": "Śledzenie wygasło",
+  "14849de8959406d8": "Zakończono",
+  "8f65553e1be0c926": ["Inne uruchomienia: ", ["count"]],
+  "6bb0bcaf2fcf5b62": ["Przestań śledzić ", ["name"]],
   "63f75ec36920cae5": "Clipboard API jest niedostępne podczas kopiowania linku gościa.",
   "c7ba48a2a49be332": "Nie udało się skopiować linku gościa do schowka.",
   "8d28dd7db37deb81": "Nie udało się utworzyć linku gościa.",
@@ -16739,12 +16786,6 @@
   "331f996f662b518c": "Oczekujące na przegląd",
   "4fc09b0b8e318d50": ["Konflikty z ", ["baseBranch"]],
   "d967b0104ee266d8": "Z konfliktami",
-  "00fa39796ba143d1": "Uruchomione",
-  "9ebfbb25fac124f7": "Oczekujące na działanie",
-  "15a10219aff982fb": "Zakończone powodzeniem",
-  "3453c4f772b5e8e7": "Nieudane",
-  "3c49349959e8c1d3": "Anulowane",
-  "2f58184a4d874f06": "Pominięte",
   "5bce0f9d1eb41c39": "Neutralne",
   "0b232608131cc08f": "Oczekujące na zatwierdzenie",
   "573791b020560b33": "Wszystkie sprawdzenia zakończyły się powodzeniem",

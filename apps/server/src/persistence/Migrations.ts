@@ -159,6 +159,7 @@ import Migration0140 from "./Migrations/140_StripStoredToolOutputImageBytes.ts";
 import Migration0141 from "./Migrations/141_DeployThreadTargets.ts";
 import Migration0142 from "./Migrations/142_TurnHistoryReadIndexes.ts";
 import Migration0143 from "./Migrations/143_LimitRecoveryWakeIndex.ts";
+import Migration0144 from "./Migrations/144_GitHubActionWatchIndex.ts";
 
 export { migrationManifest, skippedV2Migrations };
 
@@ -306,6 +307,7 @@ const migrationsById = {
   141: Migration0141,
   142: Migration0142,
   143: Migration0143,
+  144: Migration0144,
 } as const;
 
 type KnownMigration = (typeof migrationsById)[keyof typeof migrationsById];

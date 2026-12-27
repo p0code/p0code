@@ -4417,6 +4417,7 @@ export default function ChatView(props: ChatViewProps) {
                                 activeThreadId={activeThreadId}
                                 activeThread={activeThread}
                                 activeThreadRuns={serverProjection?.runs ?? EMPTY_RUNS}
+                                githubActionRuns={serverProjection?.thread.githubActionRuns}
                                 readPromptHistory={readPromptHistoryStable}
                                 forceExpandedOnMobile={
                                   forceExpandedMobileComposer && isDraftHeroState

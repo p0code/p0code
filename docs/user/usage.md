@@ -246,8 +246,8 @@ account up to make it that profile's first choice.
 
 New threads, including ones agents and workflows start, use the active profile's first account
 that is not at its usage limit for the model you chose. Picking an account in the model picker
-always wins. Once an environment has two or more profiles, switch profiles from the sidebar's
-profile toggle, the command palette (**Switch account profile**), `mod+alt+shift+p`, or
+always wins. Once an environment has two or more profiles, switch profiles from the icons at the
+bottom of the sidebar, the command palette (**Switch account profile**), `mod+alt+shift+p`, or
 **Settings → Providers** on mobile.
 
 Swipe horizontally with two fingers over the sidebar thread list to cycle through profiles.
@@ -265,6 +265,10 @@ On desktop, right-click a profile to edit it without switching, or edit it in
 lists every profile and offers **Manage profiles**. When you pick a hidden profile, it
 appears in the third slot so the first two stay in place. Hover over an inactive profile
 for its activity counts.
+
+Profiles named Personal, School, or Work show an icon in the sidebar; other names show their
+initials. When the sidebar is too narrow for every shortcut, one button shows the active profile
+and opens the full list.
 
 With two or more profiles, profiles also separate projects and threads. Existing projects and
 threads belong to your first profile until you move them; a new project belongs to the active

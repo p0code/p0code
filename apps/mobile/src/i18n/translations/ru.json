@@ -1152,6 +1152,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Отслеживание GitHub Actions: ", ["count"]],
+        "other": ["Отслеживание GitHub Actions: ", ["count"]]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Попытка отследить GitHub Actions: ", ["count"]],
+        "other": ["Попытка отследить GitHub Actions: ", ["count"]]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -4511,6 +4531,20 @@
         "inProgress": "Проверка привязанных пул-реквестов",
         "other": "Проверка привязанных пул-реквестов",
         "stopped": "Остановлено: проверка привязанных пул-реквестов"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Отслеживание GitHub Actions",
+        "declined": "Отслеживание GitHub Actions отклонено",
+        "failed": "Не удалось отследить GitHub Actions",
+        "inProgress": "Отслеживание GitHub Actions",
+        "other": "Отслеживание GitHub Actions",
+        "stopped": "Отслеживание GitHub Actions остановлено"
       }
     ]
   ],

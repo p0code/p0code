@@ -67,6 +67,7 @@ import { PreviewControlsToolkit } from "../../apps/server/src/mcp/toolkits/previ
 import { ProjectToolkit } from "../../apps/server/src/mcp/toolkits/project/tools.ts";
 import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
+  GITHUB_ACTION_WATCH_NEXT,
   PullRequestsToolkit,
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
 import { ThemeToolkit } from "../../apps/server/src/mcp/toolkits/theme/tools.ts";
@@ -575,7 +576,10 @@ export const savesPastedSecrets = t3Tools.some(
 const pastedSecret = (name: string, input: Readonly<Record<string, unknown>>) =>
   savesPastedSecrets && name === "request_secret" && typeof input.value === "string";
 // T3 does not offer these to a delegated child, so its harness never lists them.
-const hiddenFromSubagents = enabledWhen(McpInvocationContext.hiddenFromSubagents);
+const hiddenFromSubagents = new Set([
+  ...enabledWhen(McpInvocationContext.hiddenFromSubagents),
+  ...enabledWhen(McpInvocationContext.hiddenFromSubagentsAndOutsideClients),
+]);
 // Linked environments is on by default, and T3 lists its tools only while it is on.
 const hiddenWhileLinksOff = enabledWhen(McpInvocationContext.hiddenWhileLinksOff);
 
@@ -1761,6 +1765,8 @@ export const t3Default = (
       return { ...pr(), watching: true, wasWatching: false };
     case "unwatch_pull_request":
       return { ...pr(), watching: false, wasWatching: true };
+    case "watch_github_action":
+      return { url: valueText(input.url), watching: true, next: GITHUB_ACTION_WATCH_NEXT };
     case "list_thread_pull_requests": {
       const states = Array.isArray(input.states) ? input.states : undefined;
       const layers =

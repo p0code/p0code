@@ -53,6 +53,7 @@ import {
   respondToThreadApproval,
   respondToThreadUserInput,
   dismissThreadUserInput,
+  removeThreadGitHubAction,
   revertThreadCheckpoint,
   setThreadInteractionMode,
   setThreadRuntimeMode,
@@ -417,6 +418,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     unlinkIssue: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:unlink-issue",
       execute: unlinkThreadIssue,
+      scheduler,
+      concurrency,
+    }),
+    removeGitHubAction: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:remove-github-action",
+      execute: removeThreadGitHubAction,
       scheduler,
       concurrency,
     }),

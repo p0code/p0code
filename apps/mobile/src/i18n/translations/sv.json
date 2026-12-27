@@ -1033,6 +1033,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Bevakar GitHub Actions: ", ["count"]],
+        "other": ["Bevakar GitHub Actions: ", ["count"]]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte bevaka GitHub Actions: ", ["count"]],
+        "other": ["Försökte bevaka GitHub Actions: ", ["count"]]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -3851,6 +3871,20 @@
         "inProgress": "Kontrollerar länkade pull requests",
         "other": "Kontrollerar länkade pull requests",
         "stopped": "Slutade kontrollera länkade pull requests"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Bevakar GitHub Actions",
+        "declined": "Nekade bevakning av GitHub Actions",
+        "failed": "Kunde inte bevaka GitHub Actions",
+        "inProgress": "Bevakar GitHub Actions",
+        "other": "Bevakar GitHub Actions",
+        "stopped": "Slutade bevaka GitHub Actions"
       }
     ]
   ],

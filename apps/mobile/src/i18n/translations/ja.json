@@ -980,6 +980,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["GitHub Actions を追跡中：", ["count"]],
+        "other": ["GitHub Actions を追跡中：", ["count"]]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["GitHub Actions の追跡を試行：", ["count"]],
+        "other": ["GitHub Actions の追跡を試行：", ["count"]]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -3574,6 +3594,20 @@
         "inProgress": "リンクされたプルリクエストを確認しています",
         "other": "リンクされたプルリクエストを確認しています",
         "stopped": "リンクされたプルリクエストの確認を中止しました"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "GitHub Actions を追跡中",
+        "declined": "GitHub Actions の追跡を拒否しました",
+        "failed": "GitHub Actions の追跡に失敗しました",
+        "inProgress": "GitHub Actions を追跡中",
+        "other": "GitHub Actions を追跡中",
+        "stopped": "GitHub Actions の追跡を停止しました"
       }
     ]
   ],

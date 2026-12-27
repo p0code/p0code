@@ -903,6 +903,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["正在跟踪 GitHub Actions：", ["count"]],
+        "other": ["正在跟踪 GitHub Actions：", ["count"]]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["尝试跟踪 GitHub Actions：", ["count"]],
+        "other": ["尝试跟踪 GitHub Actions：", ["count"]]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -3377,6 +3397,20 @@
         "inProgress": "正在检查关联的 PR",
         "other": "正在检查关联的 PR",
         "stopped": "已停止检查关联的 PR"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "正在跟踪 GitHub Actions",
+        "declined": "已拒绝跟踪 GitHub Actions",
+        "failed": "无法跟踪 GitHub Actions",
+        "inProgress": "正在跟踪 GitHub Actions",
+        "other": "正在跟踪 GitHub Actions",
+        "stopped": "已停止跟踪 GitHub Actions"
       }
     ]
   ],
@@ -9084,6 +9118,19 @@
       }
     ]
   ],
+  "3453c4f772b5e8e7": "失败",
+  "00fa39796ba143d1": "运行中",
+  "a6e002475b3f291c": "排队中",
+  "9ebfbb25fac124f7": "等待处理",
+  "15a10219aff982fb": "已通过",
+  "514534a3f529c3fa": "已超时",
+  "3c49349959e8c1d3": "已取消",
+  "2f58184a4d874f06": "已跳过",
+  "c3b74ba91e0e8485": "无法获取状态",
+  "fb1d937d259786d4": "跟踪已过期",
+  "14849de8959406d8": "已完成",
+  "8f65553e1be0c926": ["其他工作流运行次数：", ["count"]],
+  "6bb0bcaf2fcf5b62": ["停止跟踪“", ["name"], "”"],
   "63f75ec36920cae5": "复制访客链接时剪贴板 API 不可用。",
   "c7ba48a2a49be332": "无法将访客链接复制到剪贴板。",
   "8d28dd7db37deb81": "无法创建访客链接。",
@@ -14369,12 +14416,6 @@
   "331f996f662b518c": "等待审查",
   "4fc09b0b8e318d50": ["与 ", ["baseBranch"], " 冲突"],
   "d967b0104ee266d8": "存在冲突",
-  "00fa39796ba143d1": "运行中",
-  "9ebfbb25fac124f7": "等待处理",
-  "15a10219aff982fb": "已通过",
-  "3453c4f772b5e8e7": "失败",
-  "3c49349959e8c1d3": "已取消",
-  "2f58184a4d874f06": "已跳过",
   "5bce0f9d1eb41c39": "中性",
   "0b232608131cc08f": "等待批准",
   "573791b020560b33": "所有检查均已通过",

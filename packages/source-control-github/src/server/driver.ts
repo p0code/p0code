@@ -1,5 +1,6 @@
 import { SourceControlSignInError, type SourceControlProviderKind } from "@t3tools/contracts";
 import {
+  type GitHubActionRunInput,
   defineSourceControlDriver,
   withOwnServices,
   type SourceControlSignIn,
@@ -20,6 +21,7 @@ import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubMediaFetch from "./gitHubMediaFetch.ts";
 import * as GitHubPullRequestApi from "./GitHubPullRequestApi.ts";
 import * as GitHubPullRequestProvider from "./GitHubPullRequestProvider.ts";
+import { readGitHubActionRun } from "./GitHubActionRun.ts";
 import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubHttpClient from "./GitHubHttpClient.ts";
 import * as GitHubIssueTracker from "./GitHubIssueTracker.ts";
@@ -93,7 +95,11 @@ const makeInstance = Effect.gen(function* () {
             ),
           );
         });
+      const rest = yield* GitHubRest.GitHubRest;
       return yield* Effect.all({
+        readActionRun: Effect.succeed((input: GitHubActionRunInput) =>
+          readGitHubActionRun(input).pipe(Effect.provideService(GitHubRest.GitHubRest, rest)),
+        ),
         sourceControl: GitHubSourceControlProvider.make,
         discovery: GitHubSourceControlProvider.makeDiscovery,
         pullRequests: GitHubPullRequestProvider.make,

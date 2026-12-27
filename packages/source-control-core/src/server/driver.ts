@@ -22,6 +22,22 @@ import type * as SourceControlHost from "./SourceControlHost.ts";
 import type * as SourceControlProvider from "./SourceControlProvider.ts";
 import type * as SourceControlRateLimit from "./SourceControlRateLimit.ts";
 
+export interface GitHubActionRunInput {
+  readonly owner: string;
+  readonly repo: string;
+  readonly runId: number;
+  /** From an earlier read; an unchanged run then answers null. */
+  readonly etag?: string;
+}
+
+export interface GitHubActionRun {
+  readonly status: string;
+  readonly conclusion: string | null;
+  readonly name: string;
+  readonly headSha: string;
+  readonly etag?: string;
+}
+
 export interface SourceControlMediaRequest {
   /** A `fetchUrl` this host's definition returned from `mediaUrl`. */
   readonly url: string;
@@ -57,6 +73,12 @@ export interface SourceControlDriverInstance {
   readonly pullRequests: PullRequestProviderApi | null;
   /** Absent for a host whose issues this build cannot read. */
   readonly issues?: IssueTrackerApi;
+  readonly readActionRun?: (
+    input: GitHubActionRunInput,
+  ) => Effect.Effect<
+    GitHubActionRun | null,
+    { readonly reason: string; readonly retryAt?: number }
+  >;
   /**
    * Fetches media the definition's `mediaUrl` claimed, with the credential the host serves it
    * to. Null when the fetch went nowhere a response could come from, such as a redirect loop.

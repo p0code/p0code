@@ -228,6 +228,10 @@ export const hiddenFromOutsideClients = (): boolean => {
   return scope === undefined || scope.thread !== undefined;
 };
 
+/** `hiddenFromOutsideClients` and `hiddenFromSubagents` together. */
+export const hiddenFromSubagentsAndOutsideClients = (): boolean =>
+  hiddenFromSubagents() && hiddenFromOutsideClients();
+
 /**
  * A client signed in from outside a thread that is directly connected (not a linked environment), approved
  * for full access, with no narrower mode, ceiling or Plan request.

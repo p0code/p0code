@@ -944,6 +944,26 @@
       }
     ]
   ],
+  "6da305da80f9ddcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["GitHub Actions 추적 중: ", ["count"]],
+        "other": ["GitHub Actions 추적 중: ", ["count"]]
+      }
+    ]
+  ],
+  "41683dfbed8ff5f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["GitHub Actions 추적 시도: ", ["count"]],
+        "other": ["GitHub Actions 추적 시도: ", ["count"]]
+      }
+    ]
+  ],
   "ad84e1d9c7551773": [
     [
       "count",
@@ -3496,6 +3516,20 @@
         "inProgress": "연결된 풀 리퀘스트 확인 중",
         "other": "연결된 풀 리퀘스트 확인 중",
         "stopped": "연결된 풀 리퀘스트 확인 중지됨"
+      }
+    ]
+  ],
+  "7f97f8cde692d95f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "GitHub Actions 추적 중",
+        "declined": "GitHub Actions 추적 거부됨",
+        "failed": "GitHub Actions 추적 실패",
+        "inProgress": "GitHub Actions 추적 중",
+        "other": "GitHub Actions 추적 중",
+        "stopped": "GitHub Actions 추적 중지됨"
       }
     ]
   ],

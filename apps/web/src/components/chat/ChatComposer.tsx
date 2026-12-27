@@ -39,6 +39,7 @@ import type {
   EnvironmentId,
   KeybindingCommand,
   ModelSelection,
+  GitHubActionWatch,
   OrchestrationV2Run,
   PreviewAnnotationPayload,
   ProjectId,
@@ -177,6 +178,7 @@ import { composerMainSurfaceClassName } from "./ComposerSurface";
 import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
 import { ComputerUseActivityStrip } from "./ComputerUseActivityStrip";
+import { GitHubActionStatus } from "./GitHubActionStatus";
 import {
   attachmentsToReleaseOnUploadCapabilityLoss,
   classifyComposerAttachmentFile,
@@ -482,6 +484,7 @@ export interface ChatComposerProps {
   activeThreadId: ThreadId | null;
   activeThread: Thread | undefined;
   activeThreadRuns: ReadonlyArray<OrchestrationV2Run>;
+  githubActionRuns: ReadonlyArray<GitHubActionWatch> | undefined;
   readPromptHistory: () => ComposerPromptHistory;
   forceExpandedOnMobile: boolean;
   projectSelectionRequired: boolean;
@@ -4595,6 +4598,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             <ComposerBannerStack items={shelfItems} />
             <ReadAloudBar />
             <ComputerUseActivityStrip activeThreadId={activeThreadId} />
+            <GitHubActionStatus
+              key={`${environmentId}:${activeThreadId ?? "new"}`}
+              threadRef={routeThreadRef}
+              runs={props.githubActionRuns}
+              canOperate={canOperateThread}
+            />
             {showComposerTopDrawer ? (
               <ComposerBanner.Attachment>
                 <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
