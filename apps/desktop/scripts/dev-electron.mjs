@@ -26,13 +26,17 @@ const requiredFiles = [
   "dist-electron/electron/WindowsForegroundFocusWorker.cjs",
   "dist-electron/preload.cjs",
   "dist-electron/share-preload.cjs",
+  "dist-electron/guest-preload.cjs",
   "dist-electron/snapShot/GlobalShiftShortcutWorker.cjs",
   "dist-electron/snapShot/RegionSnapShotWorker.cjs",
   "dist-electron/snapShot/SnapShotAccessibilityWorker.cjs",
   "../server/dist/bin.mjs",
 ];
 const watchedDirectories = [
-  { directory: "dist-electron", files: new Set(["main.cjs", "preload.cjs", "share-preload.cjs"]) },
+  {
+    directory: "dist-electron",
+    files: new Set(["main.cjs", "preload.cjs", "share-preload.cjs", "guest-preload.cjs"]),
+  },
   {
     directory: "dist-electron/electron",
     files: new Set(["WindowsForegroundFocusWorker.cjs"]),
