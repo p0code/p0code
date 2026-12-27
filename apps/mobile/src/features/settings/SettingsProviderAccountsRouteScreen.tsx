@@ -41,6 +41,7 @@ import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilt
 import { ProvidersAdvancedSection } from "./ProvidersAdvancedSection";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
+import { AutoUpdateProvidersSection } from "./AutoUpdateProvidersSection";
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
 import { UpdateAllProviders } from "./UpdateAllProviders";
 import { AccountProfilesSection } from "./AccountProfilesSection";
@@ -122,9 +123,12 @@ export function SettingsProviderAccountsRouteScreen() {
             </View>
           ))
         )}
-        {selectedProjectKey !== null ? null : (
-          <ProvidersAdvancedSection environments={selectedTargets} />
-        )}
+        {selectedProjectKey === null ? (
+          <>
+            <ProvidersAdvancedSection environments={selectedTargets} />
+            <AutoUpdateProvidersSection environments={selectedTargets} />
+          </>
+        ) : null}
       </ScreenScrollView>
     </SettingsScreen>
   );

@@ -5886,6 +5886,8 @@
   "95745db4630ee73f": [["description"], " tiene metadatos de tamaño ilegibles."],
   "9d8ceefbe758be27": [["description"], " es demasiado grande."],
   "331d927b0401fd43": "Los includes del tema están anidados demasiado profundamente.",
+  "f1dda22dd1fee9bf": "Instala las CLI de proveedores más recientes cuando ningún agente esté trabajando. Requiere comprobaciones de actualización de proveedores; las CLI fijadas o instaladas manualmente no se modifican.",
+  "43ce31475247915b": "Actualizar automáticamente las CLI de proveedores",
   "a9fea5530c531a91": "Los includes del tema contienen un ciclo.",
   "fecee82bdd64ccc9": "Esa extensión hace referencia a demasiados archivos de tema.",
   "91c6c1ad2a9d6a9c": "No se pudo descargar ese tema de Open VSX.",

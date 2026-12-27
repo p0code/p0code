@@ -5882,6 +5882,8 @@
   "95745db4630ee73f": [["description"], " tem metadados de tamanho ilegíveis."],
   "9d8ceefbe758be27": [["description"], " é grande demais."],
   "331d927b0401fd43": "Os includes do tema estão aninhados demais.",
+  "f1dda22dd1fee9bf": "Instale CLIs de provedores mais recentes quando nenhum agente estiver trabalhando. Requer verificações de atualização de provedores; CLIs fixadas ou instaladas manualmente não são alteradas.",
+  "43ce31475247915b": "Atualizar CLIs de provedores automaticamente",
   "a9fea5530c531a91": "Os includes do tema contêm um ciclo.",
   "fecee82bdd64ccc9": "Essa extensão referencia arquivos de tema demais.",
   "91c6c1ad2a9d6a9c": "Não foi possível baixar esse tema do Open VSX.",

@@ -5925,6 +5925,8 @@
   "95745db4630ee73f": [["description"], " hat unlesbare Größenangaben."],
   "9d8ceefbe758be27": [["description"], " ist zu groß."],
   "331d927b0401fd43": "Design-Includes sind zu tief verschachtelt.",
+  "f1dda22dd1fee9bf": "Neuere Anbieter-CLIs installieren, wenn kein Agent arbeitet. Erfordert Anbieter-Updateprüfungen; fixierte oder manuell installierte CLIs bleiben unverändert.",
+  "43ce31475247915b": "Anbieter-CLIs automatisch aktualisieren",
   "a9fea5530c531a91": "Design-Includes enthalten einen Zyklus.",
   "fecee82bdd64ccc9": "Diese Erweiterung verweist auf zu viele Design-Dateien.",
   "91c6c1ad2a9d6a9c": "Dieses Open-VSX-Design konnte nicht heruntergeladen werden.",
