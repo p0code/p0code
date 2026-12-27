@@ -2,7 +2,10 @@
 import * as NodeCrypto from "node:crypto";
 
 import type { McpStdioTransport } from "@t3tools/contracts";
-import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
+import type {
+  McpCommandHost,
+  McpProviderSessionConfig,
+} from "@t3tools/provider-core/server/mcpSession";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -45,36 +48,60 @@ const credentialName =
 const volatileName =
   /^(?:PWD|OLDPWD|SHLVL|_|JOURNAL_STREAM|INVOCATION_ID|SYSTEMD_EXEC_PID|T3CODE_(?:THREAD_ID|CLAUDE_CLI)|CLAUDE_PROJECT_DIR|CLAUDE_CODE_(?:SESSION_ID|TASK_LIST_ID|PROMPT_CACHE_TTL|RESUME_REASON|RESUME_INTERRUPTED_TURN)|MCP_CONNECTION_NONBLOCKING)$/i;
 
-/** The variables a server's tools can depend on, for a key that threads with equal ones share. */
-export const lastingVariables = (environment: NodeJS.ProcessEnv) =>
-  Object.keys(environment)
-    .filter((key) => !volatileName.test(key) && environment[key] !== undefined)
-    .sort()
-    .map((key) => [key, environment[key]]);
-
-export const digest = (value: unknown) =>
-  NodeCrypto.createHash("sha256").update(stringify(value)).digest("hex");
-
-/** A route that answers from the tool list an earlier session saved, and saves what this one learns. */
-export const openCatalogRoute = Effect.fn("StdioCatalog.openCatalogRoute")(function* (input: {
+interface CommandLaunch {
   readonly server: StdioServer;
   readonly session: McpProviderSessionConfig;
-  readonly directory: string;
+  readonly host: McpCommandHost;
   readonly environment: NodeJS.ProcessEnv;
-  /** What else the list depends on, such as the provider instance and the project. */
-  readonly key: ReadonlyArray<string | undefined>;
-  readonly connect: Connect;
-  readonly startupMs?: number;
-}) {
+}
+
+function startupTimeout(host: McpCommandHost) {
+  const ms = Number(host.environment.MCP_TIMEOUT);
+  return host.agent === "claude" && Number.isSafeInteger(ms) && ms > 0 ? ms : undefined;
+}
+
+function commandDigest(
+  { server, session, host, environment }: CommandLaunch,
+  scope: "catalog" | "route",
+) {
+  const variables = Object.keys(environment)
+    .filter(
+      (key) => environment[key] !== undefined && (scope === "route" || !volatileName.test(key)),
+    )
+    .sort()
+    .map((key) => [key, environment[key]]);
+  const key = [
+    session.providerInstanceId,
+    host.agent,
+    host.cwd,
+    variables,
+    server.name,
+    server.transport,
+    ...(scope === "route" ? [startupTimeout(host)] : []),
+  ];
+  return NodeCrypto.createHash("sha256").update(stringify(key)).digest("hex");
+}
+
+// Only the saved tool list may ignore volatile values. A route captures the actual environment
+// to launch with, including Claude's new session ID after a compaction.
+export const commandRouteId = (launch: CommandLaunch) => `~${commandDigest(launch, "route")}`;
+
+/** A route that answers from the tool list an earlier session saved, and saves what this one learns. */
+export const openCatalogRoute = Effect.fn("StdioCatalog.openCatalogRoute")(function* (
+  input: CommandLaunch & {
+    readonly directory: string;
+    readonly connect: Connect;
+  },
+) {
   const { server, session, directory, environment, connect } = input;
-  const { name, transport } = server;
+  const { transport } = server;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const now = yield* Clock.currentTimeMillis;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const ensureDirectory = fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
   // Account, backend and tool selection can depend on arbitrary inherited variables.
-  const hash = digest([...input.key, lastingVariables(environment), name, transport]);
+  const hash = commandDigest(input, "catalog");
   const file = path.join(directory, hash);
   const stale = file + ".stale";
   const readMarker = fs.readFileString(stale).pipe(Effect.orElseSucceed(() => undefined));
@@ -151,7 +178,7 @@ export const openCatalogRoute = Effect.fn("StdioCatalog.openCatalogRoute")(funct
     catalog,
     () => NodeCrypto.randomUUID(),
     forget,
-    input.startupMs,
+    startupTimeout(input.host),
     (value, complete) => save(value, marker, complete),
     !catalog || age >= catalogTtl(catalog),
   );

@@ -41,7 +41,7 @@ it.live("starts a server on each client's first call, once a thread has saved it
     const cwd = yield* fs.makeTempDirectoryScoped();
     const log = path.join(cwd, "starts");
     const script = `
-      require("node:fs").appendFileSync("starts", process.env.T3CODE_THREAD_ID + " ");
+      require("node:fs").appendFileSync("starts", (process.env.CLAUDE_CODE_SESSION_ID ?? process.env.T3CODE_THREAD_ID) + " ");
       let calls = 0;
       require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
         const {method,id}=JSON.parse(line);
@@ -57,7 +57,7 @@ it.live("starts a server on each client's first call, once a thread has saved it
       args: ["-e", script],
       env: [],
     };
-    const relayFor = Effect.fnUntraced(function* (thread: string) {
+    const relayFor = Effect.fnUntraced(function* (thread: string, nativeId?: string) {
       const relay = yield* CommandRelay.CommandRelay;
       const gateway = yield* McpGateway.McpGateway;
       const tools = agentTools(
@@ -71,7 +71,7 @@ it.live("starts a server on each client's first call, once a thread has saved it
         environmentId: EnvironmentId.make("environment"),
         threadId: ThreadId.make(thread),
         providerSessionId: thread,
-        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerInstanceId: ProviderInstanceId.make(nativeId ? "claude" : "codex"),
         endpoint: "http://127.0.0.1:3773/mcp",
         authorizationHeader: `Bearer ${thread}`,
         browserToolsAvailable: false,
@@ -79,9 +79,9 @@ it.live("starts a server on each client's first call, once a thread has saved it
       };
       yield* gateway.route({ ...session, tools, enabled: true, credentialId: thread });
       const host = {
-        agent: "codex",
+        agent: nativeId ? "claude" : "codex",
         cwd,
-        environment: {},
+        environment: nativeId ? { CLAUDE_CODE_SESSION_ID: nativeId } : {},
       };
       const relayed = yield* relay.relay(session, host);
       // Agents given their servers again, such as every turn, must see the same address.
@@ -133,6 +133,13 @@ it.live("starts a server on each client's first call, once a thread has saved it
       const gateway = yield* McpGateway.McpGateway;
       yield* gateway.policyChanged(DEFAULT_SERVER_SETTINGS);
       assert.include(yield* parent.call, "call 1");
+
+      // Compaction reuses the thread's credential and tool list, but changes the native session.
+      yield* connect(yield* relayFor("claude", "original"));
+      const compacted = yield* connect(yield* relayFor("claude", "compacted"));
+      assert.equal((yield* starts).at(-1), "original");
+      yield* compacted.call;
+      assert.equal((yield* starts).at(-1), "compacted");
     }).pipe(
       Effect.provide(
         CommandRelay.layer.pipe(
@@ -237,6 +244,49 @@ it.effect("stops the server of a client that left without ending its session", (
   }),
 );
 
+it.effect("honors Claude's MCP_TIMEOUT when starting a slow command through the gateway", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const cwd = yield* fs.makeTempDirectoryScoped();
+    const started = Promise.withResolvers<void>();
+    const handshake = Promise.withResolvers<{ result: { capabilities: {} } }>();
+    const environment = { MCP_TIMEOUT: "60000" };
+    const route = yield* openCatalogRoute({
+      server: { name: "slow", transport: { type: "stdio", command: "slow", args: [], env: [] } },
+      session: {
+        environmentId: EnvironmentId.make("environment"),
+        threadId: ThreadId.make("thread-timeout"),
+        providerInstanceId: ProviderInstanceId.make("claude"),
+        providerSessionId: "session",
+        endpoint: "http://127.0.0.1:3773/mcp",
+        authorizationHeader: "Bearer session-token",
+        browserToolsAvailable: false,
+      },
+      directory: cwd,
+      environment,
+      host: { agent: "claude", cwd, environment },
+      connect: () => ({
+        closed: false,
+        close: () => {},
+        send: () => {},
+        initialize: async () => ({}),
+        ask: () => {
+          started.resolve();
+          return handshake.promise;
+        },
+      }),
+    });
+    yield* Effect.addFinalizer(() => Effect.sync(route.close));
+    const request = yield* route
+      .handle("POST", undefined, rpc("initialize"))
+      .pipe(Effect.forkChild);
+    yield* Effect.promise(() => started.promise);
+    yield* TestClock.adjust("45 seconds");
+    handshake.resolve({ result: { capabilities: {} } });
+    assert.equal((yield* Fiber.join(request)).status, 200);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect("keeps the newer MCP catalog across sessions and excludes echoed credentials", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -285,7 +335,7 @@ it.effect("keeps the newer MCP catalog across sessions and excludes echoed crede
         },
         directory,
         environment: { HOME: cwd, NO_AUTH: "1", DISABLE_AUTH: "true" },
-        key: ["claude", cwd],
+        host: { agent: "claude", cwd, environment: {} },
         connect: (push) =>
           connectStdio(
             spawnNative(command, args, { cwd, detached: true, stdio: ["pipe", "pipe", "ignore"] }),

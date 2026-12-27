@@ -20,7 +20,7 @@ import * as LaunchedChild from "../process/launchedChild.ts";
 import { ProviderProcesses } from "../process/providerProcesses.ts";
 import * as SpawnWorker from "../process/SpawnWorker.ts";
 import * as McpGateway from "./McpGateway.ts";
-import { digest, lastingVariables, openCatalogRoute } from "./StdioCatalog.ts";
+import { commandRouteId, openCatalogRoute } from "./StdioCatalog.ts";
 import { type Connect, connectStdio, makeSharedStdioRoute, type StdioServer } from "./StdioMcp.ts";
 
 export class CommandRelay extends Context.Service<
@@ -101,17 +101,12 @@ const make = Effect.gen(function* () {
             [PortScanner.AGENT_THREAD_ENV]: session.threadId,
             T3CODE_MCP_SERVER: "1",
           };
-          const key = [session.providerInstanceId, host.agent, host.cwd];
-          // The same for equal settings: agents take a new address for a new server, and some are
-          // given their servers again every turn.
-          const id = `~${digest([key, lastingVariables(env), name, transport])}`;
+          const launch = { server, session, host, environment: env };
+          const id = commandRouteId(launch);
           if (!routes.has(id)) {
             const open = openCatalogRoute({
-              server,
-              session,
+              ...launch,
               directory,
-              environment: env,
-              key,
               connect: (push) => Effect.runPromiseWith(context)(start(server, host, env, push)),
             });
             routes.set(
