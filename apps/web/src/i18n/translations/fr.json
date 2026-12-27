@@ -20708,6 +20708,7 @@
   "30afd2c44f5e825d": "En mode Auto, transmettre les demandes d’autorisation admissibles au vérificateur du serveur, qui peut utiliser un modèle externe. Il peut accorder une autorisation ponctuelle ou vous laisser décider.",
   "318507f4df33c981": "Sur le serveur, configurez un exécutable de confiance ou un modèle de vérification OpenCode avec P0CODE_PERMISSION_REVIEWER, puis redémarrez le serveur.",
   "4c9fe8fee66631ce": "Custom permission reviewer",
+  "990a9abd0dc49fb2": ["Ouvrir le site déployé · ", ["host"]],
   "e4ca6af30278cfd4": "Nouveaux projets",
   "684552d8719c3a60": "Laissez vide pour utiliser « ~/ » à l’ouverture du navigateur Ajouter un projet.",
   "45d2bd7dfbb9f73a": "Réinitialiser le répertoire de base pour l’ajout de projets à la valeur par défaut",

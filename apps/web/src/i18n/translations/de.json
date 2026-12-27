@@ -20671,6 +20671,7 @@
   "30afd2c44f5e825d": "Geeignete Genehmigungsanfragen im Modus „Automatisch“ an den Prüfer des Servers weiterleiten. Dieser kann ein externes Modell verwenden und die Aktion einmalig genehmigen oder dir die Entscheidung überlassen.",
   "318507f4df33c981": "Konfiguriere auf dem Server mit P0CODE_PERMISSION_REVIEWER ein vertrauenswürdiges ausführbares Programm oder ein OpenCode-Prüfmodell und starte den Server dann neu.",
   "4c9fe8fee66631ce": "Custom permission reviewer",
+  "990a9abd0dc49fb2": ["Bereitgestellte Website öffnen · ", ["host"]],
   "e4ca6af30278cfd4": "Neue Projekte",
   "684552d8719c3a60": "Leer lassen, um „~/“ zu verwenden, wenn sich der Dialog „Projekt hinzufügen“ öffnet.",
   "45d2bd7dfbb9f73a": "Basisverzeichnis für neue Projekte auf Standard zurücksetzen",

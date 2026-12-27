@@ -20537,6 +20537,7 @@
   "30afd2c44f5e825d": "I läget Auto skickas förfrågningar om godkännande som uppfyller villkoren till serverns granskare. Granskaren kan använda en extern modell och kan godkänna åtgärden en gång eller låta dig avgöra.",
   "318507f4df33c981": "Ange en betrodd körbar fil eller en granskningsmodell för OpenCode med P0CODE_PERMISSION_REVIEWER på servern och starta sedan om servern.",
   "4c9fe8fee66631ce": "Custom permission reviewer",
+  "990a9abd0dc49fb2": ["Öppna driftsatt webbplats · ", ["host"]],
   "e4ca6af30278cfd4": "Nya projekt",
   "684552d8719c3a60": "Lämna tomt för att använda ”~/” när bläddraren Lägg till projekt öppnas.",
   "45d2bd7dfbb9f73a": "Återställ baskatalog för nya projekt till standard",

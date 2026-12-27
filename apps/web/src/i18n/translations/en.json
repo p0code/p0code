@@ -20424,6 +20424,7 @@
   "30afd2c44f5e825d": "In Auto mode, share eligible prompts with the server’s reviewer, which may use an external model. It can approve once or leave the decision to you.",
   "318507f4df33c981": "Configure a trusted executable or an OpenCode review model with P0CODE_PERMISSION_REVIEWER on the server, then restart it.",
   "4c9fe8fee66631ce": "Custom permission reviewer",
+  "990a9abd0dc49fb2": ["Open deployed site · ", ["host"]],
   "e4ca6af30278cfd4": "New projects",
   "684552d8719c3a60": "Leave empty to use \"~/\" when the Add Project browser opens.",
   "45d2bd7dfbb9f73a": "Reset add project base directory to default",

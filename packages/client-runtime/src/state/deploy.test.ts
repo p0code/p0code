@@ -12,6 +12,7 @@ import {
   deployTargetFor,
   deployUrlHost,
   isDeployAccountReady,
+  latestReadyDeploymentUrl,
   projectDeploySummary,
   threadDeploySummary,
 } from "./deploy.ts";
@@ -122,4 +123,38 @@ describe("deploy state selectors", () => {
     expect(projectDeploySummary(hiddenOverview, PROJECT)).toBeNull();
     expect(threadDeploySummary(hiddenOverview, PROJECT, THREAD)).toBeNull();
   });
+});
+
+describe("latestReadyDeploymentUrl", () => {
+  it("skips failed builds and other targets on the same account", () => {
+    const ready = overview.deployments[0]!;
+    expect(
+      latestReadyDeploymentUrl(
+        {
+          ...overview,
+          deployments: [
+            { ...ready, state: "error", url: "https://failed.example" },
+            { ...ready, targetName: "old", url: "https://old.example" },
+            { ...ready, environment: "production", url: "https://prod.example" },
+            ready,
+          ],
+        },
+        PROJECT,
+      )?.href,
+    ).toBe(ready.url);
+    expect(latestReadyDeploymentUrl(overview, OTHER_PROJECT)).toBeNull();
+    expect(latestReadyDeploymentUrl({ ...overview, accounts: [] }, PROJECT)).toBeNull();
+  });
+
+  it.each(["javascript:alert(1)", "https://user@example.org", "malformed", "file:///tmp/a"])(
+    "rejects %s",
+    (url) => {
+      expect(
+        latestReadyDeploymentUrl(
+          { ...overview, deployments: [{ ...overview.deployments[0]!, url }] },
+          PROJECT,
+        ),
+      ).toBeNull();
+    },
+  );
 });
