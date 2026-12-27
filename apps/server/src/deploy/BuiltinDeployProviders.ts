@@ -35,6 +35,8 @@ import {
   agentPublishInfo,
   makeAgentPublishProvider,
 } from "./agentPublish/provider.ts";
+import { makePorts } from "./p0server/ports.ts";
+import { portGrantSecret } from "./p0server/portGrant.ts";
 import * as DeployCli from "./DeployCli.ts";
 import { makeP0DeployProvider, P0DEPLOY_PROVIDER_INFO } from "./p0deploy/provider.ts";
 import {
@@ -70,6 +72,7 @@ export interface BuiltinDeployProvider {
   readonly serverUpdates?: P0ServerUpdates;
   /** Adds and removes custom domains (p0server); other hosts manage them in their dashboard. */
   readonly changeDomain?: P0ServerDomains;
+  readonly ports?: Effect.Success<ReturnType<typeof makePorts>>;
   /** Publishes through an agent of this driver; the linked account names the instance. */
   readonly agentDriver?: ProviderDriverKind;
   /** Kept so linked accounts still work; new accounts cannot be linked. */
@@ -178,6 +181,7 @@ export const layer = Layer.effect(
     const p0deploy = yield* makeP0DeployProvider();
     const p0serverStorage = secretStorage(secrets, P0SERVER_PROVIDER_INFO.id);
     const p0server = yield* makeP0ServerDeployProvider(p0serverStorage);
+    const ports = yield* makePorts();
     const p0serverUpdates = yield* makeP0ServerUpdates(p0serverStorage);
     const p0serverDomains = yield* makeP0ServerDomains(p0serverStorage);
     const registry = yield* ProviderRegistry.ProviderRegistry;
@@ -207,7 +211,19 @@ export const layer = Layer.effect(
       },
       {
         info: P0SERVER_PROVIDER_INFO,
-        provider: p0server,
+        provider: {
+          ...p0server,
+          unlink: (account) =>
+            secrets.storage?.backend !== "keychain"
+              ? p0server.unlink(account)
+              : secrets.remove(portGrantSecret(account.accountId)).pipe(
+                  Effect.mapError(
+                    () => new PluginError({ message: "Could not remove the port grant." }),
+                  ),
+                  Effect.andThen(p0server.unlink(account)),
+                ),
+        },
+        ports,
         linkHint: P0SERVER_LINK_HINT,
         serverUpdates: p0serverUpdates,
         changeDomain: p0serverDomains,

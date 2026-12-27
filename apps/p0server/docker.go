@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -231,28 +230,24 @@ const firstAppPort, lastAppPort = 20000, 29999
 // Held from choosing a port until Docker lists the container that claims it.
 var portMu sync.Mutex
 
-// Docker gives a container with no explicit host port a new one on every start, which could
-// point another app's route at it after a reboot. Stopped containers keep their claim.
-func (d docker) freePort(ctx context.Context, reserved map[int]bool) (int, error) {
+// Host ports of every container on the server, running or not.
+func (d docker) claimedPorts(ctx context.Context) (map[int]bool, error) {
 	out, err := d.call(ctx, "ps", "--all", "--no-trunc", "--quiet")
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	claimed := maps.Clone(reserved)
-	if claimed == nil {
-		claimed = map[int]bool{}
-	}
+	claimed := map[int]bool{}
 	for _, id := range strings.Fields(string(out)) {
 		out, err := d.call(ctx, "container", "inspect", "--", id)
 		if errors.Is(err, errNoContainer) {
 			continue
 		}
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		var all []container
 		if json.Unmarshal(out, &all) != nil || len(all) != 1 {
-			return 0, errors.New("invalid Docker inspect response")
+			return nil, errors.New("invalid Docker inspect response")
 		}
 		for _, bindings := range all[0].HostConfig.PortBindings {
 			for _, b := range bindings {
@@ -260,6 +255,19 @@ func (d docker) freePort(ctx context.Context, reserved map[int]bool) (int, error
 				claimed[port] = true
 			}
 		}
+	}
+	return claimed, nil
+}
+
+// Docker gives a container with no explicit host port a new one on every start, which could
+// point another app's route at it after a reboot. Stopped containers keep their claim.
+func (d docker) freePort(ctx context.Context, reserved map[int]bool) (int, error) {
+	claimed, err := d.claimedPorts(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for port, taken := range reserved {
+		claimed[port] = claimed[port] || taken
 	}
 	const count = lastAppPort - firstAppPort + 1
 	start := rand.IntN(count)
@@ -321,6 +329,9 @@ func (d docker) create(ctx context.Context, dir, name string, a app, reserved ma
 			}
 		}
 		args = append(args, "--publish", fmt.Sprintf("127.0.0.1:%d:%d", host, r.Port))
+	}
+	for _, p := range a.PublicPorts {
+		args = append(args, "--publish", fmt.Sprintf("0.0.0.0:%d:%d/tcp", p.Host, p.Container))
 	}
 	args = append(args, mountArgs(dir, name, a.Storage)...)
 	out, err := d.call(ctx, append(args, "--", r.ImageID)...)

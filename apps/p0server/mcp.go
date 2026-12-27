@@ -236,5 +236,6 @@ func (s service) mcpServer() *mcp.Server {
 
 	s.domainTools(server)
 	s.trafficTools(server)
+	s.portTools(server)
 	return server
 }

@@ -37,6 +37,7 @@ type fakeContainer struct {
 	app, status string
 	port, host  int
 	mounts      []string
+	public      []string
 }
 
 func (f *fakeDocker) add(app, status string, host int) string {
@@ -81,6 +82,9 @@ func (f *fakeDocker) run(_ context.Context, bin string, args ...string) ([]byte,
 			if arg == "--mount" {
 				f.containers[id].mounts = append(f.containers[id].mounts, args[i+1])
 			}
+			if arg == "--publish" && !strings.HasPrefix(args[i+1], "127.0.0.1:") {
+				f.containers[id].public = append(f.containers[id].public, args[i+1])
+			}
 		}
 		return []byte(id), nil
 	case "container", "start", "stop", "restart":
@@ -97,6 +101,9 @@ func (f *fakeDocker) run(_ context.Context, bin string, args ...string) ([]byte,
 		for other, o := range f.containers {
 			if other != id && o.status == "running" && slices.ContainsFunc(o.mounts, func(m string) bool { return slices.Contains(c.mounts, m) }) {
 				panic("two containers run on the same volume")
+			}
+			if other != id && o.status == "running" && slices.ContainsFunc(o.public, func(p string) bool { return slices.Contains(c.public, p) }) {
+				panic("two containers publish the same public port")
 			}
 		}
 		c.status = "running"

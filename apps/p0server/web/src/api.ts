@@ -33,6 +33,29 @@ export interface DomainChecks {
   cloudflareOnly: boolean;
   domains: DomainCheck[];
 }
+export interface PortRequest {
+  id: string;
+  app: string;
+  action: "open" | "close";
+  hostPort: number;
+  containerPort: number;
+  reason: string;
+  requestedBy: string;
+  status: "pending" | "applied" | "denied" | "failed" | "expired" | "cancelled";
+  decidedBy?: string;
+  error?: string;
+  createdAt: string;
+  expiresAt: string;
+}
+export interface PortsView {
+  open: { hostPort: number; containerPort: number; protocol: "tcp"; address: string }[];
+  requests: PortRequest[];
+}
+export interface PortGrantToken {
+  id: string;
+  label: string;
+  trusted: boolean;
+}
 export interface AppList {
   engine: { available: boolean; version: string | null; message: string | null };
   apps: AppView[];

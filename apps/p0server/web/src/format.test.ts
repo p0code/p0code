@@ -10,12 +10,23 @@ import {
   imageProblem,
   normalizePairCode,
   parseEnv,
+  portProblem,
+  publicPortProblem,
   splitLogLine,
   storagePathProblem,
   subdomainProblem,
 } from "./format";
 
 describe("format validation helpers", () => {
+  it("validates public and container ports matching backend rules", () => {
+    for (const port of ["1024", "1883", "65535"]) expect(publicPortProblem(port)).toBeUndefined();
+    for (const port of ["", "80", "1023", "65536", "1e4", "-1883", "1883.5", "1883:80"]) {
+      expect(publicPortProblem(port)).toBeDefined();
+    }
+    expect(portProblem("80")).toBeUndefined();
+    expect(portProblem("0")).toBeDefined();
+  });
+
   it("validates app names matching backend rules", () => {
     expect(appNameProblem("my-app-1")).toBeUndefined();
     expect(appNameProblem("a")).toBeUndefined();

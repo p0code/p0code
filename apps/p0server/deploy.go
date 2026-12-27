@@ -480,10 +480,20 @@ func (s service) setEnv(ctx context.Context, st *state, name string, env map[str
 func (st *state) fixedPorts() map[int]bool {
 	ports := map[int]bool{}
 	for _, a := range st.Apps {
-		ports[a.Current.HostPort] = true
-		if a.Previous != nil {
-			ports[a.Previous.HostPort] = true
+		for _, port := range a.fixedPorts() {
+			ports[port] = true
 		}
+	}
+	return ports
+}
+
+func (a app) fixedPorts() []int {
+	var ports []int
+	if a.Current.HostPort != 0 {
+		ports = append(ports, a.Current.HostPort)
+	}
+	if a.Previous != nil && a.Previous.HostPort != 0 {
+		ports = append(ports, a.Previous.HostPort)
 	}
 	return ports
 }
@@ -503,7 +513,8 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 	}
 	var wasRunning, changed, quiesced, gone, restart, stopped bool
 	var created, marker string
-	if len(old.Storage) > 0 || len(next.Storage) > 0 {
+	requests := st.PortRequests
+	if len(old.Storage)+len(next.Storage)+len(old.PublicPorts)+len(next.PublicPorts) > 0 {
 		if restart, err = s.clearCandidates(ctx, name, old.ID); err != nil {
 			return err
 		}
@@ -532,6 +543,9 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		}
 		if exists {
 			st.Apps[name] = old
+			if action == "remove" {
+				st.PortRequests = requests
+			}
 			if changed {
 				restore := "stop"
 				if wasRunning {
@@ -582,9 +596,13 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		if wasRunning && next.Current.HostPort != 0 && next.Current.HostPort == old.Current.HostPort {
 			return errors.New("The current app still uses this fixed host port. Choose a different host port, or stop the app before replacing it.")
 		}
-		// Two containers must never write to the same volumes, so an app with storage goes offline
-		// until its new container is ready.
-		exclusive := exists && !gone && len(old.Storage) > 0
+		if err = st.checkPublicPorts(name, next); err != nil {
+			return err
+		}
+		// Two containers must never write to the same volumes or publish the same port, so such an app
+		// goes offline until its new container is ready. This also proves that a closed port is closed:
+		// the old container has stopped before the change is saved.
+		exclusive := exists && !gone && len(old.Storage)+len(old.PublicPorts) > 0
 		start := func() error {
 			if err := s.docker.mutate(ctx, "start", created); err != nil {
 				return err
@@ -632,6 +650,10 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 				return err
 			}
 		}
+		// Other apps may have changed while the state was unlocked.
+		if err = st.checkPublicPorts(name, next); err != nil {
+			return err
+		}
 		next.ID = created
 		next.record(label)
 		st.Apps[name] = next
@@ -643,6 +665,7 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 			}
 		}
 		delete(st.Apps, name)
+		st.cancelPortRequests(name)
 	default:
 		changed = true
 		if err = s.docker.mutate(ctx, action, old.ID); err != nil {

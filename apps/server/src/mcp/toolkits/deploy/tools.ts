@@ -19,6 +19,7 @@ import {
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import { PortChange, PortResult } from "../../../deploy/p0server/ports.ts";
 import { DeployService } from "../../../deploy/DeployService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -157,6 +158,20 @@ const DeployDomainsTool = Tool.make("deploy_domains", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const DeployPortsTool = Tool.make("deploy_ports", {
+  ...shared,
+  description:
+    "List this app’s public p0server TCP ports and decisions. Only when asked, pass change to open or close a port. This restarts the app and bypasses web protections. If pending, share reviewUrl and stop.",
+  parameters: Schema.Struct({ change: Schema.optionalKey(PortChange) }),
+  success: PortResult,
+})
+  .annotate(Tool.Title, "Manage public TCP ports")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const DeployLogsTool = Tool.make("deploy_logs", {
   ...shared,
   description:
@@ -221,6 +236,7 @@ export const DeployToolkit = Toolkit.make(
   DeployProjectTool,
   DeployStatusTool,
   DeployDomainsTool,
+  DeployPortsTool,
   DeployLogsTool,
   DeployRollbackTool,
   DeployChangeDomainTool,

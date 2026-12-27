@@ -48,6 +48,7 @@ import {
   storagePathProblem,
   subdomainProblem,
 } from "../format";
+import { PortsTab } from "../ports";
 import { buildDiagnosticsReport, diagnoseApp } from "../troubleshoot";
 import {
   Address,
@@ -77,6 +78,7 @@ const TABS = [
   { id: "", label: "Logs" },
   { id: "deployments", label: "Deployments" },
   { id: "traffic", label: "Traffic" },
+  { id: "ports", label: "Ports" },
   { id: "environment", label: "Environment" },
   { id: "settings", label: "Settings" },
 ] as const;
@@ -88,6 +90,8 @@ const HISTORY_LABELS: Record<string, string> = {
   rollback: "Rolled back",
   environment: "Changed environment variables",
   storage: "Changed storage",
+  "open-port": "Opened a public port",
+  "close-port": "Closed a public port",
   start: "Started",
   stop: "Stopped",
   restart: "Restarted",
@@ -353,6 +357,8 @@ export function AppDetailPage({
 
       {tab === "traffic" ? (
         <Traffic key={name} name={name} />
+      ) : tab === "ports" ? (
+        <PortsTab name={name} app={app} onChanged={refresh} />
       ) : tab === "" ? (
         <LogView
           title="Logs"

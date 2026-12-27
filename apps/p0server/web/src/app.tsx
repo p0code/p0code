@@ -17,6 +17,7 @@ import { LoginPage } from "./pages/login";
 import { OverviewPage } from "./pages/overview";
 import { SettingsPage } from "./pages/settings";
 import { SitesPage } from "./pages/sites";
+import { PendingPorts } from "./ports";
 import { Button, cx, FeedbackProvider, Loading, Logo, Note, useAction } from "./ui";
 
 const NAV: { path: string; label: string; icon: LucideIcon }[] = [
@@ -192,6 +193,7 @@ function Shell({
             panel’s Settings.
           </Note>
         ) : null}
+        {tab === "ports" ? null : <PendingPorts />}
         {section === "apps" && name ? (
           <AppDetailPage key={name} name={name} tab={tab} session={session} />
         ) : section === "apps" ? (

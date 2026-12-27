@@ -34,6 +34,8 @@ type credential struct {
 	// Set on portal sessions created through the OAuth provider.
 	Email    string `json:"email,omitempty"`
 	Username string `json:"username,omitempty"`
+	// Set by an administrator: a second secret that lets this token change public ports unreviewed.
+	PortGrantHash string `json:"portGrantHash,omitempty"`
 }
 type revision struct {
 	Image         string
@@ -56,32 +58,34 @@ type adminList struct {
 	Usernames []string `json:"usernames"`
 }
 type app struct {
-	AnalyticsSince time.Time `json:",omitzero"`
-	WAF            bool      `json:",omitempty"`
-	BlockedIPs     []string  `json:",omitempty"`
-	History        []event   `json:",omitempty"`
-	label          string    // history name for the change in progress
-	Domains        []string  `json:",omitempty"`
-	CloudflareOnly bool      `json:",omitempty"`
-	Storage        []string  `json:",omitempty"` // container paths kept in named volumes
-	SignInKey      string    `json:",omitempty"`
+	AnalyticsSince time.Time    `json:",omitzero"`
+	WAF            bool         `json:",omitempty"`
+	BlockedIPs     []string     `json:",omitempty"`
+	History        []event      `json:",omitempty"`
+	label          string       // history name for the change in progress
+	Domains        []string     `json:",omitempty"`
+	CloudflareOnly bool         `json:",omitempty"`
+	Storage        []string     `json:",omitempty"` // container paths kept in named volumes
+	PublicPorts    []publicPort `json:",omitempty"`
+	SignInKey      string       `json:",omitempty"`
 	Subdomain      string
 	ID             string
 	Current        revision
 	Previous       *revision
 }
 type state struct {
-	writer      *stateWriter
-	Provider    signInProvider `json:",omitzero"`
-	Admins      adminList      `json:",omitzero"`
-	AuthEpoch   string         `json:",omitempty"`
-	Config      config
-	Apps        map[string]app
-	Codes       []credential
-	Tokens      []credential
-	Snippet     string
-	CaddyConfig string
-	Listen      string
+	writer       *stateWriter
+	Provider     signInProvider `json:",omitzero"`
+	Admins       adminList      `json:",omitzero"`
+	AuthEpoch    string         `json:",omitempty"`
+	Config       config
+	Apps         map[string]app
+	Codes        []credential
+	Tokens       []credential
+	PortRequests []portRequest `json:",omitempty"`
+	Snippet      string
+	CaddyConfig  string
+	Listen       string
 }
 type store struct{ dir string }
 

@@ -78,6 +78,7 @@ import { DeployStore } from "./DeployStore.ts";
 import { compareMatches, matchProject, readLocalProjectHints } from "./discover.ts";
 import { P0DEPLOY_PROVIDER_ID, splitDeploymentId } from "./p0deploy/provider.ts";
 import { type P0ServerDomainChange, P0SERVER_PROVIDER_ID } from "./p0server/provider.ts";
+import type { PortChange, PortResult } from "./p0server/ports.ts";
 import { p0deployConfigHash } from "./p0deploy/snapshot.ts";
 
 /** What the deploy gate and the folder check need to know about threads and projects. */
@@ -151,6 +152,12 @@ export class DeployService extends Context.Service<
       readonly threadId: ThreadId;
       readonly change: P0ServerDomainChange;
     }) => Effect.Effect<ReadonlyArray<DeployDomain>, DeployError>;
+    readonly ports: (input: {
+      readonly projectId: ProjectId;
+      readonly threadId: ThreadId;
+      readonly change?: PortChange;
+      readonly allowGrant: boolean;
+    }) => Effect.Effect<PortResult, DeployError>;
     readonly setEnv: (input: DeploySetEnvInput) => Effect.Effect<void, DeployError>;
     /** Enabled deploy servers in the active profile that can follow p0code's release. */
     readonly serverHosts: Effect.Effect<ReadonlyArray<DeployServerHost>, DeployError>;
@@ -1555,6 +1562,32 @@ const make = Effect.gen(function* () {
         );
       }
       return yield* changeDomain(ref, target.id, input.change).pipe(
+        Effect.mapError(providerFailed()),
+      );
+    }),
+    ports: Effect.fn("DeployService.ports")(function* ({
+      projectId,
+      threadId,
+      change,
+      allowGrant,
+    }) {
+      const { mapping, account } = yield* requireMapping(projectId);
+      const ports = builtinFor(account.pluginId)?.ports;
+      if (
+        !ports ||
+        account.pluginId !== P0SERVER_PROVIDER_ID ||
+        mapping.targetKind !== "docker-app"
+      ) {
+        return yield* fail("unknown-provider", "Public TCP ports require a p0server app.");
+      }
+      const thread = yield* workspace.thread(threadId);
+      if (thread === null || thread.projectId !== projectId)
+        return yield* fail("unknown-project", "This thread does not belong to this project.");
+      const app = (yield* isThreadScopedScratchMapping(projectId, mapping, account))
+        ? yield* store.getThreadTarget(mapping.accountId, threadId)
+        : mapping.targetId;
+      if (!app) return yield* fail("not-mapped", "This thread has no deploy target yet.");
+      return yield* ports(account.id, app, change, allowGrant && !threadNeedsApproval(thread)).pipe(
         Effect.mapError(providerFailed()),
       );
     }),

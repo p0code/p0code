@@ -93,7 +93,13 @@ const overview: DeployOverview = {
 
 activeOverview = overview;
 
+const portCalls: Array<Parameters<DeployService.DeployService["Service"]["ports"]>[0]> = [];
 const deployLayer = Layer.mock(DeployService.DeployService)({
+  ports: (input) =>
+    Effect.sync(() => {
+      portCalls.push(input);
+      return { reviewUrl: "https://p0s.example.com/#/apps/web/ports", open: [], requests: [] };
+    }),
   overview: Effect.suspend(() => Effect.succeed(activeOverview)),
   domains: (project, thread) =>
     Effect.sync(() => {
@@ -682,5 +688,62 @@ it.effect("any thread checks its project's domains, and only Full access changes
         { projectId: SCRATCH_PROJECT, threadId, change: { action: "add", domain: "shop.my.test" } },
       ]);
     }).pipe(Effect.ensuring(resetScratch)),
+  ).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("deploy_ports takes the thread and grant eligibility from the live caller", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const local = invocation(["orchestration"]);
+      const request = (
+        scope: McpInvocationContext.McpInvocationScope,
+        hostPort = 1883,
+        extra: Record<string, unknown> = {},
+      ) =>
+        server
+          .callTool({
+            name: "deploy_ports",
+            arguments: {
+              change: { action: "open", hostPort },
+              ...extra,
+            },
+          })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+      portCalls.length = 0;
+      runtimeMode = "auto";
+      expect((yield* request(local)).isError).toBe(false);
+      runtimeMode = "full-access";
+      expect(
+        (yield* request({ ...local, thread: { ...local.thread, subagent: true } })).isError,
+      ).toBe(false);
+      expect((yield* request({ ...local, runtimeModeCeiling: "auto" })).isError).toBe(false);
+      expect((yield* request(invocation([]))).isError).toBe(false);
+      expect((yield* request(local)).isError).toBe(false);
+      for (const rejected of [
+        request(local, 0),
+        request(local, 1883, { allowGrant: true }),
+        request({ ...local, thread: undefined }),
+      ]) {
+        expect(
+          yield* rejected.pipe(
+            Effect.match({ onFailure: () => true, onSuccess: (result) => result.isError }),
+          ),
+        ).toBe(true);
+      }
+      expect(portCalls.map((input) => input.allowGrant)).toEqual([
+        false,
+        false,
+        false,
+        false,
+        true,
+      ]);
+      expect(
+        portCalls.every((input) => input.projectId === PROJECT && input.threadId === threadId),
+      ).toBe(true);
+    }),
   ).pipe(Effect.provide(layerTest)),
 );

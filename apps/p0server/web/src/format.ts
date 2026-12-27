@@ -111,6 +111,17 @@ export function envValueProblem(value: string): string | undefined {
   return undefined;
 }
 
+const portBetween = (port: string, first: number): string | undefined =>
+  /^\d{1,5}$/.test(port) && Number(port) >= first && Number(port) <= 65535
+    ? undefined
+    : `Enter a whole number between ${first} and 65535.`;
+
+/** Why a container port would be refused, or undefined when it is fine. */
+export const portProblem = (port: string) => portBetween(port, 1);
+
+/** Why a public port would be refused, or undefined. The server also checks for conflicts. */
+export const publicPortProblem = (port: string) => portBetween(port, 1024);
+
 /** Why a storage folder would be refused next to `others`, or undefined when it is fine. */
 export function storagePathProblem(path: string, others: readonly string[]): string | undefined {
   if (
