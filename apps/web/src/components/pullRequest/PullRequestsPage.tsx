@@ -84,6 +84,14 @@ import {
   STATE_TABS,
 } from "./pullRequestListOptions";
 import { PullRequestsColumn } from "./PullRequestsColumn";
+import {
+  PullRequestMergeSelectionBar,
+  PullRequestMergeSelectToggle,
+} from "./PullRequestMergeSelection";
+import {
+  toggleMergeSelection,
+  type PullRequestMergeSelection,
+} from "./pullRequestMergeSelection.logic";
 import { PullRequestListGroups } from "./PullRequestListGroups";
 import { pullRequestPanelReference } from "./usePullRequestDetail";
 import { usePullRequestIntentPrefetch } from "./usePullRequestIntentPrefetch";
@@ -1060,6 +1068,12 @@ export function PullRequestsPage() {
     text: typedParsed.text,
   });
   const showProvider = hostEntries.length > 1;
+  const [mergeSelection, setMergeSelection] = useState<PullRequestMergeSelection | null>(null);
+  const pickForMerge = useStableCallback((entry: EnvironmentPullRequestEntry) =>
+    setMergeSelection((current) =>
+      current === null ? null : toggleMergeSelection(current, entry),
+    ),
+  );
   const [closeSweepKeys, setCloseSweepKeys] = useState<ReadonlySet<string>>(() => new Set());
   const closeSensorRef = useRef<SidebarPointerSensor | null>(null);
   // A sweep spans many renders; each step reads the rows on screen at that moment.
@@ -1409,6 +1423,8 @@ export function PullRequestsPage() {
           closingKeys={closingKeys}
           sweepingKeys={closeSweepKeys}
           onCloseSweepStart={startCloseSweep}
+          mergeSelection={mergeSelection}
+          onPick={pickForMerge}
         />
       )}
 
@@ -1443,6 +1459,14 @@ export function PullRequestsPage() {
           )}
         </div>
       ) : null}
+      {mergeSelection === null ? null : (
+        <PullRequestMergeSelectionBar
+          selection={mergeSelection}
+          onChange={setMergeSelection}
+          onClose={() => setMergeSelection(null)}
+          onPreview={selectEntry}
+        />
+      )}
     </>
   );
   const hostMenuOptions: ReadonlyArray<PullRequestFilterOption<string>> = [
@@ -1542,6 +1566,12 @@ export function PullRequestsPage() {
         onApply={(preferences) => updateListScope(pullRequestSavedViewPatch(preferences))}
       />
     ),
+    mergeSelectToggle: pullRequestsSupported ? (
+      <PullRequestMergeSelectToggle
+        selecting={mergeSelection !== null}
+        onToggle={() => setMergeSelection((current) => (current === null ? new Map() : null))}
+      />
+    ) : null,
     rightPanelControl: !pullRequestsSupported ? null : (
       <span
         aria-hidden
