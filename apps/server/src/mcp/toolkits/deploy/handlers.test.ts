@@ -497,7 +497,11 @@ it.effect("auto-maps a No project thread to its own app named from the thread ti
       runtimeMode = "full-access";
       threadTitle = "Fix login page";
       scratchState();
-      const result = yield* callTool("deploy_project", { projectId: SCRATCH_PROJECT });
+      const result = yield* callTool("deploy_project", {
+        projectId: SCRATCH_PROJECT,
+        storage: ["/data"],
+      });
+      expect(started.at(-1)?.storage).toEqual(["/data"]);
       expect(result.isError).toBe(false);
       const mapping = mapped.at(-1)?.mapping;
       expect(mapping).toMatchObject({

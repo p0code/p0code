@@ -160,7 +160,13 @@ export const DeploySource = Schema.Struct({
 });
 export type DeploySource = typeof DeploySource.Type;
 
+/** Container paths only. p0server checks overlaps and reserved directories before building. */
+export const DeployStorage = Schema.Array(
+  Schema.String.check(Schema.isMaxLength(255), Schema.isPattern(/^(\/[A-Za-z0-9._-]+)+$/)),
+).check(Schema.isMinLength(1), Schema.isMaxLength(10));
+
 export const DeployProviderDeployInput = Schema.Struct({
+  storage: Schema.optionalKey(DeployStorage),
   account: DeployAccountRef,
   target: DeployTarget,
   source: DeploySource,
@@ -189,6 +195,8 @@ export const isFinalDeploymentState = (state: DeploymentState): boolean =>
   state === "ready" || state === "error" || state === "canceled";
 
 export const DeploymentStatus = Schema.Struct({
+  /** Absent on older servers. An empty array means no folders are mounted. */
+  storage: Schema.optionalKey(Schema.Array(Schema.String)),
   deploymentId: TrimmedNonEmptyString,
   state: DeploymentState,
   url: Schema.optionalKey(Schema.String),
@@ -473,6 +481,7 @@ export const DeployMapProjectInput = Schema.Struct({
 export type DeployMapProjectInput = typeof DeployMapProjectInput.Type;
 
 export const DeployStartInput = Schema.Struct({
+  storage: Schema.optionalKey(DeployStorage),
   /** Exact app name requested for the first No project deployment. */
   appName: Schema.optionalKey(TrimmedNonEmptyString),
   projectId: ProjectId,

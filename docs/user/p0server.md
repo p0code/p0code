@@ -141,6 +141,8 @@ Add storage before the app has data you care about. Files already in that folder
 
 An app can have up to 10 folders. You can also set them in the panel's deploy form for a new app, with `"storage": ["/data"]` in the deploy API body, or with `storage` in the MCP `deploy_app` tool. The list replaces the previous one, and leaving it out keeps the current folders.
 
+For a first source deployment from p0code, ask the agent to pass `"storage": ["/data"]` to `deploy_project`. Once the deployment is ready, `deploy_status` lists the mounted folders in `live.storage`. An empty list means no folders are mounted. Older servers may omit this field and must be updated before accepting a storage request. Leave out `storage` on later deploys. To change folders on an existing app, use **Settings → Storage** after backing up your data.
+
 Two containers never run on the same storage, because that can corrupt a database. An app with storage therefore goes offline during a deploy: p0server stops the old container, starts the new one and waits until it is ready. If the new one fails, p0server removes it and starts the old one again. Apps without storage keep serving until the new version is ready.
 
 **Roll back** restores the image and variables, not the files. If a new version changed its database before it failed or you rolled back, the older version sees those changes. Changing storage doesn't replace the deployment that **Roll back** returns to.
