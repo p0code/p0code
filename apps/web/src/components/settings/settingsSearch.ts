@@ -743,6 +743,12 @@ const SETTINGS_ROW_SEARCH_ITEMS = [
     searchTerms: [msg("share guest invite link teammate watch tunnel")],
   },
   {
+    id: "shared-threads",
+    title: msg("Shared threads"),
+    to: "/settings/access",
+    searchTerms: [msg("guest link stop sharing revoke end access")],
+  },
+  {
     id: "allow-linked-environments",
     title: msg("Allow linked environments"),
     to: "/settings/access",

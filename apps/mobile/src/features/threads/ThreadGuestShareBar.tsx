@@ -8,6 +8,7 @@ import {
 import {
   AuthOrchestrationOperateScope,
   type ChatAttachment,
+  type GuestShareId,
   type ScopedThreadRef,
   type ThreadGuestMessage,
   type ThreadGuestShare,
@@ -22,7 +23,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
-import { useEnvironmentScope } from "../../state/session";
+import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { GUEST_PENDING_BUBBLE_CLASS_NAME, GuestMessageName } from "./guestMessageStyle";
@@ -55,6 +56,30 @@ function alertOnFailure(failureTitle: string, result: AtomCommandResult<unknown,
   }
 }
 
+/** Asks, then ends the thread's guest link. */
+export function useStopGuestSharing(onStopped?: () => void) {
+  const gt = useGT();
+  const closeGuestShare = useAtomCommand(threadEnvironment.closeGuestShare, "stop guest sharing");
+  const [busy, setBusy] = useState(false);
+  const stopSharing = ({ environmentId, threadId }: ScopedThreadRef, shareId: GuestShareId) =>
+    Dialog.confirm({
+      title: gt`Stop sharing?`,
+      message: gt`The guest loses access and the link stops working.`,
+      confirmText: gt`Stop sharing`,
+      destructive: true,
+      onConfirm: () => {
+        if (busy || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
+        setBusy(true);
+        void closeGuestShare({ environmentId, input: { threadId, shareId } }).then((result) => {
+          setBusy(false);
+          if (result._tag === "Success") onStopped?.();
+          alertOnFailure(gt`Could not stop sharing`, result);
+        });
+      },
+    });
+  return { stopSharing, busy };
+}
+
 /**
  * Owner controls for a guest link, above the composer: who the link is for and a way to stop
  * sharing. Links are created from the thread's menu, see `ThreadGuestShareSheet`. Waiting
@@ -67,8 +92,7 @@ export function ThreadGuestShareBar(props: {
   const { threadRef } = props;
   const gt = useGT();
   const share = useThreadGuestShare(threadRef);
-  const closeGuestShare = useAtomCommand(threadEnvironment.closeGuestShare, "stop guest sharing");
-  const [busy, setBusy] = useState(false);
+  const { stopSharing, busy } = useStopGuestSharing();
   // The server keeps an expired link so waiting messages stay resolvable; the label flips when
   // it expires.
   // Keyed by the expiry, so a replaced link (even one already expired) gets its own timer.
@@ -85,26 +109,6 @@ export function ThreadGuestShareBar(props: {
   }, [expiresAt]);
   if (threadRef === null || !share) return null;
 
-  const disabled = busy || !props.canOperateThread;
-  const stopSharing = () =>
-    Dialog.confirm({
-      title: gt`Stop sharing?`,
-      message: gt`The guest loses access and the link stops working.`,
-      confirmText: gt`Stop sharing`,
-      destructive: true,
-      onConfirm: () => {
-        if (disabled) return;
-        setBusy(true);
-        void closeGuestShare({
-          environmentId: threadRef.environmentId,
-          input: { threadId: threadRef.threadId },
-        }).then((result) => {
-          setBusy(false);
-          alertOnFailure(gt`Could not stop sharing`, result);
-        });
-      },
-    });
-
   return (
     <View className="flex-row items-center gap-2 px-4 pb-2">
       <SymbolView name="person.2" size={12} tintColorClassName="accent-foreground-muted" />
@@ -115,7 +119,12 @@ export function ThreadGuestShareBar(props: {
             ? gt`Guest link active`
             : gt`${{ guestName: share.guestName }} is a guest`}
       </Text>
-      <Button label={gt`Stop sharing`} tone="text" disabled={disabled} onPress={stopSharing} />
+      <Button
+        label={gt`Stop sharing`}
+        tone="text"
+        disabled={busy || !props.canOperateThread}
+        onPress={() => stopSharing(threadRef, share.id)}
+      />
     </View>
   );
 }
