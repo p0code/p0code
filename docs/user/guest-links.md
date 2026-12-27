@@ -16,7 +16,10 @@ expired work again when you turn it back on.
 2. Create the link, copy it, and send it to one person. It works in one browser and expires after 24 hours.
 3. Guest messages appear at the end of the thread (**Request** in the sidebar). Choose **Send** to run as a normal turn (in the thread's current permission mode—review text and files first) or **Dismiss**.
 
-Choose **Stop sharing** to end the link at once. Archiving the thread, creating a new link, or
+Choose **Stop sharing** in the thread to end the link at once. To see every thread a machine
+shares, open **Settings → Sharing & access** and pick the machine (on mobile: **Settings →
+Environments**, then the machine). **Shared threads** lists each link that has not expired, used or
+not, with its own **Stop sharing**. Archiving the thread, creating a new link, or
 unlinking the machine from the relay also ends it. The mobile app can send, dismiss, and stop
 sharing too.
 

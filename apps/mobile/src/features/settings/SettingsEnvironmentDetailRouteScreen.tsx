@@ -39,6 +39,7 @@ import { LocalAgentPairing } from "../local-agent/LocalAgentPairing";
 import { LOCAL_ORIGIN } from "../local-agent/termuxScripts";
 import { EnvironmentRoutesSection } from "./EnvironmentRoutesSection";
 import { OutdatedServerUpdateSection } from "./OutdatedServerUpdateSection";
+import { SharedThreadsSection } from "./SharedThreadsSection";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
@@ -278,6 +279,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 navigation.navigate("SettingsEnvironmentNew", { routeFor: environmentId })
               }
             />
+            {connected && !outdated ? <SharedThreadsSection environmentId={environmentId} /> : null}
             {outdated ? (
               <OutdatedServerUpdateSection
                 environmentId={environmentId}
