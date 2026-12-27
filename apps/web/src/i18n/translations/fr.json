@@ -5881,6 +5881,8 @@
   "95745db4630ee73f": ["Les métadonnées de taille de ", ["description"], " sont illisibles."],
   "9d8ceefbe758be27": [["description"], " est trop volumineux."],
   "331d927b0401fd43": "Les inclusions du thème sont trop imbriquées.",
+  "f1dda22dd1fee9bf": "Installer les CLI des fournisseurs plus récentes lorsqu'aucun agent ne travaille. Nécessite la vérification des mises à jour des fournisseurs ; les CLI épinglées ou installées manuellement ne sont pas modifiées.",
+  "43ce31475247915b": "Mettre à jour automatiquement les CLI des fournisseurs",
   "a9fea5530c531a91": "Les inclusions du thème contiennent un cycle.",
   "fecee82bdd64ccc9": "Cette extension référence trop de fichiers de thème.",
   "91c6c1ad2a9d6a9c": "Impossible de télécharger ce thème Open VSX.",

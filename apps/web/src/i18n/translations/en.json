@@ -5760,6 +5760,8 @@
   "95745db4630ee73f": [["description"], " has unreadable size metadata."],
   "9d8ceefbe758be27": [["description"], " is too large."],
   "331d927b0401fd43": "Theme includes are nested too deeply.",
+  "f1dda22dd1fee9bf": "Install newer provider CLIs when no agent is working. Needs provider update checks; pinned or manually installed CLIs are left alone.",
+  "43ce31475247915b": "Automatically update provider CLIs",
   "a9fea5530c531a91": "Theme includes contain a cycle.",
   "fecee82bdd64ccc9": "That extension references too many theme files.",
   "91c6c1ad2a9d6a9c": "That Open VSX theme could not be downloaded.",

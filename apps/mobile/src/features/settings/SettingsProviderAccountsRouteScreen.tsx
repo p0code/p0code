@@ -40,6 +40,7 @@ import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActi
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
+import { AutoUpdateProvidersSection } from "./AutoUpdateProvidersSection";
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
 import { AccountProfilesSection } from "./AccountProfilesSection";
 import { CLAUDE_DRIVER } from "./claude-accounts";
@@ -52,7 +53,7 @@ import {
 export function SettingsProviderAccountsRouteScreen() {
   const gt = useGT();
   const environmentMenu = useSettingsEnvironmentMenu();
-  const { selectedTargets } = useSettingsEnvironmentFilter();
+  const { selectedTargets, selectedProjectKey } = useSettingsEnvironmentFilter();
   const permittedEnvironments = useEnvironmentsWithScope(selectedTargets, AuthProvidersManageScope);
   const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
   const insets = useSafeAreaInsets();
@@ -98,6 +99,9 @@ export function SettingsProviderAccountsRouteScreen() {
             </View>
           ))
         )}
+        {selectedProjectKey === null ? (
+          <AutoUpdateProvidersSection environments={selectedTargets} />
+        ) : null}
       </ScreenScrollView>
     </SettingsScreen>
   );

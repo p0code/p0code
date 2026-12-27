@@ -247,6 +247,11 @@ Provider updates do not restart running chats. An existing session can keep
 using the previous CLI until it ends. If discovery fails, check the provider
 status and refresh it again.
 
+Turn on **Automatically update provider CLIs** in **Settings → Providers → Advanced** to let an
+environment install compatible updates itself while no agent is working or waiting for your
+approval. It is off by default and needs provider update checks. A new release is installed once it
+has been the latest for a day, and a failed update is retried once, a day later.
+
 ## Mobile updates
 
 - Update connected environments and providers from **Settings → Environments** on mobile.

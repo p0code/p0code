@@ -6568,6 +6568,8 @@
   "95745db4630ee73f": [["description"], " ma nieczytelne metadane rozmiaru."],
   "9d8ceefbe758be27": [["description"], " jest za duże."],
   "331d927b0401fd43": "Dołączenia motywu są zagnieżdżone zbyt głęboko.",
+  "f1dda22dd1fee9bf": "Instaluj nowsze narzędzia CLI dostawców, gdy żaden agent nie pracuje. Wymaga sprawdzania aktualizacji dostawców; przypięte lub ręcznie zainstalowane CLI pozostają bez zmian.",
+  "43ce31475247915b": "Automatycznie aktualizuj CLI dostawców",
   "a9fea5530c531a91": "Dołączenia motywu zawierają cykl.",
   "fecee82bdd64ccc9": "To rozszerzenie odwołuje się do zbyt wielu plików motywów.",
   "91c6c1ad2a9d6a9c": "Nie udało się pobrać tego motywu Open VSX.",
