@@ -420,6 +420,7 @@ export const DesktopSshHostSourceSchema = Schema.Literals(["ssh-config", "known-
 
 export interface DesktopDiscoveredSshHost extends DesktopSshEnvironmentTarget {
   source: DesktopSshHostSource;
+  zeroTier?: boolean;
 }
 
 export const DesktopDiscoveredSshHostSchema = Schema.Struct({
@@ -428,6 +429,7 @@ export const DesktopDiscoveredSshHostSchema = Schema.Struct({
   username: Schema.NullOr(Schema.String),
   port: Schema.NullOr(Schema.Number),
   source: DesktopSshHostSourceSchema,
+  zeroTier: Schema.optionalKey(Schema.Boolean),
 });
 
 export interface DesktopSshEnvironmentBootstrap {

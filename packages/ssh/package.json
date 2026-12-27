@@ -20,6 +20,10 @@
       "types": "./src/errors.ts",
       "import": "./src/errors.ts"
     },
+    "./zeroTier": {
+      "types": "./src/zeroTier.ts",
+      "import": "./src/zeroTier.ts"
+    },
     "./tunnel": {
       "types": "./src/tunnel.ts",
       "import": "./src/tunnel.ts"

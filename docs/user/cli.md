@@ -15,6 +15,8 @@ See [Install T3 Code](./install.md#command-line) for installation (`curl -fsSL h
 | `t3 connect`             | Manage T3 Connect (`t3 connect`, `--for <email>`, `request`, `status`, `login`, `logout`, `link`, `unlink`).                     |
 | `t3 status`              | Show how other devices can reach this host (`--json`).                                                                           |
 | `t3 pair`                | Generate a one-time pairing URL / QR code (`--tailscale`, `--scope <scope>`).                                                    |
+| `p0 forward`             | [Forward a loopback port over SSH](./remote-access.md#forward-a-port-over-ssh).                                                  |
+| `p0 zerotier`            | List local ZeroTier networks and addresses (`--json`).                                                                           |
 
 ## Background service and updates
 
