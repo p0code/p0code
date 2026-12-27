@@ -467,6 +467,11 @@ export function detectPastedSecret(text: string): PastedSecret | null {
   return { value, name: assignment?.[1] ?? name };
 }
 
+/** Only strip the wrapper from a recognized NAME=key assignment. Spaces can be password characters. */
+export function composerSecretValue(text: string): string {
+  return text.includes("=") ? (detectPastedSecret(text)?.value ?? text) : text;
+}
+
 /** A key name must work as an env var and must not itself look like a key. */
 export function pastedSecretNameProblem(name: string, taken: readonly string[]) {
   if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) || detectPastedSecret(name)) return "invalid";

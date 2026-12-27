@@ -34,7 +34,7 @@ it("sends a secret only to its server and inserts only the file reference after 
     />,
   );
   const dialog = page.getByRole("dialog");
-  await dialog.getByPlaceholder("Paste the secret").fill("private-test-value");
+  await dialog.getByPlaceholder("Paste the secret").fill(" private-test-value ");
   const name = dialog.getByPlaceholder("API_KEY");
   await name.fill("EXISTING");
   const add = dialog.getByRole("button", { name: "Add to message" });
@@ -50,7 +50,7 @@ it("sends a secret only to its server and inserts only the file reference after 
   await add.click();
   expect(command).toHaveBeenLastCalledWith({
     environmentId: "remote",
-    input: { threadId: "thread", value: "private-test-value" },
+    input: { threadId: "thread", value: " private-test-value " },
   });
   expect(onAdd).toHaveBeenCalledTimes(1);
   expect(onAdd.mock.calls.flat().join(" ")).toContain(file);

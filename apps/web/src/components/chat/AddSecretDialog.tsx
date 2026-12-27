@@ -1,4 +1,5 @@
 import {
+  composerSecretValue,
   configuredSecretSources,
   detectPastedSecret,
   pastedSecretNameProblem,
@@ -104,7 +105,7 @@ export function AddSecretDialog(props: {
       environmentId: props.environmentId,
       input: parsed
         ? { threadId, reference: parsed }
-        : { threadId, value: detectPastedSecret(trimmedValue)?.value ?? trimmedValue },
+        : { threadId, value: composerSecretValue(value) },
     });
     setSaving(false);
     if (result._tag === "Success" && props.onAdd(pastedSecretReference(name, result.value.file)))

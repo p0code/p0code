@@ -2,12 +2,15 @@ import {
   SecretProviderId,
   SecretProviderKind,
   SecretRequestError,
+  SecretStorePastedInput,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  composerSecretValue,
   secretRequestAnswerInput,
   secretRequestDisplay,
   secretRequestFailureMessage,
@@ -16,6 +19,20 @@ import {
   secretRequestReasonParts,
   secretRequestSources,
 } from "./secretRequest.ts";
+
+const encodePasted = Schema.encodeSync(SecretStorePastedInput);
+const decodePasted = Schema.decodeUnknownSync(SecretStorePastedInput);
+
+it("preserves password whitespace on the wire while extracting recognized API key assignments", () => {
+  const key = "ghp_" + "ABc1".repeat(9);
+  for (const value of ["  example=password  ", " " + key + " "]) {
+    const input = { threadId: ThreadId.make("thread"), value: composerSecretValue(value) };
+    const encoded = encodePasted(input);
+    expect(decodePasted(encoded)).toEqual({ ...input, value });
+  }
+  expect(composerSecretValue(" export TOKEN=" + key + " ")).toBe(key);
+  expect(() => decodePasted({ threadId: "thread", value: "  " })).toThrow();
+});
 
 describe("secretRequestDisplay", () => {
   it("never offers the form for a request inherited from another thread", () => {

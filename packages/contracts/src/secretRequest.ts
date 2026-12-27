@@ -1,13 +1,19 @@
 import * as Schema from "effect/Schema";
 
-import { ProjectId, ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import {
+  NonBlankString,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "./baseSchemas.ts";
 import { SecretReference } from "./secretReference.ts";
 
 /** A key pasted into the composer, kept out of chat in an owner-only file like a `file` answer. */
 export const SecretStorePastedInput = Schema.Union([
   Schema.Struct({
     threadId: ThreadId,
-    value: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
+    value: NonBlankString.check(Schema.isMaxLength(4096)),
   }),
   /** Read once through a configured secret provider; only servers advertising `pastedSecretReferences` accept it. */
   Schema.Struct({ threadId: ThreadId, reference: SecretReference }),

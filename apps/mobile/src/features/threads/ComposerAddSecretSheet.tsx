@@ -1,6 +1,7 @@
 import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
 import { useAtomValue } from "@effect/atom-react";
 import {
+  composerSecretValue,
   configuredSecretSources,
   detectPastedSecret,
   pastedSecretNameProblem,
@@ -103,7 +104,7 @@ export function ComposerAddSecretSheet(props: {
       input:
         parsed === undefined
           ? // A pasted `NAME=value` line saves only the key.
-            { threadId: props.threadId, value: detectPastedSecret(trimmed)?.value ?? trimmed }
+            { threadId: props.threadId, value: composerSecretValue(typed) }
           : { threadId: props.threadId, reference: parsed },
     }).finally(() => {
       inFlight.current = false;
