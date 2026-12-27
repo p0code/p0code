@@ -24,3 +24,7 @@ Creating a bot or saving an earlier bot pins it as a regular long-running thread
 A running turn can continue after you disconnect as long as the host and its p0code server stay running. An idle bot waits for a message or a scheduled task. For recurring work, choose **Scheduled tasks** beside the bot, create a task on the same machine and project and select the bot thread as its destination. Review the schedule and access before saving.
 
 With guest sharing enabled on the host, choose **Share with guest** to review the sharing dialog. The guest can see the thread history and command output. Their messages wait for your approval. Creating a bot alone grants no access.
+
+## See what a bot did
+
+**Activity** under your bots lists the current profile's bots by their latest turn. Open one to load its pending requests, recent turns, changed files and usage for the last 30 days. Turns and files come from the thread's recent history, so older work can be missing, and work by subagents is not counted. Costs are estimates at API list prices. Loading details needs a connected machine, and usage needs permission to read diagnostics.

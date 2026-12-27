@@ -3786,6 +3786,26 @@
       }
     ]
   ],
+  "eb63bac3e61e6d62": "Stopped at a usage limit",
+  "708b7f827271c16b": ["Subagent of ", ["parent"]],
+  "6b93f6d3492fc57b": ["Roll back ", ["target"]],
+  "9b78a3de72531a63": ["Deploy to ", ["target"]],
+  "abcf000ed92b58d6": [["provider"], ": ", ["used"], "% used"],
+  "c37dddc8b3a5a072": "Input requests",
+  "b2aa6fb05d67719f": "Failed deploys",
+  "2a1adc374948a52f": "Nothing needs you",
+  "1d9511ccf1bc7f39": "Deploy status not loaded",
+  "1d8d992f311ad550": "Agent activity",
+  "5c48403aa344bbf4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " item needs you"],
+        "other": [["count"], " items need you"]
+      }
+    ]
+  ],
   "340cc1b374fc2446": [
     [
       "status",
@@ -7417,6 +7437,33 @@
   "e5fd2e5bc474f6f6": "No linked items available.",
   "386a6a7a91f8971f": "Available from a thread.",
   "af78759c2937cec5": "No subagents in this thread yet.",
+  "c6ad468dc2a63292": ["Profile · ", ["name"]],
+  "aebda87094539c2e": "All visible chats",
+  "37303f3851f78a17": ["Bot · ", ["name"]],
+  "d8059fdd2eb9bdd5": ["Account · ", ["name"]],
+  "1aba15d288267a0f": "Daily",
+  "b3f11f03195b5d6b": "Weekly",
+  "b442f0e546ffdbd7": "Estimated USD",
+  "21910326c0fcf7a7": "Update budget",
+  "90cc1d221f091d4c": "Save budget",
+  "25dcb22fbee013ca": "Loading usage details…",
+  "b67eb955c84eaaae": "Usage unavailable. The report failed, changed while loading or exceeds 2,000 rows.",
+  "1e8e4f40c7281c79": ["Through ", ["date"], " UTC"],
+  "a1837e8970bd115d": [["count"], " tokens"],
+  "0cd9686adc15599a": "Budgets are reminders on this device. They never stop agents. Each machine counts recorded chats visible in the current profile. Bot totals cover the bot thread only. Account totals follow the provider instance, even after a sign-in change.",
+  "0f2a3cb99dfff4ef": "Days start at midnight UTC and weeks start on Monday. Tokens include cache reads and writes. Costs use model list prices. Missing records can lower totals. Refresh to see recent activity.",
+  "a31c68aae3d192b7": "Usage is unavailable on this machine.",
+  "7582a950fecd3c6c": "Waiting for profile settings…",
+  "d473c44e24a1abea": "Select a profile to manage budgets.",
+  "f4fbd44a167a1822": "Budget for",
+  "49d735ceec394d34": "Period",
+  "e7a74de5e9622666": "Measure",
+  "a9342025638bf955": "Limit",
+  "a3dc41f01e801517": "Add budget",
+  "10b61ae8794df8cb": "Limit reached",
+  "cf0d5022070545f0": "No recorded usage",
+  "0d3b786db2af1295": "Incomplete cost estimate",
+  "0ba0d1d29225bef5": "Budgets",
   "a431afada3e32d25": "Available after the first message.",
   "e16e8202786b7d0a": "Unmute tab",
   "b9a80f392159f169": "Mute tab",
@@ -9931,6 +9978,31 @@
   "273bbf3c4e0ccbe3": "Relative path",
   "1b701d046029f013": "Unable to open file in browser",
   "e302f2ff8b95e12b": "Failed to copy relative path",
+  "78eacf8d4e0788cf": "Turns and files come from recent thread history. Work by subagents is not included.",
+  "78f383cadb87f83c": "No turns yet",
+  "26ea1bc60a71e117": "Waiting on you",
+  "cd510d9826cff631": "Question",
+  "891eff213602bd66": "Approval request",
+  "2f68f37a7b3a0543": "Usage, last 30 days",
+  "7ec4f657951250ce": "Recent turns",
+  "c2dc332461f5d05a": "Connect this machine to load the bot's history.",
+  "f0844fb773bdf7ed": "Message not loaded",
+  "0b03bc2c5d351a8e": "Files changed",
+  "4d76c55c33a91e34": [["count"], " more"],
+  "fb0f8045dfb0b78c": [["input"], " tokens in, ", ["output"], " out"],
+  "a93d0830f80bfba6": ["at least ", ["cost"], " at API list prices"],
+  "fd1ac2ed7d290368": ["about ", ["cost"], " at API list prices"],
+  "1ed6e45b06d36140": "Failed",
+  "d85a96ba78ce76af": "Stopped",
+  "ccdf7dd601f083df": "Approval pending",
+  "8a2e151cb9d41617": "Needs input",
+  "66736b9d861d6fd0": "Request from a subagent",
+  "802d1e901743f5ab": "No turns yet",
+  "a02dacf1c258ab5f": "No file changes recorded",
+  "c19e9be0299a2916": "Older turns or files are left out.",
+  "7ef3c7cb1b590473": "Not available offline",
+  "d4cdc9b05b70f742": "This connection cannot read usage.",
+  "1ecf6779953066ec": "No usage recorded",
   "62464c2e857ca14f": "Failed to copy full path",
   "c0da2587fc795ced": "Preview media",
   "ca22903258f8a238": "Open in integrated browser",
@@ -10784,6 +10856,59 @@
   "6984eaf8ef935d1e": "Move thread",
   "66e4b3e778f6dc5b": ["Move to ", ["machine"]],
   "5c22704c8f35eb62": "Continue on another machine",
+  "35a1e7011bb1d820": "Select pull requests to merge",
+  "328a20e633edc308": "Selected pull requests",
+  "3d4100a88648be13": [["count"], " selected"],
+  "80573729671bc914": "Cancel selection",
+  "310586b81f8214e9": "Could not be read",
+  "b0e5c62a64e1a9b7": [
+    "Merge ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
+          ]
+        ],
+        "other": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "change requests",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
+          ]
+        ]
+      }
+    ]
+  ],
+  "234fac2ecd5c6c22": "No commit reported",
+  "d2c246e37330e119": ["Remove #", ["number"]],
+  "a06584f643a66a85": "Review merge",
+  "feb947df13f0cde0": "An agent merges these once their checks pass. It starts when you send its message.",
+  "bfd11814782d03e6": "Open agent draft",
+  "4f45e7200e7318c0": ["Select #", ["number"]],
+  "4fcb0b52495d93a4": "Not open",
+  "220414497ac0ac97": "Part of a stack",
+  "1489cf1734c744cf": "Select from one repository at a time",
+  "dfdbb8621e93b906": "New commits since you selected it",
+  "2c93b7b92a27d288": "You cannot merge this",
+  "31267e9436f284dd": "Checks failed",
+  "289d2c869345a163": ["Depends on #", ["number"]],
   "f174b5d3c91658f9": "The thread moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.",
   "619892264737e0aa": "Asking linked machines…",
   "1010946cd5a4bd20": "Enable OS keychain storage on the thread’s machine to use thread keys.",
@@ -19650,6 +19775,8 @@
   "217b8df0fc8e3f8c": "Clipboard API is unavailable while copying MCP URL.",
   "1cd9f4b9279781b9": "Failed to copy MCP URL to the clipboard.",
   "874677ba5dd6e121": "MCP URL copied",
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "6595ad358d877e28": "Filter environments",
   "1c2db511899e1153": ["Add it to an agent, e.g. claude mcp add --transport http t3 ", ["url"]],
   "2fb402f2177b704f": "Could not copy MCP URL",
   "98bf1d8f67015315": "Could not copy trace ID",

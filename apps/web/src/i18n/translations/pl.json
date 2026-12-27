@@ -4567,6 +4567,28 @@
       }
     ]
   ],
+  "eb63bac3e61e6d62": "Zatrzymano z powodu limitu użycia",
+  "708b7f827271c16b": ["Subagent wątku ", ["parent"]],
+  "6b93f6d3492fc57b": ["Wycofaj ", ["target"]],
+  "9b78a3de72531a63": ["Wdróż na ", ["target"]],
+  "abcf000ed92b58d6": [["provider"], ": wykorzystano ", ["used"], "%"],
+  "c37dddc8b3a5a072": "Prośby o odpowiedź",
+  "b2aa6fb05d67719f": "Nieudane wdrożenia",
+  "2a1adc374948a52f": "Nic nie wymaga Twojej uwagi",
+  "1d9511ccf1bc7f39": "Nie wczytano stanu wdrożenia",
+  "1d8d992f311ad550": "Aktywność agenta",
+  "5c48403aa344bbf4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " element wymaga Twojej uwagi"],
+        "few": [["count"], " elementy wymagają Twojej uwagi"],
+        "many": [["count"], " elementów wymaga Twojej uwagi"],
+        "other": [["count"], " elementu wymaga Twojej uwagi"]
+      }
+    ]
+  ],
   "340cc1b374fc2446": [
     [
       "status",
@@ -8293,6 +8315,33 @@
   "e5fd2e5bc474f6f6": "Brak dostępnych powiązanych elementów.",
   "386a6a7a91f8971f": "Dostępne z wątku.",
   "af78759c2937cec5": "W tym wątku nie ma jeszcze subagentów.",
+  "c6ad468dc2a63292": ["Profil · ", ["name"]],
+  "aebda87094539c2e": "Wszystkie widoczne czaty",
+  "37303f3851f78a17": ["Bot · ", ["name"]],
+  "d8059fdd2eb9bdd5": ["Konto · ", ["name"]],
+  "1aba15d288267a0f": "Codziennie",
+  "b3f11f03195b5d6b": "Co tydzień",
+  "b442f0e546ffdbd7": "Szacunkowo w USD",
+  "21910326c0fcf7a7": "Zaktualizuj budżet",
+  "90cc1d221f091d4c": "Zapisz budżet",
+  "25dcb22fbee013ca": "Wczytywanie szczegółów użycia…",
+  "b67eb955c84eaaae": "Użycie niedostępne. Raport nie powiódł się, zmienił się podczas wczytywania lub przekracza 2000 wierszy.",
+  "1e8e4f40c7281c79": ["Do ", ["date"], " UTC włącznie"],
+  "a1837e8970bd115d": ["Tokeny: ", ["count"]],
+  "0cd9686adc15599a": "Budżety to przypomnienia na tym urządzeniu. Nigdy nie zatrzymują agentów. Każda maszyna liczy zarejestrowane czaty widoczne w bieżącym profilu. Sumy botów obejmują tylko wątek bota. Sumy kont są powiązane z instancją dostawcy, nawet po zmianie logowania.",
+  "0f2a3cb99dfff4ef": "Dni zaczynają się o północy UTC, a tygodnie w poniedziałek. Tokeny obejmują odczyty i zapisy cache. Koszty są liczone według cen katalogowych modeli. Brakujące wpisy mogą zaniżać sumy. Odśwież, aby zobaczyć ostatnią aktywność.",
+  "a31c68aae3d192b7": "Użycie jest niedostępne na tym komputerze.",
+  "7582a950fecd3c6c": "Oczekiwanie na ustawienia profilu…",
+  "d473c44e24a1abea": "Wybierz profil, aby zarządzać budżetami.",
+  "f4fbd44a167a1822": "Budżet dla",
+  "49d735ceec394d34": "Okres",
+  "e7a74de5e9622666": "Miara",
+  "a9342025638bf955": "Limit",
+  "a3dc41f01e801517": "Dodaj budżet",
+  "10b61ae8794df8cb": "Osiągnięto limit",
+  "cf0d5022070545f0": "Brak zarejestrowanego użycia",
+  "0d3b786db2af1295": "Niepełne oszacowanie kosztów",
+  "0ba0d1d29225bef5": "Budżety",
   "a431afada3e32d25": "Dostępne po pierwszej wiadomości.",
   "e16e8202786b7d0a": "Wznów dźwięk karty",
   "b9a80f392159f169": "Wycisz kartę",
@@ -11032,6 +11081,31 @@
   "273bbf3c4e0ccbe3": "Ścieżka względna",
   "1b701d046029f013": "Nie można otworzyć pliku w przeglądarce",
   "e302f2ff8b95e12b": "Nie udało się skopiować ścieżki względnej",
+  "78eacf8d4e0788cf": "Tury i pliki pochodzą z najnowszej historii wątku. Praca subagentów nie jest uwzględniona.",
+  "78f383cadb87f83c": "Brak tur",
+  "26ea1bc60a71e117": "Czeka na Ciebie",
+  "cd510d9826cff631": "Pytanie",
+  "891eff213602bd66": "Prośba o zatwierdzenie",
+  "2f68f37a7b3a0543": "Użycie, ostatnie 30 dni",
+  "7ec4f657951250ce": "Ostatnie tury",
+  "c2dc332461f5d05a": "Połącz ten komputer, aby wczytać historię bota.",
+  "f0844fb773bdf7ed": "Nie wczytano wiadomości",
+  "0b03bc2c5d351a8e": "Zmienione pliki",
+  "4d76c55c33a91e34": ["Jeszcze ", ["count"]],
+  "fb0f8045dfb0b78c": ["Tokeny: ", ["input"], " wejścia, ", ["output"], " wyjścia"],
+  "a93d0830f80bfba6": ["co najmniej ", ["cost"], " według cen katalogowych API"],
+  "fd1ac2ed7d290368": ["około ", ["cost"], " według cen katalogowych API"],
+  "1ed6e45b06d36140": "Nieudane",
+  "d85a96ba78ce76af": "Zatrzymane",
+  "ccdf7dd601f083df": "Oczekuje na zatwierdzenie",
+  "8a2e151cb9d41617": "Wymaga odpowiedzi",
+  "66736b9d861d6fd0": "Prośba od subagenta",
+  "802d1e901743f5ab": "Brak tur",
+  "a02dacf1c258ab5f": "Nie zarejestrowano zmian w plikach",
+  "c19e9be0299a2916": "Starsze tury lub pliki są pomijane.",
+  "7ef3c7cb1b590473": "Niedostępne offline",
+  "d4cdc9b05b70f742": "To połączenie nie może odczytać użycia.",
+  "1ecf6779953066ec": "Nie zarejestrowano użycia",
   "62464c2e857ca14f": "Nie udało się skopiować pełnej ścieżki",
   "c0da2587fc795ced": "Podejrzyj multimedia",
   "ca22903258f8a238": "Otwórz w zintegrowanej przeglądarce",
@@ -11907,6 +11981,85 @@
   "6984eaf8ef935d1e": "Przenieś wątek",
   "66e4b3e778f6dc5b": ["Przenieś na ", ["machine"]],
   "5c22704c8f35eb62": "Kontynuuj na innym komputerze",
+  "35a1e7011bb1d820": "Wybierz pull requesty do scalenia",
+  "328a20e633edc308": "Wybrane pull requesty",
+  "3d4100a88648be13": ["Wybrano: ", ["count"]],
+  "80573729671bc914": "Anuluj zaznaczenie",
+  "310586b81f8214e9": "Nie udało się odczytać",
+  "b0e5c62a64e1a9b7": [
+    "Scal ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "zgłoszenie zmian",
+              "mr": "merge requesta",
+              "other": "pull requesta"
+            }
+          ]
+        ],
+        "few": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "zgłoszenia zmian",
+              "mr": "merge requesty",
+              "other": "pull requesty"
+            }
+          ]
+        ],
+        "many": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "zgłoszeń zmian",
+              "mr": "merge requestów",
+              "other": "pull requestów"
+            }
+          ]
+        ],
+        "other": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "zgłoszenia zmian",
+              "mr": "merge requesta",
+              "other": "pull requesta"
+            }
+          ]
+        ]
+      }
+    ]
+  ],
+  "234fac2ecd5c6c22": "Nie zgłoszono commita",
+  "d2c246e37330e119": ["Usuń #", ["number"]],
+  "a06584f643a66a85": "Sprawdź scalanie",
+  "feb947df13f0cde0": "Agent scali je, gdy przejdą kontrole. Zacznie, gdy wyślesz przygotowaną dla niego wiadomość.",
+  "bfd11814782d03e6": "Otwórz szkic dla agenta",
+  "4f45e7200e7318c0": ["Wybierz #", ["number"]],
+  "4fcb0b52495d93a4": "Nie jest otwarty",
+  "220414497ac0ac97": "Część stosu",
+  "1489cf1734c744cf": "Wybieraj z jednego repozytorium naraz",
+  "dfdbb8621e93b906": "Nowe commity od czasu wybrania",
+  "2c93b7b92a27d288": "Nie możesz tego scalić",
+  "31267e9436f284dd": "Kontrole nie przeszły",
+  "289d2c869345a163": ["Zależy od #", ["number"]],
   "f174b5d3c91658f9": "Wątek przenosi się z rozmową i kodem, łącznie z niewypchniętymi commitami i niezatwierdzonymi zmianami. Ta kopia staje się tylko do odczytu.",
   "619892264737e0aa": "Odpytywanie powiązanych komputerów…",
   "1010946cd5a4bd20": "Włącz przechowywanie w systemowym pęku kluczy na komputerze tego wątku, aby używać kluczy wątku.",
@@ -21263,6 +21416,8 @@
   "217b8df0fc8e3f8c": "Schowek jest niedostępny podczas kopiowania adresu URL MCP.",
   "1cd9f4b9279781b9": "Nie udało się skopiować adresu URL MCP do schowka.",
   "874677ba5dd6e121": "Skopiowano adres URL MCP",
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "6595ad358d877e28": "Filtruj środowiska",
   "1c2db511899e1153": ["Dodaj go do agenta, np. claude mcp add --transport http t3 ", ["url"]],
   "2fb402f2177b704f": "Nie udało się skopiować adresu URL MCP",
   "98bf1d8f67015315": "Nie udało się skopiować Trace ID",

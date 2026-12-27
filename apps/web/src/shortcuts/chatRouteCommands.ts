@@ -33,7 +33,11 @@ import {
   resolveSidebarProjectScopeKeys,
 } from "../sidebarProjectGrouping";
 import { readProjects, readThreadShell } from "../state/entities";
-import { defaultProjectFallbackReadyAtom } from "../state/projects";
+import {
+  defaultProjectFallbackReadyAtom,
+  profileHiddenEnvironmentIdsAtom,
+  profileHiddenProjectKeysAtom,
+} from "../state/projects";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { readEnvironmentScope } from "../state/session";
@@ -106,13 +110,18 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     };
   };
   // Grouped like the sidebar, so the shortcut and the New thread button agree.
-  const readProjectGroups = () =>
-    buildSidebarProjectSnapshots({
-      projects: readProjects(),
+  const readProjectGroups = (excludedEnvironmentIds: ReadonlySet<EnvironmentId>) => {
+    const hiddenProjectKeys = appAtomRegistry.get(profileHiddenProjectKeysAtom);
+    return buildSidebarProjectSnapshots({
+      projects: readProjects().filter(
+        (project) => !hiddenProjectKeys.has(`${project.environmentId}:${project.id}`),
+      ),
+      excludedEnvironmentIds,
       settings: selectProjectGroupingSettings(getClientSettings()),
       primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
       resolveEnvironmentLabel: () => null,
     });
+  };
   const canOperatePreview = (environmentId: EnvironmentId) =>
     readEnvironmentScope(environmentId, AuthPreviewOperateScope);
 
@@ -151,20 +160,30 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         void scratch.startScratchThread(environmentId);
       },
       "chat.new": (event) => {
-        const groups = readProjectGroups();
+        const { sidebarExcludedEnvironmentIds, sidebarProjectScopeKeys } =
+          useUiStateStore.getState();
+        const hiddenEnvironments = appAtomRegistry.get(profileHiddenEnvironmentIdsAtom);
+        const groups = readProjectGroups(new Set(sidebarExcludedEnvironmentIds));
         const settings = getClientSettings();
         const scopeKeys = resolveSidebarProjectScopeKeys({
           groups,
-          keys: useUiStateStore.getState().sidebarProjectScopeKeys,
+          keys: sidebarProjectScopeKeys,
           settings: selectProjectGroupingSettings(settings),
         });
         const { activeThread, activeDraftThread } = readThreadContext();
+        const visibleGroups = pickableProjectGroups(groups);
+        const hasEnvironmentFilter = sidebarExcludedEnvironmentIds.some(
+          (id) => !hiddenEnvironments.has(id),
+        );
         const scopedProjectRef = resolveScopedNewThreadProjectRef({
           shiftKey: false,
-          // The folder sidebar's header button always opens the picker.
-          scopedProjectGroups: settings.boringSidebarEnabled
-            ? []
-            : pickableProjectGroups(groups).filter((group) => scopeKeys.includes(group.projectKey)),
+          scopedProjectGroups:
+            hasEnvironmentFilter && visibleGroups.length === 1
+              ? visibleGroups
+              : // The folder sidebar's header button always opens the picker.
+                settings.boringSidebarEnabled
+                ? []
+                : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey)),
           viewed: activeThread ?? activeDraftThread,
         });
         if (scopedProjectRef) {
@@ -174,8 +193,8 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         }
         if (
           !shouldCreateNewThreadInCurrentProject(
-            false,
-            groups.filter((group) => !group.archived).length,
+            hasEnvironmentFilter,
+            visibleGroups.length,
             groups.length,
           )
         ) {

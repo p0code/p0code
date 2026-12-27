@@ -3875,6 +3875,26 @@
       }
     ]
   ],
+  "eb63bac3e61e6d62": "Detenido por un límite de uso",
+  "708b7f827271c16b": ["Subagente de ", ["parent"]],
+  "6b93f6d3492fc57b": ["Revertir ", ["target"]],
+  "9b78a3de72531a63": ["Desplegar en ", ["target"]],
+  "abcf000ed92b58d6": [["provider"], ": ", ["used"], "% usado"],
+  "c37dddc8b3a5a072": "Solicitudes de respuesta",
+  "b2aa6fb05d67719f": "Despliegues fallidos",
+  "2a1adc374948a52f": "Nada necesita tu atención",
+  "1d9511ccf1bc7f39": "Estado del despliegue no cargado",
+  "1d8d992f311ad550": "Actividad de agentes",
+  "5c48403aa344bbf4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " elemento necesita tu atención"],
+        "other": [["count"], " elementos necesitan tu atención"]
+      }
+    ]
+  ],
   "340cc1b374fc2446": [
     [
       "status",
@@ -7535,6 +7555,33 @@
   "e5fd2e5bc474f6f6": "No hay elementos vinculados disponibles.",
   "386a6a7a91f8971f": "Disponible desde un hilo.",
   "af78759c2937cec5": "Aún no hay subagentes en este hilo.",
+  "c6ad468dc2a63292": ["Perfil · ", ["name"]],
+  "aebda87094539c2e": "Todos los chats visibles",
+  "37303f3851f78a17": ["Bot · ", ["name"]],
+  "d8059fdd2eb9bdd5": ["Cuenta · ", ["name"]],
+  "1aba15d288267a0f": "Diario",
+  "b3f11f03195b5d6b": "Semanal",
+  "b442f0e546ffdbd7": "USD estimados",
+  "21910326c0fcf7a7": "Actualizar presupuesto",
+  "90cc1d221f091d4c": "Guardar presupuesto",
+  "25dcb22fbee013ca": "Cargando detalles de uso…",
+  "b67eb955c84eaaae": "Uso no disponible. El informe falló, cambió durante la carga o supera las 2000 filas.",
+  "1e8e4f40c7281c79": ["Hasta el ", ["date"], " UTC"],
+  "a1837e8970bd115d": [["count"], " tokens"],
+  "0cd9686adc15599a": "Los presupuestos son recordatorios en este dispositivo. Nunca detienen a los agentes. Cada máquina cuenta los chats registrados visibles en el perfil actual. Los totales de un bot abarcan solo su hilo. Los totales de una cuenta siguen a la instancia del proveedor, incluso tras un cambio de inicio de sesión.",
+  "0f2a3cb99dfff4ef": "Los días empiezan a medianoche UTC y las semanas, el lunes. Los tokens incluyen lecturas y escrituras de caché. Los costes usan los precios de lista de los modelos. Si faltan registros, los totales pueden ser menores. Actualiza para ver la actividad reciente.",
+  "a31c68aae3d192b7": "El uso no está disponible en esta máquina.",
+  "7582a950fecd3c6c": "Esperando los ajustes del perfil…",
+  "d473c44e24a1abea": "Selecciona un perfil para gestionar los presupuestos.",
+  "f4fbd44a167a1822": "Presupuesto para",
+  "49d735ceec394d34": "Período",
+  "e7a74de5e9622666": "Medida",
+  "a9342025638bf955": "Límite",
+  "a3dc41f01e801517": "Añadir presupuesto",
+  "10b61ae8794df8cb": "Límite alcanzado",
+  "cf0d5022070545f0": "No hay uso registrado",
+  "0d3b786db2af1295": "Estimación de coste incompleta",
+  "0ba0d1d29225bef5": "Presupuestos",
   "a431afada3e32d25": "Disponible después del primer mensaje.",
   "e16e8202786b7d0a": "Activar sonido de la pestaña",
   "b9a80f392159f169": "Silenciar pestaña",
@@ -10065,6 +10112,31 @@
   "273bbf3c4e0ccbe3": "Ruta relativa",
   "1b701d046029f013": "No se puede abrir el archivo en el navegador",
   "e302f2ff8b95e12b": "No se pudo copiar la ruta relativa",
+  "78eacf8d4e0788cf": "Los turnos y archivos provienen del historial reciente del hilo. No se incluye el trabajo de los subagentes.",
+  "78f383cadb87f83c": "Aún no hay turnos",
+  "26ea1bc60a71e117": "Esperándote",
+  "cd510d9826cff631": "Pregunta",
+  "891eff213602bd66": "Solicitud de aprobación",
+  "2f68f37a7b3a0543": "Uso, últimos 30 días",
+  "7ec4f657951250ce": "Turnos recientes",
+  "c2dc332461f5d05a": "Conecta esta máquina para cargar el historial del bot.",
+  "f0844fb773bdf7ed": "Mensaje no cargado",
+  "0b03bc2c5d351a8e": "Archivos cambiados",
+  "4d76c55c33a91e34": [["count"], " más"],
+  "fb0f8045dfb0b78c": [["input"], " tokens de entrada, ", ["output"], " de salida"],
+  "a93d0830f80bfba6": ["al menos ", ["cost"], " a precios de lista de la API"],
+  "fd1ac2ed7d290368": ["aproximadamente ", ["cost"], " a precios de lista de la API"],
+  "1ed6e45b06d36140": "Falló",
+  "d85a96ba78ce76af": "Detenido",
+  "ccdf7dd601f083df": "Aprobación pendiente",
+  "8a2e151cb9d41617": "Necesita respuesta",
+  "66736b9d861d6fd0": "Solicitud de un subagente",
+  "802d1e901743f5ab": "Aún no hay turnos",
+  "a02dacf1c258ab5f": "No hay cambios de archivos registrados",
+  "c19e9be0299a2916": "Se omiten turnos o archivos anteriores.",
+  "7ef3c7cb1b590473": "No disponible sin conexión",
+  "d4cdc9b05b70f742": "Esta conexión no puede leer el uso.",
+  "1ecf6779953066ec": "No hay uso registrado",
   "62464c2e857ca14f": "No se pudo copiar la ruta completa",
   "c0da2587fc795ced": "Vista previa del contenido",
   "ca22903258f8a238": "Abrir en el navegador integrado",
@@ -10920,6 +10992,59 @@
   "6984eaf8ef935d1e": "Mover hilo",
   "66e4b3e778f6dc5b": ["Mover a ", ["machine"]],
   "5c22704c8f35eb62": "Continuar en otra máquina",
+  "35a1e7011bb1d820": "Seleccionar pull requests para fusionar",
+  "328a20e633edc308": "Pull requests seleccionadas",
+  "3d4100a88648be13": ["Selección: ", ["count"]],
+  "80573729671bc914": "Cancelar selección",
+  "310586b81f8214e9": "No se pudo leer",
+  "b0e5c62a64e1a9b7": [
+    "Fusionar ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "solicitud de cambios",
+              "mr": "merge request",
+              "other": "pull request"
+            }
+          ]
+        ],
+        "other": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "solicitudes de cambios",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
+          ]
+        ]
+      }
+    ]
+  ],
+  "234fac2ecd5c6c22": "No se informó ningún commit",
+  "d2c246e37330e119": ["Quitar #", ["number"]],
+  "a06584f643a66a85": "Revisar fusión",
+  "feb947df13f0cde0": "Un agente las fusiona cuando pasan sus comprobaciones. Empieza cuando envías su mensaje.",
+  "bfd11814782d03e6": "Abrir borrador del agente",
+  "4f45e7200e7318c0": ["Seleccionar #", ["number"]],
+  "4fcb0b52495d93a4": "No está abierta",
+  "220414497ac0ac97": "Forma parte de una pila",
+  "1489cf1734c744cf": "Selecciona de un solo repositorio a la vez",
+  "dfdbb8621e93b906": "Hay commits nuevos desde que la seleccionaste",
+  "2c93b7b92a27d288": "No puedes fusionarla",
+  "31267e9436f284dd": "Comprobaciones fallidas",
+  "289d2c869345a163": ["Depende de #", ["number"]],
   "f174b5d3c91658f9": "El hilo se mueve con su conversación y su código, incluidos los commits que no has enviado y los cambios sin confirmar. Esta copia pasa a ser de solo lectura.",
   "619892264737e0aa": "Consultando las máquinas vinculadas…",
   "1010946cd5a4bd20": "Activa el almacenamiento en el llavero del sistema en la máquina del hilo para usar las claves del hilo.",
@@ -19848,6 +19973,8 @@
   "217b8df0fc8e3f8c": "La API del portapapeles no está disponible al copiar la URL de MCP.",
   "1cd9f4b9279781b9": "No se pudo copiar la URL de MCP al portapapeles.",
   "874677ba5dd6e121": "URL de MCP copiada",
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "6595ad358d877e28": "Filtrar entornos",
   "1c2db511899e1153": ["Añádela a un agente, p. ej., claude mcp add --transport http t3 ", ["url"]],
   "2fb402f2177b704f": "No se pudo copiar la URL de MCP",
   "98bf1d8f67015315": "No se pudo copiar el ID de traza",

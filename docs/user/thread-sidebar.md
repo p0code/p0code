@@ -4,6 +4,17 @@ Use a new thread for a separate task. Choose **New worktree** when its code chan
 need a separate branch and working directory. Threads in the same checkout share its
 branch, so p0code refuses a branch switch there while one of them is working.
 
+## Filter the thread list
+
+On web and desktop, open **Projects** beside Search. If you have multiple environments, expand
+**All environments** and uncheck the ones you want to hide. This also hides their drafts and
+search results. Check **All environments** to show everything again.
+
+The app remembers your choices on this device. New environments appear by default. If you hide
+the last environment that contains your selected project, the filter switches to **All projects**.
+If you uncheck every environment, the app remembers the project and restores it when you select
+an environment that contains it. The filter lists only environments your current profile shows.
+
 ## Resize or hide the sidebar
 
 On web and desktop, drag the sidebar's right edge to resize it. Continue left past its minimum
@@ -224,6 +235,7 @@ The server automatically links open PRs matching an unsettled thread's branch. O
 ## Find and reference work
 
 - **Command palette** (`Cmd/Ctrl+K`): Searches threads across connected environments by title, branch, PR, project, and message contents (use `"exact phrase"` for exact matches). On mobile, use the thread list search (or `Cmd+K` on iPad with a keyboard).
+- **Agent activity** (web and desktop): Choose it in the command palette to see approvals, input requests, failed turns and subagents, failed deploys and accounts at 80% or more of a usage limit, across your connected machines. Pick a row to open the thread, or the Deploy or Usage page, where you can act. It covers the current profile and only what p0code has already loaded. **Not checked** names machines that are offline, read-only or have no deploy status loaded yet.
 - **Copy reference**: Copies the linked PR URL if one exists, otherwise a thread link that pastes into any composer as a thread chip. Use **Copy → Thread link** (or **Copy thread** on mobile) to force a thread link, or **Thread ID** for scripts and the `t3` CLI.
 
 Use **Settings → Keybindings** to find or customize shortcuts for searching files

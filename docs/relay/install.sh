@@ -46,14 +46,15 @@ is_valid_port() {
 }
 
 port_in_use() {
-  local port=$1
-  if command -v ss >/dev/null 2>&1; then
-    ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "(^|:)${port}$" && return 0
-    return 1
+  local port=$1 listeners
+  if listeners=$(ss -H -ltn 2>/dev/null); then
+    awk -v port="$port" '$4 ~ (":" port "$") { found=1 } END { exit !found }' <<<"$listeners"
+    return
   fi
-  if command -v lsof >/dev/null 2>&1; then
-    lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1 && return 0
-    return 1
+  # BusyBox lsof may ignore these filters and exit successfully. Only
+  # accept a matching socket name from lsof's machine-readable output.
+  if lsof -nP -iTCP:"$port" -sTCP:LISTEN -Fn 2>/dev/null | grep -E "^n.*:${port}$" >/dev/null; then
+    return 0
   fi
   ( : >/dev/tcp/127.0.0.1/"$port" ) 2>/dev/null
 }

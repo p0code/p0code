@@ -3846,6 +3846,26 @@
       }
     ]
   ],
+  "eb63bac3e61e6d62": "Stoppad vid en användningsgräns",
+  "708b7f827271c16b": ["Subagent till ", ["parent"]],
+  "6b93f6d3492fc57b": ["Återställ ", ["target"]],
+  "9b78a3de72531a63": ["Driftsätt till ", ["target"]],
+  "abcf000ed92b58d6": [["provider"], ": ", ["used"], " % använt"],
+  "c37dddc8b3a5a072": "Förfrågningar om svar",
+  "b2aa6fb05d67719f": "Misslyckade driftsättningar",
+  "2a1adc374948a52f": "Inget behöver dig",
+  "1d9511ccf1bc7f39": "Driftsättningsstatus har inte lästs in",
+  "1d8d992f311ad550": "Agentaktivitet",
+  "5c48403aa344bbf4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " objekt behöver dig"],
+        "other": [["count"], " objekt behöver dig"]
+      }
+    ]
+  ],
   "340cc1b374fc2446": [
     [
       "status",
@@ -7484,6 +7504,33 @@
   "e5fd2e5bc474f6f6": "Inga länkade objekt tillgängliga.",
   "386a6a7a91f8971f": "Tillgängligt från en tråd.",
   "af78759c2937cec5": "Inga subagenter i den här tråden ännu.",
+  "c6ad468dc2a63292": ["Profil · ", ["name"]],
+  "aebda87094539c2e": "Alla synliga chattar",
+  "37303f3851f78a17": ["Bot · ", ["name"]],
+  "d8059fdd2eb9bdd5": ["Konto · ", ["name"]],
+  "1aba15d288267a0f": "Dagligen",
+  "b3f11f03195b5d6b": "Varje vecka",
+  "b442f0e546ffdbd7": "Uppskattade USD",
+  "21910326c0fcf7a7": "Uppdatera budget",
+  "90cc1d221f091d4c": "Spara budget",
+  "25dcb22fbee013ca": "Läser in användningsdetaljer…",
+  "b67eb955c84eaaae": "Användningen är inte tillgänglig. Rapporten misslyckades, ändrades under inläsningen eller överskrider 2 000 rader.",
+  "1e8e4f40c7281c79": ["Till och med ", ["date"], " UTC"],
+  "a1837e8970bd115d": [["count"], " token"],
+  "0cd9686adc15599a": "Budgetar är påminnelser på den här enheten. De stoppar aldrig agenter. Varje dator räknar registrerade chattar som är synliga i den aktuella profilen. Botsummor omfattar bara botens tråd. Kontosummor följer leverantörsinstansen, även efter byte av inloggning.",
+  "0f2a3cb99dfff4ef": "Dagar börjar vid midnatt UTC och veckor börjar på måndag. Token inkluderar cacheläsningar och cacheskrivningar. Kostnader använder modellernas listpriser. Saknade poster kan ge lägre summor. Uppdatera för att se den senaste aktiviteten.",
+  "a31c68aae3d192b7": "Användningen är inte tillgänglig på den här datorn.",
+  "7582a950fecd3c6c": "Väntar på profilinställningar…",
+  "d473c44e24a1abea": "Välj en profil för att hantera budgetar.",
+  "f4fbd44a167a1822": "Budget för",
+  "49d735ceec394d34": "Period",
+  "e7a74de5e9622666": "Mått",
+  "a9342025638bf955": "Gräns",
+  "a3dc41f01e801517": "Lägg till budget",
+  "10b61ae8794df8cb": "Gränsen har nåtts",
+  "cf0d5022070545f0": "Ingen registrerad användning",
+  "0d3b786db2af1295": "Ofullständig kostnadsuppskattning",
+  "0ba0d1d29225bef5": "Budgetar",
   "a431afada3e32d25": "Tillgängligt efter det första meddelandet.",
   "e16e8202786b7d0a": "Slå på ljudet för fliken",
   "b9a80f392159f169": "Stäng av ljudet för fliken",
@@ -10036,6 +10083,31 @@
   "273bbf3c4e0ccbe3": "Relativ sökväg",
   "1b701d046029f013": "Det gick inte att öppna filen i webbläsaren",
   "e302f2ff8b95e12b": "Det gick inte att kopiera den relativa sökvägen",
+  "78eacf8d4e0788cf": "Omgångar och filer kommer från den senaste trådhistoriken. Arbete av subagenter ingår inte.",
+  "78f383cadb87f83c": "Inga omgångar än",
+  "26ea1bc60a71e117": "Väntar på dig",
+  "cd510d9826cff631": "Fråga",
+  "891eff213602bd66": "Begäran om godkännande",
+  "2f68f37a7b3a0543": "Användning, senaste 30 dagarna",
+  "7ec4f657951250ce": "Senaste omgångar",
+  "c2dc332461f5d05a": "Anslut den här datorn för att läsa in botens historik.",
+  "f0844fb773bdf7ed": "Meddelandet har inte lästs in",
+  "0b03bc2c5d351a8e": "Ändrade filer",
+  "4d76c55c33a91e34": [["count"], " till"],
+  "fb0f8045dfb0b78c": [["input"], " token in, ", ["output"], " ut"],
+  "a93d0830f80bfba6": ["minst ", ["cost"], " till API-listpriser"],
+  "fd1ac2ed7d290368": ["cirka ", ["cost"], " till API-listpriser"],
+  "1ed6e45b06d36140": "Misslyckades",
+  "d85a96ba78ce76af": "Stoppad",
+  "ccdf7dd601f083df": "Väntar på godkännande",
+  "8a2e151cb9d41617": "Behöver svar",
+  "66736b9d861d6fd0": "Begäran från en subagent",
+  "802d1e901743f5ab": "Inga omgångar än",
+  "a02dacf1c258ab5f": "Inga filändringar registrerade",
+  "c19e9be0299a2916": "Äldre omgångar eller filer utelämnas.",
+  "7ef3c7cb1b590473": "Inte tillgängligt offline",
+  "d4cdc9b05b70f742": "Den här anslutningen kan inte läsa användning.",
+  "1ecf6779953066ec": "Ingen användning registrerad",
   "62464c2e857ca14f": "Det gick inte att kopiera den fullständiga sökvägen",
   "c0da2587fc795ced": "Förhandsvisa media",
   "ca22903258f8a238": "Öppna i den integrerade webbläsaren",
@@ -10896,6 +10968,59 @@
   "6984eaf8ef935d1e": "Flytta tråd",
   "66e4b3e778f6dc5b": ["Flytta till ", ["machine"]],
   "5c22704c8f35eb62": "Fortsätt på en annan dator",
+  "35a1e7011bb1d820": "Välj pull requests att merga",
+  "328a20e633edc308": "Valda pull requests",
+  "3d4100a88648be13": [["count"], " valda"],
+  "80573729671bc914": "Avbryt markering",
+  "310586b81f8214e9": "Kunde inte läsas",
+  "b0e5c62a64e1a9b7": [
+    "Merga ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "ändringsbegäran",
+              "mr": "merge request",
+              "other": "pull request"
+            }
+          ]
+        ],
+        "other": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "ändringsbegäranden",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
+          ]
+        ]
+      }
+    ]
+  ],
+  "234fac2ecd5c6c22": "Ingen commit rapporterad",
+  "d2c246e37330e119": ["Ta bort #", ["number"]],
+  "a06584f643a66a85": "Granska merge",
+  "feb947df13f0cde0": "En agent mergar dessa när deras kontroller har godkänts. Den startar när du skickar meddelandet till den.",
+  "bfd11814782d03e6": "Öppna agentutkast",
+  "4f45e7200e7318c0": ["Välj #", ["number"]],
+  "4fcb0b52495d93a4": "Inte öppen",
+  "220414497ac0ac97": "Del av en stack",
+  "1489cf1734c744cf": "Välj från ett repo i taget",
+  "dfdbb8621e93b906": "Nya commits sedan du valde den",
+  "2c93b7b92a27d288": "Du kan inte merga den här",
+  "31267e9436f284dd": "Kontroller misslyckades",
+  "289d2c869345a163": ["Beror på #", ["number"]],
   "f174b5d3c91658f9": "Tråden flyttas med sin konversation och sin kod, inklusive commits som du inte har pushat och ändringar som inte är committade. Den här kopian blir skrivskyddad.",
   "619892264737e0aa": "Frågar länkade datorer…",
   "1010946cd5a4bd20": "Aktivera lagring i operativsystemets nyckelring på trådens dator för att använda trådnycklar.",
@@ -19756,6 +19881,8 @@
   "217b8df0fc8e3f8c": "Urklipps-API:t är inte tillgängligt vid kopiering av MCP-URL:en.",
   "1cd9f4b9279781b9": "Kunde inte kopiera MCP-URL:en till urklipp.",
   "874677ba5dd6e121": "MCP-URL kopierad",
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "6595ad358d877e28": "Filtrera miljöer",
   "1c2db511899e1153": [
     "Lägg till den i en agent, t.ex. claude mcp add --transport http t3 ",
     ["url"]

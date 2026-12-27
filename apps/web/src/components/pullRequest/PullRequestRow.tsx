@@ -1,7 +1,7 @@
 import type { PullRequestAction } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { T } from "gt-react";
+import { T, useGT } from "gt-react";
 import { SearchIcon } from "lucide-react";
 import { PullRequestChangeBreakdownStat } from "./PullRequestChangeBreakdownStat";
 import { PullRequestStackPopover } from "./PullRequestStackPopover";
@@ -29,6 +29,7 @@ import {
 } from "./PullRequestListRow";
 import { PullRequestPrivateMark } from "./PullRequestDetailLayout";
 import { PullRequestLabelChip, PullRequestReviewDecisionGlyph } from "./pullRequestPresentation";
+import { Checkbox } from "../ui/checkbox";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const LABEL_SLOTS = [
@@ -88,6 +89,9 @@ function PullRequestRowImpl({
   closing = false,
   sweeping = false,
   onCloseSweepStart,
+  picked,
+  pickBlocked = null,
+  onPick,
 }: {
   entry: EnvironmentPullRequestEntry;
   selected: boolean;
@@ -106,7 +110,13 @@ function PullRequestRowImpl({
   closing?: boolean;
   sweeping?: boolean;
   onCloseSweepStart?: (entry: EnvironmentPullRequestEntry, event: PointerEvent) => void;
+  /** Whether the row is picked for merging; absent while the list is not picking. */
+  picked?: boolean | undefined;
+  /** Why the row cannot be picked. */
+  pickBlocked?: string | null;
+  onPick?: (entry: EnvironmentPullRequestEntry) => void;
 }) {
+  const gt = useGT();
   const { Icon, providerName, terminology } = getSourceControlPresentationForKind(entry.provider);
   return (
     <div
@@ -118,6 +128,20 @@ function PullRequestRowImpl({
         selected ? "bg-accent" : "hover:bg-accent/60",
       )}
     >
+      {picked === undefined ? null : (
+        <SharedTooltipTrigger
+          render={<span className="flex shrink-0 pl-3" />}
+          label={pickBlocked ?? gt`Select #${{ number: entry.number }}`}
+        >
+          <Checkbox
+            aria-label={gt`Select #${{ number: entry.number }}`}
+            aria-description={pickBlocked ?? undefined}
+            checked={picked}
+            disabled={pickBlocked !== null && !picked}
+            onCheckedChange={() => onPick?.(entry)}
+          />
+        </SharedTooltipTrigger>
+      )}
       <button
         type="button"
         aria-current={selected ? "true" : undefined}
