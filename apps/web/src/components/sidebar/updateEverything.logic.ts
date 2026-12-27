@@ -14,7 +14,7 @@ import {
 } from "@t3tools/contracts";
 import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
-import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
+import { isPrivateNetworkHost } from "@t3tools/shared/hostClassification";
 import { msg, plural, part } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -604,6 +604,10 @@ export interface RelayUpdateTarget {
 
 export interface DeployServerTarget extends DeployServerHost {
   readonly environmentId: EnvironmentId;
+  /** The machine this link belongs to. */
+  readonly environmentLabel?: string;
+  /** Every machine's link to this server, itself included, when it is linked more than once. */
+  readonly connections?: ReadonlyArray<DeployServerTarget>;
   readonly targetVersion: string;
   readonly skipped: string | null;
   readonly current: boolean;
@@ -745,14 +749,18 @@ export function describeDeployServer(
 }
 
 export const deployServerKey = (host: DeployServerTarget) =>
-  isLocalLoopbackHost(new URL(`http://${host.host}`).hostname)
+  isPrivateNetworkHost(new URL(`http://${host.host}`).hostname)
     ? `${host.environmentId}:${host.host}`
     : host.host;
 
-export function deduplicateDeployServers(hosts: ReadonlyArray<DeployServerTarget>) {
+export function deduplicateDeployServers(
+  hosts: ReadonlyArray<DeployServerTarget>,
+): DeployServerTarget[] {
   const unique = new Map<string, DeployServerTarget>();
+  const links = new Map<string, DeployServerTarget[]>();
   for (const host of hosts) {
     const key = deployServerKey(host);
+    links.set(key, [...(links.get(key) ?? []), host]);
     const existing = unique.get(key);
     if (
       existing === undefined ||
@@ -762,7 +770,35 @@ export function deduplicateDeployServers(hosts: ReadonlyArray<DeployServerTarget
       unique.set(key, host);
     }
   }
-  return Array.from(unique.values());
+  return Array.from(unique, ([key, host]) => {
+    const connections = links.get(key)!;
+    return connections.length > 1 ? { ...host, connections } : host;
+  });
+}
+
+/** The link the user picked, while it can still update the server; otherwise the default one. */
+export function pickDeployConnection(
+  host: DeployServerTarget,
+  pickedKey: string | undefined,
+): DeployServerTarget {
+  const picked = host.connections?.find(
+    (connection) => connection.skipped === null && deployUpdateKey(connection) === pickedKey,
+  );
+  return picked ? { ...picked, connections: host.connections! } : host;
+}
+
+/** Call right before sending the update, and never after: only a machine that is already
+ * disconnected is known not to have passed it on. A refusal or a lost reply is not a reason to
+ * try another machine. */
+export function resolveDeployDispatch(
+  host: DeployServerTarget,
+  isConnected: (environmentId: EnvironmentId) => boolean,
+): DeployServerTarget {
+  if (isConnected(host.environmentId)) return host;
+  const fallback = host.connections?.find(
+    (connection) => connection.skipped === null && isConnected(connection.environmentId),
+  );
+  return fallback ? { ...fallback, connections: host.connections! } : host;
 }
 
 export const isCurrentUpdateRow = (row: UpdateEverythingRow) =>

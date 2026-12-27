@@ -28,14 +28,17 @@ import { Checkbox } from "../ui/checkbox";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { RadioGroup, RadioGroupItem } from "../ui/radio-group";
 import { ScrollArea } from "../ui/scroll-area";
 import type { PluginUpdateTarget, SkippedPlugin } from "./pluginUpdates.logic";
 import {
   deployServerKey,
   deployUpdateKey,
   localAppKey,
+  pickDeployConnection,
   relayUpdateKey,
   serverUpdateKey,
+  type DeployServerTarget,
   isCurrentUpdateRow,
   type RestartingMachine,
   type UpdateEverythingRow,
@@ -71,6 +74,8 @@ interface UpdateEverythingDialogProps {
   readonly onConfirm: (
     selection: ReadonlySet<string>,
     relayCodes: ReadonlyMap<string, string>,
+    /** The `deployUpdateKey` of the link picked for a shared deploy server, by `deployServerKey`. */
+    deployConnections: ReadonlyMap<string, string>,
   ) => void;
   /** Overrides the "Update N machines?" title, for an update-track switch. */
   readonly title?: string;
@@ -156,6 +161,14 @@ function UpdateEverythingDialogContent({
   // A relay serves other people's machines too, so it starts unselected. A key here is a selected
   // relay; its value is the operator code typed so far.
   const [relayChoices, setRelayChoices] = useState<ReadonlyMap<string, string>>(new Map());
+  const [deployConnections, setDeployConnections] = useState<ReadonlyMap<string, string>>(
+    new Map(),
+  );
+  // A shared server isn't owned by the first machine that reported it. Its checkbox belongs
+  // to the hostname, even if a refresh changes which connection is listed first.
+  const [sharedChoices, setSharedChoices] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const hasSharedChoice = (host: DeployServerTarget) =>
+    host.connections !== undefined || sharedChoices.has(deployServerKey(host));
   const updating = rows.filter(
     (row) => row.app !== null || row.providers.length > 0 || (row.plugins?.length ?? 0) > 0,
   );
@@ -198,7 +211,11 @@ function UpdateEverythingDialogContent({
       if (plugin.newCapabilities.length === 0) activatesPlugins = true;
     }
   }
-  for (const host of availableHosts) include(host.environmentId, deployUpdateKey(host));
+  for (const host of availableHosts) {
+    if (!hasSharedChoice(host)) include(host.environmentId, deployUpdateKey(host));
+    else if (sharedChoices.get(deployServerKey(host)) !== false)
+      selected.add(deployUpdateKey(host));
+  }
   const availableRelays = relays.filter((relay) => relay.skipped === null);
   const selectedRelays = availableRelays.filter((relay) => relayChoices.has(relayUpdateKey(relay)));
   const relayCodes = new Map(
@@ -497,17 +514,43 @@ function UpdateEverythingDialogContent({
                         className="absolute left-0 top-3.5 size-4 text-muted-foreground"
                       />
                       <label className="flex items-center gap-2 wrap-anywhere text-sm font-medium">
-                        {host.skipped === null
-                          ? checkbox(host.environmentId, deployUpdateKey(host), host.host)
-                          : null}
+                        {host.skipped !== null || !selectable ? null : hasSharedChoice(host) ? (
+                          <Checkbox
+                            aria-label={host.host}
+                            checked={selected.has(deployUpdateKey(host))}
+                            disabled={busy}
+                            onCheckedChange={(checked) =>
+                              setSharedChoices(
+                                new Map(sharedChoices).set(deployServerKey(host), checked),
+                              )
+                            }
+                          />
+                        ) : (
+                          checkbox(host.environmentId, deployUpdateKey(host), host.host)
+                        )}
                         {host.host}
                       </label>
-                      {host.skipped === null && ownerLabels.has(host.environmentId) ? (
+                      {!host.connections &&
+                      host.skipped === null &&
+                      ownerLabels.has(host.environmentId) ? (
                         <span className="text-xs text-muted-foreground">
                           {ownerLabels.get(host.environmentId)}
                         </span>
                       ) : null}
                       <HostVersion version={host.version} targetVersion={host.targetVersion} />
+                      {host.connections ? (
+                        <DeployServerConnections
+                          host={host}
+                          connections={host.connections}
+                          pickedKey={deployConnections.get(deployServerKey(host))}
+                          disabled={busy || !selectable}
+                          onPick={(key) =>
+                            setDeployConnections(
+                              new Map(deployConnections).set(deployServerKey(host), key),
+                            )
+                          }
+                        />
+                      ) : null}
                       {host.skipped !== null ? (
                         <p className="mt-0.5 wrap-anywhere text-muted-foreground text-xs">
                           {gt`Skipped`}: {host.skipped}
@@ -683,12 +726,68 @@ function UpdateEverythingDialogContent({
             needsRelayCode ||
             (selectable && !selected.size)
           }
-          onClick={() => onConfirm(selected, relayCodes)}
+          onClick={() => onConfirm(selected, relayCodes, deployConnections)}
         >
           {confirmLabel ?? gt({ context: "verb, confirms the update" })`Update`}
         </Button>
       </AlertDialogFooter>
     </>
+  );
+}
+
+/** The machines linked to one deploy server, and which of them sends it the update. */
+function DeployServerConnections({
+  host,
+  connections,
+  pickedKey,
+  disabled,
+  onPick,
+}: {
+  readonly host: DeployServerTarget;
+  readonly connections: ReadonlyArray<DeployServerTarget>;
+  readonly pickedKey: string | undefined;
+  readonly disabled: boolean;
+  readonly onPick: (key: string) => void;
+}) {
+  const gt = useGT();
+  const label = (connection: DeployServerTarget) => {
+    const machine = connection.environmentLabel ?? connection.environmentId;
+    return connections.filter(({ environmentId }) => environmentId === connection.environmentId)
+      .length > 1
+      ? `${machine} (${connection.label})`
+      : machine;
+  };
+  if (host.skipped !== null) {
+    return (
+      <p className="wrap-anywhere text-xs text-muted-foreground">
+        {connections.map(label).join(", ")}
+      </p>
+    );
+  }
+  return (
+    <RadioGroup
+      aria-label={gt`Update ${{ server: host.host }} through`}
+      className="mt-2"
+      disabled={disabled}
+      value={deployUpdateKey(pickDeployConnection(host, pickedKey))}
+      onValueChange={(value) => onPick(String(value))}
+    >
+      {connections.map((connection) => (
+        <label
+          key={deployUpdateKey(connection)}
+          className="flex items-center gap-1.5 wrap-anywhere text-xs text-muted-foreground"
+        >
+          <RadioGroupItem
+            value={deployUpdateKey(connection)}
+            disabled={disabled || connection.skipped !== null}
+          />
+          <span>
+            {label(connection)}
+            {connection.skipped === null ? null : ` · ${connection.skipped}`}
+          </span>
+        </label>
+      ))}
+    </RadioGroup>
   );
 }
 

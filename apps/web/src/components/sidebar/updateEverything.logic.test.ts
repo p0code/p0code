@@ -15,6 +15,10 @@ import {
   describeUpdateEverything,
   describeUpdateCapsule,
   describeDeployServer,
+  deployUpdateKey,
+  pickDeployConnection,
+  resolveDeployDispatch,
+  type DeployServerTarget,
   deduplicateDeployServers,
   deduplicateRelays,
   describeRelay,
@@ -116,6 +120,11 @@ describe("linked deploy servers", () => {
     expect(stable.skipped).toBeNull();
   });
 
+  it("does not switch between identical private addresses on different networks", () => {
+    const hosts = ["one", "two"].map((machine) => host("192.168.1.5:3780", machine, "0.2.7"));
+    expect(deduplicateDeployServers(hosts)).toEqual(hosts);
+  });
+
   it("keeps distinct loopback boxes while preferring reachable and permitted links to a shared remote box", () => {
     const localA = host("127.0.0.1:3780", "one", "0.2.7");
     const localB = host("127.0.0.1:3780", "two", "0.2.7");
@@ -124,11 +133,30 @@ describe("linked deploy servers", () => {
     expect(deduplicateDeployServers([localA, localB, unreachable, current])).toEqual([
       localA,
       localB,
-      current,
+      { ...current, connections: [unreachable, current] },
     ]);
     const denied = { ...host("remote.example.com", "one", "0.2.7"), skipped: "no permission" };
     const allowed = host("remote.example.com", "two", "0.2.7");
-    expect(deduplicateDeployServers([denied, allowed])).toEqual([allowed]);
+    expect(deduplicateDeployServers([denied, allowed])).toEqual([
+      { ...allowed, connections: [denied, allowed] },
+    ]);
+  });
+
+  it("sends a shared server's update through another machine only when the picked one is offline", () => {
+    const one = host("remote.example.com", "one", "0.2.7");
+    const denied = { ...host("remote.example.com", "two", "0.2.7"), skipped: "no permission" };
+    const three = host("remote.example.com", "three", "0.2.7");
+    const [shared] = deduplicateDeployServers([one, denied, three]);
+    const via = (picked: DeployServerTarget, ...connected: string[]) =>
+      resolveDeployDispatch(picked, (id) => connected.includes(id)).environmentId;
+
+    expect(pickDeployConnection(shared!, deployUpdateKey(three)).environmentId).toBe("three");
+    expect(pickDeployConnection(shared!, deployUpdateKey(denied)).environmentId).toBe("one");
+    expect(via(shared!, "one", "three")).toBe("one");
+    expect(via(shared!, "two", "three")).toBe("three");
+    // Nobody allowed is connected, so the picked machine reports its own failure.
+    expect(via(shared!, "two")).toBe("one");
+    expect(via(pickDeployConnection(shared!, deployUpdateKey(three)), "one", "two")).toBe("one");
   });
 });
 

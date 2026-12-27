@@ -42,7 +42,10 @@ import {
   describeUpdateEverything,
   localAppKey,
   serverUpdateKey,
+  deployServerKey,
   deployUpdateKey,
+  pickDeployConnection,
+  resolveDeployDispatch,
   providerUpdateKey,
   describeDeployServer,
   deduplicateDeployServers,
@@ -59,6 +62,7 @@ import {
 } from "./updateEverything.logic";
 import {
   clearSavedUpdateEverythingResult,
+  isEnvironmentConnected,
   saveUpdateEverythingResult,
   setUpdateEverythingRun,
   settleUpdateRunMachine,
@@ -221,17 +225,20 @@ export function useUpdateEverything(
   const deployHosts = useAtomValue(deployServerHostsAtom(deployEnvironmentIds));
   const deployServers = deduplicateDeployServers(
     deployHosts.flatMap(({ environmentId, canUpdate, result }) =>
-      AsyncResult.getOrElse(result, () => []).map((host) =>
-        describeDeployServer(
-          host,
-          environmentId,
-          channelSwitch?.version ?? targetVersion,
-          canUpdate,
-          resolve,
-          machines.find((machine) => machine.environmentId === environmentId)?.serverConfig
-            ?.managedPolicy,
-        ),
-      ),
+      AsyncResult.getOrElse(result, () => []).map((host) => {
+        const machine = machines.find((candidate) => candidate.environmentId === environmentId);
+        return {
+          ...describeDeployServer(
+            host,
+            environmentId,
+            channelSwitch?.version ?? targetVersion,
+            canUpdate,
+            resolve,
+            machine?.serverConfig?.managedPolicy,
+          ),
+          environmentLabel: machine?.label ?? environmentId,
+        };
+      }),
     ),
   );
   const relayReleases = useAtomValue(relayReleasesAtom(relayEnvironmentIds));
@@ -428,10 +435,13 @@ export function useUpdateEverything(
       installLocal: install,
       selection,
       relayCodes = new Map(),
+      deployConnections = new Map(),
     }: {
       selection?: ReadonlySet<string>;
       /** One-time operator codes by `relayUpdateKey`. A relay without one is never updated. */
       relayCodes?: ReadonlyMap<string, string>;
+      /** The `deployUpdateKey` of the link picked for a shared deploy server, by `deployServerKey`. */
+      deployConnections?: ReadonlyMap<string, string>;
       downloadLocal?: (reportError: ReportLocalUpdateError) => Promise<boolean>;
       installLocal?: (reportError: ReportLocalUpdateError) => Promise<boolean>;
     }) => {
@@ -443,9 +453,9 @@ export function useUpdateEverything(
       const servers = allServers.filter((server) =>
         selected(serverUpdateKey(server.environmentId)),
       );
-      const deployTargets = deployServers.filter(
-        (host) => host.skipped === null && selected(deployUpdateKey(host)),
-      );
+      const deployTargets = deployServers
+        .filter((host) => host.skipped === null && selected(deployUpdateKey(host)))
+        .map((host) => pickDeployConnection(host, deployConnections.get(deployServerKey(host))));
       const relayTargets = relays.flatMap((relay) => {
         const key = relayUpdateKey(relay);
         const code = relayCodes.get(key);
@@ -617,7 +627,24 @@ export function useUpdateEverything(
             : {}),
           updateDeployServers: async () => {
             await Promise.all(
-              deployTargets.map(async (host: DeployServerTarget) => {
+              deployTargets.map(async (picked: DeployServerTarget) => {
+                const host = resolveDeployDispatch(picked, isEnvironmentConnected);
+                const isThisServer = ({ deployServer }: UpdateRunMachine) =>
+                  deployServer !== undefined &&
+                  deployServerKey(deployServer) === deployServerKey(host);
+                if (host !== picked) {
+                  setUpdateEverythingRun(
+                    (run) =>
+                      run && {
+                        ...run,
+                        machines: run.machines.map((machine) =>
+                          isThisServer(machine)
+                            ? { ...machine, environmentId: host.environmentId, deployServer: host }
+                            : machine,
+                        ),
+                      },
+                  );
+                }
                 const result = await updateDeployServer({
                   environmentId: host.environmentId,
                   input: { accountId: host.accountId, version: host.targetVersion },
@@ -639,8 +666,7 @@ export function useUpdateEverything(
                     run && {
                       ...run,
                       machines: run.machines.map((machine) =>
-                        machine.environmentId === host.environmentId &&
-                        machine.deployServer?.accountId === host.accountId
+                        isThisServer(machine)
                           ? { ...machine, result: failure === null ? "done" : "failed", failure }
                           : machine,
                       ),
