@@ -20535,7 +20535,6 @@
   "be82bbfef472ab44": "No settings found",
   "6dc60d2bf74253b3": "Show all navigation entries",
   "4ffc7bec32e0b867": ["Navigation entries: ", ["enabled"], " of ", ["total"], " on"],
-  "e164e8883d084536": "Choose which links appear in the sidebar. Settings always stays visible. Saved on this device.",
   "7d79f3ae32610465": [
     {
       "i": 1,
@@ -25359,5 +25358,63 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "4944cf568389dd49": "Let full-access agents list desktops and view screenshots through this machine’s agent-screens adapter, even when the viewer is closed.",
+  "ed088616dda5b0bb": "Agent desktop access",
+  "23ec8a7292ec71a0": "Choose sidebar shortcuts for this device. You can also right-click a shortcut to edit this list. If you hide Settings, it moves to More.",
+  "4f3db115b0a32a6a": "The new plugin failed to start. The previous version is running again.",
+  "bc68663cd5e13db9": "The plugin failed to start. Check its status in Settings → Plugins.",
+  "1229501ec6084149": "This plugin or its release changed since you reviewed it. Review updates again.",
+  "ac15495214a67113": "agent_screens",
+  "d943400ad6c62785": "Show in sidebar",
+  "11eb706a179a439d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plugin update"],
+        "other": [["count"], " plugin updates"]
+      }
+    ]
+  ],
+  "9469b47f7d5a48cc": "Updating activates plugins with unchanged permissions. Disabled plugins stay off.",
+  "d69a8e1938a64fda": [
+    "New permissions: ",
+    ["permissions"],
+    ". Downloads now; activate it in Settings → Plugins."
+  ],
+  "8f303b71ed2ac63b": ["Permissions: ", ["permissions"]],
+  "49b313a0b45ed550": "No special permissions",
+  "1d2d245b90fcb91d": [["version"], " needs review in Settings → Plugins"],
+  "c27a48c0ca9c7185": "not from the shop; update it in Settings → Plugins",
+  "33901fd1f812ef44": "no release works with this p0code version",
+  "bbc75873e29d879e": "updating plugins",
+  "aa89845a03a44e92": "Plugin updates need review",
+  "29d3dc75a28b79e6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Update ", ["count"], " plugin"],
+        "other": ["Update ", ["count"], " plugins"]
+      }
+    ]
+  ],
+  "e17660de4bd72da3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Updated ", ["count"], " plugin"],
+        "other": ["Updated ", ["count"], " plugins"]
+      }
+    ]
+  ],
+  "652580ab4d0fcce2": ["Couldn't check plugin updates on ", ["machine"], ". ", ["reason"]],
+  "66b2146cff81ba84": [
+    ["machine"],
+    ": review ",
+    ["plugin"],
+    " in Settings → Plugins to finish updating it."
+  ]
 }

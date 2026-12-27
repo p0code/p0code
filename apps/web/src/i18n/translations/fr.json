@@ -20819,7 +20819,6 @@
   "be82bbfef472ab44": "Aucun paramètre trouvé",
   "6dc60d2bf74253b3": "Afficher tous les éléments de navigation",
   "4ffc7bec32e0b867": ["Éléments de navigation : ", ["enabled"], " sur ", ["total"], " activés"],
-  "e164e8883d084536": "Choisissez les liens de la barre latérale. Les paramètres restent toujours visibles. Enregistré sur cet appareil.",
   "7d79f3ae32610465": [
     {
       "i": 1,
@@ -25660,5 +25659,68 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "4944cf568389dd49": "Autoriser les agents avec accès complet à lister les bureaux et à voir des captures d’écran via l’adaptateur agent-screens de cette machine, même si la visionneuse est fermée.",
+  "ed088616dda5b0bb": "Accès aux bureaux des agents",
+  "23ec8a7292ec71a0": "Choisissez les raccourcis de la barre latérale sur cet appareil. Vous pouvez aussi modifier la liste en faisant un clic droit sur un raccourci. Si vous masquez Paramètres, vous le retrouverez dans Plus.",
+  "4f3db115b0a32a6a": "La nouvelle version de l’extension n’a pas démarré. La version précédente fonctionne à nouveau.",
+  "bc68663cd5e13db9": "L’extension n’a pas démarré. Vérifiez son état dans Paramètres → Extensions.",
+  "1229501ec6084149": "Ce plugin ou sa version a changé. Vérifiez à nouveau les mises à jour.",
+  "ac15495214a67113": "agent_screens",
+  "d943400ad6c62785": "Afficher dans la barre latérale",
+  "11eb706a179a439d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mise à jour de plugin"],
+        "other": [["count"], " mises à jour de plugins"]
+      }
+    ]
+  ],
+  "9469b47f7d5a48cc": "Si les autorisations restent les mêmes, la nouvelle version est activée. Les extensions désactivées le restent.",
+  "d69a8e1938a64fda": [
+    "Nouvelles autorisations : ",
+    ["permissions"],
+    ". Téléchargez maintenant et activez le plugin dans Paramètres → Plugins."
+  ],
+  "8f303b71ed2ac63b": ["Autorisations : ", ["permissions"]],
+  "49b313a0b45ed550": "Aucune autorisation spéciale",
+  "1d2d245b90fcb91d": ["Vérifiez la version ", ["version"], " dans Paramètres → Plugins"],
+  "c27a48c0ca9c7185": "installé hors boutique, à mettre à jour dans Paramètres → Plugins",
+  "33901fd1f812ef44": "aucune version compatible avec cette version de p0code",
+  "bbc75873e29d879e": "mise à jour des plugins",
+  "aa89845a03a44e92": "Mises à jour de plugins à vérifier",
+  "29d3dc75a28b79e6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Mettre à jour ", ["count"], " plugin"],
+        "other": ["Mettre à jour ", ["count"], " plugins"]
+      }
+    ]
+  ],
+  "e17660de4bd72da3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plugin mis à jour"],
+        "other": [["count"], " plugins mis à jour"]
+      }
+    ]
+  ],
+  "652580ab4d0fcce2": [
+    "Impossible de vérifier les mises à jour des plugins sur ",
+    ["machine"],
+    ". ",
+    ["reason"]
+  ],
+  "66b2146cff81ba84": [
+    ["machine"],
+    " : vérifiez ",
+    ["plugin"],
+    " dans Paramètres → Plugins pour terminer la mise à jour."
+  ]
 }

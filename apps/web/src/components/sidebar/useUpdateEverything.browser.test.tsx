@@ -70,6 +70,10 @@ vi.mock("~/state/relayUpdates", () => ({
   refreshRelayReleases: vi.fn(),
   relayReleasesAtom: () => mocks.atoms.relays,
 }));
+vi.mock("~/state/pluginUpdates", () => ({
+  refreshPluginUpdates: vi.fn(),
+  pluginUpdatesAtom: () => mocks.atoms.plugins,
+}));
 vi.mock("../ProviderUpdatesAction", () => ({
   useProviderUpdates: () => ({
     machines: mocks.providerMachines,
@@ -140,6 +144,7 @@ function setup() {
   mocks.atoms.command = vi.fn(async () => ({ _tag: "Success" as const, value: {} }));
   mocks.atoms.deployHosts = Atom.make([]);
   mocks.atoms.relays = Atom.make([]);
+  mocks.atoms.plugins = Atom.make([]);
   mocks.updateDeploy = vi.fn();
   mocks.providerMachines = [];
   mocks.updateProviders = vi.fn(async () => []);
@@ -291,6 +296,24 @@ describe("useUpdateEverything from a browser client", () => {
           relayCanUpdate: true,
         }),
       },
+      {
+        environmentId: EnvironmentId.make("current"),
+        result: AsyncResult.success({
+          ...link,
+          relayUrl: "https://current.example.com",
+          relayVersion: mocks.newest,
+          relayCanUpdate: true,
+        }),
+      },
+      {
+        environmentId: EnvironmentId.make("offline"),
+        result: AsyncResult.success({
+          ...link,
+          connected: false,
+          relayUrl: "https://offline.example.com",
+          relayVersion: mocks.newest,
+        }),
+      },
     ]);
     mocks.atoms.deployHosts = Atom.make([
       {
@@ -349,6 +372,9 @@ describe("useUpdateEverything from a browser client", () => {
     const relay = page.getByRole("checkbox", { name: "relay.example.com", exact: true });
     const update = page.getByRole("button", { name: "Update", exact: true });
     await expect.element(relay).not.toBeChecked();
+    await expect.element(page.getByText("current.example.com")).not.toBeInTheDocument();
+    await expect.element(page.getByText("offline.example.com")).toBeVisible();
+    await expect.element(page.getByText("Skipped: not connected")).toBeVisible();
     await expect.element(update).toBeEnabled();
     await userEvent.click(relay);
     await expect.element(update).toBeDisabled();
@@ -368,6 +394,117 @@ describe("useUpdateEverything from a browser client", () => {
     const run = screen.getByTestId("run").element().textContent;
     expect(run).toContain("No space left.");
     expect(run).not.toContain("operatorCode");
+  });
+
+  it("updates only reviewed plugins, pinned to their release, and activates no new permission", async () => {
+    setup();
+    const environmentIds = ["remoteTasker4", "howard-acer"].map((id) => EnvironmentId.make(id));
+    const [first, second] = environmentIds;
+    mocks.environments = environmentIds.map((id) => environment(id, mocks.newest));
+    const sha256 = "a".repeat(64);
+    const plugin = (id: string, capabilities: ReadonlyArray<string>) => ({
+      record: {
+        id,
+        activeVersion: "1.0.0",
+        previousVersion: null,
+        stagedVersion: null,
+        removedDataAt: null,
+        versions: [
+          {
+            version: "1.0.0",
+            source: { kind: "catalog", id },
+            consentedCapabilities: ["usage:read"],
+            consented: true,
+          },
+        ],
+      },
+      state: {
+        entry: { id, name: id },
+        installedVersion: "1.0.0",
+        selectedVersion: { version: "1.1.0", sha256, capabilities },
+        updateAvailable: true,
+      },
+    });
+    const excluded = plugin("excluded", []);
+    const plugins = [
+      excluded,
+      plugin("same", ["usage:read"]),
+      plugin("wider", ["usage:read", "data:backup"]),
+    ];
+    const refreshedPlugins = () =>
+      Atom.make(
+        environmentIds.map((environmentId) => ({
+          environmentId,
+          installed: AsyncResult.success({
+            snapshot: { plugins: [] },
+            installations: plugins.map(({ record }) => record),
+            stagedManifests: [],
+          }),
+          shop: AsyncResult.success({
+            entries: plugins.map(({ state }) => state),
+            stale: false,
+            error: null,
+          }),
+        })),
+      );
+    mocks.atoms.plugins = refreshedPlugins();
+    // Like the server: it activates only on request, and otherwise leaves the version staged.
+    const command = vi.fn(
+      async ({ input }: { input: { reviewed: { activateIfUnchanged?: boolean } } }) => ({
+        _tag: "Success" as const,
+        value: {
+          record: input.reviewed.activateIfUnchanged
+            ? { activeVersion: "1.1.0", stagedVersion: null }
+            : { activeVersion: "1.0.0", stagedVersion: "1.1.0" },
+        },
+      }),
+    );
+    mocks.atoms.command = command;
+    const finished = Promise.withResolvers<void>();
+    function Review() {
+      const updates = useUpdateEverything(null, undefined, true);
+      return (
+        <UpdateEverythingDialog
+          open
+          onOpenChange={() => {}}
+          rows={updates.rows}
+          version={updates.version}
+          restarts={updates.restarts}
+          onConfirm={(selection) =>
+            void updates.run({ selection }).then(finished.resolve, finished.reject)
+          }
+        />
+      );
+    }
+    await using screen = await render(<Review />);
+    await expect.element(page.getByText(/6 plugin updates/)).toBeVisible();
+    await expect
+      .element(page.getByText(/New permissions: Back up and restore your data/).first())
+      .toBeVisible();
+    await userEvent.click(page.getByRole("checkbox", { name: second!, exact: true }));
+    const excludedBox = page.getByRole("checkbox", { name: "excluded", exact: true }).first();
+    await userEvent.click(excludedBox);
+    await expect.element(page.getByText(/2 plugin updates/)).toBeVisible();
+    // Refreshing the catalog must never turn a skipped plugin back on.
+    excluded.state.selectedVersion = {
+      ...excluded.state.selectedVersion,
+      version: "1.2.0",
+      sha256: "b".repeat(64),
+    };
+    mocks.atoms.plugins = refreshedPlugins();
+    await screen.rerender(<Review />);
+    await expect.element(excludedBox).not.toBeChecked();
+    await userEvent.click(page.getByRole("button", { name: "Update", exact: true }));
+    await finished.promise;
+    const reviewed = { installedVersion: "1.0.0", version: "1.1.0", sha256 };
+    expect(command.mock.calls.map(([request]) => request)).toEqual([
+      {
+        environmentId: first,
+        input: { id: "same", reviewed: { ...reviewed, activateIfUnchanged: true } },
+      },
+      { environmentId: first, input: { id: "wider", reviewed } },
+    ]);
+    expect(mocks.updateServer).not.toHaveBeenCalled();
   });
 
   it("leaves relays alone when a run has no reviewed selection", async () => {

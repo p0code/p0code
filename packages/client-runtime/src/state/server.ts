@@ -2078,6 +2078,8 @@ export function createServerEnvironmentAtoms<R, E>(
     pluginsShopList: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:pluginsShopList",
       staleTimeMs: 60_000,
+      // The sidebar offers plugin updates while the app stays open for days.
+      refreshIntervalMs: 30 * 60_000,
       execute: (input: PluginShopListInput) => requestGuarded(WS_METHODS.pluginsShopList, input),
     }),
     pluginsShopEntry: createEnvironmentQueryAtomFamily(runtime, {

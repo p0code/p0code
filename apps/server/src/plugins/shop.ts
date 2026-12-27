@@ -1,6 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off globalFetch:off processEnvInEffect:off globalDate:off -- The shop owns its HTTP boundary, clock and checksum.
 import {
   comparePluginVersions,
+  type PluginInstallRecord,
+  managedUpdatesMessage,
   PluginOperationError,
   type PluginInstallationResult,
   PluginShopCatalog,
@@ -24,6 +26,7 @@ import * as Schema from "effect/Schema";
 import * as NodeCrypto from "node:crypto";
 import { BUILTIN_DEPLOY_PROVIDER_IDS } from "../deploy/BuiltinDeployProviders.ts";
 import { download, readArchive, type Bundle } from "./installSources.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as PluginInstallerModule from "./installer.ts";
 
 const DEFAULT_PLUGIN_SHOP_URL = "https://p0code.github.io/plugins-shop/index.json";
@@ -104,6 +107,7 @@ const offlineMessage = (error: unknown): string =>
 
 export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOptions = {}) {
   const installer = yield* PluginInstallerModule.PluginInstaller;
+  const { managedPolicy } = yield* ServerSettingsService;
   const catalogUrl =
     options.catalogUrl ?? process.env.P0CODE_PLUGIN_SHOP_URL ?? DEFAULT_PLUGIN_SHOP_URL;
   const fetchCatalogJson = options.fetchCatalog ?? fetchCatalog;
@@ -133,8 +137,9 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
   };
 
   const load = async (force: boolean, fetchedAt: string): Promise<Cache> => {
-    if (cache !== null && !force && Date.now() - cache.cachedAt < CACHE_TTL_MS) return cache;
+    // An update submitted during a manual check must use the result of that check.
     if (inflight !== null) return inflight;
+    if (cache !== null && !force && Date.now() - cache.cachedAt < CACHE_TTL_MS) return cache;
     inflight = (async () => {
       const response = await fetchCatalogJson(catalogUrl, cache?.etag ?? null);
       if (response.status === 304) {
@@ -212,12 +217,7 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
 
   const installerState = Effect.fn("PluginShop.installerState")(function* (): Effect.fn.Return<
     {
-      readonly installations: ReadonlyArray<{
-        readonly id: string;
-        readonly activeVersion: string | null;
-        readonly stagedVersion: string | null;
-        readonly versions: ReadonlyArray<{ readonly version: string }>;
-      }>;
+      readonly installations: ReadonlyArray<PluginInstallRecord>;
       readonly reservedIds: ReadonlySet<string>;
     },
     never
@@ -337,6 +337,7 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
   const stage = Effect.fn("PluginShop.stage")(function* (
     shopEntry: PluginShopEntry,
     version: PluginShopVersion,
+    reviewed?: PluginShopUpdateInput["reviewed"],
   ) {
     const id = shopEntry.id;
     const bytes = yield* Effect.tryPromise({
@@ -358,6 +359,7 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
       bundle,
       origin: { kind: "catalog", id },
       expected: {
+        ...(reviewed ? { reviewed } : {}),
         id,
         version: version.version,
         capabilities: version.capabilities,
@@ -393,6 +395,12 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
   const update = Effect.fn("PluginShop.update")(function* (
     input: PluginShopUpdateInput,
   ): Effect.fn.Return<PluginInstallationResult, PluginOperationError> {
+    if (input.reviewed && managedPolicy?.limits?.updates?.mode === "off") {
+      return yield* new PluginOperationError({
+        pluginId: input.id,
+        message: managedUpdatesMessage(managedPolicy.organization),
+      });
+    }
     const shopEntry = yield* requireEntry(input.id);
     const selected = selectPluginShopVersion(shopEntry, PLUGIN_API_VERSION);
     if (selected === null)
@@ -401,13 +409,26 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
         message: "No release of this plugin works with this p0code version.",
       });
     const record = (yield* installerState()).installations.find((item) => item.id === input.id);
+    const reviewed = input.reviewed;
+    if (
+      reviewed &&
+      (lastError !== null ||
+        selected.version !== reviewed.version ||
+        selected.sha256 !== reviewed.sha256 ||
+        !PluginInstallerModule.matchesReviewedInstall(record, reviewed))
+    ) {
+      return yield* new PluginOperationError({
+        pluginId: input.id,
+        message: PluginInstallerModule.reviewedPluginChanged,
+      });
+    }
     const installed = record?.activeVersion ?? record?.stagedVersion ?? null;
     if (installed !== null && comparePluginVersions(selected.version, installed) <= 0)
       return yield* new PluginOperationError({
         pluginId: input.id,
         message: "This plugin is already up to date.",
       });
-    return yield* stage(shopEntry, selected);
+    return yield* stage(shopEntry, selected, reviewed);
   });
 
   const uninstall = Effect.fn("PluginShop.uninstall")(function* (input: PluginShopUninstallInput) {
@@ -415,7 +436,7 @@ export const makeShop = Effect.fn("PluginShop.make")(function* (options: ShopOpt
   });
 
   return {
-    list: (input: PluginShopListInput) => list(input, false),
+    list: (input: PluginShopListInput) => list(input, input.refresh === true),
     refresh: () => list({}, true),
     entry: (input: { readonly id: string }) => entry(input.id),
     install,

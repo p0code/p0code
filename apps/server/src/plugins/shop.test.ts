@@ -15,7 +15,12 @@ import * as NodeZlib from "node:zlib";
 import { ServerConfig, layerTest } from "../config.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
-import { BundledPlugins, PluginHostBindings, layer as hostLayer } from "./PluginHost.ts";
+import {
+  BundledPlugins,
+  PluginHost,
+  PluginHostBindings,
+  layer as hostLayer,
+} from "./PluginHost.ts";
 import { makeInstaller, PluginInstaller } from "./installer.ts";
 import { readInstallRecord } from "./installRecords.ts";
 import { makeShop, type ShopOptions } from "./shop.ts";
@@ -40,10 +45,10 @@ export default { manifest: ${JSON.stringify(value)}, start: Effect.succeed({}) }
 `;
 
 /** A stored tar.gz the installer's archive reader accepts without extra dependencies. */
-const bundle = (value: PluginManifest) => {
+const bundle = (value: PluginManifest, source = code(value)) => {
   const files: Array<[string, Buffer]> = [
     ["manifest.json", Buffer.from(JSON.stringify(value))],
-    ["plugin.mjs", Buffer.from(code(value))],
+    ["plugin.mjs", Buffer.from(source)],
   ];
   const chunks: Buffer[] = [];
   for (const [name, data] of files) {
@@ -332,8 +337,12 @@ describe("plugin shop", () => {
             categories: ["developer"],
           }),
         ]);
-        yield* shop.refresh();
-        const updated = yield* shop.list({ installedOnly: true });
+        // Cached browsing still sees the first release. A user check must revalidate it now.
+        assert.equal(
+          (yield* shop.list({ installedOnly: true })).entries[0]?.updateAvailable,
+          false,
+        );
+        const updated = yield* shop.list({ installedOnly: true, refresh: true });
         assert.deepEqual(
           updated.entries.map((state) => state.entry.id),
           ["update-fixture"],
@@ -350,6 +359,187 @@ describe("plugin shop", () => {
           (yield* shop.update({ id: one.id }).pipe(Effect.flip)).message,
           "already installed",
         );
+      }),
+    );
+    it.effect(
+      "pins reviewed releases and keeps disabled plugins off through activation and rollback",
+      () =>
+        Effect.gen(function* () {
+          const installer = yield* makeInstaller();
+          const host = yield* PluginHost;
+          const id = "reviewed-update";
+          const one = manifest("1.0.0", ["network:outbound"], id);
+          const two = { ...one, version: "2.0.0" };
+          const before = bundle(one);
+          const after = bundle(two);
+          let downloads = 0;
+          const shop = yield* openShop(installer, {
+            fetchCatalog: catalogFetch(
+              catalog([shopEntry(one, [shopVersion(one, before), shopVersion(two, after)])]),
+            ),
+            downloadBundle: async () => (++downloads === 1 ? before : after),
+          });
+          yield* shop.install({ id, version: one.version });
+          yield* installer.consent(one);
+          yield* host.setEnabled({ pluginId: id, enabled: false });
+          const reviewed = {
+            installedVersion: one.version,
+            version: two.version,
+            sha256: sha(after),
+            activateIfUnchanged: true,
+          };
+          for (const change of [
+            { installedVersion: "0.9.0" },
+            { version: "2.0.1" },
+            { sha256: sha(before) },
+          ]) {
+            assert.include(
+              (yield* shop.update({ id, reviewed: { ...reviewed, ...change } }).pipe(Effect.flip))
+                .message,
+              "reviewed plugin",
+            );
+          }
+          assert.equal(downloads, 1);
+          const result = yield* shop.update({ id, reviewed });
+          assert.equal(result.record.activeVersion, two.version);
+          assert.isNull(result.record.stagedVersion);
+          assert.isFalse(
+            (yield* host.snapshot).plugins.find((plugin) => plugin.manifest.id === id)?.enabled,
+          );
+          const rollback = yield* installer.rollback({ id });
+          assert.equal(rollback.record.activeVersion, one.version);
+        }),
+    );
+
+    it.effect("restores a working plugin when a reviewed release fails to start", () =>
+      Effect.gen(function* () {
+        const installer = yield* makeInstaller();
+        const host = yield* PluginHost;
+        const id = "startup-failure";
+        const one = manifest("1.0.0", [], id);
+        const two = { ...one, version: "2.0.0" };
+        const before = bundle(one);
+        const after = bundle(
+          two,
+          code(two).replace("Effect.succeed({})", 'Effect.die("startup failed")'),
+        );
+        const shop = yield* openShop(installer, {
+          fetchCatalog: catalogFetch(
+            catalog([shopEntry(one, [shopVersion(one, before), shopVersion(two, after)])]),
+          ),
+          downloadBundle: async (url) => (url.includes("/v1.") ? before : after),
+        });
+        yield* shop.install({ id, version: one.version });
+        yield* installer.consent(one);
+        const error = yield* shop
+          .update({
+            id,
+            reviewed: {
+              installedVersion: one.version,
+              version: two.version,
+              sha256: sha(after),
+              activateIfUnchanged: true,
+            },
+          })
+          .pipe(Effect.flip);
+        assert.include(error.message, "restored");
+        const state = (yield* host.snapshot).plugins.find((plugin) => plugin.manifest.id === id);
+        assert.equal(state?.state, "running");
+        assert.equal(state?.manifest.version, one.version);
+        const record = (yield* installer.list).installations.find((entry) => entry.id === id);
+        assert.equal(record?.activeVersion, one.version);
+        assert.isNull(record?.stagedVersion);
+        assert.isFalse((yield* shop.list({ installedOnly: true })).entries[0]?.updateAvailable);
+      }),
+    );
+
+    it.effect("keeps access changes and download-only updates staged until explicit consent", () =>
+      Effect.gen(function* () {
+        const installer = yield* makeInstaller();
+        const changes: ReadonlyArray<Partial<PluginManifest>> = [
+          { capabilities: ["network:outbound", "process:spawn"] },
+          { externalServices: ["new.example"] },
+          { signIn: true },
+          { httpRoutes: [{ path: "/api/example", auth: "none" }] },
+          { unofficial: false },
+          {},
+        ];
+        for (const [index, change] of changes.entries()) {
+          const id = "access-review-" + index;
+          const one = {
+            ...manifest("1.0.0", ["network:outbound", "http:routes"], id),
+            httpRoutes: ["/api/example"],
+          };
+          const two = { ...one, version: "2.0.0", ...change };
+          const before = bundle(one);
+          const after = bundle(two);
+          const shop = yield* openShop(installer, {
+            fetchCatalog: catalogFetch(
+              catalog([shopEntry(one, [shopVersion(one, before), shopVersion(two, after)])]),
+            ),
+            downloadBundle: async (url) => (url.includes("/v1.0.0/") ? before : after),
+          });
+          yield* shop.install({ id, version: one.version });
+          yield* installer.consent(one);
+          const result = yield* shop.update({
+            id,
+            reviewed: {
+              installedVersion: one.version,
+              version: two.version,
+              sha256: sha(after),
+              ...(Object.keys(change).length ? { activateIfUnchanged: true } : {}),
+            },
+          });
+          assert.equal(result.record.activeVersion, one.version);
+          assert.equal(result.record.stagedVersion, two.version);
+          assert.isFalse(result.record.versions.at(-1)?.consented);
+        }
+      }),
+    );
+
+    it.effect("does not replace a pending review that arrived during the download", () =>
+      Effect.gen(function* () {
+        const installer = yield* makeInstaller();
+        const id = "changed-during-download";
+        const one = manifest("1.0.0", [], id);
+        const two = { ...one, version: "2.0.0" };
+        const three = { ...one, version: "3.0.0" };
+        const versions = [one, two, three].map((item) => shopVersion(item, bundle(item)));
+        const shop = yield* openShop(installer, {
+          fetchCatalog: catalogFetch(catalog([shopEntry(one, versions)])),
+          downloadBundle: async (url) => (url.includes("/v1.") ? bundle(one) : bundle(two)),
+        });
+        yield* shop.install({ id, version: one.version });
+        yield* installer.consent(one);
+        const delayed = yield* openShop(
+          {
+            ...installer,
+            // Another shop action stages v2 just before the reviewed v3 acquires the lock.
+            installBundle: (input) =>
+              shop
+                .install({ id, version: two.version })
+                .pipe(Effect.andThen(installer.installBundle(input))),
+          },
+          {
+            fetchCatalog: catalogFetch(catalog([shopEntry(one, versions)])),
+            downloadBundle: async () => bundle(three),
+          },
+        );
+        const failure = yield* delayed
+          .update({
+            id,
+            reviewed: {
+              installedVersion: one.version,
+              version: three.version,
+              sha256: sha(bundle(three)),
+              activateIfUnchanged: true,
+            },
+          })
+          .pipe(Effect.flip);
+        assert.include(failure.message, "reviewed plugin");
+        const record = (yield* installer.list).installations.find((item) => item.id === id);
+        assert.equal(record?.activeVersion, one.version);
+        assert.equal(record?.stagedVersion, two.version);
       }),
     );
     it.effect("shows a readable error when the catalog is offline and keeps a stale cache", () =>

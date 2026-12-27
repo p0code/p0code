@@ -20648,7 +20648,6 @@
   "be82bbfef472ab44": "Inga inställningar hittades",
   "6dc60d2bf74253b3": "Visa alla navigeringsposter",
   "4ffc7bec32e0b867": ["Navigeringsposter: ", ["enabled"], " av ", ["total"], " på"],
-  "e164e8883d084536": "Välj länkarna i sidofältet. Inställningar visas alltid. Sparas på den här enheten.",
   "7d79f3ae32610465": [
     {
       "i": 1,
@@ -25444,5 +25443,68 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "4944cf568389dd49": "Låt agenter med full åtkomst lista skrivbord och se skärmbilder via den här datorns agent-screens-adapter även när visaren är stängd.",
+  "ed088616dda5b0bb": "Åtkomst till agenters skrivbord",
+  "23ec8a7292ec71a0": "Välj genvägar för sidofältet på den här enheten. Du kan även högerklicka på en genväg för att redigera listan. Om du döljer Inställningar flyttas alternativet till Mer.",
+  "4f3db115b0a32a6a": "Den nya versionen av tillägget kunde inte startas. Den tidigare versionen körs igen.",
+  "bc68663cd5e13db9": "Tillägget kunde inte startas. Kontrollera statusen under Inställningar → Tillägg.",
+  "1229501ec6084149": "Insticksprogrammet eller versionen har ändrats. Granska uppdateringarna igen.",
+  "ac15495214a67113": "agent_screens",
+  "d943400ad6c62785": "Visa i sidofältet",
+  "11eb706a179a439d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uppdatering av insticksprogram"],
+        "other": [["count"], " uppdateringar av insticksprogram"]
+      }
+    ]
+  ],
+  "9469b47f7d5a48cc": "Om behörigheterna är oförändrade aktiveras den nya versionen. Inaktiverade tillägg förblir avstängda.",
+  "d69a8e1938a64fda": [
+    "Nya behörigheter: ",
+    ["permissions"],
+    ". Hämta nu och aktivera under Inställningar → Insticksprogram."
+  ],
+  "8f303b71ed2ac63b": ["Behörigheter: ", ["permissions"]],
+  "49b313a0b45ed550": "Inga särskilda behörigheter",
+  "1d2d245b90fcb91d": ["Granska ", ["version"], " under Inställningar → Insticksprogram"],
+  "c27a48c0ca9c7185": "kommer inte från butiken, uppdatera under Inställningar → Insticksprogram",
+  "33901fd1f812ef44": "ingen utgåva är kompatibel med den här versionen av p0code",
+  "bbc75873e29d879e": "uppdaterar insticksprogram",
+  "aa89845a03a44e92": "Uppdateringar av insticksprogram behöver granskas",
+  "29d3dc75a28b79e6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Uppdatera ", ["count"], " insticksprogram"],
+        "other": ["Uppdatera ", ["count"], " insticksprogram"]
+      }
+    ]
+  ],
+  "e17660de4bd72da3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Uppdaterade ", ["count"], " insticksprogram"],
+        "other": ["Uppdaterade ", ["count"], " insticksprogram"]
+      }
+    ]
+  ],
+  "652580ab4d0fcce2": [
+    "Kunde inte söka efter uppdateringar av insticksprogram på ",
+    ["machine"],
+    ". ",
+    ["reason"]
+  ],
+  "66b2146cff81ba84": [
+    ["machine"],
+    ": Granska ",
+    ["plugin"],
+    " under Inställningar → Insticksprogram för att slutföra uppdateringen."
+  ]
 }

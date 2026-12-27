@@ -22166,7 +22166,6 @@
   "be82bbfef472ab44": "Nie znaleziono ustawień",
   "6dc60d2bf74253b3": "Pokaż wszystkie elementy nawigacji",
   "4ffc7bec32e0b867": ["Elementy nawigacji: włączone ", ["enabled"], " z ", ["total"]],
-  "e164e8883d084536": "Wybierz linki widoczne na pasku bocznym. Ustawienia są zawsze widoczne. Zapisano na tym urządzeniu.",
   "7d79f3ae32610465": [
     {
       "i": 1,
@@ -27291,5 +27290,74 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "4944cf568389dd49": "Zezwól agentom z pełnym dostępem na wyświetlanie listy pulpitów i zrzutów ekranu za pomocą adaptera agent-screens na tym komputerze, nawet po zamknięciu podglądu.",
+  "ed088616dda5b0bb": "Dostęp do pulpitów agentów",
+  "23ec8a7292ec71a0": "Wybierz skróty na pasku bocznym na tym urządzeniu. Aby edytować listę, możesz też kliknąć skrót prawym przyciskiem myszy. Po ukryciu pozycji Ustawienia znajdziesz ją w menu Więcej.",
+  "4f3db115b0a32a6a": "Nie udało się uruchomić nowej wersji wtyczki. Poprzednia wersja znów działa.",
+  "bc68663cd5e13db9": "Nie udało się uruchomić wtyczki. Sprawdź jej stan w Ustawienia → Wtyczki.",
+  "1229501ec6084149": "Wtyczka lub jej wydanie uległy zmianie. Sprawdź aktualizacje ponownie.",
+  "ac15495214a67113": "agent_screens",
+  "d943400ad6c62785": "Pokaż na pasku bocznym",
+  "11eb706a179a439d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktualizacja wtyczki"],
+        "few": [["count"], " aktualizacje wtyczek"],
+        "many": [["count"], " aktualizacji wtyczek"],
+        "other": [["count"], " aktualizacji wtyczek"]
+      }
+    ]
+  ],
+  "9469b47f7d5a48cc": "Jeśli uprawnienia się nie zmienią, nowa wersja zostanie włączona. Wyłączone wtyczki pozostaną wyłączone.",
+  "d69a8e1938a64fda": [
+    "Nowe uprawnienia: ",
+    ["permissions"],
+    ". Pobierz teraz i aktywuj w sekcji Ustawienia → Wtyczki."
+  ],
+  "8f303b71ed2ac63b": ["Uprawnienia: ", ["permissions"]],
+  "49b313a0b45ed550": "Bez specjalnych uprawnień",
+  "1d2d245b90fcb91d": ["Sprawdź wersję ", ["version"], " w sekcji Ustawienia → Wtyczki"],
+  "c27a48c0ca9c7185": "wtyczka spoza sklepu, zaktualizuj ją w sekcji Ustawienia → Wtyczki",
+  "33901fd1f812ef44": "brak wydania zgodnego z tą wersją p0code",
+  "bbc75873e29d879e": "aktualizowanie wtyczek",
+  "aa89845a03a44e92": "Aktualizacje wtyczek wymagają sprawdzenia",
+  "29d3dc75a28b79e6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zaktualizuj ", ["count"], " wtyczkę"],
+        "few": ["Zaktualizuj ", ["count"], " wtyczki"],
+        "many": ["Zaktualizuj ", ["count"], " wtyczek"],
+        "other": ["Zaktualizuj ", ["count"], " wtyczek"]
+      }
+    ]
+  ],
+  "e17660de4bd72da3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zaktualizowano ", ["count"], " wtyczkę"],
+        "few": ["Zaktualizowano ", ["count"], " wtyczki"],
+        "many": ["Zaktualizowano ", ["count"], " wtyczek"],
+        "other": ["Zaktualizowano ", ["count"], " wtyczek"]
+      }
+    ]
+  ],
+  "652580ab4d0fcce2": [
+    "Nie udało się sprawdzić aktualizacji wtyczek na urządzeniu ",
+    ["machine"],
+    ". ",
+    ["reason"]
+  ],
+  "66b2146cff81ba84": [
+    ["machine"],
+    ": sprawdź wtyczkę ",
+    ["plugin"],
+    " w sekcji Ustawienia → Wtyczki, aby zakończyć aktualizację."
+  ]
 }

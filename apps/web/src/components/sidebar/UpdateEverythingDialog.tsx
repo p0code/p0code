@@ -10,7 +10,7 @@ import {
   LoaderCircleIcon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, Var } from "gt-react";
-import { Fragment, type RefObject, useRef, useState } from "react";
+import { Fragment, type ReactNode, type RefObject, useRef, useState } from "react";
 
 import { environmentThreadShells } from "~/state/threads";
 import {
@@ -22,19 +22,21 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "../ui/alert-dialog";
+import { pluginCapabilityLabel } from "../settings/pluginCapabilityCopy";
 import { SkillManager } from "../settings/SkillManager";
 import { Checkbox } from "../ui/checkbox";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { ScrollArea } from "../ui/scroll-area";
+import type { PluginUpdateTarget, SkippedPlugin } from "./pluginUpdates.logic";
 import {
   deployServerKey,
   deployUpdateKey,
   localAppKey,
   relayUpdateKey,
   serverUpdateKey,
-  isSkippedUpdateRow,
+  isCurrentUpdateRow,
   type RestartingMachine,
   type UpdateEverythingRow,
 } from "./updateEverything.logic";
@@ -63,6 +65,7 @@ interface UpdateEverythingDialogProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly version: string | null;
   readonly rows: ReadonlyArray<UpdateEverythingRow>;
+  readonly skippedPlugins?: ReadonlyArray<SkippedPlugin>;
   readonly restarts: ReadonlyArray<RestartingMachine>;
   /** `relayCodes` holds the operator code typed for each selected relay, by its key. */
   readonly onConfirm: (
@@ -118,14 +121,18 @@ const APP_LABELS = {
 const appKey = (row: UpdateEverythingRow) =>
   row.app === "this-app" ? localAppKey : serverUpdateKey(row.environmentId);
 
+// A skip applies to the plugin across refreshes. Opting in covers just the reviewed release.
+const pluginChoiceKey = (plugin: PluginUpdateTarget) => JSON.stringify(["plugin", plugin.id]);
+
 interface MachineChoice {
   readonly defaultOn: boolean;
-  readonly overrides: ReadonlyMap<string, boolean>;
+  readonly overrides: ReadonlyMap<string, string | null>;
 }
 
 function UpdateEverythingDialogContent({
   version: offeredVersion,
-  rows,
+  rows: allRows,
+  skippedPlugins = [],
   restarts: possibleRestarts,
   onConfirm,
   cancelRef,
@@ -141,6 +148,7 @@ function UpdateEverythingDialogContent({
   const m = useMessages();
   // Track switches are a single operation, including hosts that only save a setting.
   const selectable = title === undefined;
+  const rows = selectable ? allRows.filter((row) => !isCurrentUpdateRow(row)) : allRows;
   const [choices, setChoices] = useState<ReadonlyMap<EnvironmentId | null, MachineChoice>>(
     new Map(),
   );
@@ -148,7 +156,9 @@ function UpdateEverythingDialogContent({
   // A relay serves other people's machines too, so it starts unselected. A key here is a selected
   // relay; its value is the operator code typed so far.
   const [relayChoices, setRelayChoices] = useState<ReadonlyMap<string, string>>(new Map());
-  const updating = rows.filter((row) => row.app !== null || row.providers.length > 0);
+  const updating = rows.filter(
+    (row) => row.app !== null || row.providers.length > 0 || (row.plugins?.length ?? 0) > 0,
+  );
   const deployServers = rows.flatMap((row) => (row.deployServer ? [row.deployServer] : []));
   const relays = rows.flatMap((row) => (row.relay ? [row.relay] : []));
   const ownerLabels = new Map(updating.map((row) => [row.environmentId, row.label]));
@@ -159,20 +169,33 @@ function UpdateEverythingDialogContent({
     localChoice ?? updating.every((row) => row.app !== "this-app" || defaultOn(row.environmentId));
   const selected = new Set<string>();
   const machineItems = new Map<EnvironmentId | null, string[]>();
-  const include = (id: EnvironmentId | null, key: string) => {
+  const include = (id: EnvironmentId | null, key: string, choiceKey = key) => {
     const keys = machineItems.get(id) ?? [];
     keys.push(key);
     machineItems.set(id, keys);
+    const override = choices.get(id)?.overrides.get(choiceKey);
     const checked =
-      key === localAppKey ? localSelected : (choices.get(id)?.overrides.get(key) ?? defaultOn(id));
+      key === localAppKey
+        ? localSelected
+        : override === undefined
+          ? defaultOn(id)
+          : override === key;
     if (checked) selected.add(key);
   };
   let providerCount = 0;
+  let pluginCount = 0;
+  let activatesPlugins = false;
   for (const row of updating) {
     if (row.app) include(row.environmentId, appKey(row));
     for (const provider of row.providers) {
       include(row.environmentId, provider.key);
       if (selected.has(provider.key)) providerCount++;
+    }
+    for (const plugin of row.plugins ?? []) {
+      include(row.environmentId, plugin.key, pluginChoiceKey(plugin));
+      if (!selected.has(plugin.key)) continue;
+      pluginCount++;
+      if (plugin.newCapabilities.length === 0) activatesPlugins = true;
     }
   }
   for (const host of availableHosts) include(host.environmentId, deployUpdateKey(host));
@@ -186,7 +209,7 @@ function UpdateEverythingDialogContent({
   );
   for (const key of relayCodes.keys()) selected.add(key);
   const needsRelayCode = Array.from(relayCodes.values()).includes("");
-  const checkbox = (id: EnvironmentId | null, key: string, label: string) =>
+  const checkbox = (id: EnvironmentId | null, key: string, label: string, choiceKey = key) =>
     selectable ? (
       <Checkbox
         aria-label={label}
@@ -197,7 +220,10 @@ function UpdateEverythingDialogContent({
             setLocalChoice(checked);
             return;
           }
-          const overrides = new Map(choices.get(id)?.overrides).set(key, checked);
+          const overrides = new Map(choices.get(id)?.overrides).set(
+            choiceKey,
+            checked ? key : null,
+          );
           setChoices(new Map(choices).set(id, { defaultOn: defaultOn(id), overrides }));
         }}
       />
@@ -248,7 +274,8 @@ function UpdateEverythingDialogContent({
     updating.length === 0 &&
     availableHosts.length === 0 &&
     availableRelays.length === 0;
-  const hasBody = notes.length > 0 || rows.length > 0;
+  const skippedCount = skipped.length + skippedPlugins.length;
+  const hasBody = notes.length > 0 || rows.length > 0 || skippedPlugins.length > 0;
 
   return (
     <>
@@ -258,7 +285,7 @@ function UpdateEverythingDialogContent({
             (hasNothingToUpdate
               ? checking
                 ? gt`Checking for updates…`
-                : rows.some(isSkippedUpdateRow)
+                : skippedPlugins.length > 0 || rows.some((row) => row.skipped !== null)
                   ? gt`Nothing to update`
                   : gt`Up to date`
               : availableHosts.length > 0 || availableRelays.length > 0 || updateCount === 0
@@ -299,6 +326,22 @@ function UpdateEverythingDialogContent({
                   },
                 )}`
               : null}
+            {pluginCount > 0 && (version !== null || providerCount > 0) ? " · " : null}
+            {pluginCount > 0
+              ? gt`${plural(
+                  { count: pluginCount },
+                  {
+                    one: part`${{ count: pluginCount }} plugin update`,
+                    other: part`${{ count: pluginCount }} plugin updates`,
+                  },
+                )}`
+              : null}
+            {activatesPlugins ? (
+              // The consent for the versions listed below, given by pressing Update.
+              <span className="mt-1 block text-xs">
+                {gt`Updating activates plugins with unchanged permissions. Disabled plugins stay off.`}
+              </span>
+            ) : null}
             {selectable &&
             serversOnly &&
             updating.some((row) => row.app === "this-app") &&
@@ -415,6 +458,22 @@ function UpdateEverythingDialogContent({
                               </ul>
                             ) : null}
                           </div>
+                          {row.plugins?.length ? (
+                            <ul aria-label={gt`Plugins`} className="mt-2 flex flex-col gap-2">
+                              {row.plugins.map((plugin) => (
+                                <PluginUpdateItem
+                                  key={plugin.key}
+                                  plugin={plugin}
+                                  checkbox={checkbox(
+                                    row.environmentId,
+                                    plugin.key,
+                                    plugin.name,
+                                    pluginChoiceKey(plugin),
+                                  )}
+                                />
+                              ))}
+                            </ul>
+                          ) : null}
                         </div>
                       </li>
                     );
@@ -448,11 +507,7 @@ function UpdateEverythingDialogContent({
                           {ownerLabels.get(host.environmentId)}
                         </span>
                       ) : null}
-                      <p className="mt-1 flex flex-wrap items-baseline gap-x-2 wrap-anywhere font-mono text-xs text-muted-foreground">
-                        <span>{host.version ?? gt`Unknown`}</span>
-                        <span>→</span>
-                        <span className="text-foreground">{host.targetVersion}</span>
-                      </p>
+                      <HostVersion version={host.version} targetVersion={host.targetVersion} />
                       {host.skipped !== null ? (
                         <p className="mt-0.5 wrap-anywhere text-muted-foreground text-xs">
                           {gt`Skipped`}: {host.skipped}
@@ -495,11 +550,7 @@ function UpdateEverythingDialogContent({
                           ) : null}
                           {relay.host}
                         </label>
-                        <p className="mt-1 flex flex-wrap items-baseline gap-x-2 wrap-anywhere font-mono text-xs text-muted-foreground">
-                          <span>{relay.version ?? gt`Unknown`}</span>
-                          <span>→</span>
-                          <span className="text-foreground">{relay.targetVersion}</span>
-                        </p>
+                        <HostVersion version={relay.version} targetVersion={relay.targetVersion} />
                         {relay.skipped !== null ? (
                           <p className="mt-0.5 wrap-anywhere text-muted-foreground text-xs">
                             {gt`Skipped`}: {relay.skipped}
@@ -546,15 +597,15 @@ function UpdateEverythingDialogContent({
                 />
               ) : null,
             )}
-            {skipped.length > 0 ? (
+            {skippedCount > 0 ? (
               <Collapsible>
                 <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground data-panel-open:[&_svg]:rotate-90">
                   <ChevronRightIcon className="size-3.5 transition-transform" aria-hidden />
                   {gt`${plural(
-                    { count: skipped.length },
+                    { count: skippedCount },
                     {
-                      one: part`${{ count: skipped.length }} skipped`,
-                      other: part`${{ count: skipped.length }} skipped`,
+                      one: part`${{ count: skippedCount }} skipped`,
+                      other: part`${{ count: skippedCount }} skipped`,
                     },
                   )}`}
                 </CollapsibleTrigger>
@@ -564,6 +615,12 @@ function UpdateEverythingDialogContent({
                       <Fragment key={row.environmentId ?? "this-app"}>
                         <span className="max-w-32 min-w-0 wrap-anywhere">{row.label}</span>
                         <span className="wrap-anywhere">{row.skipped}</span>
+                      </Fragment>
+                    ))}
+                    {skippedPlugins.map((plugin) => (
+                      <Fragment key={plugin.key}>
+                        <span className="max-w-32 min-w-0 wrap-anywhere">{plugin.label}</span>
+                        <span className="wrap-anywhere">{plugin.reason}</span>
                       </Fragment>
                     ))}
                   </div>
@@ -632,6 +689,65 @@ function UpdateEverythingDialogContent({
         </Button>
       </AlertDialogFooter>
     </>
+  );
+}
+
+function HostVersion({
+  version,
+  targetVersion,
+}: {
+  readonly version: string | null;
+  readonly targetVersion: string;
+}) {
+  const gt = useGT();
+  return (
+    <p className="mt-1 flex flex-wrap items-baseline gap-x-2 wrap-anywhere font-mono text-xs text-muted-foreground">
+      <span>{version ?? gt`Unknown`}</span>
+      {version !== targetVersion ? (
+        <>
+          <span>→</span>
+          <span className="text-foreground">{targetVersion}</span>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
+function PluginUpdateItem({
+  plugin,
+  checkbox,
+}: {
+  readonly plugin: PluginUpdateTarget;
+  readonly checkbox: ReactNode;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const labels = (capabilities: PluginUpdateTarget["capabilities"]) =>
+    capabilities.map((capability) => m(pluginCapabilityLabel[capability])).join(", ");
+  const permissions = [labels(plugin.capabilities), ...plugin.externalServices]
+    .filter(Boolean)
+    .join(", ");
+  return (
+    <li className="text-xs text-muted-foreground">
+      <label className="flex items-center gap-1.5">
+        {checkbox}
+        <span className="min-w-0 wrap-anywhere">
+          <span className="text-foreground">{plugin.name}</span>{" "}
+          <span className="font-mono">
+            {plugin.installedVersion} → {plugin.version}
+          </span>
+        </span>
+      </label>
+      {plugin.newCapabilities.length > 0 ? (
+        <p className="mt-0.5 wrap-anywhere text-warning">
+          {gt`New permissions: ${{ permissions: labels(plugin.newCapabilities) }}. Downloads now; activate it in Settings → Plugins.`}
+        </p>
+      ) : (
+        <p className="mt-0.5 wrap-anywhere">
+          {permissions ? gt`Permissions: ${{ permissions }}` : gt`No special permissions`}
+        </p>
+      )}
+    </li>
   );
 }
 

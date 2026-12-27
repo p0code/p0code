@@ -676,6 +676,13 @@ const SETTINGS_ROW_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "agent-screens",
+    title: msg("Agent desktop access"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("agent_screens")],
+  },
+  {
     id: "deployment-advisories",
     title: msg("Alerts for deployed projects"),
     to: "/settings/labs",

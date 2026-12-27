@@ -20737,7 +20737,6 @@
   "be82bbfef472ab44": "No se encontraron ajustes",
   "6dc60d2bf74253b3": "Mostrar todos los elementos de navegación",
   "4ffc7bec32e0b867": ["Elementos de navegación: ", ["enabled"], " de ", ["total"], " activados"],
-  "e164e8883d084536": "Elige qué enlaces aparecen en la barra lateral. Ajustes siempre permanece visible. Se guarda en este dispositivo.",
   "7d79f3ae32610465": [
     {
       "i": 1,
@@ -25572,5 +25571,68 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "4944cf568389dd49": "Permite que los agentes con acceso total enumeren los escritorios y vean capturas mediante el adaptador agent-screens de esta máquina, incluso con el visor cerrado.",
+  "ed088616dda5b0bb": "Acceso a los escritorios de agentes",
+  "23ec8a7292ec71a0": "Elige los accesos directos de la barra lateral para este dispositivo. También puedes hacer clic derecho en un acceso directo para editar la lista. Si ocultas Ajustes, lo encontrarás en Más.",
+  "4f3db115b0a32a6a": "La nueva versión del complemento no se inició. La versión anterior vuelve a estar en ejecución.",
+  "bc68663cd5e13db9": "El complemento no se inició. Revisa su estado en Ajustes → Complementos.",
+  "1229501ec6084149": "El plugin o su versión ha cambiado. Vuelve a revisar las actualizaciones.",
+  "ac15495214a67113": "agent_screens",
+  "d943400ad6c62785": "Mostrar en la barra lateral",
+  "11eb706a179a439d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " actualización de plugin"],
+        "other": [["count"], " actualizaciones de plugins"]
+      }
+    ]
+  ],
+  "9469b47f7d5a48cc": "Si los permisos no cambian, se activa la nueva versión. Los complementos desactivados siguen desactivados.",
+  "d69a8e1938a64fda": [
+    "Permisos nuevos: ",
+    ["permissions"],
+    ". Descárgalo ahora y actívalo en Configuración → Plugins."
+  ],
+  "8f303b71ed2ac63b": ["Permisos: ", ["permissions"]],
+  "49b313a0b45ed550": "Sin permisos especiales",
+  "1d2d245b90fcb91d": ["Revisa ", ["version"], " en Configuración → Plugins"],
+  "c27a48c0ca9c7185": "instalado fuera de la tienda, actualízalo en Configuración → Plugins",
+  "33901fd1f812ef44": "no hay versiones compatibles con esta versión de p0code",
+  "bbc75873e29d879e": "actualizando plugins",
+  "aa89845a03a44e92": "Actualizaciones de plugins pendientes de revisión",
+  "29d3dc75a28b79e6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Actualizar ", ["count"], " plugin"],
+        "other": ["Actualizar ", ["count"], " plugins"]
+      }
+    ]
+  ],
+  "e17660de4bd72da3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plugin actualizado"],
+        "other": [["count"], " plugins actualizados"]
+      }
+    ]
+  ],
+  "652580ab4d0fcce2": [
+    "No se pudieron buscar actualizaciones de plugins en ",
+    ["machine"],
+    ". ",
+    ["reason"]
+  ],
+  "66b2146cff81ba84": [
+    ["machine"],
+    ": revisa ",
+    ["plugin"],
+    " en Configuración → Plugins para completar la actualización."
+  ]
 }

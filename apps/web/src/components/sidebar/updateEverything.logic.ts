@@ -25,6 +25,7 @@ import {
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
 import type { ServerUpdateOutcome, ServerUpdateTarget } from "../ServerUpdateAction";
+import type { PluginUpdateTarget } from "./pluginUpdates.logic";
 
 export interface UpdateEverythingMachine {
   readonly environmentId: EnvironmentId;
@@ -526,6 +527,7 @@ export interface UpdateEverythingSteps<Providers, Servers> {
   readonly downloadLocal?: () => Promise<boolean>;
   readonly updateRelays?: () => Promise<void>;
   readonly updateDeployServers?: () => Promise<void>;
+  readonly updatePlugins?: () => Promise<void>;
   readonly updateProviders: () => Promise<Providers>;
   readonly stageServers?: () => ReadonlyMap<EnvironmentId, Promise<unknown>>;
   readonly updateServers: (
@@ -534,7 +536,7 @@ export interface UpdateEverythingSteps<Providers, Servers> {
 }
 
 /** Relays go first: restarting one drops every connection through it, which would cut off the other
- * steps. Finish provider installs before server restarts; servers stage meanwhile and each server's
+ * steps. Finish plugin and provider installs before server restarts; servers stage meanwhile and each server's
  * update waits only on its own stage. Install this app last when localReady; failed downloads skip
  * only that install. */
 export async function runUpdateEverything<Providers, Servers>(
@@ -550,6 +552,7 @@ export async function runUpdateEverything<Providers, Servers>(
       Array.from(steps.stageServers?.() ?? [], ([id, stage]) => [id, stage.catch(() => undefined)]),
     );
     if (steps.updateDeployServers) await steps.updateDeployServers();
+    if (steps.updatePlugins) await steps.updatePlugins();
     const providers = await steps.updateProviders();
     return { providers, servers: await steps.updateServers(staged) };
   };
@@ -563,6 +566,7 @@ export async function runUpdateEverything<Providers, Servers>(
 export type UpdateRunMachineStatus =
   | "relay"
   | "deploy"
+  | "plugins"
   | "providers"
   | "waiting"
   | "downloading"
@@ -574,12 +578,14 @@ export interface UpdateRunMachine {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly updatesProviders: boolean;
+  readonly updatesPlugins?: boolean;
   readonly server: ServerUpdateTarget | null;
   readonly handedOffVersion: string | null;
   readonly handedOffProduct?: "p0code" | "t3code";
   readonly startedAt: number;
   readonly result: "done" | "failed" | null;
   readonly failure: string | null;
+  /** Why a plugin or provider failed; a later server update or retry keeps reporting it. */
   readonly providerFailure: string | null;
   readonly deployServer?: DeployServerTarget;
   readonly relay?: RelayUpdateTarget;
@@ -687,7 +693,7 @@ export function describeRelay(
     version,
     targetVersion,
     skipped,
-    current: version === targetVersion,
+    current: status.connected && !updating && version === targetVersion,
   };
 }
 
@@ -759,14 +765,24 @@ export function deduplicateDeployServers(hosts: ReadonlyArray<DeployServerTarget
   return Array.from(unique.values());
 }
 
+export const isCurrentUpdateRow = (row: UpdateEverythingRow) =>
+  row.deployServer?.current === true || row.relay?.current === true;
+
 export const isSkippedUpdateRow = (row: UpdateEverythingRow) =>
-  row.skipped !== null && row.deployServer?.current !== true && row.relay?.current !== true;
+  row.skipped !== null && !isCurrentUpdateRow(row);
 
 export interface UpdateEverythingRun {
   /** Track switches retry through their planner, which re-checks each database. */
   readonly trackSwitch?: boolean;
   readonly localVersion: string | null;
-  readonly phase: "relays" | "deploy" | "providers" | "servers" | "countdown" | "installing";
+  readonly phase:
+    | "relays"
+    | "deploy"
+    | "plugins"
+    | "providers"
+    | "servers"
+    | "countdown"
+    | "installing";
   readonly restartAt: number | null;
   readonly machines: ReadonlyArray<UpdateRunMachine>;
 }
@@ -780,6 +796,7 @@ export function resolveUpdateRunMachineStatus(
   if (machine.relay) return phase === "relays" ? "relay" : "waiting";
   if (machine.deployServer) return phase === "deploy" ? "deploy" : "waiting";
   if (machine.handedOffVersion !== null) return "restarting";
+  if (phase === "plugins" && machine.updatesPlugins) return "plugins";
   if (phase === "providers" && machine.updatesProviders) return "providers";
   if (machine.server !== null && serverState.status === "running") {
     return serverState.stage === "resuming" ? "restarting" : "downloading";
@@ -940,6 +957,7 @@ export function describeUpdateCapsule(
 export const RUN_STATUS_LABELS: Record<UpdateRunMachineStatus, string> = {
   relay: msg("updating relay"),
   deploy: msg("updating deploy server"),
+  plugins: msg("updating plugins"),
   providers: msg("updating providers"),
   waiting: msg("waiting"),
   downloading: msg("downloading"),
@@ -952,8 +970,17 @@ export interface UpdateEverythingResult {
   readonly localVersion: string | null;
   readonly updatedServers: number;
   readonly updatedProviders: number;
+  readonly updatedPlugins?: number;
+  /** Plugin updates that were downloaded but wait for consent, one line each. */
+  readonly pluginReviews?: ReadonlyArray<string>;
   readonly failures: ReadonlyArray<string>;
   readonly restarting: ReadonlyArray<string>;
+}
+
+export interface PluginUpdateResults {
+  readonly updated: number;
+  readonly reviews: ReadonlyArray<string>;
+  readonly failures: ReadonlyArray<string>;
 }
 
 export function collectUpdateEverythingResult(input: {
@@ -967,11 +994,14 @@ export function collectUpdateEverythingResult(input: {
     | { readonly status: "interrupted" | "updated" }
     | { readonly status: "failed"; readonly line: string }
   >;
+  readonly plugins?: PluginUpdateResults;
 }): UpdateEverythingResult {
   return {
     localVersion: input.localVersion,
     updatedServers: input.servers.filter(({ outcome }) => outcome.status === "updated").length,
     updatedProviders: input.providers.filter((outcome) => outcome.status === "updated").length,
+    updatedPlugins: input.plugins?.updated ?? 0,
+    pluginReviews: input.plugins?.reviews ?? [],
     restarting: [],
     failures: [
       ...input.localFailures.map((failure) => m(msg`This app: ${{ failure }}`)),
@@ -979,6 +1009,7 @@ export function collectUpdateEverythingResult(input: {
         outcome.status === "failed" ? [`${label}: ${outcome.message}`] : [],
       ),
       ...input.providers.flatMap((outcome) => (outcome.status === "failed" ? [outcome.line] : [])),
+      ...(input.plugins?.failures ?? []),
     ],
   };
 }
@@ -987,11 +1018,11 @@ export function getUpdateEverythingToastView(
   result: UpdateEverythingResult,
   appVersion: string,
 ): {
-  readonly type: "success" | "error";
+  readonly type: "success" | "warning" | "error";
   readonly title: string;
   readonly description?: string;
 } | null {
-  const updated = updateTargetsSentence(
+  const updatedTargets = updateTargetsSentence(
     "updated",
     {
       app: result.localVersion !== null && result.localVersion === appVersion,
@@ -1000,6 +1031,8 @@ export function getUpdateEverythingToastView(
     },
     m,
   );
+  const updated = withPlugins("updated", updatedTargets, result.updatedPlugins ?? 0, m);
+  const reviews = result.pluginReviews ?? [];
   const machines = result.restarting.length === 0 ? "" : joinList(result.restarting, m);
   const restarting =
     result.restarting.length === 0
@@ -1016,17 +1049,18 @@ export function getUpdateEverythingToastView(
           ),
         ];
   if (result.failures.length === 0) {
-    if (updated === null) return null;
+    const details = [...reviews, ...restarting];
+    if (updated === null && reviews.length === 0) return null;
     return {
-      type: "success",
-      title: updated,
-      ...(restarting.length === 0 ? {} : { description: restarting.join("\n") }),
+      type: reviews.length === 0 ? "success" : "warning",
+      title: updated ?? m(msg("Plugin updates need review")),
+      ...(details.length === 0 ? {} : { description: details.join("\n") }),
     };
   }
   return {
     type: "error",
     title: updated === null ? m(msg("Update failed")) : updated,
-    description: [...result.failures, ...restarting].join("\n"),
+    description: [...result.failures, ...reviews, ...restarting].join("\n"),
   };
 }
 
@@ -1065,6 +1099,11 @@ export interface UpdateEverythingPlan {
     readonly label: string;
     readonly providers: ReadonlyArray<ProviderChoice>;
   }>;
+  readonly pluginMachines?: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+    readonly plugins: ReadonlyArray<PluginUpdateTarget>;
+  }>;
   readonly skipped: ReadonlyArray<SkippedMachine>;
   readonly deployServers?: ReadonlyArray<DeployServerTarget>;
   readonly relays?: ReadonlyArray<RelayUpdateTarget>;
@@ -1078,6 +1117,7 @@ export interface UpdateEverythingRow {
   readonly targetVersion?: string;
   readonly skipped: string | null;
   readonly providers: ReadonlyArray<ProviderChoice>;
+  readonly plugins?: ReadonlyArray<PluginUpdateTarget>;
   readonly deployServer?: DeployServerTarget;
   readonly relay?: RelayUpdateTarget;
 }
@@ -1244,6 +1284,37 @@ function updateTargetsSentence(
   return null;
 }
 
+/** Plugins get their own clause, so the sentence above needs no variant for every combination. */
+function withPlugins(
+  verb: "update" | "updated",
+  sentence: string | null,
+  count: number,
+  resolve: MessageResolver,
+): string | null {
+  if (count === 0) return sentence;
+  const plugins =
+    verb === "update"
+      ? resolve(
+          msg`${plural(
+            { count },
+            {
+              one: part`Update ${{ count }} plugin`,
+              other: part`Update ${{ count }} plugins`,
+            },
+          )}`,
+        )
+      : resolve(
+          msg`${plural(
+            { count },
+            {
+              one: part`Updated ${{ count }} plugin`,
+              other: part`Updated ${{ count }} plugins`,
+            },
+          )}`,
+        );
+  return sentence === null ? plugins : `${sentence} · ${plugins}`;
+}
+
 function joinList(parts: ReadonlyArray<string>, resolve: MessageResolver): string {
   if (parts.length <= 1) return parts.join("");
   if (parts.length === 2) {
@@ -1266,18 +1337,23 @@ export function describeUpdateEverything(
     (count, machine) => count + machine.providers.length,
     0,
   );
+  const targets = updateTargetsSentence(
+    "update",
+    {
+      app: Boolean(plan.localVersion),
+      servers:
+        plan.servers.length +
+        (plan.deployServers?.filter((host) => host.skipped === null).length ?? 0),
+      providers: providerCount,
+    },
+    resolve,
+  );
+  const pluginCount = (plan.pluginMachines ?? []).reduce(
+    (count, machine) => count + machine.plugins.length,
+    0,
+  );
   const summary =
-    updateTargetsSentence(
-      "update",
-      {
-        app: Boolean(plan.localVersion),
-        servers:
-          plan.servers.length +
-          (plan.deployServers?.filter((host) => host.skipped === null).length ?? 0),
-        providers: providerCount,
-      },
-      resolve,
-    ) ??
+    withPlugins("update", targets, pluginCount, resolve) ??
     // Relays stay out of the sentence: they are never updated unless someone picks them.
     (plan.relays?.some((relay) => relay.skipped === null)
       ? resolve(msg("Relay update available"))
@@ -1315,6 +1391,9 @@ export function describeUpdateEverything(
   }
   for (const machine of plan.providerMachines) {
     update(machine.environmentId, machine.label, { providers: machine.providers });
+  }
+  for (const machine of plan.pluginMachines ?? []) {
+    update(machine.environmentId, machine.label, { plugins: machine.plugins });
   }
   for (const machine of plan.skipped) {
     update(machine.environmentId, machine.label, { skipped: machine.reason });

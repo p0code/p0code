@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -28,6 +29,21 @@ func TestMain(m *testing.M) {
 		serveUnproven()
 	case "slow-stop":
 		serveSlowStop()
+	case "desktop":
+		if os.Getenv("P0D_DESKTOP_CHANNEL") != "1" {
+			log.Fatal("desktop channel disabled")
+		}
+		events := os.NewFile(3, "events")
+		commands := os.NewFile(4, "commands")
+		if _, err := io.CopyN(commands, events, 1); err != nil {
+			log.Fatal(err)
+		}
+		sidecartest.Serve(http.NotFoundHandler())
+	case "headless":
+		if os.Getenv("P0D_DESKTOP_CHANNEL") != "0" {
+			log.Fatal("headless server did not disable the desktop channel")
+		}
+		sidecartest.Serve(http.NotFoundHandler())
 	default:
 		serveBusyCheck(os.Getenv("P0D_FAKE_LEGACY"))
 	}
@@ -213,4 +229,54 @@ func TestOnReadyRunsForEveryStart(t *testing.T) {
 		release()
 		waitForStop(t, m)
 	}
+}
+
+func TestDesktopChannel(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not support exec.Cmd.ExtraFiles")
+	}
+	t.Run("headless overrides inherited flag", func(t *testing.T) {
+		t.Setenv("P0D_DESKTOP_CHANNEL", "1")
+		m, _ := fakeLegacy(t, "headless", time.Hour)
+		_, release, err := m.Acquire(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		release()
+	})
+	t.Run("pipes survive idle stop", func(t *testing.T) {
+		t.Setenv("P0D_DESKTOP_CHANNEL", "0")
+		events, send, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer events.Close()
+		defer send.Close()
+		receive, commands, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer receive.Close()
+		defer commands.Close()
+
+		m, _ := fakeLegacy(t, "desktop", 10*time.Millisecond)
+		m.Desktop = []*os.File{events, commands}
+		for _, event := range []byte("ab") {
+			if _, err := send.Write([]byte{event}); err != nil {
+				t.Fatal(err)
+			}
+			_, release, err := m.Acquire(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			release()
+			waitForStop(t, m)
+		}
+		commands.Close()
+		got, err := io.ReadAll(receive)
+		want := "p0d:connected\na\np0d:disconnected\np0d:connected\nb\np0d:disconnected\n"
+		if err != nil || string(got) != want {
+			t.Fatalf("desktop replies = %q, %v, want %q", got, err, want)
+		}
+	})
 }

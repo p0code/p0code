@@ -258,6 +258,8 @@ const SavedResult = Schema.Struct({
   localVersion: Schema.NullOr(Schema.String),
   updatedServers: Schema.Number,
   updatedProviders: Schema.Number,
+  updatedPlugins: Schema.optionalKey(Schema.Number),
+  pluginReviews: Schema.optionalKey(Schema.Array(Schema.String)),
   failures: Schema.Array(Schema.String),
   handedOff: Schema.optional(Schema.Array(HandedOffServer)),
   // Restored track switches retry through their planner, not the capsule.
@@ -295,6 +297,8 @@ export function saveUpdateEverythingResult(result: UpdateEverythingResult): void
         localVersion: result.localVersion,
         updatedServers: result.updatedServers,
         updatedProviders: result.updatedProviders,
+        updatedPlugins: result.updatedPlugins ?? 0,
+        pluginReviews: result.pluginReviews ?? [],
         failures: result.failures,
         handedOff,
         ...(run?.trackSwitch ? { trackSwitch: true } : {}),

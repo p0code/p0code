@@ -22,6 +22,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -689,6 +690,59 @@ describe("makeP0dChildDriver", () => {
       assert.deepEqual(killed, [3131]);
       assert.equal(spawned.length, 1);
       assert.equal(replaced.pid, 6262);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("releases and reattaches desktop controls as p0d restarts its sidecar", () =>
+    Effect.gen(function* () {
+      const world = yield* makeP0dWorld;
+      const commands = yield* Queue.unbounded<Uint8Array>();
+      const received = yield* Queue.unbounded<string>();
+      const send = (line: string) => Queue.offer(commands, new TextEncoder().encode(line + "\n"));
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.gen(function* () {
+          if (command._tag !== "StandardCommand") return yield* Effect.die("expected p0d");
+          assert.equal(command.options.env?.P0D_INHERIT_DESKTOP, "1");
+          assert.deepEqual(command.args.slice(-2), ["--exit-with-parent", String(process.pid)]);
+          const input = command.options.additionalFds?.fd3;
+          assert.deepEqual(command.options.additionalFds?.fd4, { type: "output" });
+          if (typeof input !== "object" || input.type !== "input" || !input.stream)
+            return yield* Effect.die("missing desktop events");
+          yield* input.stream.pipe(
+            Stream.runForEach((bytes) => Queue.offer(received, new TextDecoder().decode(bytes))),
+            Effect.forkScoped,
+          );
+          world.listen(41_001, 5150);
+          return ChildProcessSpawner.makeHandle({
+            ...makeProcessHandle({ pid: 5150, running: true }),
+            getOutputFd: (fd) => (fd === 4 ? Stream.fromQueue(commands) : Stream.empty),
+          });
+        }),
+      );
+      const driver = DesktopBackendService.makeP0dChildDriver({
+        ...p0dChildDriverInput,
+        mac: world.mac,
+        random: world.random,
+        fileSystem: world.fileSystem,
+        spawner,
+        httpClient: world.httpClient,
+        child: yield* DesktopBackendService.makeP0dChildState(yield* Effect.scope),
+        browserHost: {
+          events: Stream.concat(Stream.make(new TextEncoder().encode("ready")), Stream.never).pipe(
+            Stream.ensuring(Queue.offer(received, "stopped")),
+          ),
+          handleCommandLine: (line) => Queue.offer(received, line).pipe(Effect.asVoid),
+        },
+      });
+      yield* driver.ensureRunning;
+      for (const step of ["one", "two"]) {
+        yield* send("p0d:connected");
+        assert.equal(yield* Queue.take(received), "ready");
+        yield* send(step);
+        assert.equal(yield* Queue.take(received), step);
+        yield* send("p0d:disconnected");
+        assert.equal(yield* Queue.take(received), "stopped");
+      }
     }).pipe(Effect.scoped),
   );
 

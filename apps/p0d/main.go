@@ -87,8 +87,26 @@ func serve(args []string) error {
 	// legacy server. Notify, not Ignore: child processes would inherit an ignored signal.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	logger := log.New(os.Stderr, "p0d: ", log.LstdFlags)
+	// Only the desktop-spawned child inherits these sockets. Keep the parent
+	// copies open for the next lazy sidecar after the current one idles out.
+	var desktop []*os.File
+	if os.Getenv("P0D_INHERIT_DESKTOP") == "1" {
+		os.Unsetenv("P0D_INHERIT_DESKTOP")
+		desktop = []*os.File{os.NewFile(3, "desktop-events"), os.NewFile(4, "desktop-commands")}
+		for _, f := range desktop {
+			info, err := f.Stat()
+			if err != nil {
+				return fmt.Errorf("desktop channel: %w", err)
+			}
+			if info.Mode()&(os.ModeSocket|os.ModeNamedPipe) == 0 {
+				return errors.New("desktop channel needs inherited pipes")
+			}
+			defer f.Close()
+		}
+	}
 	s, err := server.Start(server.Config{
-		Home: *home, Host: *host, Port: *port, ReadyFile: *readyFile,
+		Desktop: desktop,
+		Home:    *home, Host: *host, Port: *port, ReadyFile: *readyFile,
 		Legacy: command, LegacyIdle: *legacyIdle, Version: version, Logger: logger,
 		DesktopSecretFile: *desktopSecret, Socket: *socket,
 	})

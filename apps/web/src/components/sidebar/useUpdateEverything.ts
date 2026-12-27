@@ -1,4 +1,5 @@
 import { msg, useMessages } from "gt-react";
+import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
@@ -20,6 +21,7 @@ import { deployEnvironment, deployServerHostsAtom, refreshDeployServerHosts } fr
 import { formatEnvironmentQueryError } from "~/state/query";
 import { usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import { npmReleaseAtom, npmReleaseFailureMessage } from "~/state/npmRelease";
+import { pluginUpdatesAtom, refreshPluginUpdates } from "~/state/pluginUpdates";
 import { refreshRelayReleases, relayReleasesAtom } from "~/state/relayUpdates";
 import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
 import { environmentSessionStatesAtom } from "~/state/session";
@@ -27,6 +29,8 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { getProviderUpdateRunOutcome } from "../ProviderUpdateLaunchNotification.logic";
 import { useProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer, type ServerUpdateOutcome, useServerUpdate } from "../ServerUpdateAction";
+import { pluginInstallError } from "../settings/pluginInstall.logic";
+import { collectPluginUpdates, pluginUpdateOutcome } from "./pluginUpdates.logic";
 import {
   type ChannelSwitchRelease,
   canFollowNewestRelease,
@@ -88,7 +92,7 @@ const noRegistryLookupAtom = Atom.make(AsyncResult.initial<null>());
 
 function capableEnvironmentIds(
   environments: ReturnType<typeof useEnvironments>["environments"],
-  capability: "deployServerUpdates" | "relayUpdates",
+  capability: "deployServerUpdates" | "relayUpdates" | "plugins",
 ) {
   return environmentIdsKey(
     environments
@@ -124,9 +128,11 @@ export function useCheckDeployServerUpdates() {
   const t3 = t3ReleaseKeys(environments);
   const deployKey = capableEnvironmentIds(environments, "deployServerUpdates");
   const relayKey = capableEnvironmentIds(environments, "relayUpdates");
+  const pluginKey = capableEnvironmentIds(environments, "plugins");
   return () => {
     refreshDeployServerHosts(registry, deployKey);
     refreshRelayReleases(registry, relayKey);
+    refreshPluginUpdates(registry, pluginKey);
     t3StableReleases.refresh(registry, t3.stable);
     t3NightlyReleases.refresh(registry, t3.nightly);
   };
@@ -210,6 +216,7 @@ export function useUpdateEverything(
   const relayEnvironmentIds = channelSwitch
     ? ""
     : capableEnvironmentIds(environments, "relayUpdates");
+  const pluginEnvironmentIds = channelSwitch ? "" : capableEnvironmentIds(environments, "plugins");
   const atomRegistry = useContext(RegistryContext);
   const deployHosts = useAtomValue(deployServerHostsAtom(deployEnvironmentIds));
   const deployServers = deduplicateDeployServers(
@@ -244,6 +251,45 @@ export function useUpdateEverything(
       return relay ? [relay] : [];
     }),
   );
+  const pluginStates = useAtomValue(pluginUpdatesAtom(pluginEnvironmentIds));
+  const pluginMachines = pluginStates.flatMap(({ environmentId, installed, shop }) => {
+    const machine = machines.find((candidate) => candidate.environmentId === environmentId);
+    const list = AsyncResult.getOrElse(installed, () => null);
+    if (machine === undefined || list === null) return [];
+    const { targets: plugins, skipped: skippedPlugins } = collectPluginUpdates(
+      {
+        environmentId,
+        machineLabel: machine.label,
+        installed: list,
+        shop: shop && AsyncResult.getOrElse(shop, () => null),
+        updatesDenial: managedUpdatesDenial(machine.serverConfig?.managedPolicy, resolve),
+      },
+      resolve,
+    );
+    return [{ environmentId, label: machine.label, plugins, skippedPlugins }];
+  });
+  const pluginNotices = pluginStates.flatMap(({ environmentId, installed, shop }) => {
+    // The server reports a catalog it could not fetch inside a successful answer.
+    const catalogError = shop && AsyncResult.getOrElse(shop, () => null)?.error;
+    const failed = AsyncResult.isFailure(installed)
+      ? installed
+      : shop && AsyncResult.isFailure(shop)
+        ? shop
+        : null;
+    const reason = failed
+      ? formatEnvironmentQueryError(failed.cause, resolve)
+      : catalogError
+        ? resolve(pluginInstallError(catalogError))
+        : null;
+    const machine = machines.find((candidate) => candidate.environmentId === environmentId);
+    return reason === null
+      ? []
+      : [
+          resolve(
+            msg`Couldn't check plugin updates on ${{ machine: machine?.label ?? environmentId }}. ${{ reason }}`,
+          ),
+        ];
+  });
   const checkingDeployServers =
     t3Releases.some(({ result }) => result.waiting || AsyncResult.isInitial(result)) ||
     deployHosts.some(({ result }) => result.waiting) ||
@@ -261,6 +307,7 @@ export function useUpdateEverything(
   const notices = [
     ...deployHosts.map(checkFailure),
     ...relayReleases.map(checkFailure),
+    ...pluginNotices,
     looksUpNewestRelease && AsyncResult.isFailure(registry)
       ? resolve(
           msg`Couldn't check for the newest p0code release. ${{ reason: npmReleaseFailureMessage(registry.cause, resolve) }}`,
@@ -288,9 +335,13 @@ export function useUpdateEverything(
   const readRelayStatus = useAtomCommand(serverEnvironment.readRelayStatus, {
     reportFailure: false,
   });
+  const updatePlugin = useAtomCommand(serverEnvironment.pluginsShopUpdate, {
+    reportFailure: false,
+  });
   const refresh = () => {
     refreshDeployServerHosts(atomRegistry, deployEnvironmentIds);
     refreshRelayReleases(atomRegistry, relayEnvironmentIds);
+    refreshPluginUpdates(atomRegistry, pluginEnvironmentIds);
     t3StableReleases.refresh(atomRegistry, t3.stable);
     t3NightlyReleases.refresh(atomRegistry, t3.nightly);
   };
@@ -344,6 +395,7 @@ export function useUpdateEverything(
       skipped,
       deployServers,
       relays,
+      pluginMachines: pluginMachines.filter(({ plugins }) => plugins.length > 0),
       providerMachines: providers.machines.map((machine) => ({
         environmentId: machine.environmentId,
         label: machine.label,
@@ -360,9 +412,12 @@ export function useUpdateEverything(
     hasUpdates:
       allServers.length > 0 ||
       providers.machines.length > 0 ||
+      pluginMachines.some(({ plugins }) => plugins.length > 0) ||
       deployServers.some((host) => host.skipped === null) ||
       relays.some((relay) => relay.skipped === null),
     checkingDeployServers,
+    checkingPlugins: pluginStates.some(({ installed, shop }) => installed.waiting || shop?.waiting),
+    skippedPlugins: pluginMachines.flatMap((machine) => machine.skippedPlugins),
     refreshDeployServers: refresh,
     machines,
     ...view,
@@ -402,6 +457,11 @@ export function useUpdateEverything(
         );
         return candidates.length ? [{ ...machine, candidates }] : [];
       });
+      // Activating a plugin needs a review, so a run without a selection never includes one.
+      const pluginTargets = pluginMachines.flatMap((machine) => {
+        const plugins = machine.plugins.filter((plugin) => selection?.has(plugin.key));
+        return plugins.length ? [{ ...machine, plugins }] : [];
+      });
       if (
         selection &&
         !installLocal &&
@@ -409,6 +469,7 @@ export function useUpdateEverything(
         !servers.length &&
         !deployTargets.length &&
         !relayTargets.length &&
+        !pluginTargets.length &&
         !providerTargets.length
       )
         return;
@@ -418,11 +479,13 @@ export function useUpdateEverything(
       };
       const startedAt = Date.now();
       const machinesById = new Map<UpdateRunMachine["environmentId"], UpdateRunMachine>();
-      for (const machine of providerTargets) {
-        machinesById.set(machine.environmentId, {
-          environmentId: machine.environmentId,
+      for (const machine of [...pluginTargets, ...providerTargets]) {
+        const { environmentId } = machine;
+        machinesById.set(environmentId, {
+          environmentId,
           label: machine.label,
-          updatesProviders: true,
+          updatesProviders: providerTargets.some((row) => row.environmentId === environmentId),
+          updatesPlugins: pluginTargets.some((row) => row.environmentId === environmentId),
           server: null,
           handedOffVersion: null,
           startedAt,
@@ -437,6 +500,7 @@ export function useUpdateEverything(
           environmentId: server.environmentId,
           label: server.serverLabel,
           updatesProviders: existing?.updatesProviders ?? false,
+          updatesPlugins: existing?.updatesPlugins ?? false,
           server,
           handedOffVersion: null,
           startedAt,
@@ -450,7 +514,13 @@ export function useUpdateEverything(
         ...(channelSwitch ? { trackSwitch: true } : {}),
         localVersion,
         phase:
-          relayTargets.length > 0 ? "relays" : deployTargets.length > 0 ? "deploy" : "providers",
+          relayTargets.length > 0
+            ? "relays"
+            : deployTargets.length > 0
+              ? "deploy"
+              : pluginTargets.length > 0
+                ? "plugins"
+                : "providers",
         restartAt: null,
         machines: [
           ...Array.from(machinesById.values()),
@@ -481,6 +551,15 @@ export function useUpdateEverything(
         ],
       }));
       const providerFailures = new Map<UpdateRunMachine["environmentId"], string>();
+      const addFailure = (environmentId: EnvironmentId, failure: string) => {
+        const earlier = providerFailures.get(environmentId);
+        providerFailures.set(environmentId, earlier ? `${earlier}\n${failure}` : failure);
+      };
+      const pluginResults = {
+        updated: 0,
+        reviews: [] as string[],
+        failures: [] as string[],
+      };
       const finishedServers: Array<{ label: string; outcome: ServerUpdateOutcome }> = [];
       try {
         const outcome = await runUpdateEverything({
@@ -569,6 +648,69 @@ export function useUpdateEverything(
                 );
               }),
             );
+            const pluginsStartedAt = Date.now();
+            setUpdateEverythingRun(
+              (run) =>
+                run && {
+                  ...run,
+                  phase: "plugins",
+                  machines: run.machines.map((machine) =>
+                    machine.updatesPlugins ? { ...machine, startedAt: pluginsStartedAt } : machine,
+                  ),
+                },
+            );
+          },
+          updatePlugins: async () => {
+            await Promise.all(
+              pluginTargets.map(async ({ environmentId, label, plugins }) => {
+                // One at a time: a machine's server installs plugins under a single lock.
+                for (const plugin of plugins) {
+                  const result = await updatePlugin({
+                    environmentId,
+                    input: {
+                      id: plugin.id,
+                      reviewed: {
+                        installedVersion: plugin.installedVersion,
+                        version: plugin.version,
+                        sha256: plugin.sha256,
+                        // New permissions were not consented to, so that version only downloads.
+                        ...(plugin.newCapabilities.length === 0
+                          ? { activateIfUnchanged: true as const }
+                          : {}),
+                      },
+                    },
+                  });
+                  const outcome =
+                    result._tag === "Success" ? pluginUpdateOutcome(plugin, result.value) : null;
+                  if (outcome === "updated") pluginResults.updated++;
+                  else if (outcome === "review") {
+                    pluginResults.reviews.push(
+                      resolve(
+                        msg`${{ machine: label }}: review ${{ plugin: plugin.name }} in Settings → Plugins to finish updating it.`,
+                      ),
+                    );
+                  } else {
+                    const reason =
+                      result._tag === "Failure"
+                        ? resolve(pluginInstallError(squashAtomCommandFailure(result)))
+                        : resolve(msg("Update failed"));
+                    addFailure(environmentId, `${plugin.name}: ${reason}`);
+                    pluginResults.failures.push(`${label} · ${plugin.name}: ${reason}`);
+                  }
+                }
+                const machine = machinesById.get(environmentId);
+                if (machine?.server === null && !machine.updatesProviders) {
+                  settleUpdateRunMachine(
+                    environmentId,
+                    providerFailures.get(environmentId) ?? null,
+                  );
+                }
+              }),
+            );
+            refreshPluginUpdates(
+              atomRegistry,
+              environmentIdsKey(pluginTargets.map(({ environmentId }) => environmentId)),
+            );
             const providersStartedAt = Date.now();
             setUpdateEverythingRun(
               (run) =>
@@ -590,7 +732,7 @@ export function useUpdateEverything(
             const outcomes = runs.map((run) => {
               const runOutcome = getProviderUpdateRunOutcome(run);
               if (runOutcome.status !== "updated") {
-                providerFailures.set(
+                addFailure(
                   run.environmentId,
                   runOutcome.status === "failed"
                     ? runOutcome.line
@@ -676,6 +818,7 @@ export function useUpdateEverything(
             localFailures,
             servers: finished,
             providers: outcome.providers,
+            plugins: pluginResults,
           });
         if (outcome.localReady && installLocal) {
           if (await waitForUpdateRestart(UPDATE_RESTART_DELAY_MS)) {

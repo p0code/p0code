@@ -1793,7 +1793,9 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
           listedToolTokens: new Map(),
           threadId: ThreadId.make(`thread-${token}`),
           providerSessionId: token,
-          providerInstanceId: ProviderInstanceId.make("copilot"),
+          providerInstanceId: ProviderInstanceId.make(
+            token === "otherToken" ? "opencode-vultr" : "copilot",
+          ),
           subagent: token === "proxyToken",
         },
         client: undefined,
@@ -1855,6 +1857,8 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       const pngBytes = new Uint8Array([
         137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
       ]);
+      const settingsContext = yield* Layer.build(ServerSettings.layerTest());
+      const settings = Context.get(settingsContext, ServerSettings.ServerSettingsService);
       const serverLayer = McpHttpServer.layerMcpTransport(
         Layer.mergeAll(
           McpHttpServer.toolkitRegistration(
@@ -1870,16 +1874,19 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
           ).pipe(Layer.provide(observeListing.layer)),
           McpHttpServer.layerDeviceToolkit,
           McpHttpServer.layerComputerUseToolkit,
+          McpHttpServer.layerAgentScreensToolkit,
           McpHttpServer.layerToolSearch,
         ),
       ).pipe(
-        Layer.provide(ServerSettings.layerTest()),
+        Layer.provide(Layer.succeedContext(settingsContext)),
         Layer.provide(
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getThreadShell: (id) =>
               Effect.succeed({
                 ...McpToolAccessTestkit.liveThreadShell(id),
-                providerInstanceId: ProviderInstanceId.make("copilot"),
+                providerInstanceId: ProviderInstanceId.make(
+                  id === "thread-otherToken" ? "opencode-vultr" : "copilot",
+                ),
               }),
           }),
         ),
@@ -2026,6 +2033,18 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         "schedule_task",
         "small_budget_tool",
       ]);
+      // OpenCode lists the full catalog without a deferred header. Adapter access
+      // is a live host setting, independent of native desktop control.
+      expect(
+        (yield* other.call("computer_use", { action: "start", app: "Calculator" })).result
+          ?.structuredContent,
+      ).toEqual({ message: "thread-otherToken/otherToken/start" });
+      expect((yield* other.call("agent_screens", {})).error).toBeDefined();
+      yield* settings.updateSettings({ agentScreensEnabled: true });
+      expect(yield* other.listed).toContain("agent_screens");
+      yield* settings.updateSettings({ agentScreensEnabled: false });
+      expect(yield* other.listed).not.toContain("agent_screens");
+      expect((yield* other.call("agent_screens", {})).error).toBeDefined();
       // Unlisted tools stay callable.
       expect((yield* deferring.call("schedule_task", {})).result?.structuredContent).toEqual({
         ok: true,
@@ -2471,7 +2490,11 @@ it.effect("serves view-only agent desktop JPEGs only to trusted full-access call
   Effect.gen(function* () {
     const requests: Array<string | undefined> = [];
     const screens = [{ id: "1", label: "Editor" }];
-    const live = { ...invocation, capabilities: new Set(["orchestration"] as const) };
+    const live = {
+      ...invocation,
+      agentScreens: true,
+      capabilities: new Set(["orchestration"] as const),
+    };
     const direct = {
       ...live,
       thread: undefined,
@@ -2491,8 +2514,9 @@ it.effect("serves view-only agent desktop JPEGs only to trusted full-access call
           },
         }),
       );
+    expect(yield* call({ ...live, agentScreens: false }, {}).pipe(Effect.flip)).toBeDefined();
     for (const denied of [
-      invocation,
+      { ...invocation, agentScreens: true },
       { ...live, runtimeModeCeiling: "auto" as const },
       { ...live, thread: { ...live.thread, providerInstanceId: ProviderInstanceId.make("stale") } },
       { ...direct, client: { ...direct.client, access: "read-only" as const } },

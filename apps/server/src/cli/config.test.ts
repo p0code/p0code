@@ -488,6 +488,29 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         ),
       );
       expect(resolved.desktopReadinessSecret).toBe("start-token");
+      expect(resolved.desktopBrowserFd).toBeUndefined();
+      expect(resolved.desktopBrowserControlFd).toBeUndefined();
+    }),
+  );
+
+  it.effect("only connects desktop pipes for a supervised desktop sidecar", () =>
+    Effect.gen(function* () {
+      for (const supervised of [true, false]) {
+        const env = {
+          P0D_DESKTOP_CHANNEL: "1",
+          ...(supervised ? { P0D_INTERNAL_TOKEN: "test" } : {}),
+        };
+        const resolved = yield* resolveServerConfig(
+          minimalWebFlags(NodeOS.tmpdir()),
+          Option.none(),
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(ConfigProvider.layer(ConfigProvider.fromEnv({ env })), NetService.layer),
+          ),
+        );
+        expect(resolved.desktopBrowserFd).toBe(supervised ? 3 : undefined);
+        expect(resolved.desktopBrowserControlFd).toBe(supervised ? 4 : undefined);
+      }
     }),
   );
 

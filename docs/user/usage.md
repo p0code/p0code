@@ -268,7 +268,13 @@ for its activity counts.
 
 Profiles named Personal, School, or Work show an icon in the sidebar; other names show their
 initials. When the sidebar is too narrow for every shortcut, one button shows the active profile
-and opens the full list.
+and opens the full list. If the tools beside the profiles run out of room, select **More**
+(…) to find the remaining shortcuts, including Usage and Wrapped.
+
+Right-click a shortcut at the bottom of the sidebar or choose **More → Customize** to
+pick which shortcuts to show on this device. You can also change the list in
+**Settings → General → Sidebar → Navigation entries**. Hiding **Settings** moves it
+into **More**. Choose **Reset to default** in the shortcut menu to bring them all back.
 
 With two or more profiles, profiles also separate projects and threads. Existing projects and
 threads belong to your first profile until you move them; a new project belongs to the active

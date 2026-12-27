@@ -1,0 +1,63 @@
+import { NAVIGATION_ENTRY_LABELS } from "@t3tools/client-runtime/navigation-entries";
+import { T, useGT, useMessages } from "gt-react";
+import { ChartNoAxesColumnIcon, GiftIcon, SettingsIcon } from "lucide-react";
+import {
+  SIDEBAR_NAVIGATION_ENTRIES,
+  useHiddenNavigationEntries,
+} from "../../hooks/useHiddenNavigationEntries";
+import { IssueGlyph } from "../issue/issuePresentation";
+import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+import { MenuCheckboxItem, MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator } from "../ui/menu";
+
+export function useSidebarLinks() {
+  const gt = useGT();
+  const m = useMessages();
+  return {
+    settings: { label: gt`Settings`, Icon: SettingsIcon },
+    pullRequests: {
+      label: m(NAVIGATION_ENTRY_LABELS.pullRequests),
+      Icon: PullRequestGlyph.pullRequest,
+    },
+    issues: { label: m(NAVIGATION_ENTRY_LABELS.issues), Icon: IssueGlyph.issue },
+    usage: { label: m(NAVIGATION_ENTRY_LABELS.usage), Icon: ChartNoAxesColumnIcon },
+    wrapped: { label: gt`Wrapped 2026`, Icon: GiftIcon },
+  };
+}
+
+export function SidebarNavigationItems() {
+  const links = useSidebarLinks();
+  const [hidden, setHidden] = useHiddenNavigationEntries();
+  return (
+    <>
+      <MenuGroup>
+        <MenuGroupLabel>
+          <T>Show in sidebar</T>
+        </MenuGroupLabel>
+        {SIDEBAR_NAVIGATION_ENTRIES.map((entry) => {
+          const { Icon, label } = links[entry];
+          return (
+            <MenuCheckboxItem
+              key={entry}
+              indicatorPlacement="end"
+              checked={!hidden.includes(entry)}
+              onCheckedChange={(checked) =>
+                setHidden((current) =>
+                  checked ? current.filter((value) => value !== entry) : [...current, entry],
+                )
+              }
+            >
+              <span className="flex items-center gap-2">
+                <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                <span>{label}</span>
+              </span>
+            </MenuCheckboxItem>
+          );
+        })}
+      </MenuGroup>
+      <MenuSeparator />
+      <MenuItem disabled={hidden.length === 0} onClick={() => setHidden([])}>
+        <T>Reset to default</T>
+      </MenuItem>
+    </>
+  );
+}

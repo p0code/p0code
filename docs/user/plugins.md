@@ -61,8 +61,24 @@ capabilities it asks for and where that version came from. Choose **Confirm and 
 
 ## Update, roll back, or remove
 
-- **Update** gets a newer version from where the plugin came from. A new version waits for your
-  approval like a new plugin, and the active version keeps running until then.
+Use **Review updates** in the sidebar to update installed shop plugins together
+with the app or on their own. Select each plugin on the machines you want, then
+click **Update**. A disabled plugin stays off. Bundled plugins update with
+p0code. Use **Settings → Plugins** for GitHub and local sources.
+
+If an enabled plugin fails to start during a one-click update, p0code tries to
+restart the previous version and reports the result. It skips the failed
+release on future checks. Restoring the code does not undo changes to plugin data.
+
+When you approve activation in **Review updates**, the server can switch to
+the selected release if the plugin declares the same access. If its capabilities,
+external services, HTTP routes, sign-in support or unofficial status change,
+the current version stays active. Review the downloaded version in
+**Settings → Plugins → Installed → Needs review**. Older servers may require
+this step for every release.
+
+Using **Update** on an individual plugin in Settings still downloads the new
+version for separate approval.
 
 Select the plugin’s name to expand these actions.
 

@@ -25,6 +25,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -38,6 +39,7 @@ import * as DesktopCliShim from "../app/DesktopCliShim.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import { resolveHeadlessNodeExecutable } from "../app/resolveHeadlessNodeExecutable.ts";
+import { DesktopBrowserHost } from "../preview/DesktopBrowserHost.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopServerExposure from "./DesktopServerExposure.ts";
 
@@ -814,6 +816,7 @@ export interface MakeP0dChildDriverInput extends P0dIdentity {
   readonly fileSystem: FileSystem.FileSystem;
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
   readonly child: P0dChildState;
+  readonly browserHost?: Pick<DesktopBrowserHost["Service"], "events" | "handleCommandLine">;
   /** Runs before a new p0d starts, e.g. to stop an older backend holding this home. */
   readonly beforeStart?: Effect.Effect<void>;
   /** This app's version: a p0d it finds running that is older than this gets replaced. */
@@ -913,21 +916,51 @@ export function makeP0dChildDriver(input: MakeP0dChildDriverInput): BackendServi
       .pipe(Effect.ignore);
     yield* rotateLog;
     const env = yield* input.env;
+    const browserHost = input.legacyServerCommand ? input.browserHost : undefined;
+    const connections = yield* Queue.unbounded<boolean>();
+    const args = p0dServeArgs(input);
     const scope = yield* Scope.fork(input.child.parentScope, "sequential");
     const outputTail = yield* Ref.make("");
     const started = yield* Effect.gen(function* () {
       const handle = yield* input.spawner
         .spawn(
-          ChildProcess.make(input.binaryPath, p0dServeArgs(input), {
-            cwd: input.cwd,
-            env,
-            extendEnv: true,
-            stdin: "ignore",
-            stdout: "pipe",
-            stderr: "pipe",
-            killSignal: "SIGTERM",
-            forceKillAfter: P0D_STOP_GRACE,
-          }),
+          ChildProcess.make(
+            input.binaryPath,
+            browserHost ? [...args, "--exit-with-parent", String(process.pid)] : args,
+            {
+              cwd: input.cwd,
+              // The p0d child passes these private pipes to its Node sidecar. No
+              // browser traffic or desktop credentials go over the public listener.
+              env: {
+                ...env,
+                T3CODE_BOOTSTRAP_FD: undefined,
+                P0D_INHERIT_DESKTOP: browserHost ? "1" : undefined,
+              },
+              ...(browserHost
+                ? {
+                    additionalFds: {
+                      fd3: {
+                        type: "input",
+                        stream: Stream.fromQueue(connections).pipe(
+                          // Each subscription announces open tabs. Ending it revokes access,
+                          // including when p0d idles out or restarts its Node process.
+                          Stream.switchMap((connected) =>
+                            connected ? browserHost.events : Stream.empty,
+                          ),
+                        ),
+                      },
+                      fd4: { type: "output" },
+                    },
+                  }
+                : {}),
+              extendEnv: true,
+              stdin: "ignore",
+              stdout: "pipe",
+              stderr: "pipe",
+              killSignal: "SIGTERM",
+              forceKillAfter: P0D_STOP_GRACE,
+            },
+          ),
         )
         .pipe(
           Effect.mapError(
@@ -939,6 +972,22 @@ export function makeP0dChildDriver(input: MakeP0dChildDriverInput): BackendServi
               }),
           ),
         );
+      if (browserHost) {
+        yield* handle.getOutputFd(4).pipe(
+          Stream.decodeText(),
+          Stream.splitLines,
+          Stream.filter((line) => line.length > 0),
+          Stream.runForEach((line) => {
+            if (line === "p0d:connected" || line === "p0d:disconnected") {
+              return Queue.offer(connections, line === "p0d:connected").pipe(Effect.asVoid);
+            }
+            return browserHost.handleCommandLine(line);
+          }),
+          Effect.ensuring(Queue.shutdown(connections)),
+          Effect.catchCause(() => logServiceWarning("p0d desktop channel stopped", {})),
+          Effect.forkIn(scope),
+        );
+      }
       const output = yield* handle.all.pipe(
         Stream.tap((chunk) =>
           Ref.update(outputTail, (tail) =>
@@ -1607,6 +1656,7 @@ export const make = Effect.gen(function* () {
   const mac = yield* Mac.Mac;
   const random = yield* SecureRandom.SecureRandom;
   const serverExposure = yield* Effect.serviceOption(DesktopServerExposure.DesktopServerExposure);
+  const browserHost = yield* Effect.serviceOption(DesktopBrowserHost);
   const p0dChild = yield* makeP0dChildState(yield* Effect.scope);
   const launchModeOverride = yield* Ref.make(Option.none<DesktopBackendMode>());
   const readyFilePath = environment.path.join(environment.stateDir, P0D_READY_FILE_NAME);
@@ -1826,6 +1876,10 @@ export const make = Effect.gen(function* () {
       mac,
       random,
       child: p0dChild,
+      // Go's exec.Cmd.ExtraFiles is Unix only.
+      ...(environment.platform !== "win32" && Option.isSome(browserHost)
+        ? { browserHost: browserHost.value }
+        : {}),
       version: environment.appVersion,
       beforeStart: stopOwnNodeService.pipe(Effect.ignore),
     });

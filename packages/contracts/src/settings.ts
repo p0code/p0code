@@ -1862,6 +1862,8 @@ export const ServerSettings = Schema.Struct({
    * groups and refuses agent edits; threads keep their group.
    */
   threadGroupsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Permit full-access agents to read the host’s view-only desktop adapter. */
+  agentScreensEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
    * Beta: read the open dependency alerts GitHub already reported for repositories this machine
    * has deployed. Off makes no alert reads.
@@ -2619,6 +2621,7 @@ export const ServerSettingsPatch = Schema.Struct({
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
   threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
+  agentScreensEnabled: Schema.optionalKey(Schema.Boolean),
   deploymentAdvisoriesEnabled: Schema.optionalKey(Schema.Boolean),
   autoResetApplierEnabled: Schema.optionalKey(Schema.Boolean),
   agentAccountSwitchingEnabled: Schema.optionalKey(Schema.Boolean),

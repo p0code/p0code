@@ -43,6 +43,7 @@ type Config struct {
 	Host       string
 	Port       int
 	ReadyFile  string
+	Desktop    []*os.File
 	Legacy     []string
 	LegacyIdle time.Duration
 	Version    string
@@ -121,6 +122,7 @@ func Start(cfg Config) (*Server, error) {
 			return nil, fmt.Errorf("--legacy-server needs --home to be a <base>/userdata folder, got %s", home)
 		}
 		s.legacy = sidecar.New(cfg.Legacy, filepath.Dir(home), cfg.LegacyIdle)
+		s.legacy.Desktop = cfg.Desktop
 		s.legacy.Logger = cfg.Logger
 		// A pending import or restore replaces the state files while the server starts.
 		s.legacy.OnReady = authenticator.ReloadIfReplaced

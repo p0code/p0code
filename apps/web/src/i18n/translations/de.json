@@ -20782,7 +20782,6 @@
   "be82bbfef472ab44": "Keine Einstellungen gefunden",
   "6dc60d2bf74253b3": "Alle Navigationseinträge anzeigen",
   "4ffc7bec32e0b867": ["Navigationseinträge: ", ["enabled"], " von ", ["total"], " an"],
-  "e164e8883d084536": "Wähle die Links für die Seitenleiste. Einstellungen bleibt immer sichtbar. Auf diesem Gerät gespeichert.",
   "7d79f3ae32610465": [
     {
       "i": 1,
@@ -25628,5 +25627,68 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "4944cf568389dd49": "Agenten mit Vollzugriff dürfen über den agent-screens-Adapter dieses Rechners Desktops auflisten und Screenshots ansehen, auch wenn die Desktopansicht geschlossen ist.",
+  "ed088616dda5b0bb": "Zugriff auf Agenten-Desktops",
+  "23ec8a7292ec71a0": "Wähle die Kurzbefehle für die Seitenleiste auf diesem Gerät. Du kannst die Liste auch per Rechtsklick auf einen Kurzbefehl bearbeiten. Wenn du „Einstellungen“ ausblendest, findest du den Eintrag unter „Mehr“.",
+  "4f3db115b0a32a6a": "Die neue Plugin-Version konnte nicht starten. Die vorherige Version läuft wieder.",
+  "bc68663cd5e13db9": "Das Plugin konnte nicht starten. Prüfe den Status unter Einstellungen → Plugins.",
+  "1229501ec6084149": "Das Plugin oder seine Version hat sich geändert. Bitte prüfe die Updates erneut.",
+  "ac15495214a67113": "agent_screens",
+  "d943400ad6c62785": "In der Seitenleiste anzeigen",
+  "11eb706a179a439d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Plugin-Update"],
+        "other": [["count"], " Plugin-Updates"]
+      }
+    ]
+  ],
+  "9469b47f7d5a48cc": "Bei unveränderten Berechtigungen wird die neue Version aktiviert. Deaktivierte Plugins bleiben deaktiviert.",
+  "d69a8e1938a64fda": [
+    "Neue Berechtigungen: ",
+    ["permissions"],
+    ". Jetzt herunterladen und unter Einstellungen → Plugins aktivieren."
+  ],
+  "8f303b71ed2ac63b": ["Berechtigungen: ", ["permissions"]],
+  "49b313a0b45ed550": "Keine besonderen Berechtigungen",
+  "1d2d245b90fcb91d": [["version"], " unter Einstellungen → Plugins prüfen"],
+  "c27a48c0ca9c7185": "nicht aus dem Shop, unter Einstellungen → Plugins aktualisieren",
+  "33901fd1f812ef44": "keine mit dieser p0code-Version kompatible Version",
+  "bbc75873e29d879e": "Plugins werden aktualisiert",
+  "aa89845a03a44e92": "Plugin-Updates müssen geprüft werden",
+  "29d3dc75a28b79e6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Plugin aktualisieren"],
+        "other": [["count"], " Plugins aktualisieren"]
+      }
+    ]
+  ],
+  "e17660de4bd72da3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Plugin aktualisiert"],
+        "other": [["count"], " Plugins aktualisiert"]
+      }
+    ]
+  ],
+  "652580ab4d0fcce2": [
+    "Plugin-Updates auf ",
+    ["machine"],
+    " konnten nicht geprüft werden. ",
+    ["reason"]
+  ],
+  "66b2146cff81ba84": [
+    ["machine"],
+    ": Prüfe ",
+    ["plugin"],
+    " unter Einstellungen → Plugins, um das Update abzuschließen."
+  ]
 }

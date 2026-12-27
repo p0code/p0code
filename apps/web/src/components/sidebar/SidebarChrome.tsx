@@ -1,20 +1,16 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  ChartNoAxesColumnIcon,
-  GiftIcon,
-  SettingsIcon,
-} from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, EllipsisIcon, SlidersHorizontalIcon } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
-import { memo, useState } from "react";
+import { memo, useRef, useState } from "react";
 
 import { useAtomValue } from "@effect/atom-react";
-import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
-import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
-import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import { useEnvironmentIdentificationMode, usePrimarySettings } from "../../hooks/useSettings";
+import {
+  SIDEBAR_NAVIGATION_ENTRIES,
+  useHiddenNavigationEntries,
+} from "../../hooks/useHiddenNavigationEntries";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { useThreadUndoNotice } from "../../hooks/showThreadUndoNotice";
 import { cn } from "../../lib/utils";
@@ -27,7 +23,6 @@ import { useIssuesSupported, usePullRequestsSupported } from "../../state/enviro
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useWrappedUnopened } from "../../state/wrappedNotice";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
-import { IssueGlyph } from "../issue/issuePresentation";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -35,11 +30,11 @@ import {
   SidebarStageBackdrop,
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
+import { Menu, MenuItem, MenuPopup, MenuTrigger, MenuSeparator } from "../ui/menu";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
   SidebarFooter,
-  SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarTrigger,
@@ -47,6 +42,7 @@ import {
 } from "../ui/sidebar";
 
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+import { SidebarNavigationItems, useSidebarLinks } from "./SidebarNavigationItems";
 import { SidebarAccountProfileToggle } from "./SidebarAccountProfileMenu";
 import { DesktopUpdateBanner } from "./DesktopUpdateBanner";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
@@ -180,35 +176,110 @@ function HistoryNavigationButton({
   );
 }
 
-function SidebarUtilityItem({
-  icon,
-  label,
-  onClick,
+interface Utility {
+  readonly icon: ReactNode;
+  readonly label: string;
+  readonly onClick: () => void;
+  readonly unread?: boolean;
+}
+
+function SidebarUtilities({
+  items,
+  slots,
+  hiddenSettings,
 }: {
-  icon: ReactNode;
-  label: string;
-  onClick: () => void;
+  items: readonly Utility[];
+  slots: number;
+  hiddenSettings: Utility | null;
 }) {
+  const gt = useGT();
+  const group = useRef<HTMLLIElement>(null);
+  const [customizing, setCustomizing] = useState(false);
+  const visible = items.length <= slots && !hiddenSettings ? items : items.slice(0, slots - 1);
+  const more = items.slice(visible.length);
+  if (hiddenSettings) more.push(hiddenSettings);
+  const dot = (
+    <span
+      aria-hidden
+      className="absolute top-1 right-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
+    />
+  );
   return (
-    <SidebarMenuItem className="-mr-0.5 min-w-0 basis-8">
-      <SharedTooltipTrigger
-        render={
-          <SidebarMenuButton aria-label={label} className="w-full" onClick={onClick} size="icon">
-            {icon}
-          </SidebarMenuButton>
-        }
-        label={label}
-      />
-    </SidebarMenuItem>
+    <li
+      ref={group}
+      className="flex shrink-0 items-center gap-1"
+      onContextMenu={(event) => {
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setCustomizing(true);
+      }}
+    >
+      {visible.map(({ icon, label, onClick, unread }) => (
+        <SharedTooltipTrigger
+          key={label}
+          label={label}
+          render={
+            <SidebarMenuButton
+              aria-label={label}
+              className="relative w-7"
+              onClick={onClick}
+              size="icon"
+            >
+              {icon}
+              {unread && dot}
+            </SidebarMenuButton>
+          }
+        />
+      ))}
+      {more.length > 0 && (
+        <Menu>
+          <SharedTooltipTrigger
+            label={gt`More`}
+            render={
+              <MenuTrigger
+                render={
+                  <SidebarMenuButton size="icon" className="relative w-7" aria-label={gt`More`} />
+                }
+              />
+            }
+          >
+            <EllipsisIcon />
+            {more.some((item) => item.unread) && dot}
+          </SharedTooltipTrigger>
+          <MenuPopup side="top" align="start">
+            {more.map(({ icon, label, onClick, unread }) => (
+              <MenuItem key={label} onClick={onClick}>
+                {icon}
+                {label}
+                {unread && <span aria-hidden className="ml-auto size-2 rounded-full bg-primary" />}
+              </MenuItem>
+            ))}
+            <MenuSeparator />
+            <MenuItem onClick={() => setCustomizing(true)}>
+              <SlidersHorizontalIcon />
+              <T>Customize</T>
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      )}
+      <Menu open={customizing} onOpenChange={setCustomizing}>
+        <MenuPopup anchor={group} side="top" align="start">
+          <SidebarNavigationItems />
+        </MenuPopup>
+      </Menu>
+    </li>
   );
 }
 
-// Rem widths the row keeps for its other controls before profiles get separate shortcuts.
-// The update button is always counted, so one appearing never moves the shortcuts.
-const UTILITY_WIDTH = 1.75;
+// Rem units. A tool is 1.75 plus a 0.25 gap. Groups have 0.75 between them.
+// Reserve Update even when hidden so it never displaces a shortcut when it appears.
+const GROUP_GAP = 0.75;
+const TOOL_GAP = 0.25;
+const TOOL_PITCH = 1.75 + TOOL_GAP;
 const BACK_WIDTH = 5;
-const UPDATE_WIDTH = 2.25;
-const UNDO_WIDTH = 1.75;
+const UPDATE_WIDTH = 2;
+const UNDO_WIDTH = 1.5;
 
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   contentRef,
@@ -225,7 +296,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   const hasUndo = useThreadUndoNotice((state) => state.notice !== null);
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
-  const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
@@ -234,16 +304,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
-  const showPullRequests = pullRequestsSupported && !hiddenEntries.includes("pullRequests");
-  const showIssues = issuesSupported && !hiddenEntries.includes("issues");
-  const showUsage = !hiddenEntries.includes("usage");
-  // Settings and Wrapped are always there.
-  const utilityCount = 2 + [showPullRequests, showIssues, showUsage].filter(Boolean).length;
-  const profileWidth =
-    rowWidth -
-    (isOnUtilityPage ? BACK_WIDTH : utilityCount * UTILITY_WIDTH) -
-    UPDATE_WIDTH -
-    (hasUndo ? UNDO_WIDTH : 0);
+  const links = useSidebarLinks();
+  const profileCount = usePrimarySettings((settings) => settings.accountProfiles.length);
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -266,9 +328,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   };
 
   const handleUsageClick = () => {
-    if (isMobile) {
-      setOpenMobile(false);
-    }
+    closeMobileSidebar();
     void navigate({ to: "/usage" });
   };
 
@@ -282,9 +342,48 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
     void navigateToMainApp();
   };
 
+  const actions = {
+    settings: handleSettingsClick,
+    pullRequests: pullRequestsSupported ? handlePullRequestsClick : null,
+    issues: issuesSupported ? handleIssuesClick : null,
+    usage: handleUsageClick,
+    wrapped: handleWrappedClick,
+  };
+  const tools: Utility[] = [];
+  let hiddenSettings: Utility | null = null;
+  for (const entry of SIDEBAR_NAVIGATION_ENTRIES) {
+    const onClick = actions[entry];
+    if (!onClick) continue;
+    const { Icon, label } = links[entry];
+    const tool = {
+      icon: <Icon />,
+      label,
+      onClick,
+      unread: entry === "wrapped" && isWrappedUnopened,
+    };
+    if (!hiddenEntries.includes(entry)) tools.push(tool);
+    // Keep a path back to settings even if every shortcut is hidden.
+    else if (entry === "settings") hiddenSettings = tool;
+  }
+
+  const available = rowWidth - UPDATE_WIDTH - GROUP_GAP - (hasUndo ? UNDO_WIDTH + GROUP_GAP : 0);
+  // Keep both profiles one click away when four tools (including More) still fit.
+  const toolWidth = (count: number) => count * TOOL_PITCH - TOOL_GAP;
+  const reservePair = profileCount === 2 && available >= toolWidth(4) + GROUP_GAP + 3.5;
+  const reservedProfiles = profileCount === 0 ? 0 : GROUP_GAP + (reservePair ? 3.5 : 2);
+  const slots = Math.max(1, Math.floor((available - reservedProfiles + TOOL_GAP) / TOOL_PITCH));
+  const profileWidth =
+    available -
+    GROUP_GAP -
+    (isOnUtilityPage
+      ? BACK_WIDTH
+      : toolWidth(Math.min(slots, tools.length + (hiddenSettings ? 1 : 0))));
+
   return (
-    // The undo notice normally yields all its width; here it keeps room for its icon.
-    <SidebarMenu ref={observeRow} className="flex-row items-center [&>.flex-1.min-w-0]:min-w-6">
+    <ul
+      ref={observeRow}
+      className="flex w-full min-w-0 items-center gap-3 [&>.flex-1.min-w-0:not([inert])]:min-w-6 [&>[inert]]:-ml-3"
+    >
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
@@ -295,54 +394,12 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
           </SidebarMenuButton>
         </SidebarMenuItem>
       ) : (
-        <>
-          <SidebarUtilityItem
-            icon={<SettingsIcon />}
-            label={gt`Settings`}
-            onClick={handleSettingsClick}
-          />
-          {showPullRequests ? (
-            <SidebarUtilityItem
-              icon={<PullRequestGlyph.pullRequest />}
-              label={gt`Pull requests`}
-              onClick={handlePullRequestsClick}
-            />
-          ) : null}
-          {showIssues ? (
-            <SidebarUtilityItem
-              icon={<IssueGlyph.issue />}
-              label={gt({ context: "sidebar link to the list of issues" })`Issues`}
-              onClick={handleIssuesClick}
-            />
-          ) : null}
-          {showUsage ? (
-            <SidebarUtilityItem
-              icon={<ChartNoAxesColumnIcon />}
-              label={gt`Usage`}
-              onClick={handleUsageClick}
-            />
-          ) : null}
-          <SidebarUtilityItem
-            icon={
-              <>
-                <GiftIcon />
-                {isWrappedUnopened ? (
-                  <span
-                    aria-hidden
-                    className="absolute top-1 right-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
-                  />
-                ) : null}
-              </>
-            }
-            label={gt`Wrapped 2026`}
-            onClick={handleWrappedClick}
-          />
-        </>
+        <SidebarUtilities items={tools} slots={slots} hiddenSettings={hiddenSettings} />
       )}
       <SidebarAccountProfileToggle contentRef={contentRef} availableWidth={profileWidth} />
       <SidebarThreadUndoNotice />
       <SidebarUpdatePill />
-    </SidebarMenu>
+    </ul>
   );
 });
 

@@ -458,7 +458,10 @@ function SidebarUpdateControl() {
       rows={everything.rows}
       notes={everything.notices}
       restarts={everything.restarts}
-      checking={providerCheck === "dialog" || everything.checkingDeployServers}
+      skippedPlugins={everything.skippedPlugins}
+      checking={
+        providerCheck === "dialog" || everything.checkingDeployServers || everything.checkingPlugins
+      }
       confirmDisabled={everything.checkingDeployServers}
       onConfirm={(selection, relayCodes) => void runEverything(selection, relayCodes)}
     />

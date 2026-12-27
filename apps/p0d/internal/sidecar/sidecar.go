@@ -69,6 +69,8 @@ type Manager struct {
 	BaseDir     string
 	IdleTimeout time.Duration
 	Logger      *log.Logger
+	// Desktop is the optional pair of private Electron pipes (events, commands).
+	Desktop []*os.File
 	// Output receives the legacy server's stdout and stderr.
 	Output io.Writer
 	// OnReady runs each time a server has started, before anyone gets its address.
@@ -280,11 +282,29 @@ func (m *Manager) start() (*process, error) {
 	cmd := exec.Command(m.Command[0], args...)
 	cmd.Env = append(os.Environ(), tokenEnv+"="+token, lifelineEnv+"=stdin", "T3CODE_NO_BROWSER=1")
 	cmd.Stdout, cmd.Stderr = m.Output, m.Output
+	if len(m.Desktop) == 2 {
+		cmd.ExtraFiles = m.Desktop
+		cmd.Env = append(cmd.Env, "P0D_DESKTOP_CHANNEL=1")
+	} else {
+		cmd.Env = append(cmd.Env, "P0D_DESKTOP_CHANNEL=0")
+	}
 	// Nothing is written to it. The OS closes it with p0d, on every platform and after a kill too.
 	if _, err := cmd.StdinPipe(); err != nil {
 		return nil, fmt.Errorf("start legacy server: %w", err)
 	}
+	// The desktop owns the pipes for p0d's lifetime, but its subscription
+	// (including local approvals) must last only as long as one sidecar.
+	// A leading newline separates the marker from a truncated last command.
+	disconnected := func() {}
+	if len(cmd.ExtraFiles) == 2 {
+		commands := cmd.ExtraFiles[1]
+		if _, err := io.WriteString(commands, "p0d:connected\n"); err != nil {
+			return nil, fmt.Errorf("desktop channel: %w", err)
+		}
+		disconnected = func() { _, _ = io.WriteString(commands, "\np0d:disconnected\n") }
+	}
 	if err := cmd.Start(); err != nil {
+		disconnected()
 		return nil, fmt.Errorf("start legacy server: %w", err)
 	}
 	m.Logger.Printf("started legacy server pid %d on 127.0.0.1:%d", cmd.Process.Pid, port)
@@ -295,6 +315,7 @@ func (m *Manager) start() (*process, error) {
 	m.proc = p
 	go func() {
 		err := cmd.Wait()
+		disconnected()
 		m.mu.Lock()
 		if m.proc == p {
 			m.proc = nil

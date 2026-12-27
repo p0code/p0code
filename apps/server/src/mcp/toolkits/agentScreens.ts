@@ -6,10 +6,10 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 import { AgentScreens } from "../../agentScreens.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
-import { McpInvocationContext } from "../McpInvocationContext.ts";
+import { agentScreensEnabled, McpInvocationContext } from "../McpInvocationContext.ts";
 import * as Access from "../McpToolAccess.ts";
 
 export const tool = Tool.make("agent_screens", {
@@ -26,6 +26,7 @@ export const tool = Tool.make("agent_screens", {
   failure: OrchestratorMcpFailure,
   dependencies: [ThreadManagementService, McpInvocationContext],
 })
+  .annotate(McpSchema.EnabledWhen, agentScreensEnabled)
   .annotate(Tool.Title, "View agent desktops")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
@@ -38,6 +39,12 @@ export const layer = Access.toLayer(toolkit, {
   agent_screens: Access.reachesHost("view agent desktops", (input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext;
+      if (!scope.agentScreens) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Agent desktop access is disabled in Settings → Labs on this machine.",
+        });
+      }
       if (
         scope.client?.linked ||
         (scope.runtimeModeCeiling && scope.runtimeModeCeiling !== "full-access")
