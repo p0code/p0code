@@ -9699,6 +9699,41 @@
   "8edd95f4b3296668": "Vider tous les caches",
   "e71312b4146fa272": "Caches des environnements",
   "07c08d8848b6b769": ["Libérer ", ["size"]],
+  "4b615738deb70c94": "Tout mettre à jour",
+  "ee259f524d89c2a9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mise à jour sur ", ["environment"], "."],
+        "other": [["count"], " mises à jour sur ", ["environment"], "."]
+      }
+    ]
+  ],
+  "a2dc6f9019170ad9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mise à jour sur ", ["environments"], " environnements."],
+        "other": [["count"], " mises à jour sur ", ["environments"], " environnements."]
+      }
+    ]
+  ],
+  "666af1b83069d690": "Échec de la mise à jour du fournisseur.",
+  "eb94b23fe20192fe": "La mise à jour du fournisseur ne s’est pas terminée.",
+  "d401d208d8c246e9": [
+    [
+      "total",
+      "plural",
+      {
+        "one": ["Échec de ", ["failed"], " mise à jour de fournisseur sur ", ["total"]],
+        "other": ["Échec de ", ["failed"], " mises à jour de fournisseurs sur ", ["total"]]
+      }
+    ]
+  ],
+  "c36d8cc2ca5c87b3": "Échec de la mise à jour du fournisseur",
+  "cddefc89c74b753c": "Échec des mises à jour des fournisseurs",
   "3a006fac1ccf309d": "Vider les caches",
   "990fbcf67ee6866e": ["Libérer ", ["size"], " de données en cache"],
   "4a9e45a2d7e44691": "Stockage indisponible",
