@@ -73,7 +73,7 @@ describe("claudeResetCreditsToContract", () => {
 });
 
 effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
-  it.effect("reads the grants with the CLI's request", () =>
+  it.effect("identifies p0code when reading grants", () =>
     Effect.gen(function* () {
       const { configDir } = yield* writeLogin;
       const client = HttpClient.make((request) => {
@@ -82,7 +82,7 @@ effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
         expect(UrlParams.toString(request.urlParams)).toBe("cedar_ember=1&skip_spend=1");
         expect(request.headers.authorization).toBe("Bearer oauth-token");
         expect(request.headers["anthropic-beta"]).toBe("oauth-2025-04-20");
-        expect(request.headers["user-agent"]).toBe("claude-cli/2.1.0 (external, cli)");
+        expect(request.headers["user-agent"]).toBe("p0code");
         return Effect.succeed(
           HttpClientResponse.fromWeb(
             request,
@@ -130,6 +130,7 @@ effectIt.layer(NodeServices.layer)("consumeClaudeResetCredit", (it) => {
             "https://api.anthropic.com/api/organizations/org-1/reset_rate_limits",
           );
           expect(request.headers.authorization).toBe("Bearer oauth-token");
+          expect(request.headers["user-agent"]).toBe("p0code");
           const body =
             request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
           expect(yield* decodeClaimBody(body)).toEqual({
