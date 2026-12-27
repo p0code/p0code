@@ -62,6 +62,7 @@ import { UsageDailyChart } from "./UsageDailyChart";
 import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
 import { useRefreshLimits } from "./UsageLimitsSection";
 import { UsageLimitsSection } from "./UsageLimitsPooled";
+import { UsageSourcesSection } from "./UsageSourcesSection";
 import { usesWeeklyBars, type UsageChartMetric } from "./usageChartData";
 import { PROVIDER_LABEL, useProviderColors, useUsageMixColors } from "./usageProviders";
 
@@ -466,6 +467,9 @@ function UsageScreen(props: {
                   )}
                 </>
               )}
+              {showingLimits ? (
+                <UsageSourcesSection selectedEnvironmentIds={selectedEnvironmentIds} />
+              ) : null}
             </Animated.View>
           </View>
         </ScrollView>

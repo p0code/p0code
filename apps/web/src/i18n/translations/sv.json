@@ -3846,6 +3846,26 @@
       }
     ]
   ],
+  "eb63bac3e61e6d62": "Stoppad vid en användningsgräns",
+  "708b7f827271c16b": ["Subagent till ", ["parent"]],
+  "6b93f6d3492fc57b": ["Återställ ", ["target"]],
+  "9b78a3de72531a63": ["Driftsätt till ", ["target"]],
+  "abcf000ed92b58d6": [["provider"], ": ", ["used"], " % använt"],
+  "c37dddc8b3a5a072": "Förfrågningar om svar",
+  "b2aa6fb05d67719f": "Misslyckade driftsättningar",
+  "2a1adc374948a52f": "Inget behöver dig",
+  "1d9511ccf1bc7f39": "Driftsättningsstatus har inte lästs in",
+  "1d8d992f311ad550": "Agentaktivitet",
+  "5c48403aa344bbf4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " objekt behöver dig"],
+        "other": [["count"], " objekt behöver dig"]
+      }
+    ]
+  ],
   "340cc1b374fc2446": [
     [
       "status",
@@ -10034,6 +10054,31 @@
   "273bbf3c4e0ccbe3": "Relativ sökväg",
   "1b701d046029f013": "Det gick inte att öppna filen i webbläsaren",
   "e302f2ff8b95e12b": "Det gick inte att kopiera den relativa sökvägen",
+  "78eacf8d4e0788cf": "Omgångar och filer kommer från den senaste trådhistoriken. Arbete av subagenter ingår inte.",
+  "78f383cadb87f83c": "Inga omgångar än",
+  "26ea1bc60a71e117": "Väntar på dig",
+  "cd510d9826cff631": "Fråga",
+  "891eff213602bd66": "Begäran om godkännande",
+  "2f68f37a7b3a0543": "Användning, senaste 30 dagarna",
+  "7ec4f657951250ce": "Senaste omgångar",
+  "c2dc332461f5d05a": "Anslut den här datorn för att läsa in botens historik.",
+  "f0844fb773bdf7ed": "Meddelandet har inte lästs in",
+  "0b03bc2c5d351a8e": "Ändrade filer",
+  "4d76c55c33a91e34": [["count"], " till"],
+  "fb0f8045dfb0b78c": [["input"], " token in, ", ["output"], " ut"],
+  "a93d0830f80bfba6": ["minst ", ["cost"], " till API-listpriser"],
+  "fd1ac2ed7d290368": ["cirka ", ["cost"], " till API-listpriser"],
+  "1ed6e45b06d36140": "Misslyckades",
+  "d85a96ba78ce76af": "Stoppad",
+  "ccdf7dd601f083df": "Väntar på godkännande",
+  "8a2e151cb9d41617": "Behöver svar",
+  "66736b9d861d6fd0": "Begäran från en subagent",
+  "802d1e901743f5ab": "Inga omgångar än",
+  "a02dacf1c258ab5f": "Inga filändringar registrerade",
+  "c19e9be0299a2916": "Äldre omgångar eller filer utelämnas.",
+  "7ef3c7cb1b590473": "Inte tillgängligt offline",
+  "d4cdc9b05b70f742": "Den här anslutningen kan inte läsa användning.",
+  "1ecf6779953066ec": "Ingen användning registrerad",
   "62464c2e857ca14f": "Det gick inte att kopiera den fullständiga sökvägen",
   "c0da2587fc795ced": "Förhandsvisa media",
   "ca22903258f8a238": "Öppna i den integrerade webbläsaren",
@@ -10894,6 +10939,59 @@
   "6984eaf8ef935d1e": "Flytta tråd",
   "66e4b3e778f6dc5b": ["Flytta till ", ["machine"]],
   "5c22704c8f35eb62": "Fortsätt på en annan dator",
+  "35a1e7011bb1d820": "Välj pull requests att merga",
+  "328a20e633edc308": "Valda pull requests",
+  "3d4100a88648be13": [["count"], " valda"],
+  "80573729671bc914": "Avbryt markering",
+  "310586b81f8214e9": "Kunde inte läsas",
+  "b0e5c62a64e1a9b7": [
+    "Merga ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "ändringsbegäran",
+              "mr": "merge request",
+              "other": "pull request"
+            }
+          ]
+        ],
+        "other": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "ändringsbegäranden",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
+          ]
+        ]
+      }
+    ]
+  ],
+  "234fac2ecd5c6c22": "Ingen commit rapporterad",
+  "d2c246e37330e119": ["Ta bort #", ["number"]],
+  "a06584f643a66a85": "Granska merge",
+  "feb947df13f0cde0": "En agent mergar dessa när deras kontroller har godkänts. Den startar när du skickar meddelandet till den.",
+  "bfd11814782d03e6": "Öppna agentutkast",
+  "4f45e7200e7318c0": ["Välj #", ["number"]],
+  "4fcb0b52495d93a4": "Inte öppen",
+  "220414497ac0ac97": "Del av en stack",
+  "1489cf1734c744cf": "Välj från ett repo i taget",
+  "dfdbb8621e93b906": "Nya commits sedan du valde den",
+  "2c93b7b92a27d288": "Du kan inte merga den här",
+  "31267e9436f284dd": "Kontroller misslyckades",
+  "289d2c869345a163": ["Beror på #", ["number"]],
   "f174b5d3c91658f9": "Tråden flyttas med sin konversation och sin kod, inklusive commits som du inte har pushat och ändringar som inte är committade. Den här kopian blir skrivskyddad.",
   "619892264737e0aa": "Frågar länkade datorer…",
   "1010946cd5a4bd20": "Aktivera lagring i operativsystemets nyckelring på trådens dator för att använda trådnycklar.",

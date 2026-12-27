@@ -97,7 +97,24 @@ install_fixture configured
 export RELAY_INSTALL_DIR="$tmp/behind-proxy"
 export RELAY_HOST=relay.test RELAY_BEHIND_PROXY=1 RELAY_PROXY_PORT=29081
 unset RELAY_DEPLOY_SERVERS RELAY_MODE
+# Minimal Linux hosts may lack working ss and have a BusyBox lsof that
+# ignores TCP filters and succeeds while listing unrelated files.
+cat >"$tmp/bin/ss" <<'SH'
+#!/usr/bin/env bash
+exit 1
+SH
+cat >"$tmp/bin/lsof" <<'SH'
+#!/usr/bin/env bash
+echo '1 /bin/busybox /dev/null'
+if [[ "${TEST_LISTENER:-}" == 1 ]]; then
+  printf 'p42\nf3\nn[::]:29081\n'
+fi
+SH
+chmod +x "$tmp/bin/ss" "$tmp/bin/lsof"
+TEST_LISTENER=1 install_fixture 'Port 29081 is already in use'
+test ! -e "$RELAY_INSTALL_DIR/.env"
 install_fixture configured
+rm "$tmp/bin/ss" "$tmp/bin/lsof"
 (
   cd "$RELAY_INSTALL_DIR"
   grep -qx 'RELAY_BEHIND_PROXY=1' .env

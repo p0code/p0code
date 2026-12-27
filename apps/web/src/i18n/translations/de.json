@@ -3902,6 +3902,26 @@
       }
     ]
   ],
+  "eb63bac3e61e6d62": "Wegen eines Nutzungslimits gestoppt",
+  "708b7f827271c16b": ["Subagent von ", ["parent"]],
+  "6b93f6d3492fc57b": [["target"], " zurückrollen"],
+  "9b78a3de72531a63": ["Auf ", ["target"], " bereitstellen"],
+  "abcf000ed92b58d6": [["provider"], ": ", ["used"], " % verbraucht"],
+  "c37dddc8b3a5a072": "Eingabeanfragen",
+  "b2aa6fb05d67719f": "Fehlgeschlagene Bereitstellungen",
+  "2a1adc374948a52f": "Nichts braucht dich",
+  "1d9511ccf1bc7f39": "Bereitstellungsstatus nicht geladen",
+  "1d8d992f311ad550": "Agentenaktivität",
+  "5c48403aa344bbf4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Element braucht dich"],
+        "other": [["count"], " Elemente brauchen dich"]
+      }
+    ]
+  ],
   "340cc1b374fc2446": [
     [
       "status",
@@ -10135,6 +10155,31 @@
   "273bbf3c4e0ccbe3": "Relativer Pfad",
   "1b701d046029f013": "Datei kann nicht im Browser geöffnet werden",
   "e302f2ff8b95e12b": "Relativer Pfad konnte nicht kopiert werden",
+  "78eacf8d4e0788cf": "Runden und Dateien stammen aus dem jüngsten Thread-Verlauf. Die Arbeit von Subagenten ist nicht enthalten.",
+  "78f383cadb87f83c": "Noch keine Runden",
+  "26ea1bc60a71e117": "Wartet auf dich",
+  "cd510d9826cff631": "Frage",
+  "891eff213602bd66": "Genehmigungsanfrage",
+  "2f68f37a7b3a0543": "Nutzung, letzte 30 Tage",
+  "7ec4f657951250ce": "Letzte Runden",
+  "c2dc332461f5d05a": "Verbinde diesen Rechner, um den Verlauf des Bots zu laden.",
+  "f0844fb773bdf7ed": "Nachricht nicht geladen",
+  "0b03bc2c5d351a8e": "Geänderte Dateien",
+  "4d76c55c33a91e34": [["count"], " weitere"],
+  "fb0f8045dfb0b78c": [["input"], " Tokens ein, ", ["output"], " aus"],
+  "a93d0830f80bfba6": ["mindestens ", ["cost"], " zu API-Listenpreisen"],
+  "fd1ac2ed7d290368": ["etwa ", ["cost"], " zu API-Listenpreisen"],
+  "1ed6e45b06d36140": "Fehlgeschlagen",
+  "d85a96ba78ce76af": "Gestoppt",
+  "ccdf7dd601f083df": "Genehmigung ausstehend",
+  "8a2e151cb9d41617": "Eingabe erforderlich",
+  "66736b9d861d6fd0": "Anfrage eines Subagenten",
+  "802d1e901743f5ab": "Noch keine Runden",
+  "a02dacf1c258ab5f": "Keine Dateiänderungen erfasst",
+  "c19e9be0299a2916": "Ältere Runden oder Dateien werden ausgelassen.",
+  "7ef3c7cb1b590473": "Offline nicht verfügbar",
+  "d4cdc9b05b70f742": "Diese Verbindung kann die Nutzung nicht lesen.",
+  "1ecf6779953066ec": "Keine Nutzung erfasst",
   "62464c2e857ca14f": "Vollständiger Pfad konnte nicht kopiert werden",
   "c0da2587fc795ced": "Medienvorschau",
   "ca22903258f8a238": "Im integrierten Browser öffnen",
@@ -11031,6 +11076,59 @@
   "6984eaf8ef935d1e": "Thread verschieben",
   "66e4b3e778f6dc5b": ["Nach ", ["machine"], " verschieben"],
   "5c22704c8f35eb62": "Auf einem anderen Rechner fortsetzen",
+  "35a1e7011bb1d820": "Pull Requests zum Mergen auswählen",
+  "328a20e633edc308": "Ausgewählte Pull Requests",
+  "3d4100a88648be13": [["count"], " ausgewählt"],
+  "80573729671bc914": "Auswahl abbrechen",
+  "310586b81f8214e9": "Konnte nicht gelesen werden",
+  "b0e5c62a64e1a9b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "Änderungsanfrage",
+              "mr": "Merge Request",
+              "other": "Pull Request"
+            }
+          ]
+        ],
+        "other": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "Änderungsanfragen",
+              "mr": "Merge Requests",
+              "other": "Pull Requests"
+            }
+          ]
+        ]
+      }
+    ],
+    " mergen"
+  ],
+  "234fac2ecd5c6c22": "Kein Commit gemeldet",
+  "d2c246e37330e119": ["#", ["number"], " entfernen"],
+  "a06584f643a66a85": "Merge prüfen",
+  "feb947df13f0cde0": "Ein Agent mergt diese, sobald ihre Checks erfolgreich sind. Er startet, wenn du die Nachricht an ihn sendest.",
+  "bfd11814782d03e6": "Agentenentwurf öffnen",
+  "4f45e7200e7318c0": ["#", ["number"], " auswählen"],
+  "4fcb0b52495d93a4": "Nicht offen",
+  "220414497ac0ac97": "Teil eines Stacks",
+  "1489cf1734c744cf": "Wähle jeweils nur aus einem Repository aus",
+  "dfdbb8621e93b906": "Neue Commits seit deiner Auswahl",
+  "2c93b7b92a27d288": "Du kannst dies nicht mergen",
+  "31267e9436f284dd": "Checks fehlgeschlagen",
+  "289d2c869345a163": ["Hängt von #", ["number"], " ab"],
   "f174b5d3c91658f9": "Der Thread zieht mit seiner Unterhaltung und seinem Code um, einschließlich nicht gepushter Commits und nicht committeter Änderungen. Diese Kopie wird schreibgeschützt.",
   "619892264737e0aa": "Verknüpfte Rechner werden gefragt…",
   "1010946cd5a4bd20": "Aktiviere den Schlüsselbundspeicher des Betriebssystems auf dem Rechner des Threads, um Thread-Schlüssel zu verwenden.",
