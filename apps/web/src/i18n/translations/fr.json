@@ -10981,6 +10981,59 @@
   "6984eaf8ef935d1e": "Déplacer le fil",
   "66e4b3e778f6dc5b": ["Déplacer vers ", ["machine"]],
   "5c22704c8f35eb62": "Continuer sur une autre machine",
+  "35a1e7011bb1d820": "Sélectionner les pull requests à fusionner",
+  "328a20e633edc308": "Pull requests sélectionnées",
+  "3d4100a88648be13": ["Sélection : ", ["count"]],
+  "80573729671bc914": "Annuler la sélection",
+  "310586b81f8214e9": "Lecture impossible",
+  "b0e5c62a64e1a9b7": [
+    "Fusionner ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "demande de modification",
+              "mr": "merge request",
+              "other": "pull request"
+            }
+          ]
+        ],
+        "other": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "demandes de modification",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
+          ]
+        ]
+      }
+    ]
+  ],
+  "234fac2ecd5c6c22": "Aucun commit signalé",
+  "d2c246e37330e119": ["Retirer #", ["number"]],
+  "a06584f643a66a85": "Vérifier la fusion",
+  "feb947df13f0cde0": "Un agent les fusionne une fois leurs vérifications réussies. Il démarre quand vous envoyez son message.",
+  "bfd11814782d03e6": "Ouvrir le brouillon de l’agent",
+  "4f45e7200e7318c0": ["Sélectionner #", ["number"]],
+  "4fcb0b52495d93a4": "Non ouverte",
+  "220414497ac0ac97": "Fait partie d’une pile",
+  "1489cf1734c744cf": "Sélectionnez dans un seul dépôt à la fois",
+  "dfdbb8621e93b906": "Nouveaux commits depuis votre sélection",
+  "2c93b7b92a27d288": "Vous ne pouvez pas la fusionner",
+  "31267e9436f284dd": "Vérifications en échec",
+  "289d2c869345a163": ["Dépend de #", ["number"]],
   "f174b5d3c91658f9": "Le fil est déplacé avec sa conversation et son code, y compris les commits non poussés et les modifications non commitées. Cette copie passe en lecture seule.",
   "619892264737e0aa": "Interrogation des machines associées…",
   "1010946cd5a4bd20": "Activez le stockage dans le trousseau du système sur la machine du fil pour utiliser les clés du fil.",

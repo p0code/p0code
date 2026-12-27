@@ -10959,6 +10959,59 @@
   "6984eaf8ef935d1e": "Mover thread",
   "66e4b3e778f6dc5b": ["Mover para ", ["machine"]],
   "5c22704c8f35eb62": "Continuar em outra máquina",
+  "35a1e7011bb1d820": "Selecionar pull requests para mesclar",
+  "328a20e633edc308": "Pull requests selecionados",
+  "3d4100a88648be13": ["Seleção: ", ["count"]],
+  "80573729671bc914": "Cancelar seleção",
+  "310586b81f8214e9": "Não foi possível ler",
+  "b0e5c62a64e1a9b7": [
+    "Mesclar ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "solicitação de alteração",
+              "mr": "merge request",
+              "other": "pull request"
+            }
+          ]
+        ],
+        "other": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "solicitações de alteração",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
+          ]
+        ]
+      }
+    ]
+  ],
+  "234fac2ecd5c6c22": "Nenhum commit informado",
+  "d2c246e37330e119": ["Remover #", ["number"]],
+  "a06584f643a66a85": "Revisar merge",
+  "feb947df13f0cde0": "Um agente os mescla quando as verificações passam. Ele começa quando você envia a mensagem dele.",
+  "bfd11814782d03e6": "Abrir rascunho do agente",
+  "4f45e7200e7318c0": ["Selecionar #", ["number"]],
+  "4fcb0b52495d93a4": "Não está aberto",
+  "220414497ac0ac97": "Faz parte de uma pilha",
+  "1489cf1734c744cf": "Selecione de um repositório por vez",
+  "dfdbb8621e93b906": "Novos commits desde que você o selecionou",
+  "2c93b7b92a27d288": "Você não pode mesclá-lo",
+  "31267e9436f284dd": "Verificações com falha",
+  "289d2c869345a163": ["Depende de #", ["number"]],
   "f174b5d3c91658f9": "A thread é movida com a conversa e o código, incluindo commits que você não enviou e alterações não commitadas. Esta cópia passa a ser somente leitura.",
   "619892264737e0aa": "Consultando as máquinas vinculadas…",
   "1010946cd5a4bd20": "Ative o armazenamento no keychain do sistema na máquina da thread para usar as chaves da thread.",

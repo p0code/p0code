@@ -10782,6 +10782,59 @@
   "6984eaf8ef935d1e": "Move thread",
   "66e4b3e778f6dc5b": ["Move to ", ["machine"]],
   "5c22704c8f35eb62": "Continue on another machine",
+  "35a1e7011bb1d820": "Select pull requests to merge",
+  "328a20e633edc308": "Selected pull requests",
+  "3d4100a88648be13": [["count"], " selected"],
+  "80573729671bc914": "Cancel selection",
+  "310586b81f8214e9": "Could not be read",
+  "b0e5c62a64e1a9b7": [
+    "Merge ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
+          ]
+        ],
+        "other": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "change requests",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
+          ]
+        ]
+      }
+    ]
+  ],
+  "234fac2ecd5c6c22": "No commit reported",
+  "d2c246e37330e119": ["Remove #", ["number"]],
+  "a06584f643a66a85": "Review merge",
+  "feb947df13f0cde0": "An agent merges these once their checks pass. It starts when you send its message.",
+  "bfd11814782d03e6": "Open agent draft",
+  "4f45e7200e7318c0": ["Select #", ["number"]],
+  "4fcb0b52495d93a4": "Not open",
+  "220414497ac0ac97": "Part of a stack",
+  "1489cf1734c744cf": "Select from one repository at a time",
+  "dfdbb8621e93b906": "New commits since you selected it",
+  "2c93b7b92a27d288": "You cannot merge this",
+  "31267e9436f284dd": "Checks failed",
+  "289d2c869345a163": ["Depends on #", ["number"]],
   "f174b5d3c91658f9": "The thread moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.",
   "619892264737e0aa": "Asking linked machines…",
   "1010946cd5a4bd20": "Enable OS keychain storage on the thread’s machine to use thread keys.",

@@ -10894,6 +10894,59 @@
   "6984eaf8ef935d1e": "Flytta tråd",
   "66e4b3e778f6dc5b": ["Flytta till ", ["machine"]],
   "5c22704c8f35eb62": "Fortsätt på en annan dator",
+  "35a1e7011bb1d820": "Välj pull requests att merga",
+  "328a20e633edc308": "Valda pull requests",
+  "3d4100a88648be13": [["count"], " valda"],
+  "80573729671bc914": "Avbryt markering",
+  "310586b81f8214e9": "Kunde inte läsas",
+  "b0e5c62a64e1a9b7": [
+    "Merga ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "ändringsbegäran",
+              "mr": "merge request",
+              "other": "pull request"
+            }
+          ]
+        ],
+        "other": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "ändringsbegäranden",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
+          ]
+        ]
+      }
+    ]
+  ],
+  "234fac2ecd5c6c22": "Ingen commit rapporterad",
+  "d2c246e37330e119": ["Ta bort #", ["number"]],
+  "a06584f643a66a85": "Granska merge",
+  "feb947df13f0cde0": "En agent mergar dessa när deras kontroller har godkänts. Den startar när du skickar meddelandet till den.",
+  "bfd11814782d03e6": "Öppna agentutkast",
+  "4f45e7200e7318c0": ["Välj #", ["number"]],
+  "4fcb0b52495d93a4": "Inte öppen",
+  "220414497ac0ac97": "Del av en stack",
+  "1489cf1734c744cf": "Välj från ett repo i taget",
+  "dfdbb8621e93b906": "Nya commits sedan du valde den",
+  "2c93b7b92a27d288": "Du kan inte merga den här",
+  "31267e9436f284dd": "Kontroller misslyckades",
+  "289d2c869345a163": ["Beror på #", ["number"]],
   "f174b5d3c91658f9": "Tråden flyttas med sin konversation och sin kod, inklusive commits som du inte har pushat och ändringar som inte är committade. Den här kopian blir skrivskyddad.",
   "619892264737e0aa": "Frågar länkade datorer…",
   "1010946cd5a4bd20": "Aktivera lagring i operativsystemets nyckelring på trådens dator för att använda trådnycklar.",
