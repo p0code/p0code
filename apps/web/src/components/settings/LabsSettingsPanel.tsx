@@ -46,6 +46,7 @@ export function LabsSettingsPanel() {
         <AgentAccountSwitchingRow />
         <AgentAccountSwitchingForOutsideClientsRow />
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
+        <FoldBackgroundUpdatesRow />
         <DeploymentAdvisoriesRow />
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
@@ -318,6 +319,27 @@ function ThreadPopoutWindowsRow() {
             updateSettings({ threadPopoutWindowsEnabled: Boolean(checked) })
           }
           aria-label={gt`Thread pop-out windows`}
+        />
+      }
+    />
+  );
+}
+
+function FoldBackgroundUpdatesRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("fold-background-updates")}
+      devicePreference
+      description={gt`Fold short subagent, pull request and GitHub Actions updates once a newer reply replaces them. Expand the work duration to see them again.`}
+      control={
+        <Switch
+          checked={settings.foldBackgroundUpdates}
+          onCheckedChange={(checked) => updateSettings({ foldBackgroundUpdates: Boolean(checked) })}
+          aria-label={gt`Fold background updates`}
         />
       }
     />

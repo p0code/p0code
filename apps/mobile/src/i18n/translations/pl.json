@@ -11256,6 +11256,8 @@
   "6274c9c302ffafc6": "Pasek boczny",
   "ccc1e5c173b087a2": "Nieciekawy panel boczny (grupowanie po projekcie)",
   "305873990baf4738": "Grupuj wątki panelu bocznego w foldery projektów. Przypięte wątki zostają na górze, a Uśpione i Dokończone pod folderami.",
+  "344b046f45cf423f": "Zwijaj aktualizacje w tle",
+  "66ee644d27c2e355": "Zwijaj krótkie aktualizacje dotyczące podagentów, pull requestów i GitHub Actions, gdy zastąpi je nowsza odpowiedź. Rozwiń czas pracy, aby zobaczyć je ponownie.",
   "2f50aa20dc2b1bf0": "Grupy wątków",
   "af6b4f3907152a1f": "Trzymaj powiązane wątki komputera razem na liście wątków, z wątkami z innych projektów i komputerów. Jego agenci mogą odczytywać i zmieniać grupy. Włącz to dla każdego komputera. Grupy twórz i edytuj w wersji internetowej lub na komputerze.",
   "eaa192350a5a77de": "Szybki checkout worktree",

@@ -10168,6 +10168,8 @@
   "6274c9c302ffafc6": "Sidofält",
   "ccc1e5c173b087a2": "Enkelt sidofält (gruppera per projekt)",
   "305873990baf4738": "Gruppera trådar i sidofältet i projektmappar. Fästa trådar ligger överst, och Snoozade och Klara ligger under mapparna.",
+  "344b046f45cf423f": "Fäll ihop bakgrundsuppdateringar",
+  "66ee644d27c2e355": "Fäll ihop korta uppdateringar om underagenter, pull requests och GitHub Actions när ett nyare svar ersätter dem. Visa dem igen genom att fälla ut arbetstiden.",
   "2f50aa20dc2b1bf0": "Trådgrupper",
   "af6b4f3907152a1f": "Håll en dators relaterade trådar samlade i trådlistan, med trådar från andra projekt och datorer. Dess agenter kan läsa och ändra grupper. Slå på det för varje dator. Skapa och redigera grupper på webben eller datorn.",
   "eaa192350a5a77de": "Snabb utcheckning av worktree",
