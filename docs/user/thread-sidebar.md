@@ -4,6 +4,17 @@ Use a new thread for a separate task. Choose **New worktree** when its code chan
 need a separate branch and working directory. Threads in the same checkout share its
 branch, so p0code refuses a branch switch there while one of them is working.
 
+## Filter the thread list
+
+On web and desktop, open **Projects** beside Search. If you have multiple environments, expand
+**All environments** and uncheck the ones you want to hide. This also hides their drafts and
+search results. Check **All environments** to show everything again.
+
+The app remembers your choices on this device. New environments appear by default. If you hide
+the last environment that contains your selected project, the filter switches to **All projects**.
+If you uncheck every environment, the app remembers the project and restores it when you select
+an environment that contains it. The filter lists only environments your current profile shows.
+
 ## Resize or hide the sidebar
 
 On web and desktop, drag the sidebar's right edge to resize it. Continue left past its minimum

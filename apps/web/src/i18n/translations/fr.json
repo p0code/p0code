@@ -20047,6 +20047,8 @@
   "217b8df0fc8e3f8c": "L’API Presse-papiers n’est pas disponible pour copier l’URL MCP.",
   "1cd9f4b9279781b9": "Impossible de copier l’URL MCP dans le presse-papiers.",
   "874677ba5dd6e121": "URL MCP copiée",
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "6595ad358d877e28": "Filtrer les environnements",
   "1c2db511899e1153": [
     "Ajoutez-la à un agent, par ex. claude mcp add --transport http t3 ",
     ["url"]

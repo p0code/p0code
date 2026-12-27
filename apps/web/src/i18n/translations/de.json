@@ -20013,6 +20013,8 @@
   "217b8df0fc8e3f8c": "Die Zwischenablage-API ist beim Kopieren der MCP-URL nicht verfügbar.",
   "1cd9f4b9279781b9": "Die MCP-URL konnte nicht in die Zwischenablage kopiert werden.",
   "874677ba5dd6e121": "MCP-URL kopiert",
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "6595ad358d877e28": "Umgebungen filtern",
   "1c2db511899e1153": [
     "Füge sie zu einem Agenten hinzu, z. B. claude mcp add --transport http t3 ",
     ["url"]
