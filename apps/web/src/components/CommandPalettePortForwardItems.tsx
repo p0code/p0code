@@ -55,6 +55,7 @@ export function useCommandPalettePortForwardItem(input: {
 }): CommandPaletteSubmenuItem | null {
   const gt = useGT();
   const exposeRelay = useAtomCommand(serverEnvironment.relayExposePort);
+  const relayPortLink = useAtomCommand(serverEnvironment.relayPortLink);
   const hiddenEnvironments = useProfileHiddenEnvironmentIds();
   const forwards = usePortForwards().filter(
     (forward) => !hiddenEnvironments.has(forward.environmentId),
@@ -200,7 +201,10 @@ export function useCommandPalettePortForwardItem(input: {
           (["private", "link"] as const).map((access) => ({
             kind: "action" as const,
             value: "relay:" + environment.environmentId + ":" + access + ":" + relayPort,
-            title: environment.label + ": " + relayPort + " · " + access,
+            title:
+              access === "private"
+                ? gt`Share port ${{ port: relayPort }} from ${{ environment: environment.label }} with paired devices`
+                : gt`Share port ${{ port: relayPort }} from ${{ environment: environment.label }} with anyone who has the link`,
             searchTerms: ["relay", "public", String(relayPort)],
             icon: <CableIcon className={ITEM_ICON_CLASS} />,
             run: async () => {
@@ -208,8 +212,16 @@ export function useCommandPalettePortForwardItem(input: {
                 environmentId: environment.environmentId,
                 input: { port: relayPort, access, expiresInSeconds: 86400 },
               });
-              if (result._tag === "Success") {
-                await writeTextToClipboard(result.value.url);
+              // A private port only answers a link signed for this client's session.
+              const link =
+                result._tag === "Success" && access === "private"
+                  ? await relayPortLink({
+                      environmentId: environment.environmentId,
+                      input: { port: relayPort },
+                    })
+                  : result;
+              if (link._tag === "Success") {
+                await writeTextToClipboard(link.value.url);
                 toastManager.add({ type: "success", title: gt`Port link copied` });
               }
             },

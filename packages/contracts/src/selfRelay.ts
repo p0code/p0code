@@ -25,6 +25,10 @@ export const SelfRelayStatus = Schema.Struct({
   relayUrl: Schema.NullOr(Schema.String),
   publicOrigin: Schema.NullOr(Schema.String),
   certificate: Schema.Literals(["unlinked", "pending", "ready", "error"]),
+  /** TLS endpoint advertised by the last handshake, or the linked mode before it connects. */
+  behindProxy: Schema.optionalKey(Schema.Boolean),
+  /** The relay changed its TLS endpoint since enrollment. Linking again accepts the change. */
+  tlsModeChanged: Schema.optionalKey(Schema.Boolean),
   /** The tunnel or certificate failure a person can act on; null when both are healthy. */
   problem: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   acmeAccountUri: Schema.NullOr(Schema.String).pipe(

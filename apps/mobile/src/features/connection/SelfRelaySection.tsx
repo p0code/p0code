@@ -202,12 +202,15 @@ function LinkedRelay({
             ? gt`Unlinking…`
             : !status.connected
               ? gt`Connecting to relay…`
-              : status.certificate !== "ready"
+              : !status.problem && !status.behindProxy && status.certificate === "pending"
                 ? gt`Waiting for a trusted certificate…`
                 : gt`Remote access is unavailable.`}
       </Text>
       {status.problem ? <Text selectable>{status.problem}</Text> : null}
-      {status.caaRecords.length > 0 ? (
+      {!status.behindProxy &&
+      !status.tlsModeChanged &&
+      status.certificate === "ready" &&
+      status.caaRecords.length > 0 ? (
         <>
           <Text className="text-sm text-foreground-muted">
             <T>

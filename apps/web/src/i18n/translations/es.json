@@ -7534,7 +7534,6 @@
   "1148867e96fd0a54": "Enlace del puerto",
   "a6f3ea3bc6ea439a": "Relay",
   "0bc1ba89a5ef05c8": "Exponer un puerto local",
-  "1784cfaf83db0cca": "Elige el acceso para este puerto. La exposición caduca al cabo de un día y puede revocarse en Compartir y acceder.",
   "d65e8f7cd92684dc": "Privado",
   "ada5ba335ac37c20": "Cualquiera con el enlace",
   "2d951e0612bc14d6": "Copiar enlace",
@@ -20320,13 +20319,6 @@
     ["origin"],
     ". Es de un solo uso, así que no necesitas contraseña."
   ],
-  "75421d9c9ef26fac": "Etiqueta del enlace",
-  "5bc262fa271c721b": "Nivel de acceso",
-  "4f942c40e640b4ce": "Caducidad del enlace",
-  "85b795fe41a3abdc": "Puerto local",
-  "08210553eb2fb284": "Acceso al puerto",
-  "fac006738a9bb6b1": "Compartir enlace",
-  "842fd93f7d526266": "Código QR del enlace compartido",
   "9b0be32a381c6900": "Pega el enlace de un solo uso de p0relay connect o introduce la dirección de un relay e inicia sesión. Usa solo un relay de confianza. La contraseña o el token de configuración se usan una sola vez y nunca se guardan.",
   "5846b1c05d4865d0": "URL del relay o enlace de configuración",
   "d093f3054d5936e7": "Usa un token de inscripción para agentes, CI o la configuración automatizada.",
@@ -20338,14 +20330,6 @@
   "816447658a94a17d": "Abre esta dirección desde otra red para comprobar que sea accesible públicamente.",
   "8dd8583cb63446de": "Desvincular relay",
   "ef761062247eadf8": "Introduce el nombre de host del relay, una dirección HTTPS o el enlace de configuración completo.",
-  "b316e643b21058a0": "Operar",
-  "5574c20e473ddb5b": "Acceso completo",
-  "61db16cb495dbcf2": "1 hora",
-  "92d55fd526db8cea": "1 día",
-  "289f06c3b7016810": "7 días",
-  "48c19b33e2a6c391": "Escanea con p0code móvil. Revoca el enlace o el cliente emparejado en Compartir y acceder.",
-  "89830a9ac1a99ecf": "Exponer puerto",
-  "9231d83231e8be75": "Dejar de exponer",
   "1c683ad0ce1116f0": "Permitido",
   "a7074e485249126d": "No concedido",
   "32659cddbd37d220": "Estos permisos se aplican a tu ruta activa. Otras rutas pueden tener permisos distintos.",
@@ -26127,5 +26111,50 @@
     }
   ],
   "b8517dcb81119f70": "Local secrets",
-  "1b3aba75f6383d02": "keychain machine password add secret api key"
+  "1b3aba75f6383d02": "keychain machine password add secret api key",
+  "c1e653d0332573b4": ["Share port ", ["port"], " from ", ["environment"], " with paired devices"],
+  "237c1f9d0db4d173": [
+    "Share port ",
+    ["port"],
+    " from ",
+    ["environment"],
+    " with anyone who has the link"
+  ],
+  "d5a4c33eb7212f5d": "5 minutes",
+  "51bc0e376d49308f": "1 hour",
+  "e2eda3619661f16f": "1 day",
+  "dcfa9ef2fbcbf946": "Expires after",
+  "2fd977d81f50d88a": "Choose who can open this port. You can stop sharing it at any time in Sharing & access.",
+  "b8b2b9045f8695e3": "Ports shared through the relay",
+  "783380bc0db48ba3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " port"],
+        "other": [["count"], " ports"]
+      }
+    ]
+  ],
+  "712560bd5be2e133": ["Port ", ["port"]],
+  "0d4de595e8e9db91": "Paired devices only",
+  "4e8b73b7dd0f6fe5": "Anyone with the link",
+  "49bd8c775909698f": ["Open port ", ["port"]],
+  "23d9dc023bb29cec": ["Stop sharing port ", ["port"]],
+  "cfa96e95e282db46": "Choose Link again. Signing in with the relay account that linked this machine keeps its address. A setup link gives it a new one.",
+  "db6b175e2eb6b22a": "Point the relay’s wildcard DNS record at the relay server, then check again.",
+  "7ec7f5d7f8804673": "Open port 80 to the relay server, then check again.",
+  "8f1946132fb8dfe6": "Nothing to change. This machine tries again when the limit ends.",
+  "bcf766cb5cd7d3d9": "Check that the relay’s wildcard DNS record points at the relay server and that ports 80 and 443 are open.",
+  "cc629afd92eeb302": "Relay TLS mode changed",
+  "4260225cdbdd6e7d": "HTTPS handled by the relay’s reverse proxy",
+  "4a60f0faf05b4ef1": "Machine",
+  "eb5335502063224c": "Public address",
+  "aefca07b8197061b": "Encryption",
+  "74307e1d0b4b4f45": "Reverse proxy. HTTPS ends at the relay’s proxy, so the relay can read traffic.",
+  "7d6a9fabae30eb6b": "End to end. HTTPS ends on this machine, so the relay only passes encrypted traffic.",
+  "34fbfd74b127efbd": "The certificate request failed without a reason.",
+  "89aba2749e6cb94b": "Link again",
+  "351e5a78496b53f7": "Certificate pinning (optional)",
+  "f06c0926ac7f1ee1": "Linking again stops sharing the ports you share through this relay."
 }

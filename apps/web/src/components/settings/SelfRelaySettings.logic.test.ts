@@ -2,6 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   initialRelayLinkFormState,
   parseRelaySetupInput,
+  relayRemedy,
+  relayTlsMode,
   relayWorking,
   relayLinkFormReducer,
   relayLinkErrorMessage,
@@ -38,6 +40,36 @@ describe("relay account form", () => {
     expect(relayWorking({ ...ready, certificate: "pending" })).toBe(false);
     expect(relayWorking({ ...ready, certificate: "error" })).toBe(false);
     expect(relayWorking({ ...ready, problem: "Reconnecting" })).toBe(false);
+  });
+  it("claims a TLS mode only when the server gives evidence for it", () => {
+    const status = { linked: true, acmeAccountUri: null };
+    expect(relayTlsMode(status)).toBe(null);
+    expect(relayTlsMode({ ...status, acmeAccountUri: "https://acme.test/1" })).toBe("end-to-end");
+    expect(relayTlsMode({ ...status, behindProxy: true })).toBe("proxy");
+    expect(relayTlsMode({ ...status, behindProxy: false })).toBe("end-to-end");
+  });
+  it.each([
+    ["DNS for a.relay.test does not point at the relay, so it cannot be issued.", /wildcard DNS/],
+    ["Port 80 for a.relay.test is not reachable through the relay.", /Open port 80/],
+    ["Let's Encrypt rate-limited a.relay.test.", /Nothing to change/],
+    ["Link the relay again to switch back to end-to-end TLS.", /Choose Link again/],
+    [null, /ports 80 and 443/],
+  ])("gives a remedy for the certificate problem %s", (problem, remedy) => {
+    const status = {
+      slug: "a",
+      linked: true,
+      connected: true,
+      relayUrl: "https://relay.test",
+      publicOrigin: "https://a.relay.test",
+      certificate: "error",
+      problem,
+      acmeAccountUri: null,
+      caaRecords: [],
+      publicHosts: false,
+      publicDomain: null,
+      ports: [],
+    } as const;
+    expect(relayRemedy(status)).toMatch(remedy);
   });
   it("clears errors while pending and finishes successfully", () => {
     const failed = relayLinkFormReducer(initialRelayLinkFormState, {

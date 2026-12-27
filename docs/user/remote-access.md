@@ -52,15 +52,15 @@ certificate for its own address.
 
 ### Share agent access by link
 
-In **Settings → Sharing & access**, mint a scoped pairing link and hand it to one person: choose
-a label, an access level (read-only, operate, or full), and an expiry. Pairing the link or QR
+In **Settings → Sharing & access → Authorized clients**, choose **Create link** and hand it to one
+person: choose a label, its permissions, and an expiry. Pairing the link or QR
 grants exactly that scope, and revoking the link or its paired client in **Sharing & access** cuts
 the access off. Guest thread links work the same way: see [Guest links](./guest-links.md).
 
 ### Forward a port
 
-Expose a local port from the thread's **Servers** panel, the command palette, or **Settings →
-Sharing & access** to get `https://<port>-<slug>.<relay-host>`. Choose its access:
+Expose a local port from the thread's **Servers** panel, or type its number under **Forwarded
+ports** in the command palette, to get `https://<port>-<slug>.<relay-host>`. Choose its access:
 
 - **Private** — only devices paired to the environment can open it.
 - **Link** — the environment signs a short-lived `?t=` URL that any browser can open; the browser
@@ -719,7 +719,7 @@ settings.
 
 ### Pin certificate issuance
 
-After linking, relay status and the web, desktop, and mobile relay settings show the environment's
+With end-to-end TLS, relay status and the web, desktop, and mobile relay settings show the environment's
 ACME account URI and the exact DNS CAA records. Publish every record before relying on relay
 confidentiality, including a record for each exposed port host. Port hosts are siblings of the
 environment host, so CAA on the slug alone does not cover them. The record format is:
