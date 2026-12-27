@@ -117,6 +117,8 @@ type service struct {
 	routes *sync.Map
 	// Called before a build reports ready; nil skips the wait (tests).
 	awaitHTTPS func(url string) bool
+	// Where domain checks look; nil uses the real network, tests set it.
+	probe *domainProbe
 }
 
 // An explicit redirect, because a wildcard http:// site elsewhere in the Caddyfile

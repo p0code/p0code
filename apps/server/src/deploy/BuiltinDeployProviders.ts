@@ -39,9 +39,11 @@ import * as DeployCli from "./DeployCli.ts";
 import { makeP0DeployProvider, P0DEPLOY_PROVIDER_INFO } from "./p0deploy/provider.ts";
 import {
   makeP0ServerDeployProvider,
+  makeP0ServerDomains,
   makeP0ServerUpdates,
   P0SERVER_LINK_HINT,
   P0SERVER_PROVIDER_INFO,
+  type P0ServerDomains,
   type P0ServerUpdates,
 } from "./p0server/provider.ts";
 
@@ -66,6 +68,8 @@ export interface BuiltinDeployProvider {
   readonly linkHint?: string;
   /** A deploy server that can move to p0code's release (p0server). */
   readonly serverUpdates?: P0ServerUpdates;
+  /** Adds and removes custom domains (p0server); other hosts manage them in their dashboard. */
+  readonly changeDomain?: P0ServerDomains;
   /** Publishes through an agent of this driver; the linked account names the instance. */
   readonly agentDriver?: ProviderDriverKind;
   /** Kept so linked accounts still work; new accounts cannot be linked. */
@@ -175,6 +179,7 @@ export const layer = Layer.effect(
     const p0serverStorage = secretStorage(secrets, P0SERVER_PROVIDER_INFO.id);
     const p0server = yield* makeP0ServerDeployProvider(p0serverStorage);
     const p0serverUpdates = yield* makeP0ServerUpdates(p0serverStorage);
+    const p0serverDomains = yield* makeP0ServerDomains(p0serverStorage);
     const registry = yield* ProviderRegistry.ProviderRegistry;
     // Availability is read at overview time: signing in or lifting a limit shows up without a restart.
     const agentPublish = yield* Effect.forEach(AGENT_PUBLISH_PROVIDERS, (spec) =>
@@ -205,6 +210,7 @@ export const layer = Layer.effect(
         provider: p0server,
         linkHint: P0SERVER_LINK_HINT,
         serverUpdates: p0serverUpdates,
+        changeDomain: p0serverDomains,
       },
       ...agentPublish,
     ]);

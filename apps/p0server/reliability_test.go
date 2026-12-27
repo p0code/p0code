@@ -118,8 +118,8 @@ func reliabilityService(t *testing.T) (service, *fakeDocker) {
 		}
 		data, err := os.ReadFile(filepath.Join(s.store.dir, "routes"))
 		var routes []map[string]any
-		for _, m := range regexp.MustCompile(`(?m)^(?:http://)?([a-z.]+) \{$`).FindAllStringSubmatch(string(data), -1) {
-			routes = append(routes, map[string]any{"match": []any{map[string]any{"host": []string{m[1]}}}})
+		for _, m := range regexp.MustCompile(`(?m)^(?:http://)?([a-z., ]+) \{$`).FindAllStringSubmatch(string(data), -1) {
+			routes = append(routes, map[string]any{"match": []any{map[string]any{"host": strings.Split(m[1], ", ")}}})
 		}
 		out, _ := json.Marshal(map[string]any{"apps": map[string]any{"http": map[string]any{"servers": map[string]any{"a": map[string]any{"routes": routes}}}}})
 		return out, err

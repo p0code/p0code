@@ -34,6 +34,7 @@ let activeOverview: DeployOverview;
 const linked: Array<DeployLinkExistingInput> = [];
 const mapped: Array<DeployMapProjectInput> = [];
 const started: Array<DeployStartInput> = [];
+const domainChanges: Array<unknown> = [];
 const rolledBack: Array<{ readonly threadId?: string; readonly projectId: string }> = [];
 
 const overview: DeployOverview = {
@@ -96,7 +97,7 @@ const deployLayer = Layer.mock(DeployService.DeployService)({
   overview: Effect.suspend(() => Effect.succeed(activeOverview)),
   domains: (project, thread) =>
     Effect.sync(() => {
-      expect(project).toBe(SCRATCH_PROJECT);
+      expect(project).toBe(scratchProjectId ?? PROJECT);
       expect(thread).toBe(threadId);
       return [
         {
@@ -105,6 +106,7 @@ const deployLayer = Layer.mock(DeployService.DeployService)({
           settingsUrl: "https://p0s.example.com/#/apps/my-thread-a1b2c3d4/settings",
           cnameTarget: "cname.example.org",
         },
+        { name: "shop.my.test", kind: "custom" as const, verified: false, message: "Add a CNAME." },
       ];
     }),
   getThreadTarget: () =>
@@ -173,6 +175,11 @@ const deployLayer = Layer.mock(DeployService.DeployService)({
     }),
   status: ({ deploymentId }) => Effect.succeed({ deploymentId, state: "ready" as const }),
   logs: () => Stream.make("line one", "line two"),
+  changeDomain: (input) =>
+    Effect.sync(() => {
+      domainChanges.push(input);
+      return [{ name: input.change.domain, verified: true }];
+    }),
   rollback: (input) => {
     rolledBack.push(input);
     return Effect.succeed({ deploymentId: "dpl_previous" });
@@ -404,6 +411,7 @@ const resetScratch = Effect.sync(() => {
   linked.length = 0;
   mapped.length = 0;
   started.length = 0;
+  domainChanges.length = 0;
   rolledBack.length = 0;
 });
 
@@ -608,7 +616,10 @@ it.effect("scopes deploy status, domains, logs and rollback to the calling No pr
       const domains = yield* callTool("deploy_domains", {});
       expect(domains.isError).toBe(false);
       expect(domains.structuredContent).toMatchObject({
-        domains: [{ settingsUrl: "https://p0s.example.com/#/apps/my-thread-a1b2c3d4/settings" }],
+        domains: [
+          { settingsUrl: "https://p0s.example.com/#/apps/my-thread-a1b2c3d4/settings" },
+          { verified: false },
+        ],
         next: expect.stringMatching(/Custom domains.*request_user_input.*cname\.example\.org/),
       });
       expect((yield* callTool("deploy_domains", { projectId: PROJECT })).isError).toBe(true);
@@ -639,6 +650,37 @@ it.effect("scopes deploy status, domains, logs and rollback to the calling No pr
         threadId,
         deploymentId: "dpl_mine",
       });
+    }).pipe(Effect.ensuring(resetScratch)),
+  ).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("any thread checks its project's domains, and only Full access changes them", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* resetScratch;
+      runtimeMode = "auto-accept-edits";
+      const checked = yield* callTool("deploy_domains", { projectId: PROJECT });
+      expect(checked.structuredContent).toMatchObject({
+        domains: [
+          { kind: "generated" },
+          { name: "shop.my.test", verified: false, message: "Add a CNAME." },
+        ],
+      });
+      const add = { projectId: PROJECT, action: "add", domain: "shop.my.test" };
+      expect((yield* callTool("deploy_change_domain", add)).isError).toBe(true);
+      expect(domainChanges).toEqual([]);
+
+      runtimeMode = "full-access";
+      const other = yield* callTool("deploy_change_domain", { ...add, projectId: "project:other" });
+      expect(other.isError).toBe(true);
+      scratchState();
+      expect(
+        (yield* callTool("deploy_change_domain", { action: add.action, domain: add.domain }))
+          .isError,
+      ).toBe(false);
+      expect(domainChanges).toEqual([
+        { projectId: SCRATCH_PROJECT, threadId, change: { action: "add", domain: "shop.my.test" } },
+      ]);
     }).pipe(Effect.ensuring(resetScratch)),
   ).pipe(Effect.provide(layerTest)),
 );

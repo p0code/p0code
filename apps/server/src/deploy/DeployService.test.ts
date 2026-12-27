@@ -2801,11 +2801,18 @@ describe("DeployService", () => {
     listDomains: ({ target }) => Effect.succeed([{ name: target.id + ".example.com" }]),
     setEnv: () => Effect.void,
   };
+  const domainTargets: string[] = [];
   const p0serverBuiltin: BuiltinDeployProvider = {
     info: P0SERVER_PROVIDER_INFO,
     provider: fakeP0Server,
+    changeDomain: (_account, app, change) =>
+      Effect.sync(() => {
+        domainTargets.push(app);
+        return [{ name: change.domain, kind: "custom" as const }];
+      }),
   };
   const resetP0Server = Effect.sync(() => {
+    domainTargets.length = 0;
     p0serverApps.length = 0;
     p0serverDeploys.length = 0;
     p0serverRollbacks.length = 0;
@@ -2935,7 +2942,16 @@ describe("DeployService", () => {
             yield* reasonOf(deploy.domains(SCRATCH_PROJECT, SCRATCH_B)),
             "not-mapped",
           );
+          const attach = (threadId: ThreadId) =>
+            deploy.changeDomain({
+              projectId: SCRATCH_PROJECT,
+              threadId,
+              change: { action: "add", domain: "shop.example.org" },
+            });
+          assert.strictEqual(yield* reasonOf(attach(FULL)), "unknown-project");
+          assert.strictEqual(yield* reasonOf(attach(SCRATCH_B)), "not-mapped");
           assert.isNull(yield* store.getThreadTarget(accountId, SCRATCH_B));
+          assert.deepStrictEqual(domainTargets, []);
           assert.strictEqual(
             yield* reasonOf(deploy.start({ ...request, appName: "different" })),
             "not-mapped",
@@ -3001,6 +3017,12 @@ describe("DeployService", () => {
 
           // Operations with no thread cannot guess one thread's app from the shared mapping.
           assert.strictEqual(yield* reasonOf(deploy.domains(SCRATCH_PROJECT)), "not-mapped");
+          assert.deepStrictEqual(yield* deploy.domains(SCRATCH_PROJECT, SCRATCH_B), [
+            { name: targetB + ".example.com" },
+          ]);
+          yield* attach(SCRATCH_B);
+          yield* attach(SCRATCH_A);
+          assert.deepStrictEqual(domainTargets, [targetB, targetA]);
           assert.strictEqual(
             yield* reasonOf(
               deploy.setEnv({
