@@ -2003,7 +2003,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         />
       ) : null}
       {primaryEnvironment?.serverConfig?.environment.capabilities.selfRelay ? (
-        <SelfRelaySettings environmentId={primaryEnvironment.environmentId} />
+        <SelfRelaySettings environmentId={primaryEnvironment.environmentId} showPorts={false} />
       ) : null}
       <LoadBalancingSettings environments={loadBalancingEnvironments} />
       <PullRequestRoutingSettings environments={loadBalancingEnvironments} />

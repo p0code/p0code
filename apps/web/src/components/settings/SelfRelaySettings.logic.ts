@@ -10,6 +10,41 @@ export type RelayCheck = {
   readonly label: string;
 };
 
+/** Where HTTPS ends, or null when the server has not said. */
+export function relayTlsMode(
+  status: Pick<SelfRelayStatus, "linked" | "acmeAccountUri" | "behindProxy">,
+): "proxy" | "end-to-end" | null {
+  if (!status.linked) return null;
+  if (status.behindProxy !== undefined) return status.behindProxy ? "proxy" : "end-to-end";
+  // An older server: only one that issues its own certificate reports an ACME account.
+  return status.acmeAccountUri === null ? null : "end-to-end";
+}
+
+/** What to do about a failure whose own message, written by the server, does not say. */
+export function relayRemedy(status: SelfRelayStatus, resolve: MessageResolver = m): string | null {
+  const problem = status.problem ?? "";
+  if (status.tlsModeChanged || /link (it|the relay) again/i.test(problem))
+    return resolve(
+      msg(
+        "Choose Link again. Signing in with the relay account that linked this machine keeps its address. A setup link gives it a new one.",
+      ),
+    );
+  if (status.certificate !== "error") return null;
+  if (/^DNS for /.test(problem))
+    return resolve(
+      msg("Point the relay’s wildcard DNS record at the relay server, then check again."),
+    );
+  if (/^Port 80 /.test(problem))
+    return resolve(msg("Open port 80 to the relay server, then check again."));
+  if (/rate-limited/.test(problem))
+    return resolve(msg("Nothing to change. This machine tries again when the limit ends."));
+  return resolve(
+    msg(
+      "Check that the relay’s wildcard DNS record points at the relay server and that ports 80 and 443 are open.",
+    ),
+  );
+}
+
 export function relayChecks(
   status: SelfRelayStatus,
   resolve: MessageResolver = m,
@@ -32,11 +67,20 @@ export function relayChecks(
     },
     {
       id: "certificate",
-      ...(status.certificate === "ready"
-        ? { state: "ok", label: resolve(msg("HTTPS ready for the tunnel")) }
-        : status.certificate === "error"
-          ? { state: "failed", label: resolve(msg("HTTPS certificate failed")) }
-          : { state: "waiting", label: resolve(msg("HTTPS certificate pending")) }),
+      ...(status.tlsModeChanged
+        ? { state: "failed", label: resolve(msg("Relay TLS mode changed")) }
+        : status.certificate === "ready"
+          ? {
+              state: "ok",
+              label: resolve(
+                relayTlsMode(status) === "proxy"
+                  ? msg("HTTPS handled by the relay’s reverse proxy")
+                  : msg("HTTPS ready for the tunnel"),
+              ),
+            }
+          : status.certificate === "error"
+            ? { state: "failed", label: resolve(msg("HTTPS certificate failed")) }
+            : { state: "waiting", label: resolve(msg("HTTPS certificate pending")) }),
     },
   ];
 }

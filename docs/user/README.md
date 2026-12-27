@@ -86,6 +86,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [Build on another machine](./offload-builds.md) — Publish one image from Docker or GitHub Actions.
 - [Multi-region deployments](./multi-region.md) — Roll out one image and manage Cloudflare routing.
 - [Relay portal](./relay-portal.md) — Open connected environments and administer a relay.
+- [Relay HTTPS](./relay-tls.md) — Check whether the reverse proxy or the machine provides the certificate.
 - [Docker deploys](./docker-deploys.md) — Running apps as containers on an environment's Docker Engine from Settings, the HTTP API, or agents.
 - [Dokploy deploys](./deploy-dokploy.md) — Linking a self-hosted Dokploy server and uploading local projects.
 - [Workflows](./workflows.md) — Durable multi-stage TypeScript workflows (Labs) with schedules, webhooks, and approvals.

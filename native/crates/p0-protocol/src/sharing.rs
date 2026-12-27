@@ -32,6 +32,9 @@ pub struct SelfRelayStatus {
     pub public_origin: Option<String>,
     /// `unlinked`, `pending`, `ready` or `error`.
     pub certificate: String,
+    pub behind_proxy: Option<bool>,
+    pub tls_mode_changed: bool,
+    pub problem: Option<String>,
     pub caa_records: Vec<String>,
 }
 

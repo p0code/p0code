@@ -28,13 +28,18 @@ import * as SelfRelay from "./SelfRelay.ts";
 
 const certificateMocks = vi.hoisted(() => ({
   options: [] as Array<{
+    closed?: boolean;
     onError?: (error: Error, retryAt: number) => void;
     onSuccess?: (hostname: string) => void;
   }>,
 }));
 type MockTunnel = {
   relayInfo: { features: string[]; publicDomain?: string; version?: string; canUpdate?: boolean };
-  readonly options: { allowLabel: (label: { port: number } | { name: string }) => boolean };
+  readonly options: {
+    allowLabel: (label: { port: number } | { name: string }) => boolean;
+    allowBehindProxy: boolean;
+    getSecureContext: (hostname: string) => Promise<unknown>;
+  };
   emit: (event: "connected") => boolean;
 };
 const tunnelMocks = vi.hoisted(() => ({
@@ -77,7 +82,9 @@ vi.mock("@t3tools/relay-tunnel/certificates", async (importOriginal) => {
         this.options.onError?.(error, 1_800_000_000_000);
         return Promise.reject(error);
       }
-      close(): void {}
+      close(): void {
+        this.options.closed = true;
+      }
     },
   };
 });
@@ -311,7 +318,11 @@ it.effect(
     }),
 );
 
-const httpRelay = (statusCode: number, onEnroll: (body: unknown) => void = () => {}) =>
+const httpRelay = (
+  statusCode: number,
+  onEnroll: (body: unknown) => void = () => {},
+  behindProxy = false,
+) =>
   Effect.acquireRelease(
     Effect.promise(async () => {
       const server = NodeHttp.createServer(async (request, response) => {
@@ -322,7 +333,11 @@ const httpRelay = (statusCode: number, onEnroll: (body: unknown) => void = () =>
         response.end(
           JSON.stringify(
             statusCode === 200
-              ? { slug: "linked123", relayHost: "LOCALHOST" }
+              ? {
+                  slug: "linked123",
+                  relayHost: "LOCALHOST",
+                  ...(behindProxy ? { behindProxy } : {}),
+                }
               : { error: "secret-password unknown user disabled account" },
           ),
         );
@@ -547,6 +562,64 @@ it.live("names a TLS failure when the private CA is not configured", () => {
     }
   }).pipe(Effect.provide(makeLayer()));
 });
+
+it.live(
+  "stops certificate retries when a relay switches modes and accepts proxy traffic only after relinking",
+  () =>
+    Effect.gen(function* () {
+      const relay = yield* SelfRelay.SelfRelay;
+      yield* relay.attach(NodeHttp.createServer(), () => {});
+      const direct = tunnelMocks.tunnels.at(-1)!;
+      const oldManager = certificateMocks.options.at(-1)!;
+      const managerCount = certificateMocks.options.length;
+      direct.relayInfo = { features: ["behind-proxy"] };
+      direct.emit("connected");
+      expect(direct.options.allowBehindProxy).toBe(false);
+      expect(oldManager.closed).toBe(true);
+      oldManager.onSuccess!("abcdef.relay.example.com");
+      yield* Effect.promise(() =>
+        expect(direct.options.getSecureContext("abcdef.relay.example.com")).rejects.toThrow(
+          /proxy/i,
+        ),
+      );
+      expect(yield* relay.status).toMatchObject({
+        connected: true,
+        behindProxy: true,
+        tlsModeChanged: true,
+        certificate: "error",
+        problem: expect.stringMatching(/link the relay again/i),
+        acmeAccountUri: null,
+        caaRecords: [],
+      });
+
+      const http = yield* httpRelay(200, undefined, true);
+      tunnelMocks.relayInfo = { features: ["behind-proxy"] };
+      try {
+        const status = yield* relay.link({ relayUrl: http.url, token: "test" });
+        expect(status).toMatchObject({
+          behindProxy: true,
+          certificate: "ready",
+          problem: null,
+          acmeAccountUri: null,
+          caaRecords: [],
+        });
+        expect(status.tlsModeChanged).toBeUndefined();
+        const proxy = tunnelMocks.tunnels.at(-1)!;
+        expect(proxy.options.allowBehindProxy).toBe(true);
+        proxy.relayInfo = { features: [] };
+        proxy.emit("connected");
+        expect(yield* relay.status).toMatchObject({
+          behindProxy: false,
+          tlsModeChanged: true,
+          certificate: "error",
+          caaRecords: [],
+        });
+        expect(certificateMocks.options).toHaveLength(managerCount);
+      } finally {
+        tunnelMocks.relayInfo = { features: [] };
+      }
+    }).pipe(Effect.provide(makeLayer())),
+);
 
 it.effect("clears the certificate error when a background retry succeeds", () =>
   Effect.gen(function* () {

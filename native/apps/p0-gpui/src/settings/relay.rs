@@ -1,7 +1,4 @@
-//! "Self-hosted relay", folded on Sharing & access and on Environments as the web has it
-//! (`SelfRelaySettings.tsx`): status, linking with an account or an enrollment token, and
-//! unlinking. The relay is the only way anything outside this machine reaches this server, so
-//! guest links and agent sign-ins start here.
+//! Self-hosted relay status and linking with an account or an enrollment token.
 
 use std::time::Duration;
 
@@ -35,6 +32,7 @@ pub struct RelayUiState {
     form: Option<RelayForm>,
     /// Link with an enrollment token instead of an account.
     advanced: bool,
+    show_dns: bool,
     /// Reads the status again while something on screen shows it.
     poll: Option<Task<()>>,
 }
@@ -84,6 +82,7 @@ impl P0App {
         if self.settings_ui.relay.form.take().is_some() {
             // Typed secrets go with the form.
             self.settings_ui.relay.advanced = false;
+            self.settings_ui.relay.show_dns = false;
             self.bridge.clear_relay_error();
             cx.notify();
             return;
@@ -113,6 +112,15 @@ impl P0App {
         let username = input(String::new(), false, self);
         let password = input(String::new(), true, self);
         let token = input(String::new(), true, self);
+        if let Some(address) = self
+            .bridge
+            .relay()
+            .status
+            .filter(|s| s.linked && s.tls_mode_changed)
+            .and_then(|s| s.relay_url)
+        {
+            url.update(cx, |state, cx| state.set_value(address, window, cx));
+        }
         self.settings_ui.relay.form = Some(RelayForm {
             url,
             username,
@@ -166,8 +174,12 @@ impl P0App {
     }
 
     fn submit_relay_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let linked = self.bridge.relay().status.is_some_and(|s| s.linked);
-        let Some((url, credential)) = self.relay_input(cx).filter(|_| !linked) else {
+        let can_link = self
+            .bridge
+            .relay()
+            .status
+            .is_some_and(|s| !s.linked || s.tls_mode_changed);
+        let Some((url, credential)) = self.relay_input(cx).filter(|_| can_link) else {
             return;
         };
         if self.bridge.link_relay(url, credential) {
@@ -188,11 +200,11 @@ impl P0App {
         let view = self.bridge.relay();
         let open = self.settings_ui.relay.form.is_some();
         let title = self.text("Self-hosted relay");
-        let slug = view
+        let address = view
             .status
             .as_ref()
             .filter(|s| s.linked)
-            .and_then(|s| s.slug.clone());
+            .and_then(|s| s.relay_url.clone());
         let header = div()
             .id("relay-fold")
             .button_named(title.clone())
@@ -219,11 +231,10 @@ impl P0App {
                     .font_weight(FontWeight::MEDIUM)
                     .child(title),
             )
-            .children(slug.map(|slug| ui::note(palette, slug).min_w_0().truncate()));
+            .children(address.map(|url| ui::note(palette, url).min_w_0().truncate()));
 
         let mut rows = vec![header.into_any_element()];
         if open {
-            rows.push(self.relay_intro(palette, view.status.as_ref(), cx));
             if let Some(error) = view.status_error {
                 rows.push(
                     div()
@@ -241,17 +252,32 @@ impl P0App {
                 }
                 Some(status) => self.relay_form(palette, status, view.busy, view.error, cx),
             });
+            if let Some(status) = &view.status
+                && status.linked
+                && status.tls_mode_changed
+            {
+                rows.push(self.relay_form(palette, status, view.busy, None, cx));
+            }
+            if let Some(status) = &view.status
+                && status.linked
+                && !status.tls_mode_changed
+                && status.certificate == "ready"
+                && status.behind_proxy != Some(true)
+                && !status.caa_records.is_empty()
+            {
+                rows.push(self.relay_dns(palette, status, cx));
+            }
         }
         Some(ui::group(palette, rows).flex_none().into_any_element())
     }
 
-    fn relay_intro(
+    fn relay_dns(
         &self,
         palette: &AppPalette,
-        status: Option<&SelfRelayStatus>,
+        status: &SelfRelayStatus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let records = status.map(|s| s.caa_records.clone()).unwrap_or_default();
+        let expanded = self.settings_ui.relay.show_dns;
         let mut block = div()
             .w_full()
             .px(px(16.0))
@@ -259,11 +285,29 @@ impl P0App {
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .child(ui::note(
-                palette,
-                self.text("Pin the ACME account with CAA to protect traffic from a relay without DNS control. A DNS operator can remove the pin; Certificate Transparency reveals issuance. Run your own relay to avoid a third party."),
-            ));
-        for (ix, record) in records.into_iter().enumerate() {
+            .child(
+                ui::ghost_label_button(
+                    palette,
+                    "relay-dns",
+                    self.text(if expanded {
+                        "Hide DNS records"
+                    } else {
+                        "Show optional DNS records"
+                    }),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.settings_ui.relay.show_dns = !this.settings_ui.relay.show_dns;
+                    cx.notify();
+                })),
+            );
+        if !expanded {
+            return block.into_any_element();
+        }
+        block = block.child(ui::note(
+            palette,
+            self.text("Pin certificate issuance to this machine’s ACME account by adding these CAA records to your DNS. A DNS operator can remove the pin."),
+        ));
+        for (ix, record) in status.caa_records.iter().enumerate() {
             let copied = record.clone();
             let key = format!("relay-caa-{ix}");
             let done = self.feed.copied.as_deref() == Some(key.as_str());
@@ -278,7 +322,7 @@ impl P0App {
                             .flex_1()
                             .min_w_0()
                             .font_family(crate::theme::mono_family())
-                            .child(SharedString::from(record)),
+                            .child(SharedString::from(record.clone())),
                     )
                     .child(
                         ui::ghost_label_button(palette, SharedString::from(key.clone()), label)
@@ -300,21 +344,24 @@ impl P0App {
         error: Option<String>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let name = format!(
-            "{} · {}",
-            status.slug.as_deref().unwrap_or_default(),
-            status.relay_url.as_deref().unwrap_or_default()
-        );
-        let connection = format!(
-            "{} · {}: {}",
-            self.text(if status.connected {
-                "Connected"
-            } else {
-                "Reconnecting"
-            }),
-            self.text("Certificate"),
-            status.certificate
-        );
+        let name = self.text(if !status.connected {
+            "Reconnecting"
+        } else if status.certificate == "ready" {
+            "Relay tunnel working"
+        } else {
+            "Relay not ready"
+        });
+        let connection = if status.tls_mode_changed {
+            Some("Relay TLS mode changed")
+        } else if status.behind_proxy == Some(true) {
+            Some("HTTPS is handled by the reverse proxy.")
+        } else if status.certificate == "pending" {
+            Some("Waiting for a certificate")
+        } else if status.certificate == "error" && status.problem.is_none() {
+            Some("Certificate error. Check the relay’s HTTPS settings.")
+        } else {
+            None
+        };
         let dot = if status.connected && status.certificate == "ready" {
             palette.success
         } else if status.certificate == "error" {
@@ -340,8 +387,13 @@ impl P0App {
                     .flex_col()
                     .gap(px(4.0))
                     .children(origin.map(|origin| ui::note(palette, origin)))
-                    .child(ui::note(palette, connection))
-                    // The web has no unlink error line; a refusal would otherwise be silent.
+                    .children(connection.map(|label| ui::note(palette, self.text(label))))
+                    .children(
+                        status
+                            .problem
+                            .clone()
+                            .map(|p| ui::note(palette, p).text_color(palette.error)),
+                    )
                     .children(error.map(|e| ui::note(palette, e).text_color(palette.error))),
             )
             .control(unlink)
@@ -361,7 +413,7 @@ impl P0App {
         };
         let advanced = self.settings_ui.relay.advanced;
         // A public origin set by hand still shows, though no relay is linked.
-        let origin = status.public_origin.clone();
+        let origin = status.public_origin.clone().filter(|_| !status.linked);
         let field = |title: &str, input: &Entity<InputState>| {
             div()
                 .flex()
@@ -390,6 +442,8 @@ impl P0App {
         };
         let submit = self.text(if busy {
             "Linking…"
+        } else if status.linked {
+            "Link again"
         } else if advanced {
             "Link relay"
         } else {
@@ -407,7 +461,7 @@ impl P0App {
             .children(origin.map(|origin| ui::note(palette, origin)))
             .child(ui::note(
                 palette,
-                self.text("The relay only forwards encrypted traffic. Your password is sent to your relay once to link this environment and is never saved."),
+                self.text("Only link a relay you trust. In reverse-proxy mode the proxy and relay can read traffic. Your password or token is used once and never saved."),
             ))
             .child(field("Relay URL", &form.url))
             .child(fields)

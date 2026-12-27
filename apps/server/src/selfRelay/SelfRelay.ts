@@ -287,6 +287,9 @@ const make = Effect.gen(function* () {
   let client: RelayTunnelClient | undefined;
   let certificates: AcmeCertificateManager | undefined;
   let connected = false;
+  let advertisedProxy: boolean | undefined;
+  const tlsModeChanged = () =>
+    advertisedProxy !== undefined && advertisedProxy !== Boolean(state?.behindProxy);
   let certificate: SelfRelayStatus["certificate"] = "unlinked";
   let tunnelProblem: string | null = null;
   let certificateProblem: string | null = null;
@@ -314,7 +317,7 @@ const make = Effect.gen(function* () {
       ? `The relay moved public tunnels from ${state?.publicDomain} to ${advertisedDomain()}, so they are off. If you expected this, link the relay again to accept the new domain.`
       : null;
   const currentPublicState = (): SelfRelayPublicState => {
-    const refused = publicDomainChanged();
+    const refused = publicDomainChanged() || tlsModeChanged();
     return {
       linked: state !== null,
       connected,
@@ -343,6 +346,7 @@ const make = Effect.gen(function* () {
     certificates?.close();
     client = undefined;
     certificates = undefined;
+    advertisedProxy = undefined;
     connected = false;
     certificate = "unlinked";
     tunnelProblem = null;
@@ -371,38 +375,38 @@ const make = Effect.gen(function* () {
     const behindProxy = current.behindProxy === true;
     const challenges = new HttpChallengeStore();
     certificate = "pending";
-    const manager = behindProxy
-      ? undefined
-      : new AcmeCertificateManager({
-          directory: path.join(directory, "certificates"),
-          challenges,
-          keys: certificateKeys,
-          ...(Option.isSome(acmeDirectory) ? { directoryUrl: acmeDirectory.value } : {}),
-          ...(Option.isSome(acmeEmail) ? { email: acmeEmail.value } : {}),
-          ...(Option.isSome(certPath) && Option.isSome(keyPath)
-            ? { byo: { cert: certPath.value, key: keyPath.value } }
-            : {}),
-          onError: (error, retryAt) => {
-            if (certificates !== manager) return;
-            certificate = "error";
-            certificateProblem = describeRelayCertificateError(
-              error,
-              `${current.slug}.${new URL(current.relayUrl).hostname}`,
-              retryAt,
-            );
-          },
-          onSuccess: (hostname) => {
-            if (
-              certificates !== manager ||
-              hostname !== `${current.slug}.${new URL(current.relayUrl).hostname}`
-            )
-              return;
-            certificate = "ready";
-            certificateProblem = null;
-            Deferred.doneUnsafe(ready, Effect.void);
-          },
-        });
-    certificates = manager;
+    const makeCertificates = () => {
+      const manager = new AcmeCertificateManager({
+        directory: path.join(directory, "certificates"),
+        challenges,
+        keys: certificateKeys,
+        ...(Option.isSome(acmeDirectory) ? { directoryUrl: acmeDirectory.value } : {}),
+        ...(Option.isSome(acmeEmail) ? { email: acmeEmail.value } : {}),
+        ...(Option.isSome(certPath) && Option.isSome(keyPath)
+          ? { byo: { cert: certPath.value, key: keyPath.value } }
+          : {}),
+        onError: (error, retryAt) => {
+          if (certificates !== manager) return;
+          certificate = "error";
+          certificateProblem = describeRelayCertificateError(
+            error,
+            `${current.slug}.${new URL(current.relayUrl).hostname}`,
+            retryAt,
+          );
+        },
+        onSuccess: (hostname) => {
+          if (
+            certificates !== manager ||
+            hostname !== `${current.slug}.${new URL(current.relayUrl).hostname}`
+          )
+            return;
+          certificate = "ready";
+          certificateProblem = null;
+          Deferred.doneUnsafe(ready, Effect.void);
+        },
+      });
+      return manager;
+    };
     const tunnel = new RelayTunnelClient({
       relayUrl: current.relayUrl,
       slug: current.slug,
@@ -421,6 +425,7 @@ const make = Effect.gen(function* () {
           ? forwardable(label.port) !== undefined
           : !publicDomainChanged() && (publicTunnels?.allowName(label.name) ?? false),
       getSecureContext: async (hostname) => {
+        const manager = client === tunnel ? certificates : undefined;
         if (!manager) throw new Error("Certificates are terminated by the relay reverse proxy");
         try {
           const context = await manager.getSecureContext(hostname);
@@ -438,6 +443,10 @@ const make = Effect.gen(function* () {
         }
       },
       onSecureConnection: (socket, metadata) => {
+        if (client !== tunnel || tlsModeChanged()) {
+          socket.destroy();
+          return;
+        }
         if (metadata.port !== undefined) {
           const record = forwardable(metadata.port);
           if (!record) {
@@ -469,6 +478,18 @@ const make = Effect.gen(function* () {
       if (client !== tunnel) return;
       connected = true;
       tunnelProblem = null;
+      advertisedProxy = (info ?? tunnel.relayInfo)?.features.includes("behind-proxy") === true;
+      if (tlsModeChanged()) {
+        // A previously failed order can still have a scheduled retry after a reconnect.
+        certificates?.close();
+        certificates = undefined;
+        certificate = "error";
+        certificateProblem = advertisedProxy
+          ? "The relay switched to reverse-proxy mode. The proxy and relay can read traffic. If you trust both, link the relay again."
+          : "The relay switched to end-to-end TLS. If you expected this, link the relay again.";
+        notifyPublicTunnels();
+        return;
+      }
       notifyPublicTunnels();
       void runPromise(
         keepPublicDomain.pipe(
@@ -476,27 +497,19 @@ const make = Effect.gen(function* () {
           Effect.catch((error) => Effect.logWarning(error.message)),
         ),
       );
-      const relayBehindProxy =
-        (info ?? tunnel.relayInfo)?.features.includes("behind-proxy") === true;
       if (behindProxy) {
-        if (relayBehindProxy) {
-          certificate = "ready";
-          certificateProblem = null;
-          Deferred.doneUnsafe(ready, Effect.void);
-        } else {
-          certificate = "error";
-          certificateProblem =
-            "The relay no longer advertises reverse-proxy mode. Link the relay again to switch back to end-to-end TLS.";
-        }
+        certificateProblem = null;
+        certificate = "ready";
+        Deferred.doneUnsafe(ready, Effect.void);
         return;
       }
-      if (relayBehindProxy) {
-        certificate = "error";
-        certificateProblem =
-          "The relay switched to reverse-proxy TLS termination. If you expected this, link the relay again to accept it.";
-        return;
+      if (!certificates) {
+        certificateProblem = null;
+        certificate = "pending";
+        certificates = makeCertificates();
       }
-      void manager!.getSecureContext(current.slug + "." + new URL(current.relayUrl).hostname).then(
+      const manager = certificates;
+      void manager.getSecureContext(current.slug + "." + new URL(current.relayUrl).hostname).then(
         () => {
           if (certificates === manager) {
             certificate = "ready";
@@ -615,9 +628,10 @@ const make = Effect.gen(function* () {
         ),
         Effect.orElseSucceed(() => null),
       );
-    const accountUri = state?.behindProxy
-      ? null
-      : (certificates?.accountUri ?? stored?.uri ?? null);
+    const accountUri =
+      !state || state.behindProxy || tlsModeChanged()
+        ? null
+        : (certificates?.accountUri ?? stored?.uri ?? null);
     const publicState = currentPublicState();
     const relayHost = state ? new URL(state.relayUrl).hostname : null;
     const publicHostDomain = publicState.publicDomain ?? relayHost;
@@ -644,7 +658,11 @@ const make = Effect.gen(function* () {
       relayUrl: state?.relayUrl ?? null,
       publicOrigin: origin(),
       certificate,
-      problem: tunnelProblem ?? publicDomainProblem() ?? certificateProblem,
+      ...(state ? { behindProxy: advertisedProxy ?? Boolean(state.behindProxy) } : {}),
+      ...(tlsModeChanged() ? { tlsModeChanged: true } : {}),
+      problem:
+        tunnelProblem ??
+        (tlsModeChanged() ? certificateProblem : (publicDomainProblem() ?? certificateProblem)),
       acmeAccountUri: accountUri,
       caaRecords:
         accountUri === null

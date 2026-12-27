@@ -53,6 +53,7 @@ import {
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { QRCodeSvg } from "../ui/qr-code";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { LinkExpirySelect, type LinkExpirySeconds } from "../LinkExpirySelect";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import {
@@ -640,6 +641,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
   const [dialogOpen, setDialogOpen] = useState(false);
   const pairingDialogSessionRef = useRef(0);
   const [pairingLabel, setPairingLabel] = useState("");
+  const [pairingExpiry, setPairingExpiry] = useState<LinkExpirySeconds>(300);
   const [pairingScopes, setPairingScopes] = useState<ReadonlyArray<AuthGrantScope>>([
     ...AuthStandardClientScopes,
   ]);
@@ -653,6 +655,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
     if (!open) {
       pairingDialogSessionRef.current += 1;
       setPairingLabel("");
+      setPairingExpiry(300);
       setPairingScopes(
         AuthStandardClientScopes.filter((scope) => delegatableScopes.includes(scope)),
       );
@@ -671,7 +674,11 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
     const trimmedLabel = pairingLabel.trim();
     const result = await createPairingCredential({
       environmentId,
-      input: { ...(trimmedLabel ? { label: trimmedLabel } : {}), scopes: selectedScopes },
+      input: {
+        ...(trimmedLabel ? { label: trimmedLabel } : {}),
+        scopes: selectedScopes,
+        expiresInSeconds: pairingExpiry,
+      },
     });
     if (result._tag === "Success") {
       onPairingLinkCreated(result.value);
@@ -773,6 +780,11 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                 }}
               />
             </label>
+            <LinkExpirySelect
+              value={pairingExpiry}
+              onChange={setPairingExpiry}
+              disabled={isCreatingPairingLink}
+            />
             <section className="space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div>

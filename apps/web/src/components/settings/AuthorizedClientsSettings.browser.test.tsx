@@ -94,11 +94,15 @@ describe("AuthorizedClientsHeaderAction", () => {
     await screen.getByRole("button", { name: "Create link" }).click();
     const label = screen.getByPlaceholder("e.g. Living room iPad");
     await expect.element(label).toHaveFocus();
+    const expiry = screen.getByRole("combobox", { name: "Expires after" });
+    await expect.element(expiry).toHaveTextContent("5 minutes");
     await userEvent.keyboard("iPad{Enter}");
 
     await vi.waitFor(() => expect(state.createPairingCredential).toHaveBeenCalledTimes(1));
     expect(state.createPairingCredential).toHaveBeenCalledWith(
-      expect.objectContaining({ input: expect.objectContaining({ label: "iPad" }) }),
+      expect.objectContaining({
+        input: expect.objectContaining({ label: "iPad", expiresInSeconds: 300 }),
+      }),
     );
   });
 });

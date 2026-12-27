@@ -7170,7 +7170,6 @@
   "1148867e96fd0a54": "ポートリンク",
   "a6f3ea3bc6ea439a": "Relay",
   "0bc1ba89a5ef05c8": "ローカルポートを公開",
-  "1784cfaf83db0cca": "このポートのアクセスを選択します。公開は1日で期限切れになり、共有とアクセスで取り消せます。",
   "d65e8f7cd92684dc": "プライベート",
   "ada5ba335ac37c20": "リンクを知っている人",
   "2d951e0612bc14d6": "リンクをコピー",
@@ -19424,13 +19423,6 @@
     ["origin"],
     " のセットアップリンクです。1 回限り有効で、パスワードは不要です。"
   ],
-  "75421d9c9ef26fac": "リンクのラベル",
-  "5bc262fa271c721b": "アクセスレベル",
-  "4f942c40e640b4ce": "リンクの有効期限",
-  "85b795fe41a3abdc": "ローカルポート",
-  "08210553eb2fb284": "ポートアクセス",
-  "fac006738a9bb6b1": "リンクを共有",
-  "842fd93f7d526266": "共有リンクの QR コード",
   "9b0be32a381c6900": "p0relay connect で取得した 1 回限りのリンクを貼り付けるか、リレーのアドレスを入力してサインインしてください。信頼できるリレーのみを使用してください。パスワードやセットアップトークンは 1 回だけ使用し、保存しません。",
   "5846b1c05d4865d0": "リレー URL またはセットアップリンク",
   "d093f3054d5936e7": "エージェント、CI、自動セットアップには登録トークンを使用してください。",
@@ -19442,14 +19434,6 @@
   "816447658a94a17d": "別のネットワークからこのアドレスを開き、外部からアクセスできることを確認してください。",
   "8dd8583cb63446de": "リレーのリンクを解除",
   "ef761062247eadf8": "リレーのホスト名、HTTPS アドレス、またはセットアップリンク全体を入力してください。",
-  "b316e643b21058a0": "操作",
-  "5574c20e473ddb5b": "フルアクセス",
-  "61db16cb495dbcf2": "1時間",
-  "92d55fd526db8cea": "1日",
-  "289f06c3b7016810": "7 日間",
-  "48c19b33e2a6c391": "p0code モバイルでスキャンします。共有とアクセスでリンクまたはペアリング済みクライアントを取り消します。",
-  "89830a9ac1a99ecf": "ポートを公開",
-  "9231d83231e8be75": "公開を解除",
   "1c683ad0ce1116f0": "許可",
   "a7074e485249126d": "未許可",
   "32659cddbd37d220": "これらの権限は現在のルートに適用されます。他のルートでは権限が異なる場合があります。",
@@ -24685,5 +24669,50 @@
     "：「設定 → プラグイン」で ",
     ["plugin"],
     " を確認して更新を完了してください。"
-  ]
+  ],
+  "c1e653d0332573b4": ["Share port ", ["port"], " from ", ["environment"], " with paired devices"],
+  "237c1f9d0db4d173": [
+    "Share port ",
+    ["port"],
+    " from ",
+    ["environment"],
+    " with anyone who has the link"
+  ],
+  "d5a4c33eb7212f5d": "5 minutes",
+  "51bc0e376d49308f": "1 hour",
+  "e2eda3619661f16f": "1 day",
+  "dcfa9ef2fbcbf946": "Expires after",
+  "2fd977d81f50d88a": "Choose who can open this port. You can stop sharing it at any time in Sharing & access.",
+  "b8b2b9045f8695e3": "Ports shared through the relay",
+  "783380bc0db48ba3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " port"],
+        "other": [["count"], " ports"]
+      }
+    ]
+  ],
+  "712560bd5be2e133": ["Port ", ["port"]],
+  "0d4de595e8e9db91": "Paired devices only",
+  "4e8b73b7dd0f6fe5": "Anyone with the link",
+  "49bd8c775909698f": ["Open port ", ["port"]],
+  "23d9dc023bb29cec": ["Stop sharing port ", ["port"]],
+  "cfa96e95e282db46": "Choose Link again. Signing in with the relay account that linked this machine keeps its address. A setup link gives it a new one.",
+  "db6b175e2eb6b22a": "Point the relay’s wildcard DNS record at the relay server, then check again.",
+  "7ec7f5d7f8804673": "Open port 80 to the relay server, then check again.",
+  "8f1946132fb8dfe6": "Nothing to change. This machine tries again when the limit ends.",
+  "bcf766cb5cd7d3d9": "Check that the relay’s wildcard DNS record points at the relay server and that ports 80 and 443 are open.",
+  "cc629afd92eeb302": "Relay TLS mode changed",
+  "4260225cdbdd6e7d": "HTTPS handled by the relay’s reverse proxy",
+  "4a60f0faf05b4ef1": "Machine",
+  "eb5335502063224c": "Public address",
+  "aefca07b8197061b": "Encryption",
+  "74307e1d0b4b4f45": "Reverse proxy. HTTPS ends at the relay’s proxy, so the relay can read traffic.",
+  "7d6a9fabae30eb6b": "End to end. HTTPS ends on this machine, so the relay only passes encrypted traffic.",
+  "34fbfd74b127efbd": "The certificate request failed without a reason.",
+  "89aba2749e6cb94b": "Link again",
+  "351e5a78496b53f7": "Certificate pinning (optional)",
+  "f06c0926ac7f1ee1": "Linking again stops sharing the ports you share through this relay."
 }

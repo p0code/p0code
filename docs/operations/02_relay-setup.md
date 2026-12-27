@@ -552,7 +552,7 @@ passkeys.
 
 ### Pin certificate issuance
 
-After linking, relay status and the web, desktop, and mobile relay settings show the environment's
+With end-to-end TLS, relay status and the web, desktop, and mobile relay settings show the environment's
 ACME account URI and the exact DNS CAA records. Publish every record before relying on relay
 confidentiality, including a record for each exposed port host. Port hosts are siblings of the
 environment host, so CAA on the slug alone does not cover them. The record format is:

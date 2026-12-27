@@ -4,6 +4,7 @@ import { T, useGT } from "gt-react";
 import { useState } from "react";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { LinkExpirySelect, type LinkExpirySeconds } from "./LinkExpirySelect";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import {
@@ -28,11 +29,12 @@ export function RelayPortAction({
   const expose = useAtomCommand(serverEnvironment.relayExposePort);
   const portLink = useAtomCommand(serverEnvironment.relayPortLink);
   const [open, setOpen] = useState(false);
+  const [expiry, setExpiry] = useState<LinkExpirySeconds>(86400);
   const [url, setUrl] = useState<string | null>(null);
   const share = async (access: "private" | "link") => {
     const result = await expose({
       environmentId,
-      input: { port, access, expiresInSeconds: 86400 },
+      input: { port, access, expiresInSeconds: expiry },
     });
     if (result._tag === "Success") {
       if (access === "private") {
@@ -60,13 +62,14 @@ export function RelayPortAction({
             </DialogTitle>
             <DialogDescription>
               <T>
-                Choose access for this port. Exposure expires after one day and can be revoked in
-                Sharing & access.
+                Choose who can open this port. You can stop sharing it at any time in Sharing &
+                access.
               </T>
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
             <div className="space-y-3">
+              <LinkExpirySelect value={expiry} onChange={setExpiry} />
               <div className="flex gap-2">
                 <Button onClick={() => void share("private")}>
                   <T>Private</T>
