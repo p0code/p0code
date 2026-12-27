@@ -166,6 +166,25 @@ it.live("stops a snippet that waits on a call forever", () =>
   }),
 );
 
+it.live("extends the deadline only for a call to the selected method", () =>
+  Effect.gen(function* () {
+    const runCheck = (code: string) =>
+      runSandbox({
+        code,
+        paths: ["kicad.drc", "usage.limits"],
+        call: () => Effect.never,
+        limits: { timeoutMs: 500 },
+        extendedTimeout: { path: "kicad.drc", timeoutMs: 1000 },
+      });
+    expect((yield* runCheck("return await p0.kicad.drc();").pipe(Effect.flip)).detail).toContain(
+      "1s",
+    );
+    expect(
+      (yield* runCheck("/* p0.kicad.drc() */ await p0.usage.limits();").pipe(Effect.flip)).detail,
+    ).toContain("0.5s");
+  }),
+);
+
 it.live("refuses a result over the size cap", () =>
   Effect.gen(function* () {
     const error = yield* failure(`return "x".repeat(500)`, { maxResultBytes: 100 });
