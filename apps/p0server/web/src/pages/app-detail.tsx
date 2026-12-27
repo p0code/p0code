@@ -28,15 +28,17 @@ import {
   type AppView,
   type Build,
   buildRunning,
+  type DomainChecks,
   type Logs,
   type Session,
-  type Site,
   useBuilds,
   usePoll,
 } from "../api";
 import { BuildDialog, BuildList, headline } from "../builds";
+import { AppDatabaseCard } from "../databases";
 import {
   bytes,
+  domainState,
   envKeyProblem,
   envValueProblem,
   formatEnv,
@@ -47,6 +49,7 @@ import {
   storagePathProblem,
   subdomainProblem,
 } from "../format";
+import { PortsTab } from "../ports";
 import { buildDiagnosticsReport, diagnoseApp } from "../troubleshoot";
 import {
   Address,
@@ -76,6 +79,7 @@ const TABS = [
   { id: "", label: "Logs" },
   { id: "deployments", label: "Deployments" },
   { id: "traffic", label: "Traffic" },
+  { id: "ports", label: "Ports" },
   { id: "environment", label: "Environment" },
   { id: "settings", label: "Settings" },
 ] as const;
@@ -87,6 +91,9 @@ const HISTORY_LABELS: Record<string, string> = {
   rollback: "Rolled back",
   environment: "Changed environment variables",
   storage: "Changed storage",
+  "open-port": "Opened a public port",
+  "close-port": "Closed a public port",
+  database: "Changed database",
   start: "Started",
   stop: "Stopped",
   restart: "Restarted",
@@ -352,6 +359,8 @@ export function AppDetailPage({
 
       {tab === "traffic" ? (
         <Traffic key={name} name={name} />
+      ) : tab === "ports" ? (
+        <PortsTab name={name} app={app} onChanged={refresh} />
       ) : tab === "" ? (
         <LogView
           title="Logs"
@@ -384,12 +393,21 @@ export function AppDetailPage({
         />
       ) : tab === "environment" ? (
         detail.data ? (
-          <EnvEditor
-            key={JSON.stringify(detail.data.env)}
-            name={name}
-            env={detail.data.env}
-            onSaved={refresh}
-          />
+          <div className="space-y-4">
+            <AppDatabaseCard
+              key={`database:${detail.data.database}`}
+              name={name}
+              linked={detail.data.database}
+              ownUrl={Object.hasOwn(detail.data.env, "DATABASE_URL")}
+              onSaved={refresh}
+            />
+            <EnvEditor
+              key={JSON.stringify(detail.data.env)}
+              name={name}
+              env={detail.data.env}
+              onSaved={refresh}
+            />
+          </div>
         ) : detail.error ? (
           <ErrorNote message={detail.error} onRetry={detail.reload} />
         ) : (
@@ -824,8 +842,8 @@ function EnvEditor({
     >
       <div className="p-4">
         <p className="mb-3 text-muted">
-          Set at runtime, such as <code className="font-mono text-xs">DATABASE_URL</code>. Deploys
-          from p0code keep them, unless the deploy brings its own set.
+          Set at runtime, such as <code className="font-mono text-xs">NODE_ENV</code>. Deploys from
+          p0code keep them, unless the deploy brings its own set.
         </p>
         <ErrorNote message={failure?.message} output={failure?.output} onDismiss={clearFailure} />
         {rows.length >= 6 ? (
@@ -1040,7 +1058,12 @@ function AppSettings({
   const canEditImage = !imageInfo.built && !rawDigestImage;
 
   const [domain, setDomain] = useState("");
-  const sites = usePoll<Site[]>("/api/portal/sites", 60000, undefined, !app.domains?.length);
+  const checks = usePoll<DomainChecks>(
+    `${APPS}/${encodeURIComponent(name)}/domains`,
+    30000,
+    undefined,
+    !app.domains?.length,
+  );
   const [subdomain, setSubdomain] = useState(app.subdomain);
   const [port, setPort] = useState(app.port ? String(app.port) : "");
   const [image, setImage] = useState(app.image);
@@ -1283,32 +1306,28 @@ function AppSettings({
             <>
               <div className="flex items-center justify-between gap-3">
                 <p className="text-sm text-muted">
-                  Certificates are checked on this server. Verify public DNS separately.
+                  Checks DNS and HTTPS for each domain. Updates every 30 seconds.
                 </p>
-                <Button onClick={sites.reload} disabled={sites.fetching}>
-                  Recheck certificates
+                <Button onClick={checks.reload} disabled={checks.fetching}>
+                  {checks.fetching ? "Checking…" : "Check now"}
                 </Button>
               </div>
-              <ErrorNote message={sites.error} onRetry={sites.reload} />
+              <ErrorNote message={checks.error} onRetry={checks.reload} />
             </>
           ) : null}
           {app.domains?.map((host) => {
-            const site = sites.data?.find((entry) => entry.host === host);
+            const check = checks.data?.domains.find((entry) => entry.domain === host);
+            const state = domainState(check, checks.fetching);
             return (
-              <div key={host} className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
+              <div key={host} className="flex items-start justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
                   <Address url={"https://" + host} />
-                  <p
-                    className={cx("text-xs", site?.certificate?.valid ? "text-good" : "text-muted")}
-                  >
-                    {sites.fetching
-                      ? "Checking certificate…"
-                      : sites.error
-                        ? "Certificate status unavailable"
-                        : site?.certificate?.valid
-                          ? "Valid HTTPS certificate"
-                          : "HTTPS unverified. Check DNS and retry after Caddy issues the certificate."}
-                  </p>
+                  <div>
+                    <Status tone={state.tone}>{state.text}</Status>
+                  </div>
+                  {check && !check.ready ? (
+                    <p className="text-sm break-words text-muted">{check.message}</p>
+                  ) : null}
                 </div>
                 <Button
                   disabled={!!busy}
@@ -1327,7 +1346,7 @@ function AppSettings({
                 event.preventDefault();
                 if (domain.trim() && !busy && (await act("add-domain", { domain }))) {
                   setDomain("");
-                  sites.reload();
+                  checks.reload();
                 }
               }}
             >
@@ -1374,7 +1393,11 @@ function AppSettings({
               <Button
                 busy={busy === "cloudflare-only"}
                 disabled={!!busy}
-                onClick={() => void act("cloudflare-only", { cloudflareOnly: !app.cloudflareOnly })}
+                onClick={async () => {
+                  if (await act("cloudflare-only", { cloudflareOnly: !app.cloudflareOnly })) {
+                    checks.reload();
+                  }
+                }}
               >
                 {app.cloudflareOnly ? "Allow direct traffic" : "Require Cloudflare"}
               </Button>

@@ -447,7 +447,12 @@ export function ThreadDeployButton({
                 </DialogTitle>
               </DialogHeader>
               <DialogPanel>
-                <ProjectDomains environmentId={environmentId} projectId={projectId} showEmpty />
+                <ProjectDomains
+                  environmentId={environmentId}
+                  projectId={projectId}
+                  threadId={threadId}
+                  showEmpty
+                />
               </DialogPanel>
             </DialogPopup>
           ) : (

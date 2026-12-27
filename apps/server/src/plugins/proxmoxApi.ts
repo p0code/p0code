@@ -10,14 +10,23 @@ const label = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0
 const publicKey = Schema.String.check(
   Schema.isPattern(/^ssh-ed25519 [A-Za-z0-9+/]+=*(?: [^\r\n]+)?$/),
 );
+const slots = Schema.Array(Schema.Struct({ vmid: id, ipv4: Schema.String })).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(16),
+);
 const testBoxes = Schema.Struct({
   bridge: label,
   pool: label,
   publicKey,
   ttlMinutes: Schema.Int.check(Schema.isBetween({ minimum: 5, maximum: 120 })),
-  slots: Schema.Array(Schema.Struct({ vmid: id, ipv4: Schema.String })).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(16),
+  slots,
+  vms: Schema.optionalKey(
+    Schema.Struct({
+      image: Schema.String.check(
+        Schema.isPattern(/^[a-zA-Z0-9][\w.-]{0,62}:import\/debian-[\w.-]+\.raw$/),
+      ),
+      slots,
+    }),
   ),
 });
 const configSchema = Schema.Struct({
@@ -41,36 +50,51 @@ const configSchema = Schema.Struct({
   diskGiB: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 512 })),
 });
 export type Config = typeof configSchema.Type;
+const isConfig = Schema.is(configSchema);
+const settingChecks = Object.entries(configSchema.fields).map(([name, field]) => ({
+  name,
+  valid: Schema.is(Schema.Struct({ [name]: field })),
+}));
 export const os = Schema.Literals(["debian", "alpine"]);
 export const task = Schema.String.check(Schema.isPattern(/^UPID:[\w.@!:-]{1,512}$/));
 export const error = (message: string) => new PluginError({ message });
+/** Names the settings to fix. Never include values or schema diagnostics: they can hold the token. */
+const invalid = (problem: string) => error("Invalid Proxmox config.json. " + problem);
+
 export function parseConfig(text: string): Config {
+  let raw: unknown;
   try {
-    const c = Schema.decodeUnknownSync(configSchema)(JSON.parse(text));
-    const url = new URL(c.origin);
-    const boxes = c.testBoxes;
-    const slots = boxes?.slots ?? [];
-    const ids = [...c.ids, ...slots.map((s) => s.vmid)];
-    if (
-      url.protocol === "https:" &&
-      url.origin === c.origin &&
-      ids.length > 0 &&
-      new Set(ids).size === ids.length &&
-      boxes?.bridge !== c.bridge &&
-      boxes?.pool !== c.pool &&
-      new Set(slots.map((s) => s.ipv4)).size === slots.length &&
-      slots.every(
-        ({ ipv4 }) =>
-          NodeNet.isIPv4(ipv4) &&
-          /^(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\./.test(ipv4) &&
-          !/\.(?:0|255)$/.test(ipv4),
-      )
-    )
-      return c;
+    raw = JSON.parse(text);
   } catch {
-    /* Schema diagnostics can contain the API token. */
+    throw invalid("It is not valid JSON.");
   }
-  throw error("Invalid Proxmox config.json. Check the HTTPS origin, token, templates and limits.");
+  if (!isConfig(raw)) {
+    const wrong = settingChecks.filter(({ valid }) => !valid(raw)).map(({ name }) => name);
+    throw invalid("Missing or invalid settings: " + wrong.join(", ") + ".");
+  }
+  const boxes = raw.testBoxes;
+  const reserved = [...(boxes?.slots ?? []), ...(boxes?.vms?.slots ?? [])];
+  const ids = [...raw.ids, ...reserved.map((s) => s.vmid)];
+  const origin = URL.canParse(raw.origin) ? new URL(raw.origin) : null;
+  if (origin?.protocol !== "https:" || origin.origin !== raw.origin)
+    throw invalid("origin must look like https://pve.example.com:8006, with no path or sign-in.");
+  if (ids.length === 0) throw invalid("Reserve at least one ID in ids or testBoxes.slots.");
+  if (new Set(ids).size !== ids.length) throw invalid("Each reserved ID must be used only once.");
+  if (boxes?.bridge === raw.bridge || boxes?.pool === raw.pool)
+    throw invalid("testBoxes needs its own pool and bridge.");
+  if (boxes?.vms?.image.startsWith(raw.storage + ":"))
+    throw invalid("Use read-only template storage for the test VM image.");
+  if (
+    new Set(reserved.map((s) => s.ipv4)).size !== reserved.length ||
+    !reserved.every(
+      ({ ipv4 }) =>
+        NodeNet.isIPv4(ipv4) &&
+        /^(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\./.test(ipv4) &&
+        !/\.(?:0|255)$/.test(ipv4),
+    )
+  )
+    throw invalid("Each testBoxes slot needs its own private IPv4 host address.");
+  return raw;
 }
 
 export function makeProxmoxApi(c: Config, send: typeof fetch) {

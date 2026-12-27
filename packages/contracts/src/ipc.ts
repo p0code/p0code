@@ -1228,9 +1228,19 @@ export interface DesktopComputerUseActivity {
   readonly action: string;
 }
 
+/** The approved window as a small local thumbnail, or why it cannot be shown. */
+export type DesktopComputerUsePreview =
+  | { readonly status: "live"; readonly image: string }
+  | { readonly status: "private" | "unavailable" };
+
 export interface DesktopBridge {
   onComputerUseActivity?: (
     listener: (activity: DesktopComputerUseActivity | null) => void,
+  ) => () => void;
+  /** Captures only while subscribed. Null means the thread's session ended. */
+  watchComputerUsePreview?: (
+    threadId: string,
+    listener: (preview: DesktopComputerUsePreview | null) => void,
   ) => () => void;
   stopComputerUse?: (threadId: string) => void;
   /**
@@ -1242,6 +1252,8 @@ export interface DesktopBridge {
     emit: (event: ScreenShareRelayEvent) => Promise<void>;
     onCommand: (listener: (command: ScreenShareRelayCommand) => void) => () => void;
   };
+  /** Opens the share panel as a viewer only; the host still approves and picks the source. */
+  openScreenShareViewer?: () => Promise<void>;
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
   getAppBranding: () => DesktopAppBranding | null;

@@ -67,7 +67,9 @@ p0code is a fork of [T3 Code](https://github.com/pingdotgg/t3code), so most of w
 
 ### Desktop app
 
-Download a build from [Releases](https://github.com/p0code/p0code/releases) for macOS, Windows, or Linux, or [build from source](./docs/operations/00_development.md#first-checkout).
+Download [Stable](https://github.com/p0code/p0code/releases/latest) or [Nightly](https://github.com/p0code/p0code/releases?q=nightly) for macOS, Windows, or Linux, or [build from source](./docs/operations/00_development.md#first-checkout).
+
+On **Windows**, open **Assets** and choose `p0code-<version>-x64.exe` for Intel or AMD, or `p0code-<version>-arm64.exe` for Windows on Arm. See the [Windows installation guide](./docs/user/install.md#windows).
 
 **macOS:** p0code is signed with its own certificate rather than an Apple Developer ID, and isn't notarized, so macOS blocks it the first time ("damaged" or "unidentified developer"). After dragging it to Applications, run this once in Terminal, then open it normally:
 

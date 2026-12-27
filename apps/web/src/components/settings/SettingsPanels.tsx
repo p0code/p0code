@@ -127,6 +127,7 @@ import { JudgesSettingsSection } from "./JudgesSettingsSection";
 import { BlockedSubagentsSettingsSection } from "./BlockedSubagentsSettingsSection";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import { NotificationSettings } from "./NotificationSettings";
+import { PermissionReviewerSetup } from "./PermissionReviewerSetup";
 import { ScopedSwitch } from "./ScopedSwitch";
 import {
   autoSettleDaysField,
@@ -488,7 +489,7 @@ function AboutVersionSection() {
             >
               <SelectTrigger
                 size="sm"
-                className="w-full sm:w-40"
+                className="w-full @min-[32rem]/settings-row:w-40"
                 aria-label={gt`Update track`}
                 disabled={switchChannel !== null || updateRun !== null}
               >
@@ -523,7 +524,11 @@ function AboutVersionSection() {
                 );
               }}
             >
-              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Update track`}>
+              <SelectTrigger
+                size="sm"
+                className="w-full @min-[32rem]/settings-row:w-40"
+                aria-label={gt`Update track`}
+              >
                 <SelectValue>{HOSTED_APP_CHANNEL_LABEL}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -941,7 +946,7 @@ function AutoSettleDaysInput({
       type="number"
       min={MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS}
       max={maxDays}
-      className="w-full sm:w-24"
+      className="w-full @min-[32rem]/settings-row:w-24"
       value={field.draft}
       onChange={(event) => setField(editAutoSettleDaysField(field, event.target.value))}
       onBlur={commit}
@@ -1075,7 +1080,11 @@ export function GeneralSettingsPanel() {
                 }
               }}
             >
-              <SelectTrigger size="sm" className="w-full sm:w-44" aria-label={gt`Project order`}>
+              <SelectTrigger
+                size="sm"
+                className="w-full @min-[32rem]/settings-row:w-44"
+                aria-label={gt`Project order`}
+              >
                 <SelectValue>
                   {m(SIDEBAR_PROJECT_SORT_ORDER_LABELS[settings.sidebarProjectSortOrder])}
                 </SelectValue>
@@ -1251,7 +1260,7 @@ export function GeneralSettingsPanel() {
               >
                 <SelectTrigger
                   size="sm"
-                  className="w-full sm:w-40"
+                  className="w-full @min-[32rem]/settings-row:w-40"
                   aria-label={gt`Quit shortcut behavior`}
                 >
                   <SelectValue>
@@ -1296,7 +1305,11 @@ export function GeneralSettingsPanel() {
                 }
               }}
             >
-              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Language`}>
+              <SelectTrigger
+                size="sm"
+                className="w-full @min-[32rem]/settings-row:w-40"
+                aria-label={gt`Language`}
+              >
                 <SelectValue>
                   {languageValue === SYSTEM_LANGUAGE
                     ? m(TIMESTAMP_FORMAT_LABELS.locale)
@@ -1340,7 +1353,11 @@ export function GeneralSettingsPanel() {
                 }
               }}
             >
-              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Timestamp format`}>
+              <SelectTrigger
+                size="sm"
+                className="w-full @min-[32rem]/settings-row:w-40"
+                aria-label={gt`Timestamp format`}
+              >
                 <SelectValue>{m(TIMESTAMP_FORMAT_LABELS[settings.timestampFormat])}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -1383,7 +1400,11 @@ export function GeneralSettingsPanel() {
                 }
               }}
             >
-              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Show usage as`}>
+              <SelectTrigger
+                size="sm"
+                className="w-full @min-[32rem]/settings-row:w-40"
+                aria-label={gt`Show usage as`}
+              >
                 <SelectValue>{m(USAGE_DISPLAY_MODE_LABELS[settings.usageDisplayMode])}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -1720,7 +1741,11 @@ function ToolCallVisibilityRow() {
             if (isToolCallVisibility(value)) updateSettings({ toolCallVisibility: value });
           }}
         >
-          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Tool calls in chat`}>
+          <SelectTrigger
+            size="sm"
+            className="w-full @min-[32rem]/settings-row:w-40"
+            aria-label={gt`Tool calls in chat`}
+          >
             <SelectValue>
               {messages(TOOL_CALL_VISIBILITY_LABELS[settings.toolCallVisibility])}
             </SelectValue>
@@ -1780,7 +1805,7 @@ function ScreenReaderAnnouncementsRow() {
         >
           <SelectTrigger
             size="sm"
-            className="w-full sm:w-48"
+            className="w-full @min-[32rem]/settings-row:w-48"
             aria-label={gt`Screen reader announcements`}
           >
             <SelectValue>
@@ -1852,7 +1877,7 @@ function DiffColorsSettingsRow() {
         ) : null
       }
       control={
-        <div className="w-full sm:w-40">
+        <div className="w-full @min-[32rem]/settings-row:w-40">
           <Select
             value={settings.diffColorScheme}
             onValueChange={(value) => {
@@ -1921,7 +1946,11 @@ export function DiffsSettingsPanel() {
                 }
               }}
             >
-              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Diff layout`}>
+              <SelectTrigger
+                size="sm"
+                className="w-full @min-[32rem]/settings-row:w-40"
+                aria-label={gt`Diff layout`}
+              >
                 <SelectValue>{messages(DIFF_LAYOUT_LABELS[settings.diffLayout])}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -1986,7 +2015,7 @@ export function DiffsSettingsPanel() {
             >
               <SelectTrigger
                 size="sm"
-                className="w-full sm:w-40"
+                className="w-full @min-[32rem]/settings-row:w-40"
                 aria-label={gt`Default diff file state`}
               >
                 <SelectValue>
@@ -2084,7 +2113,11 @@ function ScopedCompactIdleThreadsRow() {
             if (mode) updateSettings({ idleCompaction: mode.value });
           }}
         >
-          <SelectTrigger size="sm" className="w-full sm:w-56" aria-label={gt`Compact idle threads`}>
+          <SelectTrigger
+            size="sm"
+            className="w-full @min-[32rem]/settings-row:w-56"
+            aria-label={gt`Compact idle threads`}
+          >
             <SelectValue>
               {(value: string | null) =>
                 value === null
@@ -2131,9 +2164,11 @@ export function ThreadsSettingsPanel() {
     (environment?.serverConfig
       ? providersByEnvironment.get(environment.environmentId)
       : undefined) ?? EMPTY_SERVER_PROVIDERS;
-  const reviewerReady = connectedEnvironments.every(
-    (target) => target.serverConfig?.environment.capabilities.permissionReviewer === true,
+  const missingReviewers = connectedEnvironments.filter(
+    (target) => target.serverConfig?.environment.capabilities.permissionReviewer === false,
   );
+  const reviewerReady = missingReviewers.length === 0;
+  const reviewerHint = gt`Set up a reviewer on ${{ environments: missingReviewers.map((target) => target.label).join(", ") }} or select a machine that already has one.`;
   const supportsAutoSettlementScope = connectedEnvironments.every(
     (target) => target.serverConfig?.environment.capabilities.threadAutoSettlementScope === true,
   );
@@ -2183,9 +2218,7 @@ export function ThreadsSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <TeamSettingsSection />
-      <JudgesSettingsSection />
-      <BlockedSubagentsSettingsSection />
+      <ProjectDefaultsSettings category="general" />
       {!isProjectScope &&
       hasServerTargets &&
       connectedEnvironments.every(
@@ -2197,90 +2230,32 @@ export function ThreadsSettingsPanel() {
             {...setting("permission-reviewer")}
             settingKeys={["permissionReviewerEnabled"]}
             description={
-              reviewerReady
-                ? gt`In Auto mode, share eligible prompts with the server’s reviewer, which may use an external model. It can approve once or leave the decision to you.`
-                : gt`Configure a trusted executable or an OpenCode review model with P0CODE_PERMISSION_REVIEWER on the server, then restart it.`
+              reviewerReady ? (
+                gt`In Auto mode, share eligible prompts with the server’s reviewer, which may use an external model. It can approve once or leave the decision to you.`
+              ) : (
+                <span className="wrap-anywhere">{reviewerHint}</span>
+              )
             }
             control={
-              <ScopedSwitch
-                settingKeys={["permissionReviewerEnabled"]}
-                checked={reviewerReady && settings.permissionReviewerEnabled}
-                disabled={!reviewerReady}
-                onCheckedChange={(value) =>
-                  updateSettings({ permissionReviewerEnabled: Boolean(value) })
-                }
-                aria-label={gt`Custom permission reviewer`}
-              />
+              reviewerReady ? (
+                <ScopedSwitch
+                  settingKeys={["permissionReviewerEnabled"]}
+                  checked={settings.permissionReviewerEnabled}
+                  onCheckedChange={(value) =>
+                    updateSettings({ permissionReviewerEnabled: Boolean(value) })
+                  }
+                  aria-label={gt`Custom permission reviewer`}
+                />
+              ) : (
+                <PermissionReviewerSetup description={reviewerHint} />
+              )
             }
           />
         </SettingsSection>
       ) : null}
-      <SettingsSection id="new-projects" title={gt`New projects`}>
-        <NewProjectLocationSetting />
-        <SettingsRow
-          serverScoped
-          settingKeys={["addProjectBaseDirectory"]}
-          {...setting("add-project-starts-in")}
-          description={gt`Leave empty to use "~/" when the Add Project browser opens.`}
-          resetAction={
-            settings.addProjectBaseDirectory !==
-            DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset add project base directory to default`}
-                onClick={() =>
-                  updateSettings({
-                    addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <DraftInput
-              size="sm"
-              className="w-full sm:w-72"
-              value={mixedAddProjectBaseDirectory ? "" : settings.addProjectBaseDirectory}
-              onCommit={(next) => updateSettings({ addProjectBaseDirectory: next })}
-              normalizeDraft={resolvePastedPath}
-              placeholder={mixedAddProjectBaseDirectory ? gt`Mixed` : "~/"}
-              spellCheck={false}
-              aria-label={gt`Add project base directory`}
-            />
-          }
-        />
-        <SettingsRow
-          serverScoped
-          settingKeys={["ghqCloneLayout"]}
-          {...setting("ghq-clone-layout")}
-          description={gt`Clones go to github.com/owner/repo under the folder above, like ghq.`}
-          resetAction={
-            settings.ghqCloneLayout !== DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset clone into host folders to default`}
-                onClick={() =>
-                  updateSettings({ ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout })
-                }
-              />
-            ) : null
-          }
-          control={
-            <ScopedSwitch
-              settingKeys={["ghqCloneLayout"]}
-              checked={settings.ghqCloneLayout}
-              onCheckedChange={(checked) => updateSettings({ ghqCloneLayout: Boolean(checked) })}
-              aria-label={gt`Clone into host folders`}
-            />
-          }
-        />
-      </SettingsSection>
-
-      <ProjectDefaultsSettings category="general" />
-
-      {!isProjectScope ? (
-        <SettingsSection id="snooze" title={gt`Snooze`}>
-          <SnoozePresetsRow />
-        </SettingsSection>
-      ) : null}
+      <TeamSettingsSection />
+      <JudgesSettingsSection />
+      <BlockedSubagentsSettingsSection />
 
       <SettingsSection id="usage-limits" title={gt`Usage limits`}>
         <SettingsRow
@@ -2315,42 +2290,13 @@ export function ThreadsSettingsPanel() {
             />
           }
         />
-        <SettingsRow
-          serverScoped
-          {...setting("archive-hidden-threads")}
-          description={gt`Move hidden threads to the archive after this many days, unless they have an open pull request.`}
-          settingKeys={["hiddenAutoArchiveAfterDays"]}
-          control={
-            <ScopedSwitch
-              settingKeys={["hiddenAutoArchiveAfterDays"]}
-              checked={settings.hiddenAutoArchiveAfterDays !== null}
-              onCheckedChange={(checked) =>
-                updateSettings({
-                  hiddenAutoArchiveAfterDays: checked ? HIDDEN_AUTO_ARCHIVE_DEFAULT_DAYS : null,
-                })
-              }
-              aria-label={gt`Archive hidden threads`}
-            />
-          }
-        />
-        {settings.hiddenAutoArchiveAfterDays !== null ? (
-          <SettingsRow
-            serverScoped
-            settingKeys={["hiddenAutoArchiveAfterDays"]}
-            title={gt`Days hidden before archiving`}
-            control={
-              <AutoSettleDaysInput
-                value={settings.hiddenAutoArchiveAfterDays}
-                maxDays={MAX_HIDDEN_AUTO_ARCHIVE_AFTER_DAYS}
-                ariaLabel={gt`Days hidden before archiving`}
-                onCommit={(days, options) =>
-                  updateSettings({ hiddenAutoArchiveAfterDays: days }, options)
-                }
-              />
-            }
-          />
-        ) : null}
       </SettingsSection>
+
+      {!isProjectScope ? (
+        <SettingsSection id="snooze" title={gt`Snooze`}>
+          <SnoozePresetsRow />
+        </SettingsSection>
+      ) : null}
 
       {hasServerTargets ? (
         <SettingsSection id="auto-settle" title={gt`Auto-settle`}>
@@ -2452,6 +2398,44 @@ export function ThreadsSettingsPanel() {
           ) : null}
         </SettingsSection>
       ) : null}
+
+      <SettingsSection id="thread-cleanup" title={gt`Cleanup`}>
+        <SettingsRow
+          serverScoped
+          {...setting("archive-hidden-threads")}
+          description={gt`Move hidden threads to the archive after this many days, unless they have an open pull request.`}
+          settingKeys={["hiddenAutoArchiveAfterDays"]}
+          control={
+            <ScopedSwitch
+              settingKeys={["hiddenAutoArchiveAfterDays"]}
+              checked={settings.hiddenAutoArchiveAfterDays !== null}
+              onCheckedChange={(checked) =>
+                updateSettings({
+                  hiddenAutoArchiveAfterDays: checked ? HIDDEN_AUTO_ARCHIVE_DEFAULT_DAYS : null,
+                })
+              }
+              aria-label={gt`Archive hidden threads`}
+            />
+          }
+        />
+        {settings.hiddenAutoArchiveAfterDays !== null ? (
+          <SettingsRow
+            serverScoped
+            settingKeys={["hiddenAutoArchiveAfterDays"]}
+            title={gt`Days hidden before archiving`}
+            control={
+              <AutoSettleDaysInput
+                value={settings.hiddenAutoArchiveAfterDays}
+                maxDays={MAX_HIDDEN_AUTO_ARCHIVE_AFTER_DAYS}
+                ariaLabel={gt`Days hidden before archiving`}
+                onCommit={(days, options) =>
+                  updateSettings({ hiddenAutoArchiveAfterDays: days }, options)
+                }
+              />
+            }
+          />
+        ) : null}
+      </SettingsSection>
 
       <SettingsSection id="text-generation" title={gt`Text generation`}>
         <SettingsRow
@@ -2596,7 +2580,7 @@ export function ThreadsSettingsPanel() {
               >
                 <SelectTrigger
                   size="sm"
-                  className="w-full sm:w-56"
+                  className="w-full @min-[32rem]/settings-row:w-56"
                   aria-label={gt`Response streaming`}
                 >
                   <SelectValue>
@@ -2617,6 +2601,65 @@ export function ThreadsSettingsPanel() {
             }
           />
         </AdvancedSettings>
+      </SettingsSection>
+
+      <SettingsSection id="new-projects" title={gt`New projects`}>
+        <NewProjectLocationSetting />
+        <SettingsRow
+          serverScoped
+          settingKeys={["addProjectBaseDirectory"]}
+          {...setting("add-project-starts-in")}
+          description={gt`Leave empty to use "~/" when the Add Project browser opens.`}
+          resetAction={
+            settings.addProjectBaseDirectory !==
+            DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset add project base directory to default`}
+                onClick={() =>
+                  updateSettings({
+                    addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <DraftInput
+              size="sm"
+              className="w-full @min-[32rem]/settings-row:w-72"
+              value={mixedAddProjectBaseDirectory ? "" : settings.addProjectBaseDirectory}
+              onCommit={(next) => updateSettings({ addProjectBaseDirectory: next })}
+              normalizeDraft={resolvePastedPath}
+              placeholder={mixedAddProjectBaseDirectory ? gt`Mixed` : "~/"}
+              spellCheck={false}
+              aria-label={gt`Add project base directory`}
+            />
+          }
+        />
+        <SettingsRow
+          serverScoped
+          settingKeys={["ghqCloneLayout"]}
+          {...setting("ghq-clone-layout")}
+          description={gt`Clones go to github.com/owner/repo under the folder above, like ghq.`}
+          resetAction={
+            settings.ghqCloneLayout !== DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset clone into host folders to default`}
+                onClick={() =>
+                  updateSettings({ ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout })
+                }
+              />
+            ) : null
+          }
+          control={
+            <ScopedSwitch
+              settingKeys={["ghqCloneLayout"]}
+              checked={settings.ghqCloneLayout}
+              onCheckedChange={(checked) => updateSettings({ ghqCloneLayout: Boolean(checked) })}
+              aria-label={gt`Clone into host folders`}
+            />
+          }
+        />
       </SettingsSection>
     </SettingsPageContainer>
   );

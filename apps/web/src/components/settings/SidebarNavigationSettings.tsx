@@ -1,10 +1,10 @@
 import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
+import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import {
-  SIDEBAR_NAVIGATION_ENTRIES,
-  useHiddenNavigationEntries,
-} from "../../hooks/useHiddenNavigationEntries";
-import { SidebarNavigationItems } from "../sidebar/SidebarNavigationItems";
+  SidebarNavigationItems,
+  useAvailableSidebarEntries,
+} from "../sidebar/SidebarNavigationItems";
 import { Button } from "../ui/button";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
@@ -14,7 +14,8 @@ export function SidebarNavigationSettings() {
   const gt = useGT();
   const setting = useSearchableSetting();
   const [hidden, setHidden] = useHiddenNavigationEntries();
-  const visibleCount = SIDEBAR_NAVIGATION_ENTRIES.filter((entry) => !hidden.includes(entry)).length;
+  const available = useAvailableSidebarEntries();
+  const visibleCount = available.filter((entry) => !hidden.includes(entry)).length;
   return (
     <SettingsRow
       {...setting("navigation-entries")}
@@ -41,12 +42,12 @@ export function SidebarNavigationSettings() {
                 variant="outline"
                 size="sm"
                 className="w-full justify-between sm:w-44"
-                aria-label={gt`Navigation entries: ${{ enabled: visibleCount }} of ${{ total: SIDEBAR_NAVIGATION_ENTRIES.length }} on`}
+                aria-label={gt`Navigation entries: ${{ enabled: visibleCount }} of ${{ total: available.length }} on`}
               />
             }
           >
             <T>
-              <Var>{visibleCount}</Var> of <Var>{SIDEBAR_NAVIGATION_ENTRIES.length}</Var> on
+              <Var>{visibleCount}</Var> of <Var>{available.length}</Var> on
             </T>
             <ChevronDownIcon aria-hidden />
           </MenuTrigger>

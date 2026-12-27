@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -74,4 +75,44 @@ func (st *state) changeDomain(name, raw string, add bool) error {
 		return err
 	}
 	return nil
+}
+
+type domainsInput struct {
+	Name           string  `json:"name" jsonschema:"The app name."`
+	Add            *string `json:"add,omitempty" jsonschema:"Hostname to attach, such as www.example.com."`
+	Remove         *string `json:"remove,omitempty" jsonschema:"Attached hostname to detach."`
+	CloudflareOnly *bool   `json:"cloudflareOnly,omitempty" jsonschema:"true refuses visitors to custom domains who do not come through Cloudflare's proxy. Only the user can turn it off, in the panel."`
+}
+
+var errCloudflareOff = errors.New("turn off Require Cloudflare in the signed-in portal")
+
+func (s service) setDomains(ctx context.Context, st *state, in domainsInput, signedIn bool) error {
+	if in.CloudflareOnly != nil && !*in.CloudflareOnly && !signedIn {
+		return errCloudflareOff
+	}
+	if _, ok := st.Apps[in.Name]; !ok {
+		return errMissing
+	}
+	if in.Add == nil && in.Remove == nil && in.CloudflareOnly == nil {
+		return errors.New("choose a domain to add or remove, or a setting to change")
+	}
+	if err := st.claimApp(in.Name); err != nil {
+		return err
+	}
+	if in.Remove != nil {
+		if err := st.changeDomain(in.Name, *in.Remove, false); err != nil {
+			return err
+		}
+	}
+	if in.Add != nil {
+		if err := st.changeDomain(in.Name, *in.Add, true); err != nil {
+			return err
+		}
+	}
+	if in.CloudflareOnly != nil {
+		a := st.Apps[in.Name]
+		a.CloudflareOnly = *in.CloudflareOnly
+		st.Apps[in.Name] = a
+	}
+	return s.apply(ctx, st)
 }

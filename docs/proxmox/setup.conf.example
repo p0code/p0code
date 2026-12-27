@@ -1,0 +1,38 @@
+# Settings for setup.sh. One KEY=value per line, no quotes. This file is read as data, never
+# executed, and holds no secrets. Every resource below should be used by p0code only.
+
+# HTTPS address the p0code server uses for Proxmox, without a path.
+ORIGIN=https://pve.example.com:8006
+# Node that runs the guests.
+NODE=pve
+
+# Storage for guest disks only (content: images,rootdir). Its size is the only disk limit.
+STORAGE=p0-guests
+# Storage for templates and ISOs only (content: vztmpl,iso,import).
+TEMPLATE_STORAGE=p0-templates
+DEBIAN=p0-templates:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst
+ALPINE=p0-templates:vztmpl/alpine-3.22-default_20250617_amd64.tar.xz
+
+# Deployments: containers that stay until you remove them. The bridge needs DHCP.
+POOL=p0-apps
+BRIDGE=vmbr1
+VMIDS=301 302
+PUBLIC_KEY=ssh-ed25519 REPLACE
+
+# Disposable test containers, as VMID=IPv4. The addresses are static /24s with no gateway.
+TEST_POOL=p0-tests
+TEST_BRIDGE=vmbr2
+TEST_SLOTS=401=10.80.0.20 402=10.80.0.21
+TEST_PUBLIC_KEY=ssh-ed25519 REPLACE
+TEST_TTL_MINUTES=30
+
+# Optional Debian cloud VMs in TEST_POOL. Leave both empty to grant no VM-only rights.
+# Example slots: 451=10.80.0.30 452=10.80.0.31
+# Example image: p0-templates:import/debian-13-genericcloud-amd64.raw
+VM_SLOTS=
+VM_IMAGE=
+
+# Size of every container. VMs use the raw image size, up to DISK_GIB.
+CORES=1
+MEMORY_MIB=512
+DISK_GIB=8

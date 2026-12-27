@@ -55,7 +55,7 @@ const callerProject = Effect.fn("DeployToolkit.callerProject")(function* (
       message: "This thread was started to publish a site; it cannot deploy.",
     });
   }
-  return { threadId, title: shell.title, projectId: shell.projectId };
+  return { threadId, title: shell.title, projectId: shell.projectId, shell };
 });
 
 /** An app name from the folder name that fits `[a-z0-9-]{1,48}` and no other project uses. */
@@ -298,7 +298,7 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
           return "This publishes a public static site through a Full access agent. No server code, database or runtime variables.";
         }
         if (account.pluginId === "p0server")
-          return "For custom domains or TLS errors, use deploy_domains to find the app’s p0server portal settings. Deploy only when asked.";
+          return "For custom domains or TLS errors, use deploy_domains to check the app’s hostnames, DNS and HTTPS. Deploy only when asked.";
         return "Use deploy_project only for a requested deployment to this target.";
       };
       return {
@@ -341,12 +341,37 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
       return {
         domains,
         next: [
-          "Compare the requested hostname with the custom rows. If missing, share settingsUrl and ask the user to sign in to the p0server portal and choose Custom domains → Add domain. Only a signed-in user can do this. p0code Settings → Deploy manages connections.",
-          "Attachment does not verify DNS or TLS. Check existing records first. Never change DNS automatically.",
+          "Compare the requested hostname with the custom rows. For a requested addition or removal use deploy_change_domain with Full access. Otherwise, or on older servers, share settingsUrl for Custom domains in the signed-in portal. Only the portal can turn off Require Cloudflare.",
+          "Use verified and message for DNS and HTTPS status. Missing verification means unchecked. Recheck with deploy_domains. Never change DNS automatically.",
           dns,
           "Cloudflare 525 means the origin TLS handshake failed. Check the hostname, origin settings and certificate without weakening protections.",
         ].join(" "),
       };
+    }),
+  ),
+  deploy_ports: McpToolAccess.actsAsCaller(({ change }) =>
+    Effect.gen(function* () {
+      const { threadId, projectId, shell } = yield* callerProject(undefined);
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const allowGrant =
+        scope.capabilities.has("orchestration") &&
+        scope.client === undefined &&
+        scope.thread?.subagent !== true &&
+        (scope.runtimeModeCeiling ?? "full-access") === "full-access" &&
+        shell.runtimeMode === "full-access" &&
+        shell.interactionMode === "default" &&
+        shell.linkOrigin === undefined &&
+        shell.createdBy === "user" &&
+        (shell.creationSource === "web" || shell.creationSource === "mobile") &&
+        shell.activeRunId !== null &&
+        shell.lineage.parentThreadId === null;
+      const deploy = yield* DeployService;
+      return yield* deploy.ports({
+        projectId,
+        threadId,
+        ...(change ? { change } : {}),
+        allowGrant,
+      });
     }),
   ),
   deploy_logs: McpToolAccess.reachesHost("read deployment logs", (input) =>
@@ -398,6 +423,19 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
         ...(input.deploymentId === undefined ? {} : { deploymentId: input.deploymentId }),
         threadId: caller.threadId,
       });
+    }),
+  ),
+  deploy_change_domain: McpToolAccess.reachesHost("change custom domains", (input) =>
+    Effect.gen(function* () {
+      const caller = yield* callerProject(input.projectId);
+      const deploy = yield* DeployService;
+      return {
+        domains: yield* deploy.changeDomain({
+          projectId: caller.projectId,
+          threadId: caller.threadId,
+          change: { action: input.action, domain: input.domain },
+        }),
+      };
     }),
   ),
 });

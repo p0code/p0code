@@ -189,6 +189,8 @@ export interface RightPanelTabsProps {
   onAddPullRequests: () => void;
   onAddDevice: () => void;
   onAddDesktops?: (() => void) | undefined;
+  /** The desktops surface leads to a Mac's physical screen instead of agent desktops. */
+  macScreen?: boolean | undefined;
   /** Absent where subagents are not offered (e.g. non-thread pages). */
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
@@ -343,12 +345,14 @@ function surfaceShortcutTargetsTypingContext(
   );
 }
 
-function desktopActions(open: (() => void) | undefined) {
+function desktopActions(open: (() => void) | undefined, macScreen = false) {
   return open
     ? ([
         {
-          label: msg("Desktops"),
-          description: msg("View live agent desktops on this machine."),
+          label: macScreen ? msg("Mac screen") : msg("Desktops"),
+          description: macScreen
+            ? msg("View this Mac’s actual screen after someone there approves.")
+            : msg("View live agent desktops on this machine."),
           icon: Monitor,
           shortcut: "V",
           available: true,
@@ -400,6 +404,8 @@ function RightPanelEmptyState(props: {
   onAddPullRequests: () => void;
   onAddDevice: () => void;
   onAddDesktops?: (() => void) | undefined;
+  /** The desktops surface leads to a Mac's physical screen instead of agent desktops. */
+  macScreen?: boolean | undefined;
   /** Absent where subagents are not offered. */
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
@@ -479,7 +485,7 @@ function RightPanelEmptyState(props: {
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
     },
-    ...desktopActions(props.onAddDesktops),
+    ...desktopActions(props.onAddDesktops, props.macScreen),
     ...(props.onAddSubagents
       ? [
           {
@@ -682,10 +688,11 @@ function surfaceTitle(
   sessions: Readonly<Record<string, PreviewSessionSnapshot>>,
   terminalLabelsById: ReadonlyMap<string, string>,
   resolve: MessageResolver = m,
+  macScreen = false,
 ): string {
   switch (surface.kind) {
     case "desktops":
-      return resolve(msg("Desktops"));
+      return macScreen ? resolve(msg("Mac screen")) : resolve(msg("Desktops"));
     case "diff":
       return resolve(msg("Diff"));
     case "files":
@@ -1456,7 +1463,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
       onClick: props.onAddDevice,
     },
-    ...desktopActions(props.onAddDesktops),
+    ...desktopActions(props.onAddDesktops, props.macScreen),
     ...(props.onAddSubagents
       ? [
           {
@@ -1749,6 +1756,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                 props.previewSessions,
                 props.terminalLabelsById,
                 messages,
+                props.macScreen,
               ),
             }}`
           : gt`Workspace panel`
@@ -1826,6 +1834,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                         props.previewSessions,
                         props.terminalLabelsById,
                         messages,
+                        props.macScreen,
                       )}
                       audio={tabAudioState(
                         previewTabId ? (props.desktopByTabId[previewTabId] ?? null) : null,
@@ -2020,6 +2029,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
             onAddDesktops={props.onAddDesktops}
+            macScreen={props.macScreen}
             onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}
             browserAvailable={props.browserAvailable}

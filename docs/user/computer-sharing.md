@@ -2,6 +2,10 @@
 
 Open **View → Share computer…** on both computers. Sharing starts off. This uses direct WebRTC with no STUN or TURN service; try a reachable LAN if pairing fails. The p0code relay carries pairing signals, never media. The host needs OS screen recording permission and, for control, accessibility access. Web and mobile clients do not expose this desktop menu.
 
+To view a remote Mac from one of its threads, open the right panel's **Mac screen** tab in the desktop app and choose **Open screen viewer**. The viewer opens in its own window and can only watch; **Return to chat** brings the main window forward and keeps the viewer open. Someone at the Mac still hosts, accepts you and picks what to share. This is the Mac's actual screen. The **Desktops** tab on Linux machines shows isolated agent desktops instead.
+
+p0code refuses to view the computer you are using. It can't recognize every case, such as a manual code from a second copy of p0code on the same computer that hides its network addresses.
+
 ## Pair through your signed-in environment
 
 Both desktop clients must be signed in to the same environment, and the environment's owner turns on **Settings → Labs → Screen sharing**. This is opt-in and off by default.

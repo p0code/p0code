@@ -12,6 +12,10 @@ On **web and desktop**, choose **Settings → Voice → Transcribe with** before
 recording. On **iOS and Android**, dictation starts on the phone by default.
 Use **Settings → Voice → Transcribe on** to change it.
 
+If you use Wispr Flow or system dictation on web or desktop, choose **Off**
+under **Transcribe with**. Focus the composer and use your usual shortcut.
+Your dictation app handles the audio and inserts the text into your draft.
+
 - **On this Mac (Apple Speech)** runs locally in the macOS 26+ desktop app.
   Apple handles silence filtering. Filler removal is unavailable and dictionary
   entries apply only when transcript cleanup is enabled.
@@ -20,8 +24,9 @@ Use **Settings → Voice → Transcribe on** to change it.
   Keep p0code open while dictating on Android.
 - **A connected environment** transcribes locally on the host and discards the
   audio. If that host disconnects, p0code never substitutes another one.
-- **Cloud providers** forward finished recordings through the environment you
-  choose. On mobile, open **Cloud providers** under that environment.
+- **Cloud dictation** sends finished recordings through the environment you
+  choose. Pick the environment and provider, then confirm the setup. On mobile,
+  open **Cloud providers** under that environment.
 
 ## Cloud dictation and playback
 

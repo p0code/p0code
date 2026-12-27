@@ -1,13 +1,39 @@
-import { pageHeaders, relayBrand } from "./setupPage.ts";
+// The standalone Node relay has no Effect runtime. Hash the inline script for its CSP.
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeCrypto from "node:crypto";
 import type { RelayUser } from "./state.ts";
 
+// A setup link opened in a browser carries its token in the fragment, which the relay never sees.
+const setupLinkScript = `
+const banner = document.querySelector("#setup-link");
+const link = banner.querySelector("input");
+const copy = banner.querySelector("button");
+const show = () => {
+  const valid = /^#enroll=[A-Za-z0-9_-]+$/.test(location.hash);
+  banner.hidden = !valid;
+  link.value = valid ? location.origin + "/" + location.hash : "";
+  copy.textContent = "Copy link";
+};
+copy.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(link.value);
+    copy.textContent = "Copied";
+  } catch {
+    link.select();
+    copy.textContent = "Copy manually";
+  }
+});
+addEventListener("hashchange", show);
+show();`;
+
 export const portalHeaders = {
-  ...pageHeaders,
+  "content-type": "text/html; charset=utf-8",
+  "cache-control": "no-store",
   // Same-origin form posts must retain their Origin for the server's CSRF check.
   "referrer-policy": "same-origin",
-  "content-security-policy":
-    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  "x-robots-tag": "noindex, nofollow",
   "x-content-type-options": "nosniff",
+  "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${NodeCrypto.createHash("sha256").update(setupLinkScript).digest("base64")}'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
 };
 
 function escape(value: string): string {
@@ -18,81 +44,138 @@ function escape(value: string): string {
     .replaceAll('"', "&quot;");
 }
 
-function page(title: string, content: string, identity?: string): string {
+// The relay ships without a web build, so these mirror the default theme in apps/web/src/index.css.
+const styles = `
+:root{color-scheme:light dark;--background:oklch(99.2% 0 0);--foreground:oklch(21% .006 285.885);--card:#fff;--muted-foreground:oklch(55.2% .016 285.938);--accent:oklch(96.7% .001 286.375);--border:oklch(92% .004 286.32);--input:oklch(87.1% .006 286.286);--control:#fff;--primary:oklch(.488 .217 264);--success:oklch(69.6% .17 162.48);--error:oklch(63.7% .237 25.331);--error-foreground:oklch(50.5% .213 27.518)}
+@media(prefers-color-scheme:dark){:root{--background:#000;--foreground:oklch(97% 0 0);--card:#111;--muted-foreground:oklch(70.8% 0 0);--accent:rgb(255 255 255/6%);--border:rgb(255 255 255/8%);--input:rgb(255 255 255/11%);--control:rgb(255 255 255/4%);--primary:oklch(.571 .21 264);--error-foreground:oklch(70.4% .191 22.216)}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100dvh;display:flex;flex-direction:column;background:var(--background);color:var(--foreground);font:14px/20px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}
+header{height:52px;flex:none;display:flex;align-items:center;gap:12px;padding:0 max(20px,env(safe-area-inset-right)) 0 max(20px,env(safe-area-inset-left));border-bottom:1px solid var(--border)}
+.brand{margin-right:auto;font-size:18px;font-weight:500;letter-spacing:-.025em;color:var(--muted-foreground);text-decoration:none}
+.brand b{font-weight:600;color:var(--foreground)}
+.status{display:inline-flex;align-items:center;gap:6px;color:var(--muted-foreground);font-size:12px;white-space:nowrap}
+.status:before{content:"";flex:none;width:6px;height:6px;border-radius:50%;border:1px solid var(--muted-foreground)}
+.status.online:before{border-color:var(--success);background:var(--success)}
+main{width:100%;max-width:46rem;margin:0 auto;padding:32px 20px 48px}
+main.signin{max-width:24rem;margin:auto}
+h1,h2{margin:0;font-weight:600;letter-spacing:-.01em}
+h1{font-size:20px;line-height:25px}
+h2{font-size:14px;margin:32px 0 8px}
+p{margin:8px 0 0;color:var(--muted-foreground)}
+code{font:12px ui-monospace,"SF Mono",Menlo,Consolas,monospace;color:var(--foreground)}
+form{margin:0}
+label{display:block;margin:16px 0 8px;font-weight:500}
+input{width:100%;height:36px;padding:0 11px;border:1px solid var(--input);border-radius:8px;background:var(--control);color:inherit;font-family:inherit;font-size:16px}
+button,.button{display:inline-flex;flex:none;align-items:center;justify-content:center;min-height:32px;padding:0 11px;border:1px solid var(--input);border-radius:8px;background:var(--control);color:inherit;font-family:inherit;font-size:14px;line-height:20px;font-weight:500;text-decoration:none;white-space:nowrap;cursor:pointer}
+button:hover,.button:hover,.machine:hover .button{background:var(--accent)}
+button.primary{width:100%;min-height:36px;margin-top:20px;border-color:var(--primary);background:var(--primary);color:#fff}
+button.primary:hover{background:color-mix(in srgb,var(--primary) 90%,var(--background))}
+button.ghost{border-color:transparent;background:none;color:var(--muted-foreground)}
+button.ghost:hover{background:var(--accent);color:var(--foreground)}
+button.danger{color:var(--error-foreground)}
+a.quiet,summary{color:var(--muted-foreground);font-size:12px;text-underline-offset:3px;cursor:pointer}
+a.quiet:hover,summary:hover{color:var(--foreground)}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.alert{margin-top:16px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--error) 32%,transparent);border-radius:8px;background:color-mix(in srgb,var(--error) 8%,transparent);color:var(--error-foreground)}
+.footer{margin-top:24px;text-align:center}
+.title{display:flex;align-items:baseline;gap:12px}
+.title h1{margin-right:auto}
+.group{list-style:none;margin:20px 0 0;padding:0;border:1px solid var(--border);border-radius:12px;background:var(--card)}
+h2+.group,h2+p+.group{margin-top:12px}
+.group>li+li{border-top:1px solid var(--border)}
+.machine,.account{position:relative;display:flex;align-items:center;gap:12px;padding:12px 16px}
+.machine>div,.account>div{flex:1;min-width:0}
+.machine strong,.account strong{display:block;font-weight:500}
+small{display:block;color:var(--muted-foreground);font-size:12px;line-height:16px}
+.machine .button:after{content:"";position:absolute;inset:0}
+.machine .button:focus-visible{outline:none}
+.machine:has(.button:focus-visible){outline:2px solid var(--primary);outline-offset:-2px;border-radius:11px}
+.empty{padding:32px 16px;text-align:center;border:1px solid var(--border);border-radius:12px;background:var(--card);margin-top:20px}
+.empty p{max-width:26rem;margin-inline:auto}
+details{padding:0 16px 12px}
+details button{margin-top:12px}
+.setup{width:calc(100% - 40px);max-width:46rem;margin:20px auto 0;padding:12px 16px;border:1px solid var(--border);border-radius:12px;background:var(--card)}
+.setup div{display:flex;gap:8px;margin-top:10px}
+.setup input{min-width:0;font:12px ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+.setup button{min-height:36px}
+@media(pointer:coarse){button,.button,button.primary,input,.setup button{min-height:44px}a.quiet{display:inline-block;padding:12px 0}summary{padding:12px 0}details{padding-bottom:0}details[open]{padding-bottom:12px}}
+@media(max-width:480px){main{padding-top:24px}.machine .status{display:none}.machine.offline .status{display:inline-flex}.update{flex-wrap:wrap}.update>div{flex-basis:100%}}
+`;
+
+function page(
+  title: string,
+  content: string,
+  { signedIn = false, narrow = false }: { signedIn?: boolean; narrow?: boolean } = {},
+): string {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${title} · p0code relay</title>
-<style>
-:root{color-scheme:dark;--ink:#f3f5f4;--dim:#a7b6c0;--rule:#30404c;--mint:#73e3ce;--panel:#1c2933;--base:#10181f}
-*{box-sizing:border-box}
-body{margin:0;background:var(--base);color:var(--ink);font:15px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
-main{width:min(100% - 36px,800px);margin:auto;padding:clamp(22px,6vh,64px) 0}
-header,.row,nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-header{justify-content:space-between;border-bottom:1px solid var(--rule);padding-bottom:18px;font-size:16px;font-weight:650;letter-spacing:-.03em}
-svg{vertical-align:middle;margin-right:8px;color:var(--mint)}
-a,summary{color:var(--mint);text-underline-offset:4px;font-size:14px;font-weight:550;letter-spacing:0;cursor:pointer}
-h1,h2{line-height:1.1;letter-spacing:-.045em;margin:0}
-h1{font-size:clamp(32px,6vw,44px);margin:0 auto 0 0}
-h2{font-size:22px;margin:34px 0 16px}
-p{margin:10px 0 20px;color:var(--dim)}
-code,small{font:14px/1.5 ui-monospace,monospace}
-code{color:var(--ink)}
-small{display:block;color:var(--dim);margin-top:3px}
-label{display:block;margin:16px 0 6px;font-weight:550}
-button,input,.open{border-radius:8px;border:1px solid var(--rule);font:inherit;color:inherit;background:var(--panel);padding:10px 14px}
-input{width:100%;font-size:16px}
-button,.open{cursor:pointer;font-size:14px;font-weight:600;text-decoration:none}
-button:hover,.open:hover{border-color:var(--mint)}
-:focus-visible{outline:3px solid #91cdff;outline-offset:3px}
-.signin{max-width:420px;margin:clamp(36px,9vh,90px) auto 0}
-.signin button,.open{color:var(--base);background:var(--mint)}
-.signin button{width:100%;margin:20px 0}
-.signin details{margin-top:10px;padding-top:18px;border-top:1px solid var(--rule)}
-.identity{margin:36px 0 8px}
-ul{padding:0;list-style:none;margin:0}
-li{border-top:1px solid var(--rule);padding:18px 0}
-.machine{position:relative;flex:1;min-width:160px;padding-left:23px}
-.machine:before{content:"";position:absolute;top:7px;left:0;width:10px;height:10px;border-radius:50%;border:1px solid var(--dim)}
-.online:before{border-color:var(--mint);background:var(--mint);box-shadow:0 0 0 4px #73e3ce14}
-strong{font-size:17px;letter-spacing:-.02em}
-.status{font-size:13px;color:var(--dim);margin-left:10px}
-.online .status{color:var(--mint)}
-.manage{margin:12px 0 0 23px}
-.manage summary{color:var(--dim)}
-.danger,[role=alert]{color:#ffb4ad}
-.account{justify-content:space-between;padding:10px 0}
-@media(max-width:520px){.machine{flex-basis:100%}.open{margin-left:23px}header{gap:10px}.manage{margin-top:16px}}
-</style>
+<title>${title} · p0code</title>
+<style>${styles}</style>
 </head>
-<body><main>
-<header>${relayBrand}<nav><a href="/">Setup</a>${identity ? '<form method="post" action="/portal/logout"><button>Sign out</button></form>' : ""}</nav></header>
-${identity ? `<small class="identity">${escape(identity)}</small><div class="row"><h1>${title}</h1><a href="/portal">Refresh</a></div>` : ""}
+<body>
+<header><a class="brand" href="/" aria-label="p0code"><b>p0</b>code</a><span class="status online">Relay reachable</span>${signedIn ? '<form method="post" action="/portal/logout"><button class="ghost">Sign out</button></form>' : ""}</header>
+<section class="setup" id="setup-link" hidden aria-label="Machine setup link">
+<strong>This link adds a machine to the relay</strong>
+<p>In p0code on that machine, paste it into Settings → Sharing &amp; access → Self-hosted relay. Keep it private.</p>
+<div><input readonly aria-label="Setup link" autocomplete="off" spellcheck="false"><button type="button" aria-live="polite">Copy link</button></div>
+</section>
+<main${narrow ? ' class="signin"' : ""}>
 ${content}
-</main></body></html>`;
+</main>
+<script>${setupLinkScript}</script>
+</body></html>`;
 }
 
-export function signInPage(accounts: boolean, error?: string, operator = false): string {
+const alert = (error?: string) =>
+  error ? `<div class="alert" role="alert">${escape(error)}</div>` : "";
+
+export function signInPage(host: string, accounts: boolean, error?: string): string {
   return page(
     "Sign in",
-    `<section class="signin"><h1>Relay portal</h1>
-${error ? `<p role="alert">${escape(error)}</p>` : ""}
+    `<h1>Sign in</h1>
 ${
   accounts
-    ? `<p>Sign in with your relay account to find your machines.</p>
+    ? `<p>Open your machines on ${escape(host)}.</p>
+${alert(error)}
 <form method="post" action="/portal/login">
-<label for="username">Username</label><input id="username" name="username" autocomplete="username" autocapitalize="none" required>
+<label for="username">Username</label><input id="username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
 <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
-<button>Sign in</button></form>`
-    : "<p>This relay has no password accounts. Use the pairing link from your machine to open p0code.</p>"
+<button class="primary">Sign in</button></form>`
+    : `<p>${escape(host)} has no accounts yet. Open p0code at your machine’s own address or with its pairing link.</p>${alert(error)}`
 }
-<details${!accounts || operator ? " open" : ""}><summary>Operator sign-in</summary>
-<p>Run <code>p0relay admin</code> on the relay host. The private code works once within five minutes.</p>
+<div class="footer"><a class="quiet" href="/portal/operator">Operator sign-in</a></div>`,
+    { narrow: true },
+  );
+}
+
+export function operatorSignInPage(host: string, error?: string): string {
+  return page(
+    "Operator sign-in",
+    `<h1>Operator sign-in</h1>
+<p>Manage accounts and machines on ${escape(host)}. Get a one-time code with <code>p0relay admin</code> on the relay host.</p>
+${alert(error)}
 <form method="post" action="/portal/operator">
 <label for="code">One-time code</label><input type="password" id="code" name="code" autocomplete="one-time-code" required>
-<button>Sign in as operator</button></form></details></section>`,
+<button class="primary">Continue</button></form>
+<div class="footer"><a class="quiet" href="/">Back to your machines</a></div>`,
+    { narrow: true },
+  );
+}
+
+export function updateCodePage(code: string): string {
+  return page(
+    "Relay update",
+    `<h1>Relay update code</h1>
+<p>Paste this into <strong>Review updates</strong> in p0code within five minutes. It works once and can only update this relay.</p>
+<label for="update-code">Update code</label>
+<input id="update-code" readonly autocomplete="off" spellcheck="false" value="${escape(code)}">
+<p>Generating a new code cancels the unused one.</p>
+<div class="footer"><a class="quiet" href="/">Back to your machines</a></div>`,
+    { signedIn: true, narrow: true },
   );
 }
 
@@ -102,15 +185,61 @@ interface PortalMachine {
   owner: string | null;
 }
 
-export function updateCodePage(code: string): string {
+function machineRow(host: string, { slug, online, owner }: PortalMachine, operator: boolean) {
+  const name = escape(slug);
+  const address = escape(`${slug}.${host}`);
+  return `<li><div class="machine ${online ? "online" : "offline"}">
+<div><strong>${name}</strong><small>${address}${operator ? " · " + (owner ? escape(owner) : "No account") : ""}</small></div>
+<span class="status${online ? " online" : ""}">${online ? "Online" : "Offline"}</span>
+${online ? `<a class="button" href="https://${address}/" rel="noreferrer" aria-label="Open p0code on ${name}">Open</a>` : ""}
+</div>${
+    operator
+      ? `<details><summary>Revoke access…</summary>
+<p>This disconnects ${name} and reserves its address for the same machine key. Link the machine again to restore access.</p>
+<form method="post" action="/portal/revoke"><button class="danger" name="slug" value="${name}">Revoke ${name}</button></form></details>`
+      : ""
+  }</li>`;
+}
+
+function machineList(host: string, machines: PortalMachine[], operator: boolean): string {
+  if (!machines.length)
+    return `<div class="empty"><strong>No machines yet</strong><p>${
+      operator
+        ? "Linked machines appear here."
+        : "In p0code on your computer, open Settings → Sharing &amp; access → Self-hosted relay and sign in with this account."
+    }</p></div>`;
+  return `<ul class="group">${machines
+    .toSorted((a, b) => Number(b.online) - Number(a.online))
+    .map((machine) => machineRow(host, machine, operator))
+    .join("")}</ul>`;
+}
+
+const title = (heading: string, detail: string, refresh: string) =>
+  `<div class="title"><h1>${heading}</h1><a class="quiet" href="${refresh}">Refresh</a></div><p>${detail}</p>`;
+
+const onlineCount = (machines: PortalMachine[]) =>
+  machines.length
+    ? ` · ${machines.filter((machine) => machine.online).length} of ${machines.length} online`
+    : "";
+
+export function machinesPage(
+  host: string,
+  machines: PortalMachine[],
+  viewer: { username: string; canUpdate: boolean },
+  updatesEnabled: boolean,
+): string {
   return page(
-    "Relay update",
-    `<section class="signin"><h1>Relay update</h1>
-<p>Paste this private code in p0code’s <strong>Review updates</strong>. It works once within five minutes and can only update this relay.</p>
-<label for="update-code">Update code</label>
-<input id="update-code" readonly autocomplete="off" spellcheck="false" value="${escape(code)}">
-<p>Generating a new code cancels the unused one.</p>
-<a href="/portal">Back to machines</a></section>`,
+    "Machines",
+    `${title("Machines", escape(viewer.username) + onlineCount(machines), "/")}
+${machineList(host, machines, false)}
+${
+  viewer.canUpdate && updatesEnabled
+    ? `<h2>Relay updates</h2>
+<ul class="group"><li class="account update"><div><strong>Update this relay</strong><small>Use a one-time code in Review updates. Updating briefly disconnects every machine.</small></div>
+<form method="post" action="/portal/update-code"><button>Generate update code</button></form></li></ul>`
+    : ""
+}`,
+    { signedIn: true },
   );
 }
 
@@ -123,56 +252,29 @@ function permissionForm(user: RelayUser, allowed: boolean, enabled: boolean): st
 </form>`;
 }
 
-export function machinesPage(
+export function operatorPage(
   host: string,
   machines: PortalMachine[],
-  viewer:
-    | { username: string; canUpdate: boolean }
-    | { users: RelayUser[]; updateAccounts: ReadonlySet<string> },
+  users: RelayUser[],
+  updateAccounts: ReadonlySet<string>,
   updatesEnabled: boolean,
 ): string {
-  const operator = "users" in viewer;
-  const counts = new Map<string, number>();
-  const rows = machines
-    .map(({ slug, online, owner }) => {
-      if (owner) counts.set(owner, (counts.get(owner) ?? 0) + 1);
-      const name = escape(slug);
-      const address = escape(`${slug}.${host}`);
-      return `<li><div class="row">
-<div class="machine${online ? " online" : ""}"><strong>${name}</strong><span class="status">${online ? "Online" : "Offline"}</span>
-<small>${address}${operator ? " · " + (owner ? escape(owner) : "No account") : ""}</small></div>
-${online ? `<a class="open" href="https://${address}/" target="_blank" rel="noopener noreferrer">Open p0code ↗</a>` : ""}
-</div>
-${
-  operator
-    ? `<details class="manage"><summary>Revoke access…</summary>
-<p>This disconnects ${name} and reserves its address for the same machine key. Link the machine again to restore access.</p>
-<form method="post" action="/portal/revoke"><button class="danger" name="slug" value="${name}">Revoke ${name}</button></form></details>`
-    : ""
-}
-</li>`;
-    })
-    .join("");
-  const accounts = operator
-    ? `<h2>Relay accounts</h2>${updatesEnabled && viewer.users.length ? "<p>Allow trusted accounts to generate update codes. Updating restarts this relay and briefly disconnects every machine. These accounts get no other operator privileges.</p>" : ""}${
-        viewer.users.length
-          ? `<ul>${viewer.users
-              .map((user) => {
-                const { username, disabled } = user;
-                const count = counts.get(username) ?? 0;
-                return `<li class="row account"><span>${escape(username)}${disabled ? " · Disabled" : ""}</span><small>${count} ${count === 1 ? "machine" : "machines"}</small>${permissionForm(user, viewer.updateAccounts.has(username), updatesEnabled)}</li>`;
-              })
-              .join("")}</ul>`
-          : "<p>No relay accounts yet. Run <code>p0relay user add name</code> on the relay host to create one.</p>"
-      }`
-    : viewer.canUpdate && updatesEnabled
-      ? `<h2>Relay updates</h2>
-<p>Use a one-time code in p0code’s <strong>Review updates</strong>. Updating this relay briefly disconnects all linked machines.</p>
-<form method="post" action="/portal/update-code"><button>Generate update code</button></form>`
-      : "";
+  const accounts = users.map((user) => {
+    const count = machines.filter((machine) => machine.owner === user.username).length;
+    return `<li class="account"><div><strong>${escape(user.username)}</strong><small>${count} ${count === 1 ? "machine" : "machines"}${user.disabled ? " · Disabled" : ""}</small></div>${permissionForm(user, updateAccounts.has(user.username), updatesEnabled)}</li>`;
+  });
   return page(
-    "Machines",
-    `${rows ? `<p>${machines.filter((m) => m.online).length} of ${machines.length} online. Each machine checks pairing when you open p0code.</p><ul>${rows}</ul>` : '<p>No machines linked yet. <a href="/">Link a machine</a> to see it here.</p>'}${accounts}`,
-    operator ? "Relay operator" : `Relay account · ${viewer.username}`,
+    "Relay operator",
+    `${title("Relay operator", escape(host) + onlineCount(machines), "/portal/operator")}
+<h2>Machines</h2>
+${machineList(host, machines, true)}
+<h2>Accounts</h2>
+${
+  accounts.length
+    ? `${updatesEnabled ? "<p>Accounts with update access can restart this relay to update it, which briefly disconnects every machine. They get no other operator access.</p>" : ""}
+<ul class="group">${accounts.join("")}</ul>`
+    : "<p>No accounts yet. Add one with <code>p0relay user add name</code> on the relay host.</p>"
+}`,
+    { signedIn: true },
   );
 }

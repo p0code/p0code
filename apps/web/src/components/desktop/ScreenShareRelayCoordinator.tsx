@@ -17,6 +17,7 @@ import {
   resolveConnectedHostEnvironmentId,
 } from "../../state/primaryEnvironment";
 import { environmentSummaries } from "../../state/presentation";
+import { isOwnMachineAtom } from "../../state/screenRoute";
 import {
   createScreenShareRelayHandler,
   type ScreenShareSubscriptionOutcome,
@@ -58,6 +59,7 @@ export function ScreenShareRelayCoordinator() {
     const handler = createScreenShareRelayHandler({
       hostEnvironmentId: () => readHostEnvironmentId(),
       connectedEnvironmentIds: () => readConnectedEnvironmentIds(),
+      isOwnMachine: (environmentId) => registry.get(isOwnMachineAtom(environmentId)),
       emit: (event: ScreenShareRelayEvent) => {
         void bridge.emit(event).catch(() => undefined);
       },

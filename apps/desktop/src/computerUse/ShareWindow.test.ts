@@ -89,6 +89,7 @@ const electron = vi.hoisted(() => {
   class FakeWindow extends Emitter {
     readonly webContents = new FakeWebContents();
     readonly focus = vi.fn();
+    readonly maximize = vi.fn();
     readonly setVisibleOnAllWorkspaces = vi.fn();
     readonly getMediaSourceId = vi.fn(() => "self-window");
     readonly loadURL = vi.fn(async (_url: string) => {});
@@ -546,5 +547,36 @@ it("revokes a grant if the panel closes before approval arrives", async () => {
   } finally {
     unregisterTransport();
     unregisterController();
+  }
+});
+
+it("opens a viewer panel that can never offer or capture this computer", async () => {
+  const unregister = registerShareController(makeController().controller);
+  const returnToChat = vi.fn();
+  try {
+    openShare("/preload.cjs", { returnToChat });
+    const win = electron.windows[0]!;
+    const { ipc, mainFrame } = win.webContents;
+    expect(win.loadURL).toHaveBeenCalledWith("https://share.invalid/#view");
+    expect(win.maximize).toHaveBeenCalledOnce();
+    expect(electron.BrowserWindow).toHaveBeenCalledWith(
+      expect.objectContaining({ alwaysOnTop: false }),
+    );
+
+    expect(await ipc.handlers.get("share-sources")?.({})).toEqual([]);
+    expect(electron.desktopCapturer.getSources).not.toHaveBeenCalled();
+    expect(await ipc.handlers.get("share-relay-host")?.({})).toMatchObject({ ok: false });
+    const callback = vi.fn();
+    electron.sessions[0]!.displayHandler?.(
+      { frame: mainFrame, userGesture: true, audioRequested: false },
+      callback,
+    );
+    expect(callback).toHaveBeenCalledWith({});
+
+    ipc.listeners.get("share-return-to-chat")?.({});
+    expect(returnToChat).toHaveBeenCalledOnce();
+    expect(win.destroyed).toBe(false);
+  } finally {
+    unregister();
   }
 });

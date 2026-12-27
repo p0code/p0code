@@ -1,8 +1,7 @@
-import type { DesktopComputerUseActivity } from "@t3tools/contracts";
 import { T } from "gt-react";
 import { MonitorIcon } from "lucide-react";
-import { useEffect, useState } from "react";
 
+import { useComputerUseActivity } from "../../hooks/useComputerUseActivity";
 import { Button } from "../ui/button";
 import { ComposerBanner } from "./ComposerBanner";
 
@@ -24,24 +23,7 @@ export function ComputerUseActivityStrip({
 }: {
   readonly activeThreadId: string | null;
 }) {
-  const [activity, setActivity] = useState<DesktopComputerUseActivity | null>(null);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- desktop IPC reports the active computer-use session and clears it when revoked
-  useEffect(() => {
-    const subscribe = window.desktopBridge?.onComputerUseActivity;
-    if (!subscribe) return;
-    return subscribe((next) => {
-      setActivity((current) => {
-        if (next === null) return current === null ? current : null;
-        return current !== null &&
-          current.threadId === next.threadId &&
-          current.title === next.title &&
-          current.action === next.action
-          ? current
-          : next;
-      });
-    });
-  }, []);
+  const [activity, setActivity] = useComputerUseActivity();
 
   const shown =
     activity !== null && activeThreadId !== null && activity.threadId === activeThreadId

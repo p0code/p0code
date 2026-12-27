@@ -34,7 +34,11 @@ export const lxcActions = {
       memoryMiB: Schema.Int,
       diskGiB: Schema.Int,
       testBoxes: Schema.optionalKey(
-        Schema.Struct({ capacity: Schema.Int, ttlMinutes: Schema.Int }),
+        Schema.Struct({
+          capacity: Schema.Int,
+          ttlMinutes: Schema.Int,
+          vmCapacity: Schema.optionalKey(Schema.Int),
+        }),
       ),
     }),
   },
@@ -64,7 +68,11 @@ export function makeLxcActions(c: Config, send: typeof fetch) {
         diskGiB: c.diskGiB,
         ...(c.testBoxes
           ? {
-              testBoxes: { capacity: c.testBoxes.slots.length, ttlMinutes: c.testBoxes.ttlMinutes },
+              testBoxes: {
+                capacity: c.testBoxes.slots.length,
+                ttlMinutes: c.testBoxes.ttlMinutes,
+                ...(c.testBoxes.vms ? { vmCapacity: c.testBoxes.vms.slots.length } : {}),
+              },
             }
           : {}),
       }),
@@ -109,13 +117,33 @@ export function makeLxcActions(c: Config, send: typeof fetch) {
     }),
   };
 }
+const setupGuide = "https://github.com/p0code/p0code/blob/main/docs/proxmox/README.md";
+
+export const readConfig = (file: string) =>
+  Effect.tryPromise({
+    try: async () => parseConfig(await NodeFSP.readFile(file, "utf8")),
+    catch: (cause) => {
+      if (isPluginError(cause)) return cause;
+      const missing = cause instanceof Error && "code" in cause && cause.code === "ENOENT";
+      return error(
+        missing
+          ? "Proxmox is not set up yet. Create " + file + "."
+          : "Could not read " + file + ". Check its owner and permissions.",
+      );
+    },
+  }).pipe(
+    Effect.mapError((e) =>
+      error(e.message + " Afterwards, turn this plugin off and on. Setup guide: " + setupGuide),
+    ),
+  );
+
 export const proxmoxPlugin = definePlugin({
   manifest: {
     id: "proxmox-lxc",
     name: "Proxmox LXC",
-    version: "1.0.0",
+    version: "1.1.0",
     description:
-      "Create unprivileged Debian and Alpine LXCs and optionally lease and delete disposable test containers.",
+      "Create unprivileged Debian and Alpine containers and optionally lease disposable test containers or Debian VMs.",
     unofficial: true,
     capabilities: ["network:outbound", "agent:instructions"],
     externalServices: ["Configured Proxmox VE server"],
@@ -124,16 +152,25 @@ export const proxmoxPlugin = definePlugin({
   actions: lxcActions,
   start: Effect.gen(function* () {
     const context = yield* PluginContext;
-    const config = yield* Effect.tryPromise({
-      try: async () =>
-        parseConfig(await NodeFSP.readFile(NodePath.join(context.dataDir, "config.json"), "utf8")),
-      catch: (e) =>
-        isPluginError(e)
-          ? e
-          : error(
-              "Add plugins/proxmox-lxc/config.json in the server state directory before enabling.",
-            ),
-    });
+    const loaded = yield* Effect.result(readConfig(NodePath.join(context.dataDir, "config.json")));
+    if (loaded._tag === "Failure") {
+      // Stay on but inert. Clients replace a failed start's message with a generic install error,
+      // while a running plugin's status is shown as written.
+      yield* context.reportStatus(loaded.failure.message);
+      const refuse = () => Effect.fail(loaded.failure);
+      return {
+        actions: {
+          options: refuse,
+          create: refuse,
+          progress: refuse,
+          status: refuse,
+          createBox: refuse,
+          boxStatus: refuse,
+          destroyBox: refuse,
+        },
+      };
+    }
+    const config = loaded.success;
     const random = yield* SecureRandom.SecureRandom;
     const boxes = makeTestBoxes(
       config,
@@ -164,6 +201,9 @@ export const proxmoxPlugin = definePlugin({
         "For persistent Debian or Alpine deployments use p0_code with p0.proxmox.options(), create({vmid,hostname,os}), progress({task}) and status({vmid}). Check task success before deploying." +
           (config.testBoxes
             ? " For disposable test boxes use p0.proxmox.createBox({os}), poll boxStatus() until SSH is ready, verify the host key, then destroyBox({leaseId}) after work and check for absent."
+            : "") +
+          (config.testBoxes?.vms
+            ? ' For an isolated Debian VM use createBox({os:"debian",kind:"vm"}) with the same lease and cleanup steps.'
             : ""),
       ),
     };

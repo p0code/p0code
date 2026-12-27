@@ -1,7 +1,10 @@
 import { isWaylandSession } from "../snapShot/snapShot.ts";
 import { createAgentCursor } from "./AgentCursor.ts";
+import { offerComputerPreview } from "./ComputerActivity.ts";
 import { confirmComputerAction } from "./ComputerApproval.ts";
+import { runComputerPreview } from "./ComputerPreview.ts";
 import { makeComputerUse } from "./ComputerUse.ts";
+import { previewHost } from "./PreviewWindow.ts";
 import * as Electron from "electron";
 
 const markup = `<!doctype html><html><head><meta charset="utf-8">
@@ -24,6 +27,7 @@ export function desktopComputerUse(
   onActivity?: (state: ComputerUseActivity | null) => void,
 ) {
   const wayland = isWaylandSession(platform, process.env);
+  const previews = previewHost(platform);
   return makeComputerUse({
     accessibilityGranted: () =>
       platform !== "darwin" || Electron.systemPreferences.isTrustedAccessibilityClient(false),
@@ -42,6 +46,16 @@ export function desktopComputerUse(
       wayland
         ? { point: async () => {}, click: async () => {}, close: () => {} }
         : createAgentCursor(name, platform === "win32"),
+    preview(app, threadId) {
+      const windows = app.windows?.bind(app);
+      // Outside clients and shared-computer viewers have no thread of their own to show it in.
+      if (!previews || !windows || threadId === "external-mcp") return () => {};
+      const target = { name: app.name, pid: app.pid, windows };
+      return offerComputerPreview({
+        threadId,
+        open: (shown, emit) => runComputerPreview(target, previews, shown, emit),
+      });
+    },
     bar(title, stop, threadId) {
       const area = Electron.screen.getPrimaryDisplay().workArea;
       const width = Math.min(area.width, 420);

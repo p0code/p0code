@@ -1218,6 +1218,11 @@ const make = Effect.fn("makeHostResources")(function* () {
       );
     }
     const { disk, disks } = yield* sampleDisks;
+    // os.uptime() throws where a sandbox hides the boot time.
+    const uptimeSeconds = yield* Effect.try({
+      try: () => Math.floor(NodeOS.uptime()),
+      catch: () => null,
+    }).pipe(Effect.orElseSucceed(() => null));
     return {
       sampledAt: DateTime.toEpochMillis(yield* DateTime.now),
       cpuUtilization,
@@ -1227,6 +1232,7 @@ const make = Effect.fn("makeHostResources")(function* () {
       diskFreeBytes: disk?.free ?? null,
       diskTotalBytes: disk?.total ?? null,
       ...(disks.length > 0 ? { disks } : {}),
+      ...(uptimeSeconds !== null ? { uptimeSeconds } : {}),
     };
   });
 
