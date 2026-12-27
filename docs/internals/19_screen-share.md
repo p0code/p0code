@@ -30,6 +30,11 @@ codes and opt-in pairing through the authenticated environment. User-facing beha
   `controls` channel and `computerUseV2` native approvals. Signed-in pairing only replaces the
   offer/answer exchange; it does not add another control path or capture before the host accepts
   and picks a source.
+- **A viewer panel cannot host.** Opened from a Mac's thread, the panel only joins: the main process
+  refuses it sources, capture and host codes, whatever its renderer asks.
+- **A computer must not view itself.** The app renderer refuses viewer codes for environments on its
+  own machine, and the panel withholds its answer when every address in the offer is its own. The
+  second check covers manual codes and servers the first cannot identify; mDNS-masked offers pass both.
 - **Manual pairing stays independent.** Manual exchange codes work with the Labs setting off and
   keep working if the authenticated relay disconnects.
 

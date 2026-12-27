@@ -27,6 +27,8 @@ import {
   resolveServerSelfUpdateCapability,
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
+import { screenRouteAtom } from "~/state/screenRoute";
+import { MacScreen } from "../screenShare/MacScreen";
 import { hostPressureTone, percentOf } from "../chat/ThreadDetailsMachineLoad.logic";
 import type { UsageTone } from "../chat/ThreadDetailsUsage";
 import { ServerUpdateAction } from "../ServerUpdateAction";
@@ -45,6 +47,7 @@ export function EnvironmentSystem({
   const gt = useGT();
   const m = useMessages();
   const resources = useLiveHostResources(environment.environmentId);
+  const screenRoute = useAtomValue(screenRouteAtom(environment.environmentId));
   const online = environment.connection.phase === "connected";
   const platform = environment.serverConfig?.environment.platform;
   const facts = [
@@ -83,6 +86,11 @@ export function EnvironmentSystem({
       </SystemSection>
       {resources.status === "ready" ? (
         <Drives environmentId={environment.environmentId} snapshot={resources.snapshot} />
+      ) : null}
+      {online && screenRoute === "mac-screen" ? (
+        <SystemSection title={gt`Mac screen`}>
+          <MacScreen environmentId={environment.environmentId} />
+        </SystemSection>
       ) : null}
       <Maintenance environment={environment} />
     </div>

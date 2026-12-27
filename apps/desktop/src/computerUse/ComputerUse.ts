@@ -2,6 +2,7 @@
 import type { ComputerUseRequest, ComputerUseReply } from "@t3tools/contracts";
 import type { Element } from "@crowecawcaw/xa11y";
 import type { AgentCursor, Rect } from "./AgentCursor.ts";
+import type { PreviewTarget } from "./ComputerPreview.ts";
 
 type Control = Pick<
   Element,
@@ -15,7 +16,12 @@ type Control = Pick<
   | "scrollIntoView"
   | "setValue"
 > & { readonly bounds?: Rect | null; children(): Promise<Control[]> };
-type Target = { name: string; pid: number | null; children(): Promise<Control[]> };
+type Target = {
+  name: string;
+  pid: number | null;
+  children(): Promise<Control[]>;
+  windows?: PreviewTarget["windows"];
+};
 type Bar = { show: (action: string) => Promise<void>; close: () => void };
 interface Host {
   accessibilityGranted(): boolean;
@@ -23,6 +29,8 @@ interface Host {
   confirm(title: string, detail: string, signal: AbortSignal): Promise<boolean>;
   bar(title: string, stop: () => void, threadId: string): Bar;
   cursor(name: string): AgentCursor;
+  /** Offers the approved app for a local preview until the returned function runs. */
+  preview?(app: Target, threadId: string): () => void;
 }
 type Grant = {
   owner: string;
@@ -30,6 +38,7 @@ type Grant = {
   app: Target;
   bar: Bar;
   cursor: AgentCursor;
+  endPreview: (() => void) | undefined;
   refs: Map<string, { control: Control; label: string }>;
 };
 const clean = (text: string) =>
@@ -40,7 +49,7 @@ const clean = (text: string) =>
 function labelFor(control: Control) {
   return clean(control.role + " " + (control.name ?? ""));
 }
-function sensitive(label: string) {
+export function sensitive(label: string) {
   return /password|passcode|secure.?text|secret|token|private.?key|api.?key|one.?time.?code/i.test(
     label,
   );
@@ -100,6 +109,7 @@ export function makeComputerUse(host: Host) {
     pending?.abort.abort();
     const old = grant;
     grant = undefined;
+    old?.endPreview?.();
     old?.refs.clear();
     old?.bar.close();
     old?.cursor.close();
@@ -165,13 +175,21 @@ export function makeComputerUse(host: Host) {
         "Allow computer use in " + clean(app.name) + "?",
         clean(provider) +
           (threadId === "external-mcp" ? "" : " · Thread " + clean(threadId)) +
-          "\n\nControl labels and visible text from this app’s windows will be shared with the agent. Each interaction requires approval. Access expires after 90 seconds idle.",
+          "\n\nControl labels and visible text from this app’s windows will be shared with the agent. A preview of the controlled window may appear in your sidebar. The preview stays on this computer. Each interaction requires approval. Access expires after 90 seconds idle.",
         signal,
       );
       signal.throwIfAborted();
       if (!allowed) throw new Refused("Computer use declined. Do not retry.");
       const bar = host.bar(title, stop, threadId);
-      grant = { owner, threadId, app, bar, cursor: host.cursor(clean(provider)), refs: new Map() };
+      grant = {
+        owner,
+        threadId,
+        app,
+        bar,
+        cursor: host.cursor(clean(provider)),
+        endPreview: host.preview?.(app, threadId),
+        refs: new Map(),
+      };
     }
     const active = grant;
     if (!active || owner !== active.owner)

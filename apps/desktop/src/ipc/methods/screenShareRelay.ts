@@ -4,7 +4,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Electron from "electron";
 
+import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import { screenSharePairing } from "../../computerUse/ScreenSharePairing.ts";
+import { openShare } from "../../computerUse/ShareWindow.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -82,4 +84,22 @@ export const emit = DesktopIpc.makeIpcMethod({
     screenSharePairing.receive(event);
     return Effect.void;
   },
+});
+
+export const openViewer = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.OPEN_SCREEN_SHARE_VIEWER_CHANNEL,
+  payload: Schema.Undefined,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.screenShareRelay.openViewer")(function* (_input, event) {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const main = yield* electronWindow.main;
+    if (Option.isNone(main) || event?.sender.id !== main.value.webContents.id) return;
+    const runFork = Effect.runForkWith(yield* Effect.context<never>());
+    openShare(environment.path.join(environment.dirname, "share-preload.cjs"), {
+      returnToChat: () => {
+        if (!main.value.isDestroyed()) runFork(electronWindow.reveal(main.value));
+      },
+    });
+  }),
 });
