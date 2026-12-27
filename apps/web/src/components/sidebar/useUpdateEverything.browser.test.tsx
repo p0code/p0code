@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   providerMachines: [] as ReadonlyArray<unknown>,
   updateProviders: vi.fn(),
   waitForConnections: vi.fn(async () => {}),
+  isEnvironmentConnected: vi.fn((_environmentId: string) => true),
   atoms: {} as Record<string, unknown>,
 }));
 
@@ -65,6 +66,7 @@ vi.mock("~/state/deploy", () => ({
 vi.mock("./updateEverythingRun", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./updateEverythingRun")>()),
   waitForConnections: mocks.waitForConnections,
+  isEnvironmentConnected: mocks.isEnvironmentConnected,
 }));
 vi.mock("~/state/relayUpdates", () => ({
   refreshRelayReleases: vi.fn(),
@@ -146,6 +148,7 @@ function setup() {
   mocks.atoms.relays = Atom.make([]);
   mocks.atoms.plugins = Atom.make([]);
   mocks.updateDeploy = vi.fn();
+  mocks.isEnvironmentConnected.mockReset().mockReturnValue(true);
   mocks.providerMachines = [];
   mocks.updateProviders = vi.fn(async () => []);
 }
@@ -280,6 +283,79 @@ describe("useUpdateEverything from a browser client", () => {
       .element(screen.getByTestId("run"))
       .toMatchTextContent(/Release has no p0s assets\./);
     await expect.element(screen.getByTestId("run")).toMatchTextContent(/"result":"done"/);
+  });
+
+  it("updates a shared deploy server once, through the picked machine unless it is already offline", async () => {
+    setup();
+    const link = (id: string, canUpdate = true) => ({
+      environmentId: EnvironmentId.make(id),
+      canUpdate,
+      result: AsyncResult.success([
+        {
+          accountId: DeployAccountId.make(`${id}-account`),
+          label: "Shared",
+          host: "deploy.example.com",
+          version: mocks.appVersion,
+          canUpdate: true,
+        },
+      ]),
+    });
+    mocks.environments = ["one", "two", "three"].map((id) => environment(id, mocks.newest));
+    mocks.atoms.deployHosts = Atom.make([link("one"), link("two"), link("three", false)]);
+    // The reply is lost: the server may or may not have started the update.
+    mocks.updateDeploy = vi.fn(async () => ({
+      _tag: "Failure",
+      cause: Cause.fail(new DeployError({ reason: "provider-failed", message: "Lost reply." })),
+    }));
+    const runs: Array<Promise<void>> = [];
+    function Review() {
+      const updates = useUpdateEverything(null, undefined, true);
+      const run = useUpdateEverythingRun();
+      return (
+        <>
+          <output data-testid="run">{JSON.stringify(run)}</output>
+          <UpdateEverythingDialog
+            open
+            onOpenChange={() => {}}
+            rows={updates.rows}
+            version={updates.version}
+            restarts={updates.restarts}
+            onConfirm={(selection, relayCodes, deployConnections) =>
+              runs.push(updates.run({ selection, relayCodes, deployConnections }))
+            }
+          />
+        </>
+      );
+    }
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <Review />
+      </AppAtomRegistryProvider>,
+    );
+    const update = page.getByRole("button", { name: "Update", exact: true });
+    await expect.element(page.getByRole("radio", { name: "one" })).toBeChecked();
+    await expect
+      .element(page.getByRole("radio", { name: "three · no permission" }))
+      .toHaveAttribute("aria-disabled", "true");
+
+    await userEvent.click(page.getByRole("radio", { name: "two" }));
+    await userEvent.click(update);
+    await Promise.all(runs);
+    expect(mocks.updateDeploy).toHaveBeenCalledOnce();
+    expect(mocks.updateDeploy).toHaveBeenLastCalledWith({
+      environmentId: "two",
+      input: { accountId: "two-account", version: mocks.newest },
+    });
+    await expect.element(screen.getByTestId("run")).toMatchTextContent(/Lost reply\./);
+
+    // "three" is connected but not allowed, so only "one" may stand in.
+    mocks.isEnvironmentConnected.mockImplementation((id) => id !== "two");
+    await userEvent.click(update);
+    await Promise.all(runs);
+    expect(mocks.updateDeploy).toHaveBeenCalledTimes(2);
+    expect(mocks.updateDeploy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ environmentId: "one" }),
+    );
   });
 
   it("updates a relay only when picked with an operator code, before everything else", async () => {
