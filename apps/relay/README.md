@@ -2,9 +2,9 @@
 
 A self-hosted TCP relay for environment HTTPS and WebSocket traffic. By default TLS for environment hostnames terminates inside the environment. The relay owns only its control-host certificate. Protect environment traffic with the account-specific CAA records shown by relay status: HTTP-01 alone lets a hostile relay issue another certificate. A DNS operator can remove CAA; Certificate Transparency makes issuance visible. Self-operation avoids a third party. Environment login/pairing remains the environment's responsibility.
 
-Open the relay HTTPS address in a browser to check sign-in availability, copy the address and follow the pairing steps. This page only confirms reachability from that browser. Use `/healthz` for monitoring.
+Open the relay HTTPS address in a browser and sign in with a relay account to [find and open your machines](../../docs/user/relay-portal.md). **Relay reachable** only confirms that this browser reached the relay. Use `/healthz` for monitoring.
 
-Choose **Open portal** to [find and open your machines](../../docs/user/relay-portal.md). Operators can run `p0relay admin` on the relay host for a one-time code to review accounts and revoke machine enrollments.
+Operators can run `p0relay admin` on the relay host for a one-time code, then use it at `/portal/operator` to review accounts and revoke machine enrollments.
 
 The same code lets a p0code server update a Debian relay that was [set up for it](../../docs/operations/02_relay-setup.md#proxmox-or-debian-no-docker). `POST /_hhh/operator/session` trades the code for a 15-minute bearer session (`DELETE` ends it), and `/_hhh/operator/update` reports (`GET`) or requests (`POST {"version"}`) an update.
 
@@ -211,7 +211,7 @@ After authentication each binary WebSocket message is one frame: **u8 type, u32 
 
 Each direction starts with 256 KiB credit per stream. When both ends send `maxWindow`, a receiver may grant credit past that, up to the smaller of the two values, on streams where the window limits throughput; growth is capped at 16 MiB per tunnel at each end. Without the field both ends stay at 256 KiB, so old and new versions interoperate. A full reader stops returning credit; writers honor Node stream backpressure and WebSocket send completion. A stalled stream leaves other streams usable. PING/PONG detects dead tunnels. Streams have caps and idle timeouts; ClientHello parsing and authentication have separate size/deadline bounds.
 
-On 443 the relay peeks and replays the full ClientHello, including fragmented TLS records. Its own SNI host serves setup at `/`, the portal at `/portal`, `/healthz`, `/_hhh/enroll`, `/_hhh/auth/config`, `/_hhh/auth/enroll`, `/_hhh/auth/register`, and `/_hhh/tunnel`. `<slug>.<relay>` and `<port>-<slug>.<relay>` go untouched to the owning environment, and with public hosts on, `<name>-<slug>` under the public domain (or the relay host without one). `port` and `name` restate the label; the receiver refuses a stream when they disagree. Unknown SNI closes the connection. Port 80 forwards only HTTP-01 GET paths to environments (including names under the public domain) and serves the relay's own challenges locally; other requests get a 308 HTTPS redirect.
+On 443 the relay peeks and replays the full ClientHello, including fragmented TLS records. Its own SNI host serves sign-in and machines at `/` (also `/portal`), operator tools at `/portal/operator`, `/healthz`, `/_hhh/enroll`, `/_hhh/auth/config`, `/_hhh/auth/enroll`, `/_hhh/auth/register`, and `/_hhh/tunnel`. `<slug>.<relay>` and `<port>-<slug>.<relay>` go untouched to the owning environment, and with public hosts on, `<name>-<slug>` under the public domain (or the relay host without one). `port` and `name` restate the label; the receiver refuses a stream when they disagree. Unknown SNI closes the connection. Port 80 forwards only HTTP-01 GET paths to environments (including names under the public domain) and serves the relay's own challenges locally; other requests get a 308 HTTPS redirect.
 
 ## Verify
 

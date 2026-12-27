@@ -44,6 +44,7 @@ import {
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarNavigationItems, useSidebarLinks } from "./SidebarNavigationItems";
 import { SidebarAccountProfileToggle } from "./SidebarAccountProfileMenu";
+import { SidebarComputerPreview } from "./SidebarComputerPreview";
 import { DesktopUpdateBanner } from "./DesktopUpdateBanner";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
@@ -413,6 +414,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
       <DesktopUpdateBanner />
       <div className="-mb-1 flex flex-col gap-2 empty:hidden">
+        <SidebarComputerPreview />
         <SidebarHostPressureWarning />
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />

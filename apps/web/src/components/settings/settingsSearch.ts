@@ -1430,6 +1430,12 @@ const SETTINGS_ROW_SEARCH_ITEMS = [
     textGeneratorsOnly: true,
   },
   {
+    id: "provider-auto-update",
+    title: msg("Automatically update provider CLIs"),
+    to: "/settings/providers",
+    providerSettingsOnly: true,
+  },
+  {
     id: "provider-health-check-interval",
     title: msg("Health check interval"),
     to: "/settings/providers",
@@ -1798,6 +1804,12 @@ const SETTINGS_ROW_SEARCH_ITEMS = [
     title: msg("Environments"),
     to: "/settings/connections",
     searchTerms: [msg("add pair backend host code ssh config agent tunnel saved t3 connect")],
+  },
+  {
+    id: "environment-sandbox",
+    title: msg("Sandboxing"),
+    to: "/settings/connections",
+    searchTerms: [msg("sandbox isolation docker container codex bubblewrap permissions")],
   },
   {
     id: "machine-health",

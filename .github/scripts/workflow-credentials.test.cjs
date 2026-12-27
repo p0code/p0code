@@ -24,10 +24,12 @@ const runsProjectCode = (block) =>
   );
 
 test("releases run on GitHub-hosted runners only", () => {
-  const github = ["ubuntu-24.04", "ubuntu-24.04-arm", "macos-26"];
+  const github = ["ubuntu-24.04", "ubuntu-24.04-arm", "macos-26", "windows-2025", "windows-11-arm"];
   for (const path of ["workflows/release.yml", "workflows/release-desktop.yml"]) {
-    for (const [, runner] of read(path).matchAll(/^ +(?:runs-on|runner): (\S.*)$/gm)) {
-      if (runner.startsWith("${{ inputs.")) continue;
+    for (const [, runner] of read(path).matchAll(
+      /^ +(?:runs-on|runner|verify_runner): (\S.*)$/gm,
+    )) {
+      if (runner.startsWith("${{ inputs.") || runner === "${{ matrix.verify_runner }}") continue;
       assert.ok(github.includes(runner), `${path}: ${runner}`);
     }
   }

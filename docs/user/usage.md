@@ -161,6 +161,11 @@ with banked reset credits show a ticket count and the **Use reset** action in th
 Claude resets are not available when the server runs on macOS, where Claude keeps its login in the
 Keychain. On narrow screens, the bars stack so you can still read each countdown.
 
+p0code identifies itself as `p0code` when it checks or redeems Claude reset credits and
+when it requests Claude usage through a CLIProxyAPI hub. If Anthropic limits or refuses
+these requests, reset credits or hub usage may be unavailable. This does not change how
+you sign in to Claude or use a personal API key for agent requests.
+
 The same account signed in on more than one environment, or reported by a hub as well, counts once
 when the provider identifies it. Matching Antigravity percentages and reset times alone don’t
 identify a login, so unrecognized accounts stay separate.

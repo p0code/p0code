@@ -30,6 +30,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } fr
 
 import type { BuiltinDeployProviderInfo } from "../BuiltinDeployProviders.ts";
 import { makeDockerfileFor } from "../dockerfile.ts";
+import { ConnectionJson } from "./portGrant.ts";
 import { packContext } from "./pack.ts";
 
 export const P0SERVER_PROVIDER_ID = "p0server" as const;
@@ -72,9 +73,6 @@ interface Connection {
   readonly token: string;
 }
 
-const ConnectionJson = Schema.fromJsonString(
-  Schema.Struct({ url: Schema.String, token: Schema.String }),
-);
 const decodeConnection = Schema.decodeEffect(ConnectionJson);
 const encodeConnection = Schema.encodeEffect(ConnectionJson);
 
@@ -137,6 +135,15 @@ const encodeEnvJson = Schema.encodeEffect(
 );
 const encodeStorageJson = Schema.encodeEffect(Schema.fromJsonString(DeployStorage));
 
+const requireName = (id: string) =>
+  /^[a-z0-9][a-z0-9-]{0,47}$/.test(id)
+    ? Effect.succeed(id)
+    : Effect.fail(
+        new PluginError({
+          message: "App names use lowercase letters, digits and dashes (max 48).",
+        }),
+      );
+
 const isHostname = (value: string) =>
   value.length <= 253 &&
   /[a-z]/.test(value.slice(value.lastIndexOf(".") + 1)) &&
@@ -173,6 +180,13 @@ const BuildView = Schema.Struct({
   output: Schema.optionalKey(Schema.String),
   error: Schema.optionalKey(Schema.String),
   url: Schema.optionalKey(Schema.String),
+});
+
+const DomainsView = Schema.Struct({
+  target: Schema.String,
+  domains: Schema.Array(
+    Schema.Struct({ domain: Schema.String, ready: Schema.Boolean, message: Schema.String }),
+  ),
 });
 
 const LogView = Schema.Struct({ lines: Schema.Array(Schema.String) });
@@ -465,7 +479,73 @@ const makeP0ServerClient = Effect.fn("makeP0ServerClient")(function* (
     );
   });
 
-  return { storageKey, readConnection, call, pair };
+  const domainsFor = Effect.fn("P0ServerDeployProvider.domainsFor")(function* (
+    connection: Connection,
+    app: AppView,
+  ) {
+    const name = app.name;
+    const settingsUrl = `${connection.url}/#/apps/${encodeURIComponent(name)}/settings`;
+    const domains: DeployDomain[] = [];
+    if (app.url !== "") {
+      const url = URL.parse(app.url);
+      if (
+        !url ||
+        !["https:", "http:"].includes(url.protocol) ||
+        url.origin !== app.url ||
+        !isHostname(url.hostname)
+      ) {
+        return yield* new PluginError({ message: "The server returned an invalid app address." });
+      }
+      // A subdomain can have two labels. Never guess the base from the app name or portal host.
+      const prefix =
+        app.subdomain && app.subdomain.split(".").length <= 2 ? app.subdomain + "." : "";
+      const base =
+        prefix && url.hostname.startsWith(prefix) ? url.hostname.slice(prefix.length) : "";
+      domains.push({
+        name: url.hostname,
+        kind: "generated",
+        url: app.url,
+        settingsUrl,
+        ...(url.protocol === "https:" && base.includes(".") && isHostname("cname." + base)
+          ? { cnameTarget: "cname." + base }
+          : {}),
+      });
+    }
+    if (!app.domains?.length) return domains;
+    // Older servers expose attachments only. A failed probe must not hide them, especially
+    // after an action has already succeeded.
+    const checks = yield* Effect.result(
+      call(
+        connection,
+        HttpClientRequest.get(`${connection.url}${APPS}/${name}/domains`),
+        DomainsView,
+      ),
+    );
+    const byHost = Result.isSuccess(checks)
+      ? new Map(checks.success.domains.map((check) => [check.domain, check]))
+      : undefined;
+    for (const host of app.domains) {
+      if (!isHostname(host))
+        return yield* new PluginError({
+          message: "The server returned an invalid custom domain.",
+        });
+      const check = byHost?.get(host);
+      domains.push({
+        name: host,
+        kind: "custom",
+        url: "https://" + host,
+        settingsUrl,
+        ...(check
+          ? { verified: check.ready, message: check.message }
+          : Result.isFailure(checks) && checks.failure.status !== 404
+            ? { message: `Domain check failed: ${checks.failure.message}` }
+            : {}),
+      });
+    }
+    return domains;
+  });
+
+  return { storageKey, readConnection, call, pair, domainsFor };
 });
 
 const toPluginError = (error: P0ServerHttpError | PluginError) =>
@@ -477,7 +557,7 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const dockerfileFor = makeDockerfileFor(fs, path);
-  const { storageKey, readConnection, call, pair } = yield* makeP0ServerClient(storage);
+  const { storageKey, readConnection, call, pair, domainsFor } = yield* makeP0ServerClient(storage);
 
   const get = <S extends Schema.Top>(connection: Connection, route: string, schema: S) =>
     call(connection, HttpClientRequest.get(`${connection.url}${route}`), schema);
@@ -502,15 +582,6 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
         () => Effect.succeed(Option.none<BuildView>()),
       ),
     );
-
-  const requireName = (id: string) =>
-    /^[a-z0-9][a-z0-9-]{0,47}$/.test(id)
-      ? Effect.succeed(id)
-      : Effect.fail(
-          new PluginError({
-            message: "App names use lowercase letters, digits and dashes (max 48).",
-          }),
-        );
 
   const provider: DeployProvider = {
     link: Effect.fn("P0ServerDeployProvider.link")(function* (input) {
@@ -757,42 +828,7 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
           message: `Could not find the app "${name}" on this server.`,
         });
       }
-      const app = detail.value;
-      const settingsUrl = `${connection.url}/#/apps/${encodeURIComponent(name)}/settings`;
-      const domains: DeployDomain[] = [];
-      if (app.url !== "") {
-        const url = URL.parse(app.url);
-        if (
-          !url ||
-          !["https:", "http:"].includes(url.protocol) ||
-          url.origin !== app.url ||
-          !isHostname(url.hostname)
-        ) {
-          return yield* new PluginError({ message: "The server returned an invalid app address." });
-        }
-        // A subdomain can have two labels. Never guess the base from the app name or portal host.
-        const prefix =
-          app.subdomain && app.subdomain.split(".").length <= 2 ? app.subdomain + "." : "";
-        const base =
-          prefix && url.hostname.startsWith(prefix) ? url.hostname.slice(prefix.length) : "";
-        domains.push({
-          name: url.hostname,
-          kind: "generated",
-          url: app.url,
-          settingsUrl,
-          ...(url.protocol === "https:" && base.includes(".") && isHostname("cname." + base)
-            ? { cnameTarget: "cname." + base }
-            : {}),
-        });
-      }
-      for (const host of app.domains ?? []) {
-        if (!isHostname(host))
-          return yield* new PluginError({
-            message: "The server returned an invalid custom domain.",
-          });
-        domains.push({ name: host, kind: "custom", url: "https://" + host, settingsUrl });
-      }
-      return domains;
+      return yield* domainsFor(connection, detail.value);
     }, Effect.mapError(toPluginError)),
     setEnv: () =>
       Effect.fail(
@@ -812,6 +848,55 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
     provider,
   );
 });
+
+export interface P0ServerDomainChange {
+  readonly action: "add" | "remove";
+  readonly domain: string;
+}
+
+/** Attaches or detaches one hostname; the user still owns its DNS record. */
+export const makeP0ServerDomains = Effect.fn("makeP0ServerDomains")(function* (
+  storage: DeployProviderStorage,
+) {
+  const { readConnection, call, domainsFor } = yield* makeP0ServerClient(storage);
+  return Effect.fn("P0ServerDomains.change")(function* (
+    account: DeployAccountRef,
+    app: string,
+    change: P0ServerDomainChange,
+  ) {
+    yield* requireName(app);
+    const connection = yield* readConnection(account);
+    const updated = yield* call(
+      connection,
+      HttpClientRequest.post(`${connection.url}${APPS}/${app}/actions`).pipe(
+        HttpClientRequest.bodyJsonUnsafe({
+          action: `${change.action}-domain`,
+          domain: change.domain,
+        }),
+      ),
+      AppView,
+    ).pipe(
+      Effect.mapError((error) =>
+        error.status === 404
+          ? new PluginError({
+              message: `The app "${app}" is not on your server. Deploy it first, then add the domain.`,
+            })
+          : /signed-in portal/.test(error.message)
+            ? new PluginError({
+                message:
+                  "This p0server only takes domain changes in its web panel. Update p0server, or make the change there.",
+              })
+            : toPluginError(error),
+      ),
+    );
+    if (updated.name !== app)
+      return yield* new PluginError({
+        message: "The server returned a different app after the domain change.",
+      });
+    return yield* domainsFor(connection, updated);
+  });
+});
+export type P0ServerDomains = Effect.Success<ReturnType<typeof makeP0ServerDomains>>;
 
 const SERVER = "/api/deploy/server";
 const UPDATE_POLL_INTERVAL = Duration.seconds(3);

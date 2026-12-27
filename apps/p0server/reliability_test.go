@@ -37,6 +37,7 @@ type fakeContainer struct {
 	app, status string
 	port, host  int
 	mounts      []string
+	public      []string
 }
 
 func (f *fakeDocker) add(app, status string, host int) string {
@@ -81,6 +82,9 @@ func (f *fakeDocker) run(_ context.Context, bin string, args ...string) ([]byte,
 			if arg == "--mount" {
 				f.containers[id].mounts = append(f.containers[id].mounts, args[i+1])
 			}
+			if arg == "--publish" && !strings.HasPrefix(args[i+1], "127.0.0.1:") {
+				f.containers[id].public = append(f.containers[id].public, args[i+1])
+			}
 		}
 		return []byte(id), nil
 	case "container", "start", "stop", "restart":
@@ -97,6 +101,9 @@ func (f *fakeDocker) run(_ context.Context, bin string, args ...string) ([]byte,
 		for other, o := range f.containers {
 			if other != id && o.status == "running" && slices.ContainsFunc(o.mounts, func(m string) bool { return slices.Contains(c.mounts, m) }) {
 				panic("two containers run on the same volume")
+			}
+			if other != id && o.status == "running" && slices.ContainsFunc(o.public, func(p string) bool { return slices.Contains(c.public, p) }) {
+				panic("two containers publish the same public port")
 			}
 		}
 		c.status = "running"
@@ -118,8 +125,8 @@ func reliabilityService(t *testing.T) (service, *fakeDocker) {
 		}
 		data, err := os.ReadFile(filepath.Join(s.store.dir, "routes"))
 		var routes []map[string]any
-		for _, m := range regexp.MustCompile(`(?m)^(?:http://)?([a-z.]+) \{$`).FindAllStringSubmatch(string(data), -1) {
-			routes = append(routes, map[string]any{"match": []any{map[string]any{"host": []string{m[1]}}}})
+		for _, m := range regexp.MustCompile(`(?m)^(?:http://)?([a-z., ]+) \{$`).FindAllStringSubmatch(string(data), -1) {
+			routes = append(routes, map[string]any{"match": []any{map[string]any{"host": strings.Split(m[1], ", ")}}})
 		}
 		out, _ := json.Marshal(map[string]any{"apps": map[string]any{"http": map[string]any{"servers": map[string]any{"a": map[string]any{"routes": routes}}}}})
 		return out, err
@@ -186,7 +193,7 @@ func TestMissingBuildxNamesThePackage(t *testing.T) {
 			t.Fatal(err)
 		}
 		v := &buildView{Image: "p0s-build/web:1", Name: "web", State: "queued"}
-		s.runBuild(v, upload, "Dockerfile", nil, nil)
+		s.runBuild(v, upload, "Dockerfile", nil, nil, nil)
 		if v.State != "failed" || strings.Contains(v.Error, "apt-get install docker-buildx") != named {
 			t.Fatalf("%q: %+v", output, v)
 		}

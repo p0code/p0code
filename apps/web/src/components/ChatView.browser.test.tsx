@@ -1011,7 +1011,17 @@ it("opens an agent desktop from the surface launcher by click and shortcut", asy
       .not.toBeInTheDocument();
     expect(calls.slice(0, 2)).toEqual([{ launchIfEmpty: true }, { screenId: "3" }]);
     expect(calls.filter((call) => call.launchIfEmpty)).toHaveLength(1);
+    // The desktop fills the view until the user asks for the chat again.
+    const chatHidden = () =>
+      document.querySelector('[data-chat-column-maximized-away="true"]') !== null;
+    expect(chatHidden()).toBe(true);
+    if (action === "click") {
+      await userEvent.click(page.getByRole("button", { name: "Return to chat" }));
+      await vi.waitFor(() => expect(chatHidden()).toBe(false));
+      await expect.element(page.getByRole("img", { name: "Workbench" })).toBeVisible();
+    }
     await act(() => panel.closeSurface(ref, "desktops"));
+    await vi.waitFor(() => expect(chatHidden()).toBe(false));
     calls.length = 0;
   }
 });

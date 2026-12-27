@@ -580,16 +580,43 @@ function PoolWindowCard({
   const m = useMessages();
   const usageDisplayMode = useClientSettings((settings) => settings.usageDisplayMode);
   const displayed = displayPoolUsagePercent(pool, usageDisplayMode);
+  const single = pool.columns.length === 1;
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
   return (
-    <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 @xl/limits:grid-cols-[11rem_minmax(0,1fr)]">
-      <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
+    <div
+      className={cn(
+        "grid items-center rounded-lg border border-border/60",
+        single
+          ? "gap-x-3 gap-y-1 px-3 py-2 @xl/limits:grid-cols-[minmax(0,8rem)_minmax(0,1fr)]"
+          : "gap-x-6 gap-y-3 p-4 @xl/limits:grid-cols-[11rem_minmax(0,1fr)]",
+      )}
+    >
+      <div
+        className={cn(
+          "flex min-w-0 wrap-anywhere",
+          single
+            ? "flex-wrap items-center gap-x-2 @xl/limits:flex-col @xl/limits:items-start"
+            : "flex-col gap-1",
+        )}
+      >
         {label !== null ? (
           <span className="text-sm font-medium text-foreground">{label ?? pool.label}</span>
         ) : null}
-        <span className="flex items-baseline gap-2">
-          <span className="text-3xl font-semibold text-foreground tabular-nums">{displayed}%</span>
-          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+          <span
+            className={cn(
+              "font-semibold text-foreground tabular-nums",
+              single ? "text-base" : "text-3xl",
+            )}
+          >
+            {displayed}%
+          </span>
+          <span
+            className={cn(
+              "inline-flex items-center gap-1.5 text-muted-foreground",
+              single ? "text-xs" : "text-sm",
+            )}
+          >
             <span>{formatUsageModeWord(usageDisplayMode, m)}</span>
             {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
           </span>

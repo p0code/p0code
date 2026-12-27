@@ -311,6 +311,20 @@ Drag a section by its grip to change the order. Hidden rows keep their keyboard
 shortcuts, such as Open in editor and project scripts. **Reset to default** brings
 back the standard rows.
 
+### Watch an agent use an app
+
+In the desktop app on macOS and Windows, a small preview appears at the bottom of the sidebar
+while the open thread, or one of its subagents, uses an app you allowed. It shows only that
+app's window, stays on this computer, and disappears when the agent's access ends. Select a
+subagent's preview to open its thread, where you can stop it.
+
+The preview shows the agent's current step without a picture when p0code can't tell which window
+to show or can't check all of it, for example when the app has several windows open or a very large
+page. It also hides the picture for password managers, private browsing windows, and windows with a
+password or other secret field. These checks read the window's labels, so they can miss a private
+window whose labels are not in English. On macOS, the picture needs the Screen Recording permission;
+p0code doesn't ask for it here.
+
 ## Open a thread beside the one you are in
 
 On web and desktop, subagents, side chats, and [threads on linked machines](./remote-access.md#read-a-linked-machines-threads) open as a tab in the right panel by default so your main thread stays visible.

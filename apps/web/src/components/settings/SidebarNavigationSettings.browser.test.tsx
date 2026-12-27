@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -7,16 +7,42 @@ import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 
 const STORAGE_KEY = "t3code.hiddenNavigationEntries";
 
+const support = vi.hoisted(() => ({ pullRequests: true, issues: true }));
+vi.mock("../../state/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/environments")>()),
+  usePullRequestsSupported: () => support.pullRequests,
+  useIssuesSupported: () => support.issues,
+}));
+
 function withCleanHiddenEntries(): Disposable {
   localStorage.removeItem(STORAGE_KEY);
   return {
     [Symbol.dispose]() {
+      support.pullRequests = true;
+      support.issues = true;
       localStorage.removeItem(STORAGE_KEY);
     },
   };
 }
 
 describe("SidebarNavigationSettings", () => {
+  it("counts supported shortcuts and retains the preferences for unavailable ones", async () => {
+    using _cleanup = withCleanHiddenEntries();
+    support.pullRequests = false;
+    support.issues = false;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(["issues"]));
+    await using screen = await render(<SidebarNavigationSettings />);
+    await userEvent.click(screen.getByRole("button", { name: "Navigation entries: 3 of 3 on" }));
+    const issues = page.getByRole("menuitemcheckbox", { name: "Issues Unavailable" });
+    await expect.element(issues).toHaveAttribute("aria-disabled", "true");
+    await expect.element(issues).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(page.getByRole("menuitemcheckbox", { name: "Usage" }));
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(JSON.stringify(["issues", "usage"]));
+    await expect
+      .element(screen.getByRole("button", { name: "Navigation entries: 2 of 3 on" }))
+      .toBeVisible();
+  });
+
   it("keeps other hidden entries when removing the retired board", async () => {
     using _cleanup = withCleanHiddenEntries();
     localStorage.setItem(STORAGE_KEY, JSON.stringify(["board", "issues"]));

@@ -1,8 +1,10 @@
 # Proxmox LXC
 
-Enable **Proxmox LXC** in Settings → Plugins on the p0code machine that can reach Proxmox VE. Set up the file below first. The plugin provisions unprivileged Debian and Alpine containers. Deployments stay in Proxmox until you remove them. You can also opt in to disposable test boxes that the plugin cleans up automatically.
+Enable **Proxmox LXC** in Settings → Plugins on the p0code machine that can reach Proxmox VE. Set up the file below first. The plugin provisions unprivileged Debian and Alpine containers. Deployments stay in Proxmox until you remove them. You can also opt in to disposable test containers and Debian virtual machines that the plugin cleans up automatically.
 
 ## Operator setup
+
+Use the [restricted account setup script](../proxmox/README.md) on your Proxmox host to check the pools, bridges and storage, create the token and write the configuration. Run `plan` first to review the proposed changes. To set up manually, follow the steps below.
 
 1. Download Debian and Alpine container templates to the chosen node. Copy their exact volume IDs from `pveam list local`. Create a resource pool, reserve unused VM IDs exclusively for this plugin, and select storage that supports container root disks. Use a bridge with DHCP and appropriate firewall rules.
 2. Create a dedicated, privilege-separated Proxmox API token. Scope the user and token to the intended pool, storage and network for container allocation, configuration, start and audit. Check the [Proxmox API viewer](https://pve.proxmox.com/pve-docs/api-viewer/) for your version. Keep TLS verification on. For a private CA, configure the p0code server with `NODE_EXTRA_CA_CERTS` pointing to its PEM certificate before starting.
@@ -86,3 +88,26 @@ return await p0.proxmox.destroyBox({ leaseId: "LEASE_ID_FROM_STATUS" });
 ```
 
 Check `boxStatus()` until it returns `absent`. Cleanup also runs at plugin startup and about every 15 seconds while enabled. It continues across restarts from saved leases. Stopping and deleting are asynchronous, so a box may outlive its lease during an outage or while Proxmox finishes tasks. If cleanup fails, check Settings → Plugins and the node's tasks. A changed hostname, ownership marker or network configuration blocks deletion. Review the guest manually before freeing its slot. Never copy a leased guest's identity onto another guest.
+
+## Disposable Debian VMs
+
+For a separate kernel, enable QEMU guests in the test pool. Follow [the VM setup steps](../proxmox/README.md#optional-debian-vms). The account script adds the following `vms` field inside `testBoxes` when you set `VM_SLOTS` and `VM_IMAGE`.
+
+```json
+{
+  "vms": {
+    "image": "p0-templates:import/debian-13-genericcloud-amd64.raw",
+    "slots": [{ "vmid": 451, "ipv4": "10.80.0.30" }]
+  }
+}
+```
+
+Ask the agent to use a temporary Debian VM. `options().testBoxes.vmCapacity` gives the configured number of VM slots. Omit `kind` to keep using containers.
+
+```js
+return await p0.proxmox.createBox({ kind: "vm", os: "debian" });
+```
+
+Use the same `boxStatus()` and `destroyBox({leaseId})` calls as for containers. Each thread gets one lease across both types. The VM uses the test SSH key and the `debian` account. Readiness means the configured guest matches the lease and an SSH server responds at its reserved address. Verify the SSH host key independently before sending files.
+
+Moving the VM out of the test pool, attaching additional disks or changing its identity or network can prevent automatic cleanup. Restore the original configuration or review and remove the VM manually, then check status again. Finish all leases before changing configuration or disabling the plugin.

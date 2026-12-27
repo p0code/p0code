@@ -300,7 +300,12 @@ export function ServerUpdateAction({
   size = "xs",
   className,
   appearance = "button",
-}: ServerUpdateTarget & UpdateButtonProps) {
+  confirmMessage,
+}: ServerUpdateTarget &
+  UpdateButtonProps & {
+    /** Asked before a server updates itself; desktop app updates always ask their own question. */
+    readonly confirmMessage?: string;
+  }) {
   const gt = useGT();
   const messages = useMessages();
   const isDesktopAppUpdate = selfUpdate === "desktop-managed";
@@ -338,12 +343,12 @@ export function ServerUpdateAction({
     ) {
       return;
     }
-    if (isDesktopAppUpdate) {
+    const confirmation = isDesktopAppUpdate
+      ? gt`Update the p0code desktop app that runs the ${{ serverLabel }}? It will close and relaunch on that machine.`
+      : confirmMessage;
+    if (confirmation !== undefined) {
       const confirmed =
-        (await requestConfirmDialog(
-          gt`Update the p0code desktop app that runs the ${{ serverLabel }}? It will close and relaunch on that machine.`,
-          { initialFocus: "confirm" },
-        )) ?? true;
+        (await requestConfirmDialog(confirmation, { initialFocus: "confirm" })) ?? true;
       if (!confirmed) {
         return;
       }

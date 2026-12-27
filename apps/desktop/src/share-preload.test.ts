@@ -39,6 +39,7 @@ const shareCode = encodeScreenShareCode({
   environmentId: secondaryEnvironment,
 });
 
+let ownSdp = "local-sdp";
 let lastConnection:
   | {
       addTransceiver: ReturnType<typeof vi.fn>;
@@ -90,7 +91,7 @@ beforeEach(() => {
       addTransceiver = vi.fn();
       setRemoteDescription = vi.fn(async () => undefined);
       setLocalDescription = vi.fn(async () => {
-        this.localDescription = { type: "offer", sdp: "local-sdp" };
+        this.localDescription = { type: "offer", sdp: ownSdp };
       });
       getSenders = vi.fn(() => [{ track: null, replaceTrack: vi.fn(async () => undefined) }]);
       close = vi.fn();
@@ -476,5 +477,45 @@ it.each(["manual", "signed-in"])(
       grantId: secondGrant.grantId,
     });
     expect(state.send).toHaveBeenCalledWith("share-stop");
+  },
+);
+
+const candidate = "a=candidate:1 1 udp 2122260223 192.168.1.5 50000 typ host generation 0";
+
+it.each(["manual", "signed-in"])(
+  "never answers a %s offer that comes from this computer",
+  async (mode) => {
+    state.invoke.mockResolvedValue({ ok: true });
+    ownSdp = candidate;
+    try {
+      if (mode === "manual") {
+        element<HTMLButtonElement>("join").click();
+        element<HTMLTextAreaElement>("incoming").value = JSON.stringify({
+          type: "offer",
+          sdp: candidate,
+        });
+        element<HTMLButtonElement>("accept").click();
+        await vi.waitFor(() =>
+          expect(element("status").textContent).toContain("the computer you are using"),
+        );
+        expect(element<HTMLElement>("outbox").hidden).toBe(true);
+        expect(element<HTMLTextAreaElement>("out").value).toBe("");
+        return;
+      }
+      element<HTMLInputElement>("relay-code-in").value = shareCode;
+      element<HTMLInputElement>("relay-name").value = "Sam";
+      element<HTMLButtonElement>("relay-join").click();
+      state.listeners.get("share-relay-delivery")?.(
+        {},
+        { fromSession: "client-1", signal: { type: "offer", sdp: candidate } },
+      );
+      await vi.waitFor(() =>
+        expect(element("relay-status").textContent).toContain("the computer you are using"),
+      );
+      expect(state.invoke).toHaveBeenCalledWith("share-relay-close");
+      expect(state.invoke).not.toHaveBeenCalledWith("share-relay-send", expect.anything());
+    } finally {
+      ownSdp = "local-sdp";
+    }
   },
 );

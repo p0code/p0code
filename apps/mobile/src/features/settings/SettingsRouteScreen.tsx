@@ -113,15 +113,7 @@ function LocalSettingsRouteScreen() {
   const { savedConnectionsById } = useSavedRemoteConnections();
   return (
     <SettingsList
-      connections={[
-        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
-        {
-          id: "SettingsNotifications",
-          icon: "bell.badge",
-          label: gt`Notifications`,
-          target: "SettingsNotifications",
-        },
-      ]}
+      connections={[environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length)]}
     />
   );
 }
@@ -227,11 +219,14 @@ function useSettingsIndexSections(): SettingsListSection[] {
   const activeProfileName = onlyTargetSettings?.accountProfiles.find(
     (profile) => profile.id === onlyTargetSettings.activeAccountProfileId,
   )?.name;
-  // The same pages and groups as Settings on web, minus what mobile has no setting for.
+  // The same pages and groups as Settings on web, minus what mobile has no setting for. Only
+  // Connections differs: it leads here, since the server pages need an environment first.
   return [
     {
+      title: gt`Preferences`,
       rows: [
         page("SettingsOrganization", "gearshape", gt`General`),
+        page("SettingsNotifications", "bell.badge", gt`Notifications`),
         page("SettingsAppearance", "paintbrush", gt`Appearance`),
         page("SettingsThreadRows", "text.alignleft", gt`Thread rows`),
         page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
@@ -252,7 +247,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
       ],
     },
     {
-      title: gt`Code`,
+      title: gt`Workspace`,
       rows: [
         page(
           "SettingsProjectOverview",
@@ -269,11 +264,12 @@ function useSettingsIndexSections(): SettingsListSection[] {
       ],
     },
     {
+      title: gt`System`,
       rows: [
+        page("SettingsArchive", "archivebox", gt`Archive`),
         serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
         page("SettingsLabs", "flask", gt`Labs`),
         page("SettingsAbout", "info.circle", gt`About`),
-        page("SettingsArchive", "archivebox", gt`Archive`),
       ],
     },
   ];
