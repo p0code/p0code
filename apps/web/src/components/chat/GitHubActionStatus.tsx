@@ -95,6 +95,25 @@ function presentation(run: GitHubActionWatch) {
   }
 }
 
+function runLabels(run: GitHubActionWatch, runs: ReadonlyArray<GitHubActionWatch>) {
+  // The watch id identifies the command, not the GitHub run.
+  const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)$/.exec(run.url);
+  const source = match ? `${match[1]} #${match[2]}` : run.url;
+  const sha = run.headSha.slice(0, 7);
+  const peers = runs.filter((other) => other !== run && other.name === run.name);
+  const detail = run.name === source ? source : `${run.name} · ${source}`;
+  const tooltip = sha ? `${detail} · ${sha}` : detail;
+  if (peers.length === 0) return { tooltip, name: run.name, suffix: null };
+  if (sha && !peers.some((other) => other.headSha.startsWith(sha))) {
+    return { tooltip, name: tooltip, suffix: sha };
+  }
+  const id = match?.[2];
+  if (!id) return { tooltip, name: tooltip, suffix: source };
+  const tail = id.slice(-5);
+  const shorten = id.length > 6 && !peers.some((other) => other.url.endsWith(tail));
+  return { tooltip, name: tooltip, suffix: shorten ? `#…${tail}` : `#${id}` };
+}
+
 /** The GitHub Actions runs this thread waits on, on one line until the user expands it. */
 export function GitHubActionStatus({
   threadRef,
@@ -139,6 +158,7 @@ export function GitHubActionStatus({
       >
         {(expanded ? [headline, ...others] : [headline]).map((run) => {
           const { Icon, className, label } = presentation(run);
+          const { tooltip, name: accessibleName, suffix } = runLabels(run, runs);
           return (
             <ComposerBanner.Row key={run.id}>
               <ComposerBanner.Icon>
@@ -146,20 +166,30 @@ export function GitHubActionStatus({
               </ComposerBanner.Icon>
               <ComposerBanner.Content role="status" className="whitespace-nowrap">
                 <SharedTooltipTrigger
-                  label={run.name}
+                  label={tooltip}
                   render={
                     <a
                       href={run.url}
+                      aria-label={accessibleName}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-w-0 truncate rounded-sm hover:underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                      className="flex min-w-0 items-center gap-1 rounded-sm hover:underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                     />
                   }
                 >
-                  {run.name}
+                  <span className="truncate">{run.name}</span>
+                  {suffix ? (
+                    <span className="shrink-0 max-w-full truncate font-mono text-2xs text-muted-foreground">
+                      {suffix}
+                    </span>
+                  ) : null}
                 </SharedTooltipTrigger>
-                <ComposerBanner.Separator />
-                <span className="flex-none text-muted-foreground">{m(label)}</span>
+                {suffix ? null : <ComposerBanner.Separator />}
+                <span
+                  className={cn("flex-none text-muted-foreground", suffix && "max-w-1/2 truncate")}
+                >
+                  {m(label)}
+                </span>
               </ComposerBanner.Content>
               <ComposerBanner.Actions className="flex-nowrap">
                 {run === headline && others.length > 0 ? (
@@ -176,7 +206,7 @@ export function GitHubActionStatus({
                 ) : null}
                 {canOperate ? (
                   <ComposerBanner.Dismiss
-                    aria-label={gt`Stop tracking ${{ name: run.name }}`}
+                    aria-label={gt`Stop tracking ${{ name: accessibleName }}`}
                     disabled={removing.has(run.id)}
                     onClick={() => void stopTracking(run.id)}
                   />

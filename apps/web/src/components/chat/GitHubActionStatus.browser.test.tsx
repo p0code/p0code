@@ -83,16 +83,31 @@ it("leads with the failed run and stops tracking only the run the user dismisses
   state.remove
     .mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("offline"))))
     .mockResolvedValueOnce(AsyncResult.success(undefined));
-  await using screen = await render(
-    dock([run("1"), run("2", { status: "completed", conclusion: "failure" })]),
-  );
-  await expect.element(screen.getByRole("link", { name: "Workflow 2" })).toBeVisible();
-  await expect.element(screen.getByRole("link", { name: "Workflow 1" })).not.toBeInTheDocument();
+  const running = run("52076945802", {
+    id: "watch-1",
+    name: "Publish",
+    headSha: "ad4bd060a905a0e3e880698dd3ad3e33e1f5d831",
+  });
+  const failed = run("52076810187", {
+    id: "watch-2",
+    name: "Publish",
+    headSha: "ac3fe736fe0fe7499770c318ec4349b7cbd2b300",
+    status: "completed",
+    conclusion: "failure",
+  });
+  await using screen = await render(dock([running, failed]));
+  await expect.element(screen.getByText("ac3fe73")).toBeVisible();
+  await expect.element(screen.getByText("ad4bd06")).not.toBeInTheDocument();
 
   await screen.getByRole("button", { name: "Other workflow runs: 1" }).click();
-  await expect.element(screen.getByRole("link", { name: "Workflow 1" })).toBeVisible();
+  await expect.element(screen.getByText("ad4bd06")).toBeVisible();
+  await screen.rerender(dock([{ ...running, headSha: failed.headSha }, failed]));
+  await expect.element(screen.getByText("#…45802")).toBeVisible();
+  await expect.element(screen.getByText("#…10187")).toBeVisible();
 
-  const stop = screen.getByRole("button", { name: "Stop tracking Workflow 1" });
+  const stop = screen.getByRole("button", {
+    name: "Stop tracking Publish · p0code/p0code #52076945802 · ac3fe73",
+  });
   await stop.click();
   await expect.element(stop).toBeEnabled();
   await stop.click();
@@ -100,6 +115,6 @@ it("leads with the failed run and stops tracking only the run the user dismisses
   expect(state.remove).toHaveBeenCalledTimes(2);
   expect(state.remove).toHaveBeenLastCalledWith({
     environmentId: threadRef.environmentId,
-    input: { threadId: threadRef.threadId, watchId: "1" },
+    input: { threadId: threadRef.threadId, watchId: "watch-1" },
   });
 });
