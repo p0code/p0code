@@ -11941,6 +11941,12 @@
   "fc03ea4f0b8998b7": "Wie /side",
   "cdba0f49a3696806": "Eine neue Sitzung starten; frühere Nachrichten bleiben sichtbar",
   "5b64e8bec77304dd": "Anbieterbefehl ausführen",
+  "e52765b6de6e856c": "Auf alle anwenden",
+  "9b85cddd49582738": [
+    "Modell nicht verfügbar auf ",
+    ["environments"],
+    ". Die bisherige Auswahl bleibt dort erhalten."
+  ],
   "e9be2b28ba668425": [["scope"], "-Skill"],
   "574819fc38a37ad1": "Anbieter-Skill ausführen",
   "aa0675d23935cd93": "Für dieses Projekt sind keine Pull Requests verfügbar.",
@@ -22919,7 +22925,6 @@
     ["environment"],
     " nicht verfügbar. Wähle diese Umgebung, um ihr Modell separat festzulegen."
   ],
-  "d0e044944aaf0bfb": "Dieses Modell ist in einer ausgewählten Umgebung nicht verfügbar. Wähle diese Umgebung, um ihr Modell separat festzulegen.",
   "b5550427288c7e1b": "Dieser Verbindung fehlt die Berechtigung, diese Einstellungen zu ändern.",
   "1c87438d92076772": ["Speichern auf ", ["label"], " fehlgeschlagen: ", ["message"]],
   "ec5403735cffbcd4": "Aufnahme des Tastenkürzels konnte nicht gestartet werden.",

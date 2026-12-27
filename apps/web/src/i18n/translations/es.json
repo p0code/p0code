@@ -11834,6 +11834,12 @@
   "fc03ea4f0b8998b7": "Igual que /side",
   "cdba0f49a3696806": "Iniciar una sesión nueva; los mensajes anteriores siguen visibles",
   "5b64e8bec77304dd": "Ejecutar comando del proveedor",
+  "e52765b6de6e856c": "Aplicar a todos",
+  "9b85cddd49582738": [
+    "Modelo no disponible en ",
+    ["environments"],
+    ". Se mantuvo la selección anterior en esos entornos."
+  ],
   "e9be2b28ba668425": ["Skill de ", ["scope"]],
   "574819fc38a37ad1": "Ejecutar skill del proveedor",
   "aa0675d23935cd93": "Las pull requests no están disponibles para este proyecto.",
@@ -22852,7 +22858,6 @@
     ["environment"],
     ". Selecciona ese entorno para elegir su modelo por separado."
   ],
-  "d0e044944aaf0bfb": "Este modelo no está disponible en un entorno seleccionado. Selecciona ese entorno para elegir su modelo por separado.",
   "b5550427288c7e1b": "Esta conexión no tiene permiso para cambiar estos ajustes.",
   "1c87438d92076772": ["No se pudo guardar en ", ["label"], ": ", ["message"]],
   "ec5403735cffbcd4": "No se pudo iniciar la grabación del atajo.",

@@ -11871,6 +11871,12 @@
   "fc03ea4f0b8998b7": "Igual a /side",
   "cdba0f49a3696806": "Iniciar uma nova sessão; as mensagens anteriores continuam visíveis",
   "5b64e8bec77304dd": "Executar comando do provedor",
+  "e52765b6de6e856c": "Aplicar a todos",
+  "9b85cddd49582738": [
+    "Modelo indisponível em ",
+    ["environments"],
+    ". A seleção anterior foi mantida nesses ambientes."
+  ],
   "e9be2b28ba668425": ["Skill ", ["scope"]],
   "574819fc38a37ad1": "Executar skill do provedor",
   "aa0675d23935cd93": "Pull requests não estão disponíveis para este projeto.",
@@ -22877,7 +22883,6 @@
     ["environment"],
     ". Selecione esse ambiente para escolher o modelo dele separadamente."
   ],
-  "d0e044944aaf0bfb": "Este modelo não está disponível em um ambiente selecionado. Selecione esse ambiente para escolher o modelo dele separadamente.",
   "b5550427288c7e1b": "Esta conexão não tem permissão para alterar estas configurações.",
   "1c87438d92076772": ["Não foi possível salvar em ", ["label"], ": ", ["message"]],
   "ec5403735cffbcd4": "Não foi possível iniciar a gravação do atalho.",

@@ -31,6 +31,7 @@ import {
 import { useClearProjectOverrides, useClearScopedSettings } from "./useScopedSettings";
 import {
   isEnvironmentSettingCustomized,
+  type SettingField,
   SettingInheritance,
   type SettingInheritanceState,
   type SettingOverridingProject,
@@ -346,8 +347,8 @@ export function SettingsRow({
   settingKeys?: readonly (keyof ServerSettings)[];
   /** Dot paths inside a setting, such as `storageCleanup.logsAfterDays`, an administrator can lock. */
   managedPaths?: readonly string[];
-  /** The field of an object setting this row edits, shown in the value source popover. */
-  settingField?: string;
+  /** The fields of an object setting this row edits, shown in the value source popover. */
+  settingField?: SettingField;
   mixed?: boolean;
   /** Why an administrator's policy turns this row's control off, from the contract's denial helpers. */
   managed?: string | undefined;
@@ -413,25 +414,22 @@ export function SettingsRow({
     ),
   );
   const overridingProjects = isProjectScope ? [] : projectOverrides(context, scopedKeys);
-  const renderedReset =
-    unavailable ||
-    deviceReadOnly ||
-    managedBy !== undefined ||
-    managed !== undefined ? null : isProjectScope && scopedKeys.length > 0 ? (
-      source === "project" || source === "mixed" ? (
-        <SettingResetButton
-          ariaLabel={
-            typeof title === "string"
-              ? gt`Reset ${{ title }} to default`
-              : gt`Reset override to default`
-          }
-          tooltip={gt`Reset to inherited value`}
-          onClick={() => (onResetOverride ? onResetOverride() : clearOverrides(scopedKeys))}
-        />
-      ) : null
-    ) : (
-      resetAction
-    );
+  const locked = unavailable || deviceReadOnly || managedBy !== undefined || managed !== undefined;
+  const renderedReset = locked ? null : isProjectScope && scopedKeys.length > 0 ? (
+    source === "project" || source === "mixed" ? (
+      <SettingResetButton
+        ariaLabel={
+          typeof title === "string"
+            ? gt`Reset ${{ title }} to default`
+            : gt`Reset override to default`
+        }
+        tooltip={gt`Reset to inherited value`}
+        onClick={() => (onResetOverride ? onResetOverride() : clearOverrides(scopedKeys))}
+      />
+    ) : null
+  ) : (
+    resetAction
+  );
   const inertControl = (message: string) => (
     <SharedTooltipTrigger
       render={
@@ -518,6 +516,10 @@ export function SettingsRow({
         environments={context.connectedEnvironments}
         keys={settingKeys}
         field={settingField}
+        // Actions save together with their shortcuts, on their own page.
+        canApplyToAll={
+          !locked && !environmentWide && !settingKeys.includes("defaultProjectScripts")
+        }
         overridingProjects={overridingProjects}
         {...(canWriteSettings
           ? {

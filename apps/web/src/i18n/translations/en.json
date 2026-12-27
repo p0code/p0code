@@ -11685,6 +11685,12 @@
   "fc03ea4f0b8998b7": "Same as /side",
   "cdba0f49a3696806": "Start a fresh session; earlier messages stay visible",
   "5b64e8bec77304dd": "Run provider command",
+  "e52765b6de6e856c": "Apply to all",
+  "9b85cddd49582738": [
+    "Model unavailable on ",
+    ["environments"],
+    ". Kept the existing selection there."
+  ],
   "e9be2b28ba668425": [["scope"], " skill"],
   "574819fc38a37ad1": "Run provider skill",
   "aa0675d23935cd93": "Pull requests are not available for this project.",
@@ -22614,7 +22620,6 @@
     ["environment"],
     ". Select that environment to choose its model separately."
   ],
-  "d0e044944aaf0bfb": "This model is unavailable on a selected environment. Select that environment to choose its model separately.",
   "b5550427288c7e1b": "This connection lacks permission to change these settings.",
   "1c87438d92076772": ["Could not save on ", ["label"], ": ", ["message"]],
   "ec5403735cffbcd4": "Could not start shortcut recording.",
