@@ -8768,6 +8768,7 @@
       }
     ]
   ],
+  "fcfd9931dae568c4": "Verbinde eine Umgebung, um ihre Einstellungen zu ändern.",
   "8b0e2886155800bd": [
     [
       "term",
@@ -10267,6 +10268,18 @@
   "e24e7413a7f190ff": "Die Spracheingabe verwendet das erste verbundene Mikrofon in dieser Liste. Ein kabelgebundenes oder Bluetooth-Mikrofon wird beim ersten Diktieren mit ihm namentlich hinzugefügt; bis dahin fällt es unter „Sonstige“. Wische auf einem benannten Mikrofon nach links, um es zu vergessen. Android verwendet eventuell trotzdem ein anderes Mikrofon, wenn das bevorzugte nicht geroutet werden kann.",
   "a8d3f1c412a28aa6": "Die Spracheingabe verwendet das erste verbundene Mikrofon in dieser Liste. Ein kabelgebundenes oder Bluetooth-Mikrofon wird beim ersten Diktieren mit ihm namentlich hinzugefügt; bis dahin fällt es unter „Sonstige“. Wische auf einem benannten Mikrofon nach links, um es zu vergessen.",
   "149b7764c5cbf7b3": [["title"], ", ", ["kind"], ", ", ["position"], " von ", ["count"]],
+  "d625821545e3ae43": "Native Sitzungen",
+  "e516960215bf709e": "Füge ein Projekt hinzu, bevor du Sitzungen importierst.",
+  "c4f2e7b1283ce298": "ACP-Sitzung konnte nicht importiert werden",
+  "ad1ef7833f46d69f": "Diese Sitzung löschen?",
+  "3b9d0db798240a55": ["„", ["name"], "“ wird dauerhaft von ", ["environment"], " gelöscht."],
+  "3862574b70773511": "ACP-Sitzung konnte nicht gelöscht werden",
+  "5225dbce031c356d": "ACP-Sitzungen konnten nicht aufgelistet werden",
+  "67a4000edcc7641e": "Keine Sitzungen in diesem Projekt.",
+  "d732f806391636c1": "Importieren",
+  "c6ab5df45811c818": "Löschen",
+  "95b073613e3f05cc": "Unbenannte Sitzung",
+  "72c4913365ddfd69": "Der ACP-Vorgang ist fehlgeschlagen.",
   "de8c535b20542f32": "Vergessen",
   "c067130b3f0daf9d": [["title"], " vergessen"],
   "a71ffae963a09dca": "Einstellung auswählen",

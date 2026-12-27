@@ -8772,6 +8772,7 @@
       }
     ]
   ],
+  "fcfd9931dae568c4": "Connectez un environnement pour modifier ses paramètres.",
   "8b0e2886155800bd": [
     "Autoriser l’exécution des workflows de cette ",
     [
@@ -10302,6 +10303,18 @@
   "e24e7413a7f190ff": "La saisie vocale utilise le premier microphone connecté de cette liste. Un microphone filaire ou Bluetooth est ajouté par son nom la première fois que vous dictez avec lui ; d’ici là, il est classé dans Autre. Balayez vers la gauche sur un microphone nommé pour l’oublier. Android peut quand même utiliser un autre microphone si le microphone préféré ne peut pas être sélectionné.",
   "a8d3f1c412a28aa6": "La saisie vocale utilise le premier microphone connecté de cette liste. Un microphone filaire ou Bluetooth est ajouté par son nom la première fois que vous dictez avec lui ; d’ici là, il est classé dans Autre. Balayez vers la gauche sur un microphone nommé pour l’oublier.",
   "149b7764c5cbf7b3": [["title"], ", ", ["kind"], ", ", ["position"], " sur ", ["count"]],
+  "d625821545e3ae43": "Sessions natives",
+  "e516960215bf709e": "Ajoutez un projet avant d’importer des sessions.",
+  "c4f2e7b1283ce298": "Impossible d’importer la session ACP",
+  "ad1ef7833f46d69f": "Supprimer cette session ?",
+  "3b9d0db798240a55": ["« ", ["name"], " » est définitivement supprimée de ", ["environment"], "."],
+  "3862574b70773511": "Impossible de supprimer la session ACP",
+  "5225dbce031c356d": "Impossible de lister les sessions ACP",
+  "67a4000edcc7641e": "Aucune session dans ce projet.",
+  "d732f806391636c1": "Importer",
+  "c6ab5df45811c818": "Supprimer",
+  "95b073613e3f05cc": "Session sans titre",
+  "72c4913365ddfd69": "L’opération ACP a échoué.",
   "de8c535b20542f32": "Oublier",
   "c067130b3f0daf9d": ["Oublier ", ["title"]],
   "a71ffae963a09dca": "Sélectionnez un paramètre",

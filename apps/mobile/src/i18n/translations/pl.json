@@ -9729,6 +9729,7 @@
       }
     ]
   ],
+  "fcfd9931dae568c4": "Połącz środowisko, aby zmienić jego ustawienia.",
   "8b0e2886155800bd": [
     "Pozwolić, aby workflowy tego ",
     [
@@ -11282,6 +11283,18 @@
   "e24e7413a7f190ff": "Wprowadzanie głosowe używa pierwszego połączonego mikrofonu z tej listy. Mikrofon przewodowy lub Bluetooth jest dodawany po nazwie przy pierwszym dyktowaniu z nim połączonym; do tego czasu jest w Inne. Przesuń w lewo nazwany mikrofon, aby go zapomnieć. Android może nadal używać innego mikrofonu, jeśli preferowanego nie da się skierować.",
   "a8d3f1c412a28aa6": "Wprowadzanie głosowe używa pierwszego połączonego mikrofonu z tej listy. Mikrofon przewodowy lub Bluetooth jest dodawany po nazwie przy pierwszym dyktowaniu z nim połączonym; do tego czasu jest w Inne. Przesuń w lewo nazwany mikrofon, aby go zapomnieć.",
   "149b7764c5cbf7b3": [["title"], ", ", ["kind"], ", ", ["position"], " z ", ["count"]],
+  "d625821545e3ae43": "Sesje natywne",
+  "e516960215bf709e": "Dodaj projekt przed importowaniem sesji.",
+  "c4f2e7b1283ce298": "Nie udało się zaimportować sesji ACP",
+  "ad1ef7833f46d69f": "Usunąć tę sesję?",
+  "3b9d0db798240a55": ["Sesja „", ["name"], "” zostanie trwale usunięta z ", ["environment"], "."],
+  "3862574b70773511": "Nie udało się usunąć sesji ACP",
+  "5225dbce031c356d": "Nie udało się wyświetlić listy sesji ACP",
+  "67a4000edcc7641e": "Brak sesji w tym projekcie.",
+  "d732f806391636c1": "Importuj",
+  "c6ab5df45811c818": "Usuń",
+  "95b073613e3f05cc": "Sesja bez tytułu",
+  "72c4913365ddfd69": "Operacja ACP nie powiodła się.",
   "de8c535b20542f32": "Zapomnij",
   "c067130b3f0daf9d": ["Zapomnij ", ["title"]],
   "a71ffae963a09dca": "Wybierz ustawienie",

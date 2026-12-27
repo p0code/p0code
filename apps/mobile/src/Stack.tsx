@@ -101,6 +101,7 @@ import {
 } from "./features/settings/ScheduledTaskPickerScreens";
 import { SettingsEnvironmentFilterProvider } from "./features/settings/settings-environment-filter";
 import { openSettings, settingsOpenIn } from "./features/settings/settings-navigation";
+import { SettingsProviderSessionsRouteScreen } from "./features/settings/provider-sessions/SettingsProviderSessionsRouteScreen";
 import { SettingsAboutRouteScreen } from "./features/settings/SettingsAboutRouteScreen";
 import {
   NewTaskBranchPickerRouteScreen,
@@ -190,6 +191,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsEnvironmentMaintenance: msg("Maintenance"),
   SettingsNotifications: msg("Notifications"),
   SettingsThreads: msg("Threads"),
+  SettingsProviderSessions: msg("Native sessions"),
   SettingsAbout: msg("About"),
   SettingsEnvironmentNew: msg("Add Environment"),
   SettingsArchive: msg({ context: "noun, settings page of archived threads" })`Archive`,
@@ -311,6 +313,10 @@ const SETTINGS_SCREENS = {
   SettingsThreads: createNativeStackScreen({
     screen: SettingsThreadsRouteScreen,
     linking: "settings/thread-preferences",
+    options: settingsPage(),
+  }),
+  SettingsProviderSessions: createNativeStackScreen({
+    screen: SettingsProviderSessionsRouteScreen,
     options: settingsPage(),
   }),
   SettingsAbout: createNativeStackScreen({
