@@ -1,4 +1,9 @@
-import { EnvironmentId, ThreadId, type GitHubActionWatch } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ThreadId,
+  type GitHubActionWatch,
+  type ThreadPullRequestLink,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
@@ -13,6 +18,7 @@ vi.mock("~/state/threads", () => ({ threadEnvironment: { removeGitHubAction: {} 
 import { ComposerBanner } from "./ComposerBanner";
 import { ComposerStashBadge } from "./ComposerStashBadge";
 import { GitHubActionStatus } from "./GitHubActionStatus";
+import { composerShowsAllBackgroundTasks } from "./composerWatches";
 
 const threadRef = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
 
@@ -29,12 +35,22 @@ function run(id: string, overrides: Partial<GitHubActionWatch> = {}): GitHubActi
   };
 }
 
-function dock(runs: ReadonlyArray<GitHubActionWatch>, canOperate = true) {
+function dock(
+  runs: ReadonlyArray<GitHubActionWatch>,
+  canOperate = true,
+  pullRequests?: ReadonlyArray<ThreadPullRequestLink>,
+  width = 360,
+) {
   return (
-    <div style={{ width: 360 }}>
+    <div style={{ width }}>
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
-          <GitHubActionStatus threadRef={threadRef} runs={runs} canOperate={canOperate} />
+          <GitHubActionStatus
+            threadRef={threadRef}
+            runs={runs}
+            canOperate={canOperate}
+            pullRequests={pullRequests}
+          />
         </ComposerBanner.Column>
         <ComposerStashBadge count={2} menuOpen={false} pulseKey={0} onToggleMenu={() => {}} />
       </ComposerBanner.Dock>
@@ -117,4 +133,78 @@ it("leads with the failed run and stops tracking only the run the user dismisses
     environmentId: threadRef.environmentId,
     input: { threadId: threadRef.threadId, watchId: "watch-1" },
   });
+});
+
+it("groups PR and workflow watches without hiding unrelated work or stopping the other watch", async () => {
+  const now = "2026-12-27T00:00:00.000Z";
+  const pr: ThreadPullRequestLink = {
+    host: "github.com",
+    repository: "p0code/p0code",
+    number: 296,
+    url: "https://github.com/p0code/p0code/pull/296",
+    source: "agent",
+    linkedAt: now,
+    snapshot: null,
+    stack: null,
+    watch: {
+      startedAt: now,
+      headSha: null,
+      failedChecks: [],
+      passed: false,
+      passedChecks: [],
+      remarksThrough: now,
+      remarkIds: [],
+      conflicting: false,
+      wakes: 0,
+    },
+  };
+  const workflow = run("17", { name: "Publish docs", status: "queued" });
+  const tasks = [
+    { kind: "monitor", taskId: "pull-request-watch:github.com/p0code/p0code#296" },
+    { kind: "monitor", taskId: "github-action:17" },
+  ] as const;
+  expect(composerShowsAllBackgroundTasks(tasks, [pr], [workflow])).toBe(true);
+  expect(composerShowsAllBackgroundTasks(tasks, [], [workflow])).toBe(false);
+  expect(composerShowsAllBackgroundTasks(tasks, [pr], undefined)).toBe(false);
+  expect(
+    composerShowsAllBackgroundTasks(
+      [...tasks, { kind: "monitor", taskId: "logs" }],
+      [pr],
+      [workflow],
+    ),
+  ).toBe(false);
+  expect(
+    composerShowsAllBackgroundTasks(
+      [...tasks, { kind: "command", taskId: "build" }],
+      [pr],
+      [workflow],
+    ),
+  ).toBe(false);
+  state.remove.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  await using screen = await render(dock([workflow], true, [pr], 800));
+  const prLink = screen.getByRole("link", { name: "p0code/p0code#296" });
+  await expect.element(prLink).toHaveAttribute("href", pr.url);
+  await expect.element(screen.getByText("Queued")).toBeVisible();
+  const rows = screen.container.querySelectorAll("[data-composer-banner-row]");
+  expect(rows[0]!.getBoundingClientRect().top).toBeCloseTo(rows[1]!.getBoundingClientRect().top, 0);
+  await screen.getByRole("button", { name: "Stop watching #296" }).click();
+  expect(state.remove).toHaveBeenCalledExactlyOnceWith({
+    environmentId: threadRef.environmentId,
+    input: {
+      threadId: threadRef.threadId,
+      repository: pr.repository,
+      host: pr.host,
+      number: 296,
+      watching: false,
+    },
+  });
+  await screen.rerender(dock([workflow], false, [pr]));
+  await expect.element(screen.getByRole("button", { name: /Stop/ })).not.toBeInTheDocument();
+  expect(
+    screen.container.querySelector("[data-github-action-status]")!.getBoundingClientRect().right,
+  ).toBeLessThanOrEqual(
+    screen.container.querySelector("[data-composer-shoulder-tab]")!.getBoundingClientRect().left,
+  );
+  await screen.rerender(dock([], true, [pr]));
+  await expect.element(screen.getByText("Watching")).toBeVisible();
 });
