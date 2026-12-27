@@ -75,10 +75,23 @@ export interface AppStatus {
   error: string | null;
 }
 export interface AppDetail {
+  /** The linked database, or "" for none. */
+  database: string;
   env: Record<string, string>;
   storage: { path: string; volume: string }[];
   history: { action: string; image: string; at: string }[];
 }
+export type DatabaseEngine = "postgres" | "mysql";
+export interface DatabaseView {
+  name: string;
+  engine: DatabaseEngine;
+  kind: "managed" | "external";
+  /** `external` means p0server never tests the connection. */
+  state: "running" | "starting" | "unhealthy" | "stopped" | "missing" | "unknown" | "external";
+  approvedApps: string[];
+  linkedApps: string[];
+}
+export const DATABASES = "/api/portal/databases";
 export interface Logs {
   lines: string[];
   truncated: boolean;
@@ -324,3 +337,9 @@ export function useBuilds(name?: string) {
     reload: poll.reload,
   };
 }
+
+const anyStarting = (databases: DatabaseView[]) =>
+  databases.some((database) => database.state === "starting");
+
+/** Every database, polled faster while one starts. */
+export const useDatabases = () => usePoll<DatabaseView[]>(DATABASES, 8000, anyStarting);

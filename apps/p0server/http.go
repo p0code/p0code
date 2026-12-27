@@ -293,6 +293,7 @@ func (s service) handler() http.Handler {
 		})
 	}
 	s.registerPortal(mux)
+	s.registerDatabases(mux)
 	s.registerPorts(mux)
 	for _, route := range []string{"GET " + appPath, "POST " + appPath, "GET " + appPath + "/{name}", "GET " + appPath + "/{name}/logs", "GET " + appPath + "/{name}/domains", "POST " + appPath + "/{name}/actions"} {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
@@ -369,6 +370,7 @@ type appView struct {
 	Subdomain      string       `json:"subdomain"`
 	URL            string       `json:"url"`
 	PublicPorts    []publicPort `json:"publicPorts,omitempty"`
+	Database       string       `json:"database,omitempty"` // name only
 }
 
 type engineView struct {
@@ -399,7 +401,7 @@ type appDetailView struct {
 }
 
 func view(st *state, name string, a app, c container) appView {
-	v := appView{OOMKilled: c.State.OOMKilled, Domains: a.Domains, CloudflareOnly: a.CloudflareOnly, RequireSignIn: a.SignInKey != "", Name: name, ContainerID: a.ID, Image: a.Current.Image, SourceKind: "image", State: c.State.Status, Health: "none", RestartCount: c.RestartCount, DeployedAt: a.Current.At, CanRollback: a.Previous != nil, Subdomain: a.Subdomain, URL: st.Config.url(a.Subdomain), PublicPorts: a.PublicPorts}
+	v := appView{OOMKilled: c.State.OOMKilled, Domains: a.Domains, CloudflareOnly: a.CloudflareOnly, RequireSignIn: a.SignInKey != "", Name: name, ContainerID: a.ID, Image: a.Current.Image, SourceKind: "image", State: c.State.Status, Health: "none", RestartCount: c.RestartCount, DeployedAt: a.Current.At, CanRollback: a.Previous != nil, Subdomain: a.Subdomain, URL: st.Config.url(a.Subdomain), Database: a.Database, PublicPorts: a.PublicPorts}
 	v.Storage = append([]string{}, a.Storage...)
 	if v.State == "" {
 		v.State = "dead"
@@ -440,10 +442,11 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 	}
 	if r.Method == http.MethodPost {
 		var body struct {
-			Domain         string `json:"domain"`
-			Action         string `json:"action"`
-			RequireSignIn  *bool  `json:"requireSignIn"`
-			CloudflareOnly *bool  `json:"cloudflareOnly"`
+			Domain         string  `json:"domain"`
+			Action         string  `json:"action"`
+			RequireSignIn  *bool   `json:"requireSignIn"`
+			CloudflareOnly *bool   `json:"cloudflareOnly"`
+			Database       *string `json:"database"`
 		}
 		if err := decode(w, r, &body); err != nil {
 			return nil, err
@@ -477,6 +480,13 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 			}
 			st.Apps[name] = a
 			if err := s.apply(ctx, st); err != nil {
+				return nil, err
+			}
+		} else if body.Action == "link-database" {
+			if body.Database == nil {
+				return nil, errors.New("database is required")
+			}
+			if err := s.setDatabase(ctx, st, name, *body.Database); err != nil {
 				return nil, err
 			}
 		} else if err := s.action(ctx, st, name, body.Action); err != nil {
@@ -543,7 +553,7 @@ func (s service) appDetail(ctx context.Context, st *state, name string) (appDeta
 	if c.State.Health != nil {
 		for i := len(c.State.Health.Log) - 1; i >= 0; i-- {
 			check := c.State.Health.Log[i]
-			checks = append(checks, healthCheckView{ExitCode: check.ExitCode, Output: check.Output, At: check.End})
+			checks = append(checks, healthCheckView{ExitCode: check.ExitCode, Output: st.redact(check.Output), At: check.End})
 		}
 	}
 	var message, exitCode any
@@ -566,5 +576,5 @@ func (s service) appLogs(ctx context.Context, st *state, name string, lines int)
 	if !ok {
 		return logView{}, errMissing
 	}
-	return s.docker.logs(ctx, a.ID, lines)
+	return st.redactLogs(s.docker.logs(ctx, a.ID, lines))
 }

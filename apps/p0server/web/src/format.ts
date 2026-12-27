@@ -1,4 +1,4 @@
-import type { DomainCheck } from "./api";
+import type { DomainCheck, DatabaseEngine } from "./api";
 
 export function bytes(value: number): string {
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -76,6 +76,41 @@ export function appNameProblem(name: string): string | undefined {
   if (name.length > 48) return "Keep the name under 48 characters.";
   if (!APP_NAME.test(name)) {
     return "Use lowercase letters, digits and dashes, starting with a letter or digit.";
+  }
+  return undefined;
+}
+
+/** Why a database name would be refused, or undefined when it is fine. */
+export function databaseNameProblem(name: string): string | undefined {
+  if (!name) return "Enter a database name.";
+  if (name.length > 32) return "Keep the name to 32 characters or fewer.";
+  if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(name)) {
+    return "Use lowercase letters, digits and dashes, starting and ending with a letter or digit.";
+  }
+  return undefined;
+}
+
+const DATABASE_SCHEMES: Record<string, DatabaseEngine> = {
+  "postgres:": "postgres",
+  "postgresql:": "postgres",
+  "mysql:": "mysql",
+};
+
+/**
+ * Why a connection string would be refused, or undefined when it is fine. The messages never
+ * repeat the string, because it holds a password.
+ */
+export function databaseUrlProblem(url: string, engine?: DatabaseEngine): string | undefined {
+  const scheme = DATABASE_SCHEMES[/^[a-z]+:(?=\/\/)/i.exec(url)?.[0].toLowerCase() ?? ""];
+  if (!scheme) return "Start with postgres://, postgresql:// or mysql://.";
+  if (engine && scheme !== engine) {
+    return engine === "postgres"
+      ? "This database is Postgres, so use a postgres:// connection string."
+      : "This database is MySQL, so use a mysql:// connection string.";
+  }
+  if (/\s/.test(url)) return "Remove the spaces or line breaks.";
+  if (!URL.canParse(url) || !new URL(url).hostname) {
+    return "This isn't a complete connection string. Percent-encode special characters in the password.";
   }
   return undefined;
 }

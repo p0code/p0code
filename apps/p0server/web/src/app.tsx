@@ -1,6 +1,7 @@
 import {
   Box,
   Boxes,
+  Database,
   Globe,
   LayoutDashboard,
   LogOut,
@@ -13,6 +14,7 @@ import { api, type Session } from "./api";
 import { AppDetailPage } from "./pages/app-detail";
 import { AppsPage } from "./pages/apps";
 import { ContainersPage } from "./pages/containers";
+import { DatabaseDetailPage, DatabasesPage } from "./pages/databases";
 import { LoginPage } from "./pages/login";
 import { OverviewPage } from "./pages/overview";
 import { SettingsPage } from "./pages/settings";
@@ -23,6 +25,7 @@ import { Button, cx, FeedbackProvider, Loading, Logo, Note, useAction } from "./
 const NAV: { path: string; label: string; icon: LucideIcon }[] = [
   { path: "", label: "Overview", icon: LayoutDashboard },
   { path: "apps", label: "Apps", icon: Box },
+  { path: "databases", label: "Databases", icon: Database },
   { path: "containers", label: "Containers", icon: Boxes },
   { path: "sites", label: "Sites", icon: Globe },
   { path: "settings", label: "Settings", icon: SettingsIcon },
@@ -141,7 +144,7 @@ function Shell({
         </div>
         <nav
           aria-label="Sections"
-          className="grid grid-cols-5 gap-0.5 px-1 pb-1.5 md:flex md:flex-col md:gap-1 md:px-2 md:pb-2"
+          className="grid grid-cols-6 max-[400px]:grid-cols-3 px-1 pb-1.5 md:flex md:flex-col md:gap-1 md:px-2 md:pb-2"
         >
           {NAV.map(({ path, label, icon: Icon }) => (
             <a
@@ -198,6 +201,10 @@ function Shell({
           <AppDetailPage key={name} name={name} tab={tab} session={session} />
         ) : section === "apps" ? (
           <AppsPage session={session} />
+        ) : section === "databases" && name ? (
+          <DatabaseDetailPage key={name} name={name} />
+        ) : section === "databases" ? (
+          <DatabasesPage />
         ) : section === "containers" ? (
           <ContainersPage />
         ) : section === "sites" ? (

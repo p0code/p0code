@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   appNameProblem,
   buildDuration,
+  databaseNameProblem,
+  databaseUrlProblem,
   envKeyProblem,
   envValueProblem,
   formatEnv,
@@ -35,6 +37,31 @@ describe("format validation helpers", () => {
     expect(appNameProblem("BadName")).toBeDefined();
     expect(appNameProblem("has space")).toBeDefined();
     expect(appNameProblem("a".repeat(49))).toContain("48");
+  });
+
+  it("validates database names matching backend rules", () => {
+    expect(databaseNameProblem("main-1")).toBeUndefined();
+    expect(databaseNameProblem("a".repeat(32))).toBeUndefined();
+    expect(databaseNameProblem("a".repeat(33))).toContain("32");
+    expect(databaseNameProblem("main-")).toBeDefined();
+    expect(databaseNameProblem("")).toBeDefined();
+  });
+
+  it("checks connection strings without repeating their password", () => {
+    expect(
+      databaseUrlProblem("postgresql://u:p%40ss@ep-x.neon.tech/main?sslmode=require"),
+    ).toBeUndefined();
+    expect(databaseUrlProblem("mysql://u:p@db.example.com:3306/shop", "mysql")).toBeUndefined();
+    for (const problem of [
+      databaseUrlProblem("https://u:hunter2@example.com"),
+      databaseUrlProblem("mysql://u:hunter2@example.com/shop", "postgres"),
+      databaseUrlProblem("postgres://u:hunter2@example.com/a b"),
+      databaseUrlProblem("postgres://u:hunter2@/main"),
+      databaseUrlProblem("postgres://u:hunter2/@example.com/main"),
+    ]) {
+      expect(problem).toBeDefined();
+      expect(problem).not.toContain("hunter2");
+    }
   });
 
   it("validates one- or two-level subdomains", () => {

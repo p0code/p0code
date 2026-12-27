@@ -323,7 +323,7 @@ p0server serves Streamable HTTP at `/mcp` independently of p0code. Use a client 
 
 Give each trusted client a separate token. It grants all tools across all apps, including removal, until revoked. It cannot sign into the panel or call the deploy REST API. Choose **Revoke** beside a client to block its next request, or use `p0s token revoke ID` over SSH. Existing general deploy tokens still work with MCP and are managed separately through the CLI.
 
-The tools are `list_apps`, `deploy_app`, `app_status`, `app_logs`, `app_action` (redeploy, rollback, start, stop, remove), `app_domains`, `configure_app_domains`, `app_traffic`, `configure_app_traffic`, [`request_public_port` and `public_port_status`](public-ports.md). They call the same handlers as the HTTP API, so validation, rollbacks, Caddy routes and sign-in settings behave exactly as they do in the panel.
+The tools are `list_apps`, `deploy_app`, `app_status`, `app_logs`, `app_action` (redeploy, rollback, start, stop, remove), `app_domains`, `configure_app_domains`, `app_traffic`, `configure_app_traffic`, [`list_databases` and `link_database`](../../apps/p0server/DATABASES.md), [`request_public_port` and `public_port_status`](public-ports.md). They call the same handlers as the HTTP API, so validation, rollbacks, Caddy routes and sign-in settings behave exactly as they do in the panel.
 
 Register it with Claude Code:
 

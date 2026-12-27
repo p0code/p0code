@@ -68,6 +68,8 @@ type app struct {
 	Storage        []string     `json:",omitempty"` // container paths kept in named volumes
 	PublicPorts    []publicPort `json:",omitempty"`
 	SignInKey      string       `json:",omitempty"`
+	Database       string       `json:",omitempty"` // linked entry of state.Databases
+	link           databaseLink
 	Subdomain      string
 	ID             string
 	Current        revision
@@ -86,6 +88,7 @@ type state struct {
 	Snippet      string
 	CaddyConfig  string
 	Listen       string
+	Databases    map[string]database `json:",omitempty"`
 }
 type store struct{ dir string }
 

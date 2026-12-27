@@ -1,12 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -61,7 +61,7 @@ func run(ctx context.Context, bin string, args ...string) ([]byte, error) {
 
 type docker struct {
 	run command
-	// Runs a command with stdin; only builds of uploaded projects need it.
+	// Runs a command with stdin, for uploaded projects and database setup.
 	build func(context.Context, io.Reader, string, ...string) ([]byte, error)
 }
 
@@ -284,6 +284,23 @@ func (d docker) freePort(ctx context.Context, reserved map[int]bool) (int, error
 	return 0, errors.New("No free host port is left for apps. Remove unused containers and deploy again.")
 }
 
+// Keeps values out of Docker's arguments, which every local user can read. The caller removes it.
+func writeEnvFile(dir string, lines []string) (string, error) {
+	f, err := os.CreateTemp(dir, ".env-*")
+	if err != nil {
+		return "", err
+	}
+	_, err = f.WriteString(strings.Join(lines, "\n") + "\n")
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
+}
+
 func (d docker) create(ctx context.Context, dir, name string, a app, reserved map[int]bool) (string, error) {
 	r := a.Current
 	args := []string{"create", "--name", "p0code-" + name + "-" + secret()[:12], "--restart", "unless-stopped", "--security-opt", "no-new-privileges", "--pids-limit", "1024", "--log-driver", "json-file", "--log-opt", "max-size=10m", "--log-opt", "max-file=3"}
@@ -291,8 +308,13 @@ func (d docker) create(ctx context.Context, dir, name string, a app, reserved ma
 	if a.Previous != nil {
 		previous = a.Previous.ImageID
 	}
-	keys := make([]string, 0, len(r.Env))
-	for key := range r.Env {
+	values := map[string]string{}
+	maps.Copy(values, r.Env)
+	if a.link.url != "" {
+		values[databaseVariable] = a.link.url
+	}
+	keys := make([]string, 0, len(values))
+	for key := range values {
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
@@ -300,23 +322,16 @@ func (d docker) create(ctx context.Context, dir, name string, a app, reserved ma
 		args = append(args, "--label", labelPrefix+label)
 	}
 	if len(keys) > 0 {
-		f, err := os.CreateTemp(dir, ".env-*")
-		if err != nil {
-			return "", err
-		}
-		defer os.Remove(f.Name())
-		var env bytes.Buffer
+		var lines []string
 		for _, key := range keys {
-			fmt.Fprintf(&env, "%s=%s\n", key, r.Env[key])
+			lines = append(lines, key+"="+values[key])
 		}
-		_, err = f.Write(env.Bytes())
-		if closeErr := f.Close(); err == nil {
-			err = closeErr
-		}
+		file, err := writeEnvFile(dir, lines)
 		if err != nil {
 			return "", err
 		}
-		args = append(args, "--env-file", f.Name())
+		defer os.Remove(file)
+		args = append(args, "--env-file", file)
 	}
 	if r.Port != 0 {
 		host := r.HostPort
