@@ -25,6 +25,29 @@ die() {
   exit 1
 }
 
+# fetch URL OUT [curl options]. Gives up on a stalled transfer and starts over, up to 3 times.
+# Errors name OUT, not URL, because P0CODE_RAW may carry credentials.
+fetch() {
+  local url=$1 out=$2 attempt code status
+  shift 2
+  for attempt in 1 2 3; do
+    status=0
+    code=$(curl -fL --connect-timeout 20 --speed-limit 1024 --speed-time 60 "$@" \
+      -w '%{http_code}' "$url" -o "$out") || status=$?
+    [[ "$status" != 0 ]] || return 0
+    # A missing file or full disk will not fix itself.
+    case "$status:$code" in
+      22:408 | 22:429) ;;
+      22:4* | 23:*) break ;;
+    esac
+    if [[ "$attempt" != 3 ]]; then
+      echo "Download failed or stalled (curl exit $status). Retrying ($((attempt + 1))/3)..." >&2
+      sleep $((attempt * 2))
+    fi
+  done
+  die "Could not download ${out##*/} (curl exit $status, HTTP ${code:-000}). Check the error above and your network, then rerun."
+}
+
 is_interactive() {
   [[ -z "${RELAY_NONINTERACTIVE:-}" && -t 1 && -r /dev/tty ]]
 }
@@ -141,7 +164,7 @@ main() {
     echo "Proxmox VE detected. The relay will run in a new unprivileged Debian container."
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
-    curl -fsSL --retry 2 "${P0CODE_RAW:-https://raw.githubusercontent.com/p0code/p0code/${P0CODE_REF:-main}}/docs/relay/proxmox.sh" -o "$tmp/proxmox.sh"
+    fetch "${P0CODE_RAW:-https://raw.githubusercontent.com/p0code/p0code/${P0CODE_REF:-main}}/docs/relay/proxmox.sh" "$tmp/proxmox.sh" -sS
     # Keep guest prompts on the host console when invoked via curl | bash.
     RELAY_ADMIN_USER="${RELAY_ADMIN_USER-admin}" bash "$tmp/proxmox.sh" </dev/tty
     return
@@ -317,8 +340,8 @@ main() {
     fi
   else
     if [[ ! -f docker-compose.yaml ]]; then
-      curl -fsSL --retry 2 "$raw/docs/relay/docker-compose.yaml" -o "$tmp/compose"
-      mv "$tmp/compose" docker-compose.yaml
+      fetch "$raw/docs/relay/docker-compose.yaml" "$tmp/docker-compose.yaml" -sS
+      mv "$tmp/docker-compose.yaml" docker-compose.yaml
     fi
     files=(-f docker-compose.yaml)
   fi
@@ -348,12 +371,38 @@ main() {
   image_tag=${image_tag:-latest}
   target_image="${image_repo}:${image_tag}"
 
-  if [[ "$ref" != main || "${RELAY_BUILD_FROM_SOURCE:-}" == 1 ]] || ! compose pull relay; then
-    echo "Building the relay image ($target_image) from source ($ref)..."
+  local build=false
+  if [[ "$ref" != main || "${RELAY_BUILD_FROM_SOURCE:-}" == 1 ]]; then
+    build=true
+  elif ! compose pull relay; then
+    build=true
+    echo "Could not pull $target_image (see the error above). Building it from source instead."
+  fi
+
+  if [[ $build == true ]]; then
+    # The fallback must not silently tag main as a pinned release.
+    local source_ref release=""
+    source_ref=$(read_env_value RELAY_SOURCE_REF "$tmp/settings")
+    if [[ "$image_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
+      source_ref=${source_ref:-$image_tag}
+      [[ "$source_ref" == "$image_tag" ]] || die "RELAY_SOURCE_REF conflicts with RELAY_VERSION=$image_tag."
+    fi
+    source_ref=${source_ref:-$ref}
+    if [[ "$source_ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
+      release=${source_ref#v}
+    fi
+    # GitHub sends no total size, so curl's meter shows received bytes and speed, not a percentage.
+    echo "[1/3] Downloading p0code source ($source_ref). The total size is not known in advance."
+    fetch "https://codeload.github.com/p0code/p0code/tar.gz/$source_ref" "$tmp/source.tar.gz"
+    echo "[2/3] Unpacking source..."
     mkdir -p "$tmp/src"
-    curl -fsSL --retry 2 "https://codeload.github.com/p0code/p0code/tar.gz/$ref" -o "$tmp/source.tar.gz"
-    tar -C "$tmp/src" -xzf "$tmp/source.tar.gz" --strip-components=1
-    docker build -t "$target_image" -f "$tmp/src/apps/relay/Dockerfile" "$tmp/src"
+    # Skip the largest trees; the relay image uses none of them.
+    tar -C "$tmp/src" -xzf "$tmp/source.tar.gz" --strip-components=1 \
+      --exclude='*/.repos' --exclude='*/apps/mobile' --exclude='*/apps/web' --exclude='*/apps/server' ||
+      die "Could not unpack the source. Check free space in ${TMPDIR:-/tmp}, then rerun."
+    echo "[3/3] Building $target_image. The first build can take several minutes..."
+    docker build -t "$target_image" --build-arg "RELAY_RELEASE=$release" -f "$tmp/src/apps/relay/Dockerfile" "$tmp/src" ||
+      die "The relay image build failed. See the build output above."
   fi
 
   if [[ $shared == true ]]; then
