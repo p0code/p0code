@@ -36,6 +36,8 @@ The rest of this document is meant to help you navigate the codebase and make ch
 
 Of note: Most p0code contributions will come from p0code itself, often controlled remotely. This means you should be careful about accessing data, killing dev servers, and other things that may damage the p0code instance that the contributor is using.
 
+Use the tools available for the task. For authorized remote commands and setup, try existing SSH access directly. Only p0code operations such as remote delegation and thread handoff need a linked environment.
+
 ## Terminology
 
 - **you** = the agent reading this file. **we / us / maintainers** = the p0code maintainers. **user** = person driving coding agents in p0code. **agent** = coding agent running inside p0code.
@@ -180,4 +182,4 @@ Fragilities to respect when editing it:
 - React effects are only for synchronizing with external systems. Derive in render and act in handlers; any remaining effect states its reason via `// oxlint-disable-next-line t3code/no-unreasoned-state-sync -- <why>`.
 - No continuously repainting animations; they peg the GPU on high-refresh displays.
 - Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
-- If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
+- Follow the user's instructions over repository defaults. Resolve routine choices yourself. Ask only when a decision, access or approval is actually missing.

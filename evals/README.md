@@ -23,7 +23,7 @@ For [fleet](fleet/), use the [fleet-eval skill](../.agents/skills/fleet-eval/SKI
 
 Each eval's README lists its models, flags, and cost. Start with one case and one sample to check the setup.
 
-Evals call paid models, so CI does not run them. CI typechecks this package and runs the graders' unit tests.
+Regular CI makes no paid model calls. Releases run the [agent capability benchmark](mcp-tool-use/README.md#agent-capability-benchmark) offline, with paid sampling only by explicit opt-in. CI typechecks this package and runs the graders' unit tests.
 
 ## The shape of an eval
 

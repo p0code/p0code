@@ -404,3 +404,18 @@ Limits: the shell is simulated, so a CLI's output is the simulator's reading of 
 2. From `evals/`, run `pnpm mcp-tool-use:trim-capture <claude|codex> <capture.json> mcp-tool-use/templates/<claude|codex>.json.gz`. It keeps only what `run.ts` reads, and removes user instructions, the user's own skills and agents, account ids, and home paths.
 3. Read the output for user data before you commit it: `zcat <file> | less`.
 4. Run the full eval on the old and new templates, and compare.
+
+## Agent capability benchmark
+
+Stable and nightly releases run two offline checks against the selected commit. Run them from the repository root with Bash, jq and the workspace dependencies installed.
+
+```sh
+bash .github/scripts/agent-benchmark.sh
+bash .github/scripts/agent-requests.sh
+```
+
+The first checks provider defaults, MCP access, terminal execution, forwarding and tool handlers. The second builds Claude and Codex requests for every case in [capabilities.ndjson](cases/capabilities.ndjson) with four combinations of instructions and tools. It compares native tool definitions to the harness alone. Both write results to the Actions summary and block publication on failure. These checks measure availability and prompt construction. They cannot predict which action a model will choose.
+
+For a behavioral comparison set the repository variable `P0CODE_LIVE_AGENT_BENCHMARK=true` and the dedicated Actions secret `P0CODE_AGENT_BENCHMARK_KEY`. This opts in to sending the release's full root AGENTS.md, harness context and synthetic cases to Anthropic. Review that file for sensitive details before opting in. Locally, set `ANTHROPIC_API_KEY` and run `bash .github/scripts/agent-requests.sh --live`. It runs one paid Sonnet sample per case per configuration with up to four steps and simulated tools. No shell commands proposed by the model run. Scores are reported separately. A failed task, API error or missing result blocks release when enabled. One sample can be noisy.
+
+For a single comparison use `--arm native` to omit p0code's tools and instructions on standalone top-level cases, or the default `--arm tools`. Add `--user-instructions repository` to include the current root AGENTS.md in either arm. Dry runs print full requests, so keep their output private.
