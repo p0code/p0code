@@ -177,6 +177,26 @@ it.effect("tells the client when the linked environment closes the stream", () =
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("ends an open stream as soon as its link is revoked", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveBox;
+      const a = yield* makeLaptop;
+      yield* linkTo(a.links, b);
+      const received = yield* Queue.unbounded<unknown>();
+      yield* a.relay.subscribe(input).pipe(
+        Stream.runForEach((item) => Queue.offer(received, item)),
+        Effect.ignore,
+        Effect.forkScoped,
+      );
+      yield* Queue.take(received);
+      yield* b.auth.revokeSession((yield* b.linkedSessions)[0]!.sessionId);
+      // The test clock never moves, so no periodic check can be what ends it.
+      yield* Deferred.await(b.closed);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("serves a thread only to a link's own session", () =>
   Effect.scoped(
     Effect.gen(function* () {

@@ -18,13 +18,14 @@ import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
 
-/** How soon an open stream ends after its link is revoked here or the linked environments setting is turned off. */
+/** How soon an open stream ends after the linked environments setting is turned off. Revoking the link ends it at once. */
 const ACCESS_RECHECK_INTERVAL = Duration.seconds(30);
 const NO_STORE = { "cache-control": "no-store" };
 
@@ -56,6 +57,7 @@ const admitLink = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   if (request.headers.origin !== undefined) return refusal(403, "origin_not_allowed");
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
+  const sessions = yield* SessionStore.SessionStore;
   const settings = yield* ServerSettings.ServerSettingsService;
   const linksEnabled = settings.getSettings.pipe(
     Effect.map((current) => current.linkedEnvironmentsEnabled),
@@ -86,6 +88,16 @@ const admitLink = Effect.gen(function* () {
         schedule: Schedule.spaced(ACCESS_RECHECK_INTERVAL),
         until: ([current, enabled]) => current._tag === "None" || !enabled,
       }),
+      Effect.asVoid,
+      Effect.raceFirst(
+        sessions
+          .awaitInvalidation(client.value.sessionId)
+          .pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not watch a linked environment's session.", { cause }),
+            ),
+          ),
+      ),
     ),
   };
 });
