@@ -10952,7 +10952,6 @@
   "ff14af278ec777a8": ["Zamknij wiadomość od ", ["guestName"]],
   "8f08cbfce09b2162": ["Wyślij wiadomość od ", ["guestName"]],
   "1b8e5125412bfefb": "Udostępnij gościowi",
-  "356ec2ce33231586": "Gość widzi wątek tak jak Ty, łącznie z wynikami poleceń i rozumowaniem agenta. Każda wiadomość od niego czeka na Ciebie.",
   "abd89e9eefedf11b": "Gotowe",
   "18d166056c1ab6ff": "Przestań udostępniać",
   "7a2d510eac9e4587": "Link gościa wygasł",
@@ -27540,5 +27539,32 @@
     ": sprawdź wtyczkę ",
     ["plugin"],
     " w sekcji Ustawienia → Wtyczki, aby zakończyć aktualizację."
-  ]
+  ],
+  "047505ec4a916e57": "MCP link",
+  "25bdb392cb349d45": ["Agent access on ", ["environment"]],
+  "7deffd951b326a38": "Reconnect to this environment to share an MCP link.",
+  "b37bd096abfcffc2": "Checking for an address agents can reach…",
+  "bb5055c2e767c8d8": "This environment needs an HTTPS address the other agent can reach. Set up a relay or connect over HTTPS.",
+  "c548aff54c9cb000": "Add this URL as a remote MCP server with OAuth. Enter your approval code only on the sign-in page.",
+  "cd40269cbd1181ea": "Share via",
+  "f0354ae147513b65": "Guests see this thread’s conversation and attachments. You approve each message before the agent receives it.",
+  "8b566d34429a0cef": "An agent can access projects and threads across this environment. The link alone grants no access. You approve its sign-in separately.",
+  "bcdc3b99d83fdcbb": "Share via",
+  "b23dd045e02de3f0": "Guest link",
+  "cb42ef9a21248911": "MCP link",
+  "f14a920dd9da3aa6": "Ask the owner for a new link. Each link works in one browser or desktop app.",
+  "70de845e743b06ce": "Open in p0code desktop",
+  "657655d7d7a0d984": "Or join in this browser. You can join in one place only.",
+  "55bb8c8d2c0d51bc": "Update this environment to approve agent sign-ins with a code.",
+  "00c03d10b75d7672": "This code is no longer active. Check signed-in agents in Sharing & access.",
+  "ef1bef834e40eb80": "Could not cancel this code. Try again.",
+  "a8f2546d4a3e6ad2": [
+    "Allow an agent to run commands and edit files without asking across ",
+    ["environment"],
+    "?"
+  ],
+  "bce586c329694eab": "The server returned a different kind of code, so it was cancelled.",
+  "1e1e73d9a1e9c42c": "The server returned a different kind of code. Revoke it in Sharing & access.",
+  "f0ad7b1b21082899": "Cancel code",
+  "cc93cca0379dde40": "Closing this dialog leaves the code active."
 }

@@ -95,6 +95,16 @@ const mintOnEnvironment = Effect.fnUntraced(function* (payload: AuthCreatePairin
       cause: "The environment does not support peer-link pairing codes.",
     });
   }
+  if (
+    payload.purpose === undefined &&
+    payload.access !== undefined &&
+    prepared.value.descriptor?.capabilities.mcpApprovalCodes !== true
+  ) {
+    return yield* new PeerPairingCodeError({
+      reason: "unavailable",
+      cause: "The environment does not support agent sign-in codes.",
+    });
+  }
   return yield* mintPairingCredential(prepared.value, payload);
 });
 

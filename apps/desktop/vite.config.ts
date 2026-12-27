@@ -182,7 +182,7 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
-      entry: ["src/mac-permission-preload.ts"],
+      entry: ["src/mac-permission-preload.ts", "src/guest-preload.ts"],
     },
   ],
   test: {

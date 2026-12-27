@@ -1,3 +1,4 @@
+import { captureGuestLinks } from "./app/DesktopGuestLinks.ts";
 import { claimDesktopInstance } from "./app/DesktopSingleInstance.ts";
 import { handleStdioError } from "./app/stdioErrors.ts";
 import * as MacPermissions from "./permissions/MacPermissions.ts";
@@ -98,6 +99,8 @@ if (process.argv.includes("--version")) {
 if (!claimDesktopInstance(Electron.app)) {
   throw new Error("A desktop instance is already running.");
 }
+
+captureGuestLinks(Electron.app, process.argv);
 
 DesktopRenameMigration.moveDesktopFoldersFromPreviousName({
   env: process.env,

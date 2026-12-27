@@ -189,6 +189,27 @@ export const readHostedPairingRequest = (url: URL): HostedPairingRequest | null 
   };
 };
 
+const guestInvitePattern = /^[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{22}$/u;
+
+// A guest link can only target the issuing HTTPS origin's /guest page, never a pairing URL.
+export function buildGuestAppLink(origin: string, credential: string): string | null {
+  const url = parseUrl(origin);
+  if (url?.protocol !== "https:" || url.origin !== origin || !guestInvitePattern.test(credential)) {
+    return null;
+  }
+  return `p0code://guest#${new URLSearchParams({ origin, credential })}`;
+}
+
+export function readGuestAppLink(value: string) {
+  const prefix = "p0code://guest#";
+  if (!value.startsWith(prefix)) return null;
+  const params = new URLSearchParams(value.slice(prefix.length));
+  const origin = params.get("origin");
+  const credential = params.get("credential");
+  if (!origin || !credential || buildGuestAppLink(origin, credential) !== value) return null;
+  return { origin, credential };
+}
+
 /** Wraps a pairing URL in the `t3code://pair` link that desktop opens and mobile scans. */
 export const buildPairingAppLink = (pairingUrl: string): string =>
   `t3code://pair#${new URLSearchParams([[PAIRING_APP_LINK_PARAM, pairingUrl]])}`;

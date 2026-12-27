@@ -13,6 +13,7 @@ import {
   type ThreadGuestMessage,
   type ThreadGuestMessageStatus,
 } from "@t3tools/contracts";
+import { buildGuestAppLink } from "@t3tools/shared/remote";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
@@ -21,7 +22,7 @@ import {
   nextEarlierHistoryContinuationBudget,
 } from "@t3tools/client-runtime/state/thread-history-merge";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { ArrowUpIcon, PaperclipIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, MonitorIcon, PaperclipIcon, XIcon } from "lucide-react";
 import {
   useEffect,
   useReducer,
@@ -70,6 +71,12 @@ import {
 } from "./guestStream.logic";
 import { guestTurnItemSource } from "./guestTurnItemSource";
 
+declare global {
+  interface Window {
+    readonly p0Guest?: { readonly takeInvite: () => string | null };
+  }
+}
+
 interface GuestEntry {
   /** Unspent invite from the URL hash, if this load came from a link. */
   readonly credential: string | null;
@@ -107,11 +114,12 @@ function writeAwaitingRowIds(ids: ReadonlySet<GuestMessageId>) {
  * only submitting a name does, so a reload before that leaves the link usable.
  */
 function takeGuestEntry(): GuestEntry {
-  if (capturedEntry === null) {
+  if (capturedEntry === null || window.location.hash !== "") {
     // A malformed fragment is an invalid link, not a crash.
     let credential = "";
     try {
-      credential = decodeURIComponent(window.location.hash.slice(1)).trim();
+      credential =
+        window.p0Guest?.takeInvite() ?? decodeURIComponent(window.location.hash.slice(1)).trim();
     } catch {}
     const shareId =
       credential !== ""
@@ -167,9 +175,10 @@ async function postGuest(
     const response = await fetch(
       `${GUEST_ROUTE_PREFIX}/${path}`,
       body instanceof FormData
-        ? { method: "POST", body }
+        ? { method: "POST", redirect: "error", body }
         : {
             method: "POST",
+            redirect: "error",
             headers: { "content-type": "application/json" },
             body: JSON.stringify(body),
           },
@@ -250,7 +259,7 @@ export function GuestPage() {
       ) : (
         <Notice
           title={gt`This link has ended or is not valid`}
-          detail={gt`Ask the owner for a new link. Each link works in one browser.`}
+          detail={gt`Ask the owner for a new link. Each link works in one browser or desktop app.`}
         />
       )}
     </div>
@@ -391,6 +400,7 @@ function NameForm({
   readonly onJoined: () => void;
 }) {
   const gt = useGT();
+  const desktopLink = window.p0Guest ? null : buildGuestAppLink(window.location.origin, credential);
   const [name, setName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -409,6 +419,22 @@ function NameForm({
       <h1 className="text-base font-medium">
         <T>Join a shared thread</T>
       </h1>
+      {desktopLink !== null ? (
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={submitting}
+            onClick={() => window.location.assign(desktopLink)}
+          >
+            <MonitorIcon aria-hidden />
+            <T>Open in p0code desktop</T>
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            <T>Or join in this browser. You can join in one place only.</T>
+          </p>
+        </>
+      ) : null}
       <label className="flex flex-col gap-1.5 text-sm" htmlFor="guest-name">
         {gt`Your name`}
         <Input
