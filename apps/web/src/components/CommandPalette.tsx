@@ -284,6 +284,7 @@ import {
   type CommandPaletteView,
   type SearchOverlayMode,
 } from "./CommandPalette.logic";
+import { AGENT_ACTIVITY_GROUP_PREFIX, useAgentActivityInboxItem } from "./AgentActivityInbox";
 import { useCommandPaletteAccountProfileItem } from "./CommandPaletteAccountProfileItem";
 import {
   CommandPaletteSubmitButton,
@@ -1663,6 +1664,15 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  const agentActivityItem = useAgentActivityInboxItem({
+    threads: visibleThreads,
+    projects,
+    environments: profileEnvironments,
+    writable,
+    now: searchNow,
+  });
+  actionItems.push(agentActivityItem);
+
   const needsYou = nextThreadNeedingYou({
     visible: visibleThreads,
     writable,
@@ -2243,11 +2253,13 @@ function OpenCommandPaletteDialog(props: {
               ]
             : currentView?.groups[0]?.value.startsWith(PORT_FORWARD_GROUP_PREFIX) && portForwardItem
               ? portForwardItem.groups
-              : currentView?.groups[0]?.value === "themes"
-                ? changeThemeItem.groups
-                : currentView?.groups[0]?.value === "appearance"
-                  ? changeAppearanceItem.groups
-                  : (currentView?.groups ?? rootGroups);
+              : currentView?.groups[0]?.value.startsWith(AGENT_ACTIVITY_GROUP_PREFIX)
+                ? agentActivityItem.groups
+                : currentView?.groups[0]?.value === "themes"
+                  ? changeThemeItem.groups
+                  : currentView?.groups[0]?.value === "appearance"
+                    ? changeAppearanceItem.groups
+                    : (currentView?.groups ?? rootGroups);
 
   const isLinkedThreadSearch =
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;

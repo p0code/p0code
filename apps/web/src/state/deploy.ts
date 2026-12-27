@@ -1,9 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createDeployEnvironmentAtoms } from "@t3tools/client-runtime/state/deploy";
 import { EnvironmentId, type DeployOverview } from "@t3tools/contracts";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentQueryData } from "./query";
 import { serverEnvironment } from "./server";
 
@@ -72,4 +74,17 @@ export function useDeployOverview(environmentId: EnvironmentId | null): DeployOv
       ? deployEnvironment.overview({ environmentId, input: {} })
       : null,
   );
+}
+
+/** The overview other surfaces already loaded, or null. Never asks the server for one. */
+export function readLoadedDeployOverview(environmentId: EnvironmentId): DeployOverview | null {
+  const node = appAtomRegistry
+    .getNodes()
+    .get(deployEnvironment.overview({ environmentId, input: {} }));
+  const result = Option.getOrNull(
+    (node?.valueOption() ?? Option.none()) as Option.Option<
+      AsyncResult.AsyncResult<DeployOverview, unknown>
+    >,
+  );
+  return result === null ? null : AsyncResult.getOrElse(result, () => null);
 }

@@ -3902,6 +3902,26 @@
       }
     ]
   ],
+  "eb63bac3e61e6d62": "Wegen eines Nutzungslimits gestoppt",
+  "708b7f827271c16b": ["Subagent von ", ["parent"]],
+  "6b93f6d3492fc57b": [["target"], " zurückrollen"],
+  "9b78a3de72531a63": ["Auf ", ["target"], " bereitstellen"],
+  "abcf000ed92b58d6": [["provider"], ": ", ["used"], " % verbraucht"],
+  "c37dddc8b3a5a072": "Eingabeanfragen",
+  "b2aa6fb05d67719f": "Fehlgeschlagene Bereitstellungen",
+  "2a1adc374948a52f": "Nichts braucht dich",
+  "1d9511ccf1bc7f39": "Bereitstellungsstatus nicht geladen",
+  "1d8d992f311ad550": "Agentenaktivität",
+  "5c48403aa344bbf4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Element braucht dich"],
+        "other": [["count"], " Elemente brauchen dich"]
+      }
+    ]
+  ],
   "340cc1b374fc2446": [
     [
       "status",
