@@ -48,18 +48,21 @@ const CONFIG_FILE = "p0deploy.json";
 const LOG_LINES = 200;
 const ACCOUNT_LABEL = "SSH servers (p0deploy.json)";
 
-/**
- * A deployment id carries the folder whose `p0deploy.json` describes it and the image tag, because
- * status, logs and rollback get no project id and cannot find the config otherwise.
- */
-const deploymentIdOf = (directory: string, image: string) => `${directory}|${image}`;
-export const splitDeploymentId = (
-  deploymentId: string,
-): { readonly directory: string; readonly image: string } | null => {
+// Only the server's recorded deployment id supplies the config digest for SSH reads.
+// Keep old directory|image ids readable for rollback, which has a separate approval.
+const deploymentIdOf = (directory: string, image: string, configHash: string) =>
+  "p0deploy:" + configHash + "|" + directory + "|" + image;
+export const splitDeploymentId = (deploymentId: string) => {
+  const prefix = /^p0deploy:([a-f0-9]{64})\|/.exec(deploymentId);
+  const start = prefix?.[0].length ?? 0;
   const at = deploymentId.lastIndexOf("|");
-  return at <= 0
+  return at <= start
     ? null
-    : { directory: deploymentId.slice(0, at), image: deploymentId.slice(at + 1) };
+    : {
+        directory: deploymentId.slice(start, at),
+        image: deploymentId.slice(at + 1),
+        configHash: prefix?.[1],
+      };
 };
 
 const pluginError = (cause: unknown): PluginError =>
@@ -141,18 +144,35 @@ export const makeP0DeployProvider = Effect.fn("makeP0DeployProvider")(function* 
   const requireApprovedConfig = Effect.fnUntraced(function* (
     config: P0Deploy.DeployConfig,
     approvedHash: string | undefined,
+    operation: "deploy" | "inspect" = "deploy",
   ) {
-    if (approvedHash === undefined) return;
     const hash = yield* p0deployConfigHash(config).pipe(
       Effect.provideService(Digest.Digest, digester),
       Effect.mapError(pluginError),
     );
-    if (hash !== approvedHash) {
+    if (approvedHash !== undefined && hash !== approvedHash) {
       return yield* new PluginError({
         message:
-          "The p0deploy config changed after this was requested. Ask for it again and approve the new request.",
+          operation === "inspect"
+            ? "The p0deploy config changed since deployment. Restore the original settings or deploy again before reading remote status and logs."
+            : "The p0deploy config changed after this was requested. Ask for it again and approve the new request.",
       });
     }
+    return hash;
+  });
+
+  const loadRecordedConfig = Effect.fnUntraced(function* (
+    parts: NonNullable<ReturnType<typeof splitDeploymentId>>,
+  ) {
+    if (!parts.configHash) {
+      return yield* new PluginError({
+        message:
+          "This deployment has no saved SSH configuration fingerprint. Deploy again to enable remote status and logs.",
+      });
+    }
+    const loaded = yield* load(parts.directory);
+    yield* requireApprovedConfig(loaded.config, parts.configHash, "inspect");
+    return loaded;
   });
 
   const provider: DeployProvider = {
@@ -202,12 +222,12 @@ export const makeP0DeployProvider = Effect.fn("makeP0DeployProvider")(function* 
         });
       }
       const loaded = yield* load(directory);
-      yield* requireApprovedConfig(loaded.config, input.source.providerConfigHash);
+      const hash = yield* requireApprovedConfig(loaded.config, input.source.providerConfigHash);
       // P0Deploy.up uses the config this call loaded and verified, so it never re-reads it.
       const result = yield* runP0(P0Deploy.up(loaded));
       const url = result.targets.flatMap((target) => target.urls)[0];
       return {
-        deploymentId: deploymentIdOf(directory, result.build.image),
+        deploymentId: deploymentIdOf(directory, result.build.image, hash),
         ...(url === undefined ? {} : { url }),
       };
     }),
@@ -216,7 +236,7 @@ export const makeP0DeployProvider = Effect.fn("makeP0DeployProvider")(function* 
       if (parts === null) {
         return yield* new PluginError({ message: "Unknown p0deploy deployment." });
       }
-      const loaded = yield* load(parts.directory);
+      const loaded = yield* loadRecordedConfig(parts);
       const statuses = yield* Effect.forEach(loaded.config.targets, (target) =>
         runP0(P0Deploy.status(loaded, target)),
       );
@@ -250,7 +270,7 @@ export const makeP0DeployProvider = Effect.fn("makeP0DeployProvider")(function* 
           if (parts === null) {
             return yield* new PluginError({ message: "Unknown p0deploy deployment." });
           }
-          const loaded = yield* load(parts.directory);
+          const loaded = yield* loadRecordedConfig(parts);
           const target = loaded.config.targets[0];
           if (target === undefined) {
             return yield* new PluginError({ message: "p0deploy.json has no targets." });
@@ -267,14 +287,14 @@ export const makeP0DeployProvider = Effect.fn("makeP0DeployProvider")(function* 
         });
       }
       const loaded = yield* load(parts.directory);
-      yield* requireApprovedConfig(loaded.config, input.providerConfigHash);
+      const hash = yield* requireApprovedConfig(loaded.config, input.providerConfigHash);
       const tag = parts.image.slice(parts.image.lastIndexOf(":") + 1);
       const results = yield* Effect.forEach(loaded.config.targets, (target) =>
         runP0(P0Deploy.rollback(loaded, target, { to: tag })),
       );
       const url = results.flatMap((result) => result.urls)[0];
       return {
-        deploymentId: deploymentIdOf(parts.directory, parts.image),
+        deploymentId: deploymentIdOf(parts.directory, parts.image, hash),
         ...(url === undefined ? {} : { url }),
       };
     }),
