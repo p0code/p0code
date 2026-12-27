@@ -1504,6 +1504,7 @@ type ShellPendingTurnItem = OrchestrationV2TurnItem & {
 export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
   Pick<
     OrchestrationV2ThreadShell,
+    | "runningSubagentCount"
     | "projectId"
     | "creationSource"
     | "latestRunCompletedAt"
@@ -12708,6 +12709,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               latestRunBackgroundWake: state.latestRunBackgroundWake,
               pendingRuntimeRequest: state.pendingRuntimeRequest,
               pendingBackgroundTasks: state.pendingBackgroundTasks,
+              runningSubagentCount: state.runningSubagentCount,
             })),
           ),
         );

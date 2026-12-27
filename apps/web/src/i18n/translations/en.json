@@ -17988,7 +17988,6 @@
   "e42fd25c651cf773": "Disabled",
   "92ef720987bc2a06": "Search plugins",
   "7c16da895b8f6c2a": "Update",
-  "9b8d008925334ed3": "No plugins installed yet.",
   "5c218185e5a3ace2": "Drop a plugin folder or .zip here to add it.",
   "9eadd3cb6d0b06bb": "Browse the shop",
   "a4e869fdd18b91ec": "Catalog updates could not be verified. Refresh to try again.",
@@ -25567,5 +25566,71 @@
     ": review ",
     ["plugin"],
     " in Settings → Plugins to finish updating it."
-  ]
+  ],
+  "6535472bc43f054f": "No downloaded or local plugins yet.",
+  "f04417abda284632": [
+    "Connect",
+    " ",
+    {
+      "t": "strong",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "to your relay. In that machine’s p0code data folder, create",
+    " ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": "plugins/multi-region/config.json"
+    },
+    " with the p0server addresses, tokens and Cloudflare settings."
+  ],
+  "ccdd16a701804ea2": "Setup guide and example configuration",
+  "0cfebdb19568df5b": "Could not load installed plugins.",
+  "af85f1d4e1b7be8f": "Manage plugins on",
+  "97627e9020deaa60": "Plugins run on the selected machine and apply to all its projects.",
+  "885c3a8864db1254": "Could not finish the Tokscale request. Check this machine’s connection and try again.",
+  "57c3f8e6d6998a85": "Unexpected Tokscale response. Check for a plugin update in the Shop.",
+  "06b5c28406ec5d2e": ["Could not refresh Tokscale. Last report from this machine: ", ["message"]],
+  "d2b0136a291e8f0c": "Could not read Tokscale status. Check this machine’s connection and try again.",
+  "3864b677b06ab5f8": "Preview usage",
+  "86353e8afa8e14a2": ["View data for ", ["changed"], " of ", ["total"], " days with usage"],
+  "be08909e87c8b93c": "No changes to publish.",
+  "f3b0ce9661cf2ab5": "No supported usage in the last 30 days.",
+  "3f5ea14fd822d802": "Publish frequency",
+  "c6461af48f4762c4": "Publishing…",
+  "efdc6007de236c60": "Publish now",
+  "4a8daec59ecb841d": "Tokscale makes usage public. Preview the last 30 days on this machine before publishing. Running the Tokscale CLI too can count usage twice.",
+  "843b03d1638ad880": "Turn off the Tokscale CLI plugin before publishing here.",
+  "1430823b16eb2331": "This plugin uses a custom server. Only tokscale.ai is supported here.",
+  "a7eff49901b1e054": [
+    "Enter code",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "on Tokscale."
+  ],
+  "36cd63919d85bb60": "Check sign-in",
+  "0aab406a87489849": "Sign in to Tokscale",
+  "01ab9d4d7f88f252": "Skipped unsupported or empty models",
+  "c900145a20f90e30": "Publish automatically",
+  "6ae54e8a21bb2b68": "Preview usage to unlock publishing.",
+  "2b85e23828a01f36": "Set up plugins/test-vms/config.json on the selected machine. Check the Hetzner token and approve paid VM creation before enabling this plugin.",
+  "bdf6b79e2f6d3b5c": "Create plugins/multi-region/config.json in the selected machine’s p0code data folder and grant the server read access.",
+  "df0b195167dc9032": "Check the 2 to 8 regional HTTPS addresses, deployment tokens and unique pool IDs in config.json.",
+  "3d9715c91ed85657": "Check the Cloudflare hostname, zone ID, balancer ID and token in config.json.",
+  "5963b370058e9010": "Set relayUrl to an HTTPS origin without a path or trailing slash.",
+  "96b55f04c438137d": "Check the app name, image repository and port in config.json.",
+  "2b9c0e100740b7bf": "Check plugins/multi-region/config.json in the selected machine’s p0code data folder."
 }

@@ -429,7 +429,12 @@ function AddDeployProviderDialog({
               <p className="mt-3 text-xs text-muted-foreground">
                 <T>
                   Find more providers in{" "}
-                  <Link to="/settings/plugins" className="underline" onClick={onClose}>
+                  <Link
+                    to="/settings/plugins"
+                    search={{ machine: environmentId }}
+                    className="underline"
+                    onClick={onClose}
+                  >
                     Plugins
                   </Link>
                   .

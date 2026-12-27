@@ -67,19 +67,21 @@ export function makeAgentActivity(
     return projectThreadAwarenessV2({ environmentId, project: project.value, thread });
   });
 
-  const activeThreadIds = Effect.gen(function* () {
+  const activeSummary = Effect.gen(function* () {
     const environmentId = yield* environment.getEnvironmentId;
     const snapshot = yield* threads.getAgentAwarenessSnapshot();
-    const ids: Array<ThreadId> = [];
+    const threadIds: Array<ThreadId> = [];
+    let workingSubagentCount = 0;
     for (const thread of snapshot.threads) {
       const project = yield* projects.getById(thread.projectId);
       if (Option.isNone(project)) continue;
+      workingSubagentCount += thread.runningSubagentCount ?? 0;
       const state = projectThreadAwarenessV2({ environmentId, project: project.value, thread });
       if (state !== null && state.phase !== "completed" && state.phase !== "failed") {
-        ids.push(thread.id);
+        threadIds.push(thread.id);
       }
     }
-    return ids;
+    return { threadIds, workingSubagentCount };
   });
 
   return {
@@ -89,6 +91,7 @@ export function makeAgentActivity(
       Stream.catchCause(() => Stream.empty),
     ),
     read: readActivity,
-    activeThreadIds,
+    activeSummary,
+    activeThreadIds: activeSummary.pipe(Effect.map(({ threadIds }) => threadIds)),
   };
 }

@@ -52,6 +52,16 @@ export function pluginHttpRouteAuth(route: PluginHttpRoute): PluginHttpRouteAuth
   return typeof route === "string" ? "session" : (route.auth ?? "session");
 }
 
+export const PLUGIN_SETTINGS_ACTIONS = { get: "settings.get", set: "settings.set" } as const;
+export const PluginSetting = Schema.Struct({
+  key: TrimmedNonEmptyString,
+  type: Schema.Literal("boolean"),
+  label: TrimmedNonEmptyString,
+  description: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type PluginSetting = typeof PluginSetting.Type;
+export const PluginSettingValues = Schema.Record(Schema.String, Schema.Boolean);
+
 export const PluginManifest = Schema.Struct({
   id: PluginId,
   name: TrimmedNonEmptyString,
@@ -77,6 +87,8 @@ export const PluginManifest = Schema.Struct({
   apiVersion: Schema.optionalKey(Schema.Int),
   /** The plugin answers `PLUGIN_SIGN_IN_ACTIONS`, so Settings shows a generic sign-in panel. */
   signIn: Schema.optionalKey(Schema.Boolean),
+  /** settings.get({}) and settings.set({ key, value }) both return the saved boolean values. */
+  settings: Schema.optionalKey(Schema.Array(PluginSetting)),
 });
 export type PluginManifest = typeof PluginManifest.Type;
 

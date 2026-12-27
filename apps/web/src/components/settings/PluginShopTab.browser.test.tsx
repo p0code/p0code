@@ -358,6 +358,11 @@ it("lists bundled plugins once and sets Docker up from the shop", async () => {
     .element(screen.getByRole("option", { name: "Backup, included with p0code" }))
     .toBeVisible();
   expect(screen.getByRole("option", { name: "Docker from the shop" }).elements()).toHaveLength(0);
+  await screen.getByRole("textbox", { name: "Search the shop" }).fill("from the shop");
+  await expect
+    .element(screen.getByRole("option", { name: "Docker from the shop" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("textbox", { name: "Search the shop" }).fill("");
   await expect.element(screen.getByText("Run programs on the server")).toBeVisible();
 
   await screen.getByRole("button", { name: "Set up Docker" }).click();

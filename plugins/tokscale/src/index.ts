@@ -10,9 +10,9 @@ export const TOKSCALE_PLUGIN_ID = "tokscale";
 export const tokscalePlugin = definePlugin({
   manifest: {
     id: TOKSCALE_PLUGIN_ID,
-    name: "Tokscale",
+    name: "Tokscale CLI",
     description:
-      "Pushes your token usage to Tokscale every hour while it's on, by running `tokscale submit`. Sign in once with `tokscale login`.",
+      "For command-line users. Run `tokscale login` on this machine first. Turning this on submits usage publicly now and every hour. For sign-in and preview in p0code, leave this off and install Tokscale auto-publish from the Shop.",
     version: "0.1.0",
     unofficial: true,
     externalServices: ["Tokscale (tokscale.ai)", "npm registry, when tokscale runs through bunx or npx"],
