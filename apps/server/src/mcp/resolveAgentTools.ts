@@ -37,7 +37,11 @@ export function resolveAgentTools(
         (server.providerInstanceId === undefined ||
           server.providerInstanceId === providerInstanceId),
     )
-    .map(([name, server]) => ({ name, transport: server.transport }))
+    .map(([name, { transport }]) => ({
+      name,
+      transport,
+      ...(transport.type === "stdio" && transport.eager ? { eager: true } : {}),
+    }))
     .toSorted((left, right) => left.name.localeCompare(right.name));
   return agentTools(servers, effective.disabledSkills);
 }

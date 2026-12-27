@@ -1117,6 +1117,7 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
             }),
           savePasted: (input) =>
             Effect.sync(() => {
+              if (!("value" in input)) throw new Error("Expected a typed secret");
               saved.push({
                 requestNamespace: input.requestNamespace,
                 requestKey: input.requestKey,

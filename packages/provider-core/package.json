@@ -199,7 +199,8 @@
     "./server/usageLimits": {
       "types": "./src/server/usageLimits.ts",
       "import": "./src/server/usageLimits.ts"
-    }
+    },
+    "./server/lazyAdapter": "./src/server/lazyAdapter.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",

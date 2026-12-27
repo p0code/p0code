@@ -12,12 +12,14 @@ const MEDIA_MENU_ACTIONS: MenuAction[] = [
   { id: "photos", title: msg("Photo Library"), image: "photo" },
 ];
 const FILES_MENU_ACTION: MenuAction = { id: "files", title: msg("Choose Files"), image: "folder" };
+const SECRET_MENU_ACTION: MenuAction = { id: "secret", title: msg("Add Secret"), image: "lock" };
 
 export function ComposerAttachmentButton(props: {
   readonly disabled?: boolean;
   readonly size?: "regular" | "large";
   readonly supportsFiles: boolean;
   readonly onPickMedia: (source: ComposerMediaSource) => Promise<void>;
+  readonly onAddSecret?: (() => void) | undefined;
   readonly onPickFiles: () => Promise<void>;
 }) {
   const gt = useGT();
@@ -53,8 +55,12 @@ export function ComposerAttachmentButton(props: {
       accessible
       accessibilityLabel={gt`Add attachment`}
       accessibilityRole="button"
-      actions={actions.map((action) => ({ ...action, title: m(action.title) }))}
+      actions={(props.onAddSecret ? [...actions, SECRET_MENU_ACTION] : actions).map((action) => ({
+        ...action,
+        title: m(action.title),
+      }))}
       onPressAction={({ nativeEvent }) => {
+        if (nativeEvent.event === "secret") props.onAddSecret?.();
         if (nativeEvent.event === "camera") {
           void props.onPickMedia("camera");
         } else if (nativeEvent.event === "photos") {

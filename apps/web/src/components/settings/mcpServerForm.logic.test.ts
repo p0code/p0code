@@ -35,8 +35,15 @@ describe("MCP server form", () => {
 
   it("keeps arguments exactly unless they're edited", () => {
     const args = ["--label", "", "two\nlines"];
-    const draft = draftOf("notes", { type: "stdio", command: "notes-mcp", args, env: [] });
-    expect(configOf(draft).transport).toMatchObject({ args });
+    const draft = draftOf("notes", {
+      type: "stdio",
+      command: "notes-mcp",
+      args,
+      env: [],
+      eager: true,
+    });
+    expect(configOf(draft).transport).toMatchObject({ args, eager: true });
+    expect(configOf({ ...draft, eager: false }).transport).not.toHaveProperty("eager");
     expect(configOf({ ...draft, args: "--label\nnew" }).transport).toMatchObject({
       args: ["--label", "new"],
     });

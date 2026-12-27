@@ -254,6 +254,7 @@ export const makeFxAdapterV2 = Effect.fn("makeFxAdapterV2")(function* (
     instanceId: options.instanceId,
     flavor: makeFxAcpAdapterFlavor(options),
     selfInvocation: options.selfInvocation,
+    environment: options.environment,
     ...(options.nativeLogging === undefined ? {} : { nativeLogging: options.nativeLogging }),
     ...(options.testHooks === undefined ? {} : { testHooks: options.testHooks }),
   });

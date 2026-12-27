@@ -23,7 +23,9 @@
     "./TestProviderHost": {
       "types": "./src/TestProviderHost.ts",
       "import": "./src/TestProviderHost.ts"
-    }
+    },
+    "./adapterContract": "./src/adapterContract.ts",
+    "./adapterHarness": "./src/adapterHarness.ts"
   },
   "scripts": {
     "test": "vp test run --config ../../vite.config.ts --dir .",

@@ -128,6 +128,7 @@ export const ProviderAdapterV2Event = Schema.Union([
     driver: ProviderDriverKind,
     threadId: ThreadId,
     instanceId: ProviderInstanceId,
+    modelChange: Schema.optional(Schema.Struct({ from: Schema.String, to: Schema.String })),
     /** Applies only where the thread still holds `from`, so newer user picks win. */
     changes: Schema.Array(
       Schema.Struct({ id: Schema.String, from: Schema.String, to: Schema.String }),
@@ -226,6 +227,8 @@ export const ProviderAdapterV2Event = Schema.Union([
     status: Schema.Literals(["completed", "interrupted", "cancelled"]),
     failure: Schema.Null,
     reason: Schema.optional(Schema.String),
+    /** An answer-only interrupt leaves background agents reporting to this run. */
+    childTurnsContinue: Schema.optional(Schema.Literal(true)),
     threadDisposition: Schema.Literals(["reusable", "broken"]),
     /** The provider dropped this turn's request before persisting it to native history. */
     promptDropped: Schema.optional(Schema.Literal(true)),

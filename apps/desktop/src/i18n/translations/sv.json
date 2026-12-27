@@ -252,6 +252,7 @@
   "4a406815f8830c75": "Jämför fingeravtrycket med det som visas i serverns terminal. Fortsätt bara om de stämmer överens och du litar på nätverket.",
   "0b5b18ce5695dd0c": "Gränssnittsserverns identitet har ändrats",
   "15966797423d9820": "Litar du på den här gränssnittsservern?",
+  "e7526290d42a763c": ["Öppna ", ["appName"]],
   "45e4a6de6b15817b": "Inga förslag",
   "65f3b974446a77d7": "Kopiera länk",
   "699e785bd8e7ccee": "Kopiera e-postadress",

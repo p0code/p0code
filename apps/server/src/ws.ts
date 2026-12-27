@@ -2582,6 +2582,8 @@ export const layerWsRpc = (
           secretProviderSettings: true,
           secretReferences: true,
           projectTestKeys: keyStore?.list !== undefined,
+          pastedSecretFiles: true,
+          pastedSecretReferences: true,
           secretRequestReferences: true,
           featureFlags: {
             secretProviders: featureFlags.secretProviders,
@@ -3279,6 +3281,19 @@ export const layerWsRpc = (
             return yield* new SecretRequestError({ reason: "invalid_project_key" });
           return yield* manageKeys(keyStore, input);
         }),
+        [WS_METHODS.secretsStorePasted]: (input) =>
+          Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+            Effect.andThen(random.uuidV4().pipe(Effect.orDie)),
+            Effect.flatMap((requestKey) =>
+              secretRequests.savePasted({
+                threadId: input.threadId,
+                requestNamespace: "composer",
+                requestKey,
+                ...("reference" in input ? { reference: input.reference } : { value: input.value }),
+              }),
+            ),
+            Effect.map((file) => ({ file })),
+          ),
         [WS_METHODS.secretsAnswerRequest]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(

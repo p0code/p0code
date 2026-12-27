@@ -1,3 +1,4 @@
+import { plaintextStorageQuestion } from "@t3tools/client-runtime/provider-sign-in";
 import type {
   EnvironmentId,
   ProviderAuthState,
@@ -45,7 +46,10 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForQuerySettled } from "../../state/waitForQuerySettled";
 import { CommandBlock } from "../CommandBlock";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { ProviderAuthCredentialsForm } from "../settings/ProviderAuthenticationSection";
+import {
+  ProviderAuthCredentialsForm,
+  ProviderAuthPlaintextChoice,
+} from "../settings/ProviderAuthenticationSection";
 import { readProviderAuthCallbackMode } from "../settings/providerSignInRouting";
 import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
@@ -511,12 +515,13 @@ function openSignInPage(url: string) {
 const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
 
 /**
- * A first-class agent's row on the Welcome page. Closed, it is one line with a status and an
+ * A guided agent's row on the Welcome page. Closed, it is one line with a status and an
  * action. Open, it lists the numbered steps to set the agent up, with one main action on the
  * current step.
  */
 export function SetupAgentRow({
   environmentId,
+  environmentLabel,
   provider,
   settings,
   phase,
@@ -531,6 +536,7 @@ export function SetupAgentRow({
   settingsLink,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
   readonly provider: ServerProvider;
   readonly settings: ComputerSettings | null | undefined;
   readonly phase: WelcomeSetupStep;
@@ -623,6 +629,7 @@ export function SetupAgentRow({
     <OpenAgentSetup
       key={auth?.flowId ?? "no-flow"}
       environmentId={environmentId}
+      environmentLabel={environmentLabel}
       provider={provider}
       phase={phase}
       install={install}
@@ -648,6 +655,7 @@ function InstallProgressText({ install }: { readonly install: ProviderInstallSta
 // Keyed by the sign-in flow, so what the user did on one sign-in never carries to the next.
 function OpenAgentSetup({
   environmentId,
+  environmentLabel,
   provider,
   phase,
   install,
@@ -661,6 +669,7 @@ function OpenAgentSetup({
   onOpenTerminal,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
   readonly provider: ServerProvider;
   readonly phase: WelcomeSetupStep;
   readonly install: ProviderInstallState | null;
@@ -730,6 +739,7 @@ function OpenAgentSetup({
               step={step}
               status={index < current ? "done" : index === current ? "current" : "todo"}
               environmentId={environmentId}
+              environmentLabel={environmentLabel}
               provider={provider}
               install={install}
               auth={auth}
@@ -803,6 +813,7 @@ function StepBody({
   step,
   status,
   environmentId,
+  environmentLabel,
   provider,
   install,
   auth,
@@ -819,6 +830,7 @@ function StepBody({
   readonly step: AgentSetupStep;
   readonly status: StepStatus;
   readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
   readonly provider: ServerProvider;
   readonly install: ProviderInstallState | null;
   readonly auth: ProviderAuthState | null;
@@ -1250,6 +1262,37 @@ function StepBody({
             }
           />
           <StepActions>{otherWays}</StepActions>
+          {errorLine}
+        </>
+      );
+    }
+    case "plaintextStorage": {
+      const title = <StepTitle done={done}>{gt`Save your sign-in`}</StepTitle>;
+      if (!current || flowId === null) return title;
+      const question = m(plaintextStorageQuestion(name, environmentLabel));
+      return (
+        <>
+          {title}
+          <StepText>{question}</StepText>
+          <StepActions>
+            <ProviderAuthPlaintextChoice
+              size="xs"
+              disabled={disabled}
+              onChoose={(allow) =>
+                void send(() =>
+                  respond({
+                    environmentId,
+                    input: {
+                      instanceId,
+                      flowId,
+                      interactionId: step.interactionId,
+                      response: { type: "plaintextStorage", allow },
+                    },
+                  }),
+                )
+              }
+            />
+          </StepActions>
           {errorLine}
         </>
       );

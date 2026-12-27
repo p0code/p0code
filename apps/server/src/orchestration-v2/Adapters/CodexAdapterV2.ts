@@ -1355,6 +1355,7 @@ export const resolveCodexForkBoundary = Effect.fn("CodexAdapterV2.resolveForkBou
 const CodexThreadHistoryMetadata = Schema.Struct({
   thread: Schema.Struct({
     historyMode: Schema.optionalKey(Schema.Literals(["legacy", "paginated"])),
+    cwd: Schema.optionalKey(Schema.String),
     status: Schema.optionalKey(Schema.Struct({ type: Schema.String })),
   }),
 });
@@ -1377,6 +1378,7 @@ const readCodexThreadHistoryMetadata = Effect.fn("CodexAdapterV2.readThreadHisto
     );
     return {
       historyMode: metadata.thread.historyMode,
+      cwd: metadata.thread.cwd,
       loaded: metadata.thread.status?.type !== "notLoaded",
     };
   },
@@ -1945,6 +1947,15 @@ function codexThreadRuntimeParams(input: {
   };
 }
 
+// What Codex passes on to a command server; it keeps the rest of its environment to itself.
+// https://github.com/openai/codex/blob/main/codex-rs/rmcp-client/src/utils.rs
+const CODEX_MCP_SERVER_VARIABLES =
+  /^(?:HOME|LOGNAME|PATH|SHELL|USER|__CF_USER_TEXT_ENCODING|LANG|LC_ALL|TERM|TMPDIR|TZ|PATHEXT|COMSPEC|SYSTEMROOT|SYSTEMDRIVE|USERNAME|USERDOMAIN|USERPROFILE|HOMEDRIVE|HOMEPATH|PROGRAMFILES|PROGRAMFILES\(X86\)|PROGRAMW6432|PROGRAMDATA|LOCALAPPDATA|APPDATA|TEMP|TMP|POWERSHELL|PWSH)$/i;
+const codexMcpServerEnvironment = (environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+  Object.fromEntries(
+    Object.entries(environment).filter(([name]) => CODEX_MCP_SERVER_VARIABLES.test(name)),
+  );
+
 /** The user's MCP servers as `mcp_servers.<name>` keys, which leave other servers alone. */
 function codexUserMcpServers(
   servers: ReadonlyArray<ResolvedMcpServer>,
@@ -2380,8 +2391,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         ),
       );
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
-  const readMcpSession = (threadId: ThreadId | null) =>
-    threadId === null ? Effect.undefined : mcpSessions.read(threadId);
+
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
   const continuationRequests = adapterOptions.continuationRequests;
   // Codex restarts a thread's MCP servers on each resume, and an idle thread or app-server
@@ -2589,6 +2599,34 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 },
               }),
             );
+        // An administrator can allow servers by command, which Codex sees only if it starts them.
+        const unmanaged = yield* Effect.cached(
+          ensureInitialized.pipe(
+            Effect.andThen(client.request("configRequirements/read", undefined)),
+            Effect.map(({ requirements }) => requirements == null),
+            Effect.timeout("5 seconds"),
+            Effect.orElseSucceed(() => false),
+          ),
+        );
+        /** The session as Codex gets it. Only what builds a thread's config needs this one. */
+        const readThreadMcpSession = Effect.fnUntraced(function* (
+          threadId: ThreadId | null,
+          cwd: string | null | undefined,
+        ) {
+          if (threadId === null) return undefined;
+          const session = yield* mcpSessions.read(threadId);
+          const hasCommands = session?.tools?.servers.some(
+            ({ transport, eager }) => transport.type === "stdio" && !eager,
+          );
+          if (!session?.relayCommands || !hasCommands || !(yield* unmanaged)) return session;
+          return yield* McpProviderSession.withCommandsOnFirstUse(session, {
+            agent: "codex",
+            cwd: cwd ?? process.cwd(),
+            environment: codexMcpServerEnvironment(
+              resolvedRuntime?.environment ?? adapterOptions.environment,
+            ),
+          });
+        });
         // Read per thread: a workspace's project config can add its own servers.
         const readStdioMcpServers = (cwd: string | null | undefined) =>
           ensureInitialized.pipe(
@@ -8815,7 +8853,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ...codexThreadRuntimeParams({
                   backgroundCompaction: asyncCompaction,
                   threadId: turnInput.threadId,
-                  mcpSession,
+                  mcpSession: yield* readThreadMcpSession(
+                    turnInput.threadId,
+                    turnInput.runtimePolicy.cwd,
+                  ),
                   stdioMcpServers,
                   reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
                 }),
@@ -9246,11 +9287,29 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           request.pipe(
             Effect.catchIf(isCodexThreadNotFoundError, () =>
               Effect.all([
-                readMcpSession(providerThread.appThreadId),
-                readStdioMcpServers(undefined),
+                Effect.gen(function* () {
+                  const id = providerThread.appThreadId;
+                  const session = id === null ? undefined : yield* mcpSessions.read(id);
+                  // Only lazy commands need to know the saved workspace before a resume.
+                  const cwd =
+                    session?.relayCommands &&
+                    session.tools?.servers.some(
+                      ({ transport, eager }) => transport.type === "stdio" && !eager,
+                    )
+                      ? yield* readCodexThreadHistoryMetadata(client.raw, threadId).pipe(
+                          Effect.map(({ cwd }) => cwd),
+                          Effect.orElseSucceed(() => undefined),
+                          withAppServerDeadline("thread/read"),
+                        )
+                      : undefined;
+                  return yield* Effect.all([
+                    cwd === undefined ? Effect.succeed(session) : readThreadMcpSession(id, cwd),
+                    readStdioMcpServers(cwd),
+                  ]);
+                }),
                 backgroundCompactionEnabled,
               ]).pipe(
-                Effect.flatMap(([mcpSession, stdioMcpServers, backgroundCompaction]) =>
+                Effect.flatMap(([[mcpSession, stdioMcpServers], backgroundCompaction]) =>
                   resumeNativeThread(threadId, stdioMcpServers, {
                     excludeTurns: true,
                     ...codexThreadRuntimeParams({
@@ -9439,7 +9498,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               Effect.andThen(ensureInitialized),
               Effect.andThen(
                 Effect.all([
-                  mcpSessions.read(threadInput.threadId),
+                  readThreadMcpSession(threadInput.threadId, threadInput.runtimePolicy.cwd),
                   readStdioMcpServers(threadInput.runtimePolicy.cwd),
                   adapterOptions.models ?? Effect.succeed([]),
                   backgroundCompactionEnabled,
@@ -9509,7 +9568,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ...codexThreadRuntimeParams({
                   backgroundCompaction: asyncCompaction,
                   threadId: appThreadId,
-                  mcpSession: yield* readMcpSession(appThreadId),
+                  mcpSession: yield* readThreadMcpSession(
+                    appThreadId,
+                    threadInput.runtimePolicy?.cwd,
+                  ),
                   stdioMcpServers,
                   ...(threadInput.modelSelection === undefined
                     ? {}
@@ -10719,7 +10781,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   ]),
                 ),
               );
-              const { historyMode, loaded } = yield* ensureInitialized.pipe(
+              const { historyMode, loaded, cwd } = yield* ensureInitialized.pipe(
                 Effect.andThen(readCodexThreadHistoryMetadata(client.raw, threadId)),
               );
               if (historyMode !== "paginated") {
@@ -10732,14 +10794,17 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               // thread/revert requires the thread loaded in this app-server; resume after restart or idle release.
               // Like withLoadedThread, resume with the thread's saved model and cwd, not the session's.
               if (!loaded) {
-                const stdioMcpServers = yield* readStdioMcpServers(undefined);
+                const stdioMcpServers = yield* readStdioMcpServers(cwd);
                 const asyncCompaction = yield* backgroundCompactionEnabled;
                 yield* resumeNativeThread(threadId, stdioMcpServers, {
                   excludeTurns: true,
                   ...codexThreadRuntimeParams({
                     backgroundCompaction: asyncCompaction,
                     threadId: threadInput.providerThread.appThreadId,
-                    mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
+                    mcpSession: yield* readThreadMcpSession(
+                      threadInput.providerThread.appThreadId,
+                      cwd,
+                    ),
                     stdioMcpServers,
                   }),
                 });
@@ -10794,7 +10859,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ...codexThreadRuntimeParams({
                   backgroundCompaction: forkBackgroundCompaction,
                   threadId: threadInput.targetThreadId,
-                  mcpSession: yield* mcpSessions.read(threadInput.targetThreadId),
+                  mcpSession: yield* readThreadMcpSession(
+                    threadInput.targetThreadId,
+                    threadInput.runtimePolicy?.cwd,
+                  ),
                   stdioMcpServers,
                   ...(threadInput.modelSelection === undefined
                     ? {}

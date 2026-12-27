@@ -53,6 +53,9 @@ import { useEnvironmentScopeDenied } from "../../state/session";
 import {
   composerContextImportsAtom,
   countComposerDraftAttachmentsAfterSelection,
+  captureComposerDraftInsertion,
+  insertComposerDraftText,
+  type ComposerDraftInsertion,
   getComposerDraftSnapshot,
   setComposerDraftText,
   useComposerDraft,
@@ -118,6 +121,8 @@ import {
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import { dismissKeyboard } from "../keyboard/dismissKeyboard";
+import { ComposerAddSecretSheet } from "./ComposerAddSecretSheet";
+import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
@@ -437,6 +442,34 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     undefined,
     props.selectedThread.projectId,
   );
+  const supportsPastedSecretFiles = useAtomValue(
+    serverEnvironment.configValueAtom(props.environmentId),
+    (config) => config?.pastedSecretFiles === true,
+  );
+  const mayStorePastedSecret = useAtomValue(
+    serverEnvironment.storePastedSecret.permissionAtom(props.environmentId),
+  );
+  const canAddSecret = props.canOperateThread && mayStorePastedSecret && supportsPastedSecretFiles;
+  const [addingSecret, setAddingSecret] = useState<{
+    readonly key: string;
+    readonly target: ComposerDraftInsertion;
+    readonly takenNames: readonly string[];
+  } | null>(null);
+  // A caret, never a selection: edits made while the sheet is open must not be replaced.
+  const openAddSecret = (target: ComposerDraftInsertion) =>
+    setAddingSecret({
+      key: composerDraftKey,
+      target: { ...target, end: target.start },
+      takenNames: pastedSecretReferenceFiles(target.text).map((ref) => ref.name),
+    });
+  if (addingSecret && addingSecret.key !== composerDraftKey) setAddingSecret(null);
+  const insertSecretReference = (reference: string) => {
+    const target = addingSecret?.target;
+    if (!target) return;
+    const before = target.text[target.start - 1];
+    const prefix = before !== undefined && !/\s/u.test(before) ? " " : "";
+    insertComposerDraftText(composerDraftKey, `${prefix}${reference} `, target);
+  };
   const composerMenu = useComposerCommandMenu({
     projects,
     draftMessage: draftMessage,
@@ -460,6 +493,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onUsageLimits:
       usageLimitsOffered && draftAttachments.length === 0 ? openUsageLimits : undefined,
     onOpenModelPicker: settingsSheetPresentation.open,
+    ...(canAddSecret
+      ? {
+          onAddSecret: (at: number) =>
+            openAddSecret(captureComposerDraftInsertion(composerDraftKey, { start: at, end: at })),
+        }
+      : {}),
     onOpenWrapped: () => navigation.navigate("Wrapped"),
     modelOptions: mentionModelOptions,
     modelProviders: props.serverConfig?.providers,
@@ -863,10 +902,24 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               compact
               hidden={showsCompactDictation}
             >
+              {canAddSecret && addingSecret?.key === composerDraftKey ? (
+                <ComposerAddSecretSheet
+                  environmentId={props.environmentId}
+                  threadId={props.selectedThread.id}
+                  takenNames={addingSecret.takenNames}
+                  onAdded={insertSecretReference}
+                  onClose={() => setAddingSecret(null)}
+                />
+              ) : null}
               <ComposerAttachmentButton
                 size={usesLargeControls ? "large" : "regular"}
                 disabled={isSubmissionLocked}
                 supportsFiles={props.serverConfig !== null}
+                onAddSecret={
+                  canAddSecret
+                    ? () => openAddSecret(captureComposerDraftInsertion(composerDraftKey))
+                    : undefined
+                }
                 onPickMedia={props.onPickDraftMedia}
                 onPickFiles={props.onPickDraftFiles}
               />

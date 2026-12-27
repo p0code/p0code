@@ -60,6 +60,8 @@ export type McpServerVariable = typeof McpServerVariable.Type;
 export const McpStdioTransport = Schema.Struct({
   type: Schema.Literal("stdio"),
   command: TrimmedNonEmptyString,
+  /** Bypass first-use startup for commands that must run continuously. */
+  eager: Schema.optionalKey(Schema.Boolean),
   args: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   env: Schema.Array(McpServerVariable).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
@@ -161,6 +163,7 @@ export type ThreadToolOverrides = typeof ThreadToolOverrides.Type;
 export interface ResolvedMcpServer {
   readonly name: McpServerName;
   readonly transport: McpServerTransport;
+  readonly eager?: boolean;
 }
 
 /** Variables as a provider needs them; a redacted value that never materialized is dropped. */

@@ -65,6 +65,7 @@ import {
   type McpProviderSessionTools,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as CommandRelay from "../mcp/CommandRelay.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
 import {
@@ -738,6 +739,7 @@ export const layerWithOptions = (
       };
       const isMcpCredentialReserved = (threadId: ThreadId, mcpCredentialId: string) =>
         (mcpCredentialReservations.get(mcpReservationKey(threadId, mcpCredentialId)) ?? 0) > 0;
+      const commandRelay = yield* Effect.serviceOption(CommandRelay.CommandRelay);
       const mcpGateway = yield* Effect.serviceOption(McpGateway.McpGateway);
       const mcpGatewayEnabled = Option.isNone(serverSettings)
         ? Effect.succeed(false)
@@ -745,7 +747,7 @@ export const layerWithOptions = (
             Effect.map((settings) => settings.mcpGatewayEnabled),
             Effect.orElseSucceed(() => false),
           );
-      /** Labs: points servers T3 signed in to at /mcp/up/<name>; anything else is unchanged. */
+      /** Only offer first-use command startup on a session with an active gateway binding. */
       const routeThroughGateway = Effect.fn("ProviderSessionManagerV2.routeThroughGateway")(
         function* (
           threadId: ThreadId,
@@ -757,9 +759,10 @@ export const layerWithOptions = (
           },
           tools: McpProviderSessionTools,
         ) {
-          if (Option.isNone(mcpGateway)) return tools;
-          return yield* mcpGateway.value.route({
-            enabled: yield* mcpGatewayEnabled,
+          if (Option.isNone(mcpGateway)) return { tools };
+          const enabled = yield* mcpGatewayEnabled;
+          const routed = yield* mcpGateway.value.route({
+            enabled,
             providerInstanceId,
             threadId,
             credentialId: credential.providerSessionId,
@@ -767,6 +770,12 @@ export const layerWithOptions = (
             authorizationHeader: credential.authorizationHeader,
             tools,
           });
+          return {
+            tools: routed,
+            ...(enabled && Option.isSome(commandRelay)
+              ? { relayCommands: commandRelay.value.relay }
+              : {}),
+          };
         },
       );
       const gatewaySignInRequiredFor = (threadId: ThreadId) =>
@@ -844,15 +853,16 @@ export const layerWithOptions = (
                     // secret store, so an interruption before the caller gets the credential
                     // releases the reservation, as during resolution.
                     yield* Effect.gen(function* () {
+                      const { relayCommands: _previousRelay, ...retained } = existing;
                       yield* mcpSessions.set({
-                        ...existing,
+                        ...retained,
                         ...gatewaySignInRequiredFor(threadId),
-                        tools: yield* routeThroughGateway(
+                        ...(yield* routeThroughGateway(
                           threadId,
                           providerInstanceId,
                           existing,
                           tools,
-                        ),
+                        )),
                       });
                     }).pipe(
                       Effect.onInterrupt(() =>
@@ -887,12 +897,12 @@ export const layerWithOptions = (
                 yield* mcpSessions.set({
                   ...credential.config,
                   ...gatewaySignInRequiredFor(threadId),
-                  tools: yield* routeThroughGateway(
+                  ...(yield* routeThroughGateway(
                     threadId,
                     providerInstanceId,
                     credential.config,
                     tools,
-                  ),
+                  )),
                   hasPendingWake: projectionStore
                     .getThreadRecords(threadId, ["runs", "subagents"])
                     .pipe(

@@ -34,6 +34,7 @@ import { m } from "../../i18n/messages";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { beginMediaCopy, canCopyFiles, copyFileToClipboard } from "../files/useFileCopy";
 import { downloadMedia, readMediaBlob, readMediaPng } from "./mediaContent";
 import { focusedClipboard } from "../../threadPopoutStore";
 
@@ -109,8 +110,10 @@ export function useMediaActions(source: MediaActionSource) {
     assertCanReadMedia();
     const desktop = typeof window === "undefined" ? undefined : window.desktopBridge;
     if (desktop) {
+      const isCurrent = beginMediaCopy();
       const png = await readMediaPng(source.copyImageSrc ?? (await actionUrl()));
-      await desktop.writeClipboardPng(new Uint8Array(await png.arrayBuffer()));
+      const bytes = new Uint8Array(await png.arrayBuffer());
+      if (isCurrent()) await desktop.writeClipboardPng(bytes);
       return;
     }
     if (!focusedClipboard()?.write || typeof ClipboardItem === "undefined") {
@@ -133,7 +136,24 @@ export function useMediaActions(source: MediaActionSource) {
         : null;
     return new File([blob], mediaFileName(source), { type: sniffedType ?? reportedType });
   };
-  return { save, copyImage, readAttachmentFile, canReadMedia, assertCanReadMedia };
+  // The desktop process fetches the file, so bytes held only by this page (blob:, data:) cannot copy.
+  const canCopyFile =
+    canCopyFiles() && (source.asset !== undefined || /^https?:/i.test(source.src ?? ""));
+  const copyFile = () =>
+    copyFileToClipboard(m, source.asset?.environmentId ?? null, async () => ({
+      path: source.reference?.kind === "file" ? source.reference.path : null,
+      url: await actionUrl(),
+      name: mediaFileName(source),
+    }));
+  return {
+    save,
+    copyImage,
+    canCopyFile,
+    copyFile,
+    readAttachmentFile,
+    canReadMedia,
+    assertCanReadMedia,
+  };
 }
 
 export function MediaActions({
@@ -145,7 +165,8 @@ export function MediaActions({
   children: ReactElement;
   showTooltip?: boolean;
 }) {
-  const { save, copyImage, canReadMedia, assertCanReadMedia } = useMediaActions(source);
+  const { save, copyImage, canCopyFile, copyFile, canReadMedia, assertCanReadMedia } =
+    useMediaActions(source);
   const [tooltipOpen, setTooltipOpen] = useState(false);
   const menuOpen = useRef(false);
   const reference = source.reference;
@@ -190,6 +211,9 @@ export function MediaActions({
           label: m(msg("Copy image")),
           disabled: unavailable || !canCopyImage,
         });
+      }
+      if (canCopyFile) {
+        items.push({ id: "copy-file", label: m(msg("Copy file")), disabled: unavailable });
       }
 
       const action = await api.contextMenu.show(items, position, menuSource);
@@ -238,6 +262,8 @@ export function MediaActions({
       } else if (action === "open-file") {
         assertCanReadMedia();
         source.onOpenFile?.();
+      } else if (action === "copy-file") {
+        void copyFile();
       } else if (action === "save" || action === "copy-image") {
         progressToast = toastManager.add({
           type: "loading",

@@ -22,6 +22,7 @@ export interface McpServerDraft {
   readonly name: string;
   readonly kind: "stdio" | "http";
   readonly command: string;
+  readonly eager?: boolean;
   /** One argument per line, so an argument can hold spaces. */
   readonly args: string;
   /** The saved arguments, kept exactly while the text above is unchanged. */
@@ -65,6 +66,7 @@ export function draftOf(name: string, transport?: McpServerTransport): McpServer
   return {
     name,
     kind: transport?.type ?? "stdio",
+    ...(transport?.type === "stdio" && transport.eager ? { eager: true } : {}),
     command: transport?.type === "stdio" ? transport.command : "",
     args: transport?.type === "stdio" ? transport.args.join("\n") : "",
     ...(transport?.type === "stdio" ? { savedArgs: transport.args } : {}),
@@ -206,6 +208,7 @@ export function configOf(draft: McpServerDraft, previous?: McpServerConfig): Mcp
       ? {
           type: "stdio",
           command: draft.command.trim(),
+          ...(draft.eager ? { eager: true } : {}),
           // Lines can't hold an empty argument or a line break, so untouched ones stay as saved.
           args:
             draft.savedArgs !== undefined && draft.args === draft.savedArgs.join("\n")

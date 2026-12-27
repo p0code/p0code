@@ -6,7 +6,7 @@ own models, tools, and sign-in, while p0code provides projects, threads, checkpo
 delegation.
 
 Agents that p0code supports as their own providers, such as Codex, Claude, Cursor, Grok, OpenCode,
-Pi, and [Antigravity](./providers-antigravity.md), don't appear in the Registry list. Enable them in
+Pi, [GitHub Copilot](./providers-copilot.md), and [Antigravity](./providers-antigravity.md), don't appear in the Registry list. Enable them in
 **Settings → Providers** instead.
 
 p0code prefers the current ACP v2 preview protocol and uses its richer messages, usage, plans,
