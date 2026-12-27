@@ -51,27 +51,32 @@ export function changeActionWatches(
         error: "Use a GitHub Actions URL like https://github.com/owner/repo/actions/runs/123.",
       };
     const previous = runs.find((run) => run.url === target.url);
-    if (previous)
-      return {
-        error:
-          previous.conclusion === null
-            ? "Already watching this run. End your turn to wait."
-            : `Already reported this run (${previous.conclusion}). Dismiss it before watching a rerun.`,
-      };
+    if (previous?.conclusion === null)
+      return { error: "Already watching this run. End your turn to wait." };
+    // Tracking failures don't consume a workflow attempt. Only advance past a reported result.
+    let runAttempt = previous?.runAttempt ?? 1;
+    if (previous && previous.conclusion !== "expired" && previous.conclusion !== "unavailable") {
+      if (previous.runAttempt === undefined)
+        return {
+          error: "This older result has no attempt number. Dismiss it before watching a rerun.",
+        };
+      runAttempt = previous.runAttempt + 1;
+    }
     if (runs.filter((run) => run.conclusion === null).length >= 5)
       return { error: "Already watching five GitHub Actions runs in this thread." };
     return {
       runs: [
         {
           id: command.commandId,
+          runAttempt,
           url: target.url,
           startedAt,
           status: "checking",
           conclusion: null,
-          name: `${target.owner}/${target.repo} #${target.runId}`,
+          name: previous?.name ?? `${target.owner}/${target.repo} #${target.runId}`,
           headSha: "",
         },
-        ...runs,
+        ...runs.filter((run) => run.url !== target.url),
       ].slice(0, 8),
     };
   }
@@ -82,7 +87,8 @@ export function changeActionWatches(
     !current ||
     current.conclusion !== null ||
     current.url !== watch.url ||
-    current.startedAt !== watch.startedAt
+    current.startedAt !== watch.startedAt ||
+    (watch.runAttempt ?? 1) < (current.runAttempt ?? 1)
   )
     return { error: "This GitHub Actions watch ended while it was being checked." };
   const next = runs.map((run) => (run.id === watch.id ? watch : run));
@@ -101,9 +107,10 @@ export function changeActionWatches(
 export function actionWake(watch: GitHubActionWatch) {
   const success = watch.conclusion === "success";
   const unavailable = watch.conclusion === "unavailable" || watch.conclusion === "expired";
+  const attempt = watch.runAttempt && watch.runAttempt > 1 ? `, attempt ${watch.runAttempt}` : "";
   const summary = unavailable
     ? `GitHub Actions watch ${watch.conclusion}`
-    : `GitHub Actions run finished (${watch.conclusion})`;
+    : `GitHub Actions run finished (${watch.conclusion}${attempt})`;
   // Workflow names, logs and other repository-controlled text never become instructions.
   return {
     text:

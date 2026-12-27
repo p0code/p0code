@@ -31,6 +31,7 @@ export interface GitHubActionRunInput {
 }
 
 export interface GitHubActionRun {
+  readonly runAttempt: number;
   readonly status: string;
   readonly conclusion: string | null;
   readonly name: string;
