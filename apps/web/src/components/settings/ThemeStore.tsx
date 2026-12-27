@@ -186,7 +186,7 @@ function StoreBrowser({
             </Button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 min-[28rem]:grid-cols-2 md:grid-cols-3">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] gap-3">
             {results.map((item) => (
               <button
                 type="button"

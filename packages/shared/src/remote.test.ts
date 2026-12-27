@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  buildGuestAppLink,
   buildPairingAppLink,
+  readGuestAppLink,
   legacyPairingTokenRedirectLocation,
   readPairingAppLink,
   resolveRemotePairingTarget,
@@ -69,6 +71,30 @@ describe("remote", () => {
       httpBaseUrl: "https://myserver.com:3000/",
       wsBaseUrl: "wss://myserver.com:3000/",
     });
+  });
+
+  it("hands off only an HTTPS guest invite in the fragment, never a pairing or redirect URL", () => {
+    const credential = "a".repeat(22) + "." + "b".repeat(22);
+    const origin = "https://share.example.com:8443";
+    const link = buildGuestAppLink(origin, credential)!;
+    expect(link.split("#")[0]).toBe("p0code://guest");
+    expect(readGuestAppLink(link)).toEqual({ origin, credential });
+    expect(readPairingAppLink(link)).toBeNull();
+    expect(readGuestAppLink(link.replace("#", "?"))).toBeNull();
+    expect(readGuestAppLink(link.replace("guest#", "pair#"))).toBeNull();
+    expect(readGuestAppLink(link + "&origin=https%3A%2F%2Fother.test")).toBeNull();
+    expect(buildGuestAppLink(origin, "bad.token")).toBeNull();
+    for (const badOrigin of [
+      "http://share.test",
+      "https://user:pass@share.test",
+      "https://share.test/pair",
+      "https://share.test?next=foo",
+      "file:///tmp",
+    ]) {
+      expect(
+        readGuestAppLink(link.replace(encodeURIComponent(origin), encodeURIComponent(badOrigin))),
+      ).toBeNull();
+    }
   });
 
   it("round-trips pairing urls through app links on every channel scheme", () => {

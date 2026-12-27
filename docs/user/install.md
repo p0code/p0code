@@ -61,12 +61,28 @@ update it with `git pull` and a rebuild.
 
 ## Desktop app
 
-Download from [GitHub Releases](https://github.com/pingdotgg/t3code/releases) or install via a package manager:
+Choose the [latest stable release](https://github.com/p0code/p0code/releases/latest)
+or the newest [Nightly prerelease](https://github.com/p0code/p0code/releases?q=nightly).
+Expand **Assets** on the release you want.
+
+### Windows
+
+Check **Settings → System → About → System type** and download the matching installer.
+
+| Processor        | Desktop installer            |
+| ---------------- | ---------------------------- |
+| Intel or AMD x64 | `p0code-<version>-x64.exe`   |
+| ARM64            | `p0code-<version>-arm64.exe` |
+
+Run the `.exe` to install p0code. The `.exe.blockmap` file is for automatic
+updates. The `p0-<version>-win32-*.zip` archives contain the standalone CLI.
+WSL is optional. To run agents inside a Linux distro, see
+[Windows Subsystem for Linux](#windows-subsystem-for-linux).
+
+### Other platforms
 
 | Platform           | Install                                                      |
 | ------------------ | ------------------------------------------------------------ |
-| Windows            | `winget install T3Tools.T3Code`                              |
-| Windows (Scoop)    | `scoop install extras/t3code`                                |
 | macOS              | `brew install --cask p0-code`                                |
 | Debian, Ubuntu     | `sudo apt install ./T3-Code-*.deb`                           |
 | Arch Linux         | `yay -S t3code-bin`                                          |

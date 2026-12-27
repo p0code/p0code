@@ -1806,6 +1806,12 @@ const SETTINGS_ROW_SEARCH_ITEMS = [
     searchTerms: [msg("add pair backend host code ssh config agent tunnel saved t3 connect")],
   },
   {
+    id: "environment-sandbox",
+    title: msg("Sandboxing"),
+    to: "/settings/connections",
+    searchTerms: [msg("sandbox isolation docker container codex bubblewrap permissions")],
+  },
+  {
     id: "machine-health",
     title: msg("Machine health"),
     to: "/settings/connections",

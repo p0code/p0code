@@ -41,7 +41,7 @@ func (s service) portalRoute(mux *http.ServeMux, route string, handle func(conte
 		switch {
 		case err == nil:
 			respond(w, 200, value)
-		case errors.Is(err, errMissing), errors.Is(err, errNoContainer):
+		case errors.Is(err, errMissing), errors.Is(err, errNoContainer), errors.Is(err, errNoDatabase):
 			apiError(w, 404, "not-found", err)
 		default:
 			apiError(w, 400, "failed", err)
@@ -180,7 +180,7 @@ func (s service) registerPortal(mux *http.ServeMux) {
 	s.portalRoute(mux, "GET /api/portal/containers", func(ctx context.Context, _ http.ResponseWriter, _ *http.Request, _ state) (any, error) {
 		return s.docker.list(ctx)
 	})
-	s.portalRoute(mux, "GET /api/portal/containers/{id}/logs", func(ctx context.Context, _ http.ResponseWriter, r *http.Request, _ state) (any, error) {
+	s.portalRoute(mux, "GET /api/portal/containers/{id}/logs", func(ctx context.Context, _ http.ResponseWriter, r *http.Request, st state) (any, error) {
 		c, err := s.docker.find(ctx, r.PathValue("id"))
 		if err != nil {
 			return nil, err
@@ -189,7 +189,7 @@ func (s service) registerPortal(mux *http.ServeMux) {
 		if n, err := strconv.Atoi(r.URL.Query().Get("lines")); err == nil && n > 0 && n <= 2000 {
 			lines = n
 		}
-		return s.docker.logs(ctx, c.ID, lines)
+		return st.redactLogs(s.docker.logs(ctx, c.ID, lines))
 	})
 	s.portalRoute(mux, "POST /api/portal/containers/{id}/actions", func(ctx context.Context, w http.ResponseWriter, r *http.Request, _ state) (any, error) {
 		var body struct {
@@ -233,7 +233,7 @@ func (s service) registerPortal(mux *http.ServeMux) {
 		for _, p := range a.Storage {
 			storage = append(storage, storageView{p, volumeName(s.store.dir, r.PathValue("name"), p)})
 		}
-		return map[string]any{"env": env, "history": history, "storage": storage}, nil
+		return map[string]any{"env": env, "history": history, "storage": storage, "database": a.Database}, nil
 	})
 	s.portalRoute(mux, "POST /api/portal/apps/{name}/env", func(ctx context.Context, w http.ResponseWriter, r *http.Request, _ state) (any, error) {
 		var body envBody

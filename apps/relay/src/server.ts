@@ -3,8 +3,14 @@
 import * as NodeNet from "node:net";
 import * as NodeHttp from "node:http";
 import * as NodeTls from "node:tls";
-import { machinesPage, portalHeaders, signInPage, updateCodePage } from "./portalPage.ts";
-import { pageHeaders, setupPage } from "./setupPage.ts";
+import {
+  machinesPage,
+  operatorPage,
+  operatorSignInPage,
+  portalHeaders,
+  signInPage,
+  updateCodePage,
+} from "./portalPage.ts";
 import { WebSocketServer, type WebSocket } from "ws";
 import { HandshakeChallenge } from "@t3tools/relay-tunnel/auth";
 import {
@@ -557,19 +563,11 @@ export class RelayServer {
       return;
     }
     const path = request.url?.split("?")[0] ?? "";
-    if (request.method === "GET" && path === "/") {
-      if (request.headers.accept?.includes("text/html")) {
-        response
-          .writeHead(200, { ...pageHeaders, vary: "Accept" })
-          .end(
-            setupPage(
-              this.options.relayHost,
-              this.options.allowSignup === true || this.options.state.userCount() > 0,
-              this.options.behindProxy === true,
-            ),
-          );
-        return;
-      }
+    if (
+      request.method === "GET" &&
+      path === "/" &&
+      !request.headers.accept?.includes("text/html")
+    ) {
       response
         .writeHead(200, { "content-type": "text/plain; charset=utf-8", vary: "Accept" })
         .end(
@@ -586,7 +584,7 @@ export class RelayServer {
     // An unconfigured relay has no accounts (and no signup): its auth endpoints read as absent.
     const signup = this.options.allowSignup === true;
     const authConfigured = signup || this.options.state.userCount() > 0;
-    if (path === "/portal" || path.startsWith("/portal/")) {
+    if (path === "/" || path === "/portal" || path.startsWith("/portal/")) {
       return this.handlePortal(request, response, path, authConfigured);
     }
     if (path === "/_hhh/operator/session" || path === "/_hhh/operator/update") {
@@ -685,9 +683,13 @@ export class RelayServer {
     const operator = path === "/portal/operator";
     const updatesEnabled = this.options.updater?.canUpdate === true;
     const signIn = (status: number, error?: string) => {
-      response.writeHead(status, portalHeaders).end(signInPage(accounts, error, operator));
+      response
+        .writeHead(status, portalHeaders)
+        .end(
+          operator ? operatorSignInPage(relayHost, error) : signInPage(relayHost, accounts, error),
+        );
     };
-    const redirect = (session?: string) => {
+    const redirect = (location: string, session?: string) => {
       if (session !== undefined) {
         if (token) state.signOut(token);
         response.setHeader(
@@ -695,11 +697,15 @@ export class RelayServer {
           `__Host-p0relay=${session}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${session ? PORTAL_SESSION_SECONDS : 0}`,
         );
       }
-      response.writeHead(303, { location: "/portal", "cache-control": "no-store" }).end();
+      response.writeHead(303, { location, "cache-control": "no-store" }).end();
     };
-    if (request.method === "GET" && path === "/portal") {
+    if (
+      request.method === "GET" &&
+      ["/", "/portal", "/portal/login", "/portal/operator"].includes(path)
+    ) {
+      if (path === "/") response.setHeader("vary", "Accept");
       const viewer = token && state.portalSession(token);
-      if (!viewer) return signIn(200);
+      if (!viewer || (operator && viewer.role !== "operator")) return signIn(200);
       const admin = viewer.role === "operator";
       const environments = admin ? state.list() : viewer.environments;
       const machines = environments.map((env) => ({
@@ -710,12 +716,15 @@ export class RelayServer {
       response
         .writeHead(200, portalHeaders)
         .end(
-          machinesPage(
-            relayHost,
-            machines,
-            admin ? { users: state.listUsers(), updateAccounts: state.updateAccounts() } : viewer,
-            updatesEnabled,
-          ),
+          admin
+            ? operatorPage(
+                relayHost,
+                machines,
+                state.listUsers(),
+                state.updateAccounts(),
+                updatesEnabled,
+              )
+            : machinesPage(relayHost, machines, viewer, updatesEnabled),
         );
       return;
     }
@@ -741,7 +750,7 @@ export class RelayServer {
       response.writeHead(403).end();
       return;
     }
-    if (path === "/portal/logout") return redirect("");
+    if (path === "/portal/logout") return redirect("/", "");
     const login = operator || path === "/portal/login";
     if (login && !this.allowAuthAttempt(this.clientAddress(request.socket))) {
       return signIn(429, "Too many sign-in attempts. Try again in a minute.");
@@ -764,7 +773,7 @@ export class RelayServer {
             401,
             operator ? "Invalid or expired operator code." : "Invalid username or password.",
           );
-        return redirect(session);
+        return redirect(operator ? "/portal/operator" : "/", session);
       } catch (error) {
         if (error instanceof RelayBusyError) return signIn(429, "Relay busy. Try again shortly.");
         throw error;
@@ -796,10 +805,10 @@ export class RelayServer {
           .end("Account or update settings changed. Refresh the portal and try again.");
         return;
       }
-      return redirect();
+      return redirect("/portal/operator");
     }
     this.revoke(form.get("slug") ?? "");
-    redirect();
+    redirect("/portal/operator");
   }
   /**
    * The update API takes a one-time operator or update code. Only the former grants

@@ -90,7 +90,7 @@ sudo -u p0server caddy validate --config /etc/caddy/Caddyfile --adapter caddyfil
 curl -fsS http://127.0.0.1:3780/login >/dev/null
 ```
 
-p0server keeps running while Docker or Caddy is stopped and picks up again when they return. If the panel is unreachable, check that `deploy.apps.example.com` resolves to this VPS, TCP 80/443 reach Caddy, and `systemctl status docker caddy` reports both running. Certificate issuance needs public DNS and access from the certificate authority. The CLI refuses to change state owned by another user, including when run as root. Run it as `sudo -u p0server p0s …`. If an older binary was run as root and left root-owned files, stop p0server, run `sudo chown -R p0server:p0server /var/lib/p0server`, then start it again. Run `p0s --help` or `p0s COMMAND --help` for usage.
+p0server keeps running while Docker or Caddy is stopped and picks up again when they return. If the panel is unreachable, check that `deploy.apps.example.com` resolves to this VPS, TCP 80/443 reach Caddy, and `systemctl status docker caddy` reports both running. Certificate issuance needs public DNS and access from the certificate authority. The CLI refuses to change state owned by another user, including when run as root. Run it as `sudo -u p0server p0s …`. The exception is `sudo p0s connect`: on an installed service with the default data directory, current releases switch to the service user before opening any state. Upgrading is enough to get this. If an older binary was run as root and left root-owned files, stop p0server, run `sudo chown -R p0server:p0server /var/lib/p0server`, then start it again. Run `p0s --help` or `p0s COMMAND --help` for usage.
 
 The unit restricts filesystem writes to its state directory, its Caddy snippet and private temporary files. Docker access still gives administrators effective root control of the VPS. Custom state or Caddy snippet paths also need a systemd override for `ReadWritePaths`; Caddy imports under home directories are hidden from the service.
 
@@ -122,11 +122,23 @@ Enter an app name and an image such as `traefik/whoami` in the dashboard. If the
 
 In p0code, **Settings → Deploy** manages the connection. Ask the agent to use `deploy_domains` to read the mapped app’s generated address, attached hostnames and portal link. In **No project**, this uses the current thread’s app. The agent can prompt you with a suggested CNAME when it can determine the base domain. This lookup leaves DNS and app settings unchanged. An attached hostname alone does not confirm working DNS or TLS.
 
-The generated address stays active. All domains use the same app and sign-in policy. Only a signed-in portal user can change these routes. Removing a domain leaves DNS unchanged and signs visitors out of the protected app on all its addresses. Remove custom domains before disabling TLS.
+The generated address stays active. All domains use the same app and sign-in policy. Agents and API tokens can change these routes too. Removing a domain leaves DNS unchanged and signs visitors out of the protected app on all its addresses. Remove custom domains before disabling TLS.
+
+#### Check that a domain works
+
+Each domain under **Custom domains** shows whether its DNS points to this server and whether HTTPS works. If something is wrong, it says what to fix. The check repeats every 30 seconds while the page is open. Choose **Check now** to repeat it sooner. New DNS records can take a few minutes to appear.
+
+In p0code, open **Deploy → Domains** in Thread details and choose **Check domains**. A Full access agent can use `deploy_change_domain` to add or remove a hostname. You still manage the DNS record yourself.
+
+With a deploy token, use `GET /api/deploy/docker/apps/{name}/domains` to check the app. Send `{"action":"add-domain","domain":"shop.example.org"}` or the corresponding `remove-domain` action to `POST /api/deploy/docker/apps/{name}/actions`. To require Cloudflare, send `{"action":"cloudflare-only","cloudflareOnly":true}` to the same endpoint.
+
+A domain behind Cloudflare’s proxy hides where its record points. The check then confirms that Cloudflare can open the site and that this server holds a valid certificate for the name.
+
+#### Use Cloudflare
 
 If you use Cloudflare’s proxy, keep **Full (strict)** enabled. [Cloudflare error 525](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-525/) means the TLS handshake between Cloudflare and the origin failed. A missing certificate is one possible cause. Check that the exact hostname is attached to the intended app, that DNS and Cloudflare’s origin rules point to the correct server and TLS port, and that the origin receives the expected hostname via SNI. Check Caddy’s logs and certificate chain for that hostname. Keep proxy and access protections enabled while troubleshooting.
 
-To block visitors who connect straight to your server, choose **Require Cloudflare** under **Custom domains**. The app then answers 403 on all its custom domains when a connection comes from outside Cloudflare’s published IP ranges. Plain HTTP still redirects to HTTPS.
+To block visitors who connect straight to your server, choose **Require Cloudflare** under **Custom domains**. The app then answers 403 on all its custom domains when a connection comes from outside Cloudflare’s published IP ranges. Plain HTTP still redirects to HTTPS. Agents and API tokens can turn this on, but turning it off needs the signed-in panel.
 
 - **It does not replace sign-in.** Every Cloudflare customer shares those ranges, so a connection from them may not have passed your own Cloudflare rules. The generated address is not restricted either. Require sign-in if the app must stay private.
 - **It needs the orange-cloud proxy connecting directly to Caddy.** With Cloudflare Tunnel, or another proxy in front of Caddy, connections arrive from that proxy’s address and every visitor gets 403.
@@ -309,9 +321,9 @@ p0server serves Streamable HTTP at `/mcp` independently of p0code. Use a client 
 2. Copy the token into your client's secret store before clicking **Done**. For a raw HTTP header, use **Copy header value** and name the header `Authorization`. For clients that add the Bearer prefix themselves, use **Copy token**.
 3. Connect and try `list_apps`. The examples below assume the token is available as `P0S_TOKEN`. JSON variable expansion depends on the client.
 
-Give each trusted client a separate token. It grants all seven tools across all apps, including removal, until revoked. It cannot sign into the panel or call the deploy REST API. Choose **Revoke** beside a client to block its next request, or use `p0s token revoke ID` over SSH. Existing general deploy tokens still work with MCP and are managed separately through the CLI.
+Give each trusted client a separate token. It grants all tools across all apps, including removal, until revoked. It cannot sign into the panel or call the deploy REST API. Choose **Revoke** beside a client to block its next request, or use `p0s token revoke ID` over SSH. Existing general deploy tokens still work with MCP and are managed separately through the CLI.
 
-The tools are `list_apps`, `deploy_app`, `app_status`, `app_logs` `app_action` (redeploy, rollback, start, stop, remove), `app_traffic` and `configure_app_traffic`. They call the same handlers as the HTTP API, so validation, rollbacks, Caddy routes and sign-in settings behave exactly as they do in the panel.
+The tools are `list_apps`, `deploy_app`, `app_status`, `app_logs`, `app_action` (redeploy, rollback, start, stop, remove), `app_domains`, `configure_app_domains`, `app_traffic`, `configure_app_traffic`, [`list_databases` and `link_database`](../../apps/p0server/DATABASES.md), [`request_public_port` and `public_port_status`](public-ports.md). They call the same handlers as the HTTP API, so validation, rollbacks, Caddy routes and sign-in settings behave exactly as they do in the panel.
 
 Register it with Claude Code:
 

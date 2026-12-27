@@ -103,10 +103,18 @@ func TestMcpListApps(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names[tool.Name] = true
 	}
-	for _, want := range []string{"list_apps", "deploy_app", "app_status", "app_logs", "app_action", "app_traffic", "configure_app_traffic"} {
+	for _, want := range []string{"list_apps", "deploy_app", "app_status", "app_logs", "app_action", "app_domains", "configure_app_domains", "app_traffic", "configure_app_traffic", "list_databases", "link_database", "request_public_port", "public_port_status"} {
 		if !names[want] {
 			t.Fatalf("missing tool %s in %v", want, names)
 		}
+	}
+
+	refused, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "configure_app_domains", Arguments: map[string]any{"name": "shop", "cloudflareOnly": false}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := refused.Content[0].(*mcp.TextContent); !refused.IsError || text == nil || text.Text != errCloudflareOff.Error() {
+		t.Fatalf("turning off Cloudflare: %+v", refused.Content)
 	}
 
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "list_apps", Arguments: map[string]any{}})

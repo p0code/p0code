@@ -965,8 +965,9 @@ it("hides auth endpoints until configured and rate limits account attempts per I
     expect(before.headers["content-type"]).toContain("text/html");
     expect(before.headers["cache-control"]).toBe("no-store");
     expect(before.headers["content-security-policy"]).toContain("frame-ancestors 'none'");
-    expect(before.body).toContain("https://relay.test");
-    expect(before.body).toContain("user add admin");
+    expect(before.body).toContain("no accounts yet");
+    expect(before.body).not.toContain('action="/portal/login"');
+    expect(before.body).toContain('href="/portal/operator"');
     expect(before.body).not.toContain("from=setup");
     expect((await attempt("whatever password")).status).toBe(404);
     expect(
@@ -979,8 +980,8 @@ it("hides auth endpoints until configured and rate limits account attempts per I
     ).toBe(404);
     await state.addUser("alice", ACCOUNT_PASSWORD);
     const after = await landing();
-    expect(after.body).toContain("Password sign-in available");
-    expect(after.body).not.toContain("user add admin");
+    expect(after.body).toContain('action="/portal/login"');
+    expect(after.body).toContain("Relay reachable");
     expect(after.body).not.toContain("alice");
     expect(after.body).not.toContain(ACCOUNT_PASSWORD);
     const config = await authRequest(ports.tlsPort, "/_hhh/auth/config");
@@ -1234,9 +1235,7 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
       path: "/",
       headers: { accept: "text/html" },
     });
-    expect(landing.body).toContain("WebSockets Support");
-    expect(landing.body).toContain("p0relay connect");
-    expect(landing.body).not.toContain("#enroll=");
+    expect(landing.body).toContain("Relay reachable");
     const setup = await httpsRequest(
       { hostname: "relay.test", port: proxyPort, path: "/_hhh/enroll", method: "POST" },
       JSON.stringify({
@@ -1438,6 +1437,26 @@ it("keeps portal sessions scoped to the account, even for a user named admin", a
   expect(view.headers["cache-control"]).toBe("no-store");
   expect(view.body).toContain('href="https://abcdef.relay.test/"');
   expect(view.body).not.toMatch(/private1|otherperson|unowned1|\/portal\/revoke/);
+  const root = (sessionCookie: string) =>
+    httpsRequest({
+      hostname: "relay.test",
+      port: tlsPort,
+      path: "/",
+      headers: { accept: "text/html", cookie: sessionCookie },
+    });
+  expect(signedIn.headers.location).toBe("/");
+  const home = await root(account);
+  expect(home.headers.vary).toBe("Accept");
+  expect(home.body).toBe(view.body);
+  expect((await root("")).body).toBe(landing.body);
+  const operatorGate = await httpsRequest({
+    hostname: "relay.test",
+    port: tlsPort,
+    path: "/portal/operator",
+    headers: { cookie: account },
+  });
+  expect(operatorGate.body).toContain('id="code"');
+  expect(operatorGate.body).not.toMatch(/abcdef|private1|otherperson/);
   expect(view.body).not.toContain(keys.publicKey);
   expect((await portal(account, "/revoke", { slug: "abcdef" })).status).toBe(403);
   await state.setPassword("admin", "another private password");

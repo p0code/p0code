@@ -1231,8 +1231,10 @@ export const make = Effect.gen(function* () {
 
     // Desktop IPC only answers the main window, so register it before its renderer can call in.
     yield* electronWindow.setMain(window);
-    attachComputerActivity(window.webContents, (navigationUrl) =>
-      isSameOriginRendererNavigation({ applicationUrl, navigationUrl }),
+    attachComputerActivity(
+      window.webContents,
+      (navigationUrl) => isSameOriginRendererNavigation({ applicationUrl, navigationUrl }),
+      () => !window.isDestroyed() && window.isVisible() && !window.isMinimized(),
     );
     remoteRequestHeaderOwner = window;
     const detachRemoteRequestHeaders = installMainWindowRemoteRequestHeaderPolicy(

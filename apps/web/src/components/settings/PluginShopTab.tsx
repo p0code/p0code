@@ -35,6 +35,7 @@ import { Spinner } from "../ui/spinner";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { pluginInstallError } from "./pluginInstall.logic";
 import { PluginConsentDialog } from "./PluginConsentDialog";
+import { MultiRegionSetup } from "./MultiRegionSetup";
 import { PluginEnableDialog } from "./PluginEnableDialog";
 import {
   PluginConfigureButton,
@@ -79,7 +80,7 @@ const LINKS_ON_SETUP: ReadonlySet<string> = new Set(["docker"]);
 const isDeployPlugin = (plugin: PluginInfo) =>
   plugin.manifest.capabilities.includes("deploy:provider");
 
-/** Plugins that ship with p0code: never in the shop catalog, but people look for them there. */
+/** Included plugins are available in the shop even when the catalog is offline. */
 function matchingBundledPlugins(
   plugins: ReadonlyArray<PluginInfo>,
   filters: { readonly search: string; readonly category: string | null },
@@ -253,12 +254,15 @@ export function PluginShopTab({
     done(null);
     void navigate({ to: "/settings/deploy", search: { environmentId } });
   };
-  const bundled = matchingBundledPlugins(installedPlugins.data?.plugins ?? [], {
+  const plugins = installedPlugins.data?.plugins ?? installations.data?.snapshot.plugins ?? [];
+  const bundled = matchingBundledPlugins(plugins, {
     search,
     category,
   });
-  // Catalog entries never shadow a bundled plugin: the server reserves those ids.
-  const bundledIds = new Set(bundled.map((plugin) => plugin.manifest.id));
+  // A catalog search can match a tag or category that the bundled description lacks.
+  const bundledIds = new Set(
+    plugins.filter((plugin) => plugin.origin === "bundled").map((plugin) => plugin.manifest.id),
+  );
   const entries = (shop.data?.entries ?? []).filter((state) => !bundledIds.has(state.entry.id));
   // Keep the chosen plugin while it still matches the filters; otherwise show the first result.
   const selectedBundled = bundled.find(
@@ -271,7 +275,7 @@ export function PluginShopTab({
   const selected = shownBundled === null ? (selectedEntry ?? entries[0] ?? null) : null;
 
   const runtime = new Map(
-    installedPlugins.data?.plugins
+    plugins
       .filter((plugin) => plugin.origin === "installed")
       .map((plugin) => [plugin.manifest.id, plugin]),
   );
@@ -694,6 +698,7 @@ function BundledPluginDetail({
         <PluginMessage plugin={plugin} />
       </div>
       <p className="text-sm whitespace-pre-line">{manifest.description}</p>
+      {manifest.id === "multi-region" ? <MultiRegionSetup /> : null}
       <PluginPermissionList
         capabilities={manifest.capabilities}
         externalServices={manifest.externalServices}

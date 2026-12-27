@@ -1,7 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { keychainSecrets, memoryKeychainStore } from "@t3tools/shared/credentialKeychain";
+import {
+  credentialNamespace,
+  keychainSecrets,
+  memoryKeychainStore,
+} from "@t3tools/shared/credentialKeychain";
 import * as NetService from "@t3tools/shared/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -125,3 +129,32 @@ describe("p0 secrets bitwarden", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
+
+it.effect("binds a host port grant to a linked account without writing it to the console", () =>
+  Effect.gen(function* () {
+    const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const store = memoryKeychainStore();
+    const env = { P0CODE_SECRET_BACKEND: "keychain" };
+    const grant = "p0sg_" + "a".repeat(64);
+    const flags = ["--account", "deploy1", "--base-dir", home];
+    const set = ["port-grant", "set", "--token-stdin", ...flags];
+    const missing = yield* runSecrets(set, () => store, env, grant).pipe(Effect.flip);
+    assert.include(missing.message, "linked HTTPS");
+    const secrets = keychainSecrets(
+      store,
+      yield* Effect.promise(() => credentialNamespace(home + "/userdata/secrets")),
+    );
+    const connection = JSON.stringify({ url: "https://deploy.example.com", token: "p0s_example" });
+    yield* Effect.promise(() =>
+      secrets.set("deploy-builtin:p0server:deploy1:connection", encode(connection)),
+    );
+    const malformed = yield* runSecrets(set, () => store, env, "invalid").pipe(Effect.flip);
+    assert.include(malformed.message, "Expected a p0server");
+    yield* runSecrets(set, () => store, env, grant + "\n");
+    const read = () => Effect.promise(() => secrets.get("p0server-port-grant:deploy1"));
+    assert.match(new TextDecoder().decode(yield* read()), /^[0-9a-f]{64}:p0sg_a{64}$/);
+    assert.notInclude((yield* TestConsole.logLines).map(String).join(), grant);
+    yield* runSecrets(["port-grant", "remove", ...flags], () => store, env);
+    assert.isUndefined(yield* read());
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

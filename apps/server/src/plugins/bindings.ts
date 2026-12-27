@@ -201,11 +201,19 @@ export const layer = Layer.effect(
                 activity
                   .read(threadId)
                   .pipe(Effect.mapError(hostError("Could not read activity."))),
+              activeSummary: activity.activeSummary.pipe(
+                Effect.mapError(hostError("Could not read activity.")),
+              ),
               activeThreadIds: activity.activeThreadIds.pipe(
                 Effect.mapError(hostError("Could not read activity.")),
               ),
             }
-          : { changes: Stream.empty, read: () => refused, activeThreadIds: refused },
+          : {
+              changes: Stream.empty,
+              read: () => refused,
+              activeThreadIds: refused,
+              activeSummary: refused,
+            },
         dataBackup: declared("data:backup")
           ? {
               snapshot: dataBackup

@@ -6,6 +6,11 @@ Use a stateless app or arrange your own shared data, storage, secrets and sessio
 
 ## Set up the group
 
+In **Settings → Plugins**, choose the p0code machine that will coordinate deployments under
+**Manage plugins on**. To keep it available while your laptop is offline, choose a server
+running p0code. The p0servers in the group receive deployments. Only the coordinator needs
+the plugin and its configuration file.
+
 1. [Link this p0code environment to your relay](../operations/02_relay-setup.md). On the relay, set `RELAY_DEPLOY_SERVERS=https://eu-admin.example.org,https://us-admin.example.org` and apply the configuration. The plugin checks the connected relay and its advertised server addresses before a rollout.
 2. On each [p0server](./p0server.md), run `sudo -u p0server p0s token create --label regional-deploy`. Keep each token with its own HTTPS admin origin. These tokens control Docker. Arrange registry access and configure each app's environment, storage and access restrictions separately. A new app uses the normal p0server defaults and can be publicly reachable as soon as deployed.
 3. [Configure the load balancer](./region-routing.md). Attach the public hostname to the app on each server, or use a matching [per-endpoint Host override](https://developers.cloudflare.com/load-balancing/additional-options/override-http-host-headers/). Verify HTTPS, routing and health monitors on each origin. A running container alone cannot prove the public hostname works.
@@ -38,7 +43,7 @@ Use a stateless app or arrange your own shared data, storage, secrets and sessio
 }
 ```
 
-Enable **Settings → Plugins → Multi-region deployments**. The plugin manages one app per environment. Disable and re-enable it after changing the file.
+On the selected machine, enable **Settings → Plugins → Shop → Multi-region deployments**. The plugin manages one app per environment. Disable and re-enable it after changing the file.
 
 ## Deploy and switch traffic
 

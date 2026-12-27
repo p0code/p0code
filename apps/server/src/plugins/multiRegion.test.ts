@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 
-import { makeRegionalActions, regionalConfig } from "./multiRegion.ts";
+import { makeRegionalActions, parseRegionalConfig, regionalConfig } from "./multiRegion.ts";
 
 const primary = {
   server: "https://eu.example.org",
@@ -67,6 +67,26 @@ it("requires HTTPS origins, a valid routing host and distinct servers and pools"
     expect(Schema.is(regionalConfig)({ ...config, ...patch })).toBe(false);
   }
 });
+
+it.effect("identifies the faulty configuration section without exposing deployment tokens", () =>
+  Effect.gen(function* () {
+    for (const [source, field] of [
+      [JSON.stringify({ ...config, regions: [primary, primary] }), "server list"],
+      [
+        JSON.stringify({ ...config, routing: { ...config.routing, token: "private token" } }),
+        "routing",
+      ],
+      [JSON.stringify({ ...config, relayUrl: "https://user:private@relay.test" }), "relayUrl"],
+      [JSON.stringify(config).slice(0, -1), "JSON"],
+    ] as const) {
+      const error = yield* Effect.flip(parseRegionalConfig(source));
+      expect(error.message).toContain(field);
+      expect(error.message).not.toContain(primary.token);
+      expect(error.message).not.toContain(config.routing.token);
+      expect(error.message).not.toContain("private");
+    }
+  }),
+);
 
 it.effect("rejects mismatched relays and missing regions before dispatching to a replica", () =>
   Effect.gen(function* () {

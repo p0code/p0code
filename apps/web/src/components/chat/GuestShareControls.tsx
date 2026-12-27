@@ -37,6 +37,9 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { GuestMcpShare } from "./GuestMcpShare";
+import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { useAssetUrls } from "~/assets/assetUrls";
 import { type ChatFileAttachment, isImageAttachment } from "../../types";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -75,9 +78,8 @@ function GuestShareDialog({
 }) {
   const gt = useGT();
   const activeShare = useThreadGuestShare(threadRef);
-  const canCreate = useAtomValue(
-    serverEnvironment.createGuestShare.permissionAtom(threadRef.environmentId),
-  );
+  const [via, setVia] = useState<"guest" | "mcp">("guest");
+  const canCreate = useAtomValue(canShareWithGuestAtom(threadRef.environmentId));
   const createGuestShare = useAtomCommand(serverEnvironment.createGuestShare, {
     reportFailure: false,
   });
@@ -91,6 +93,7 @@ function GuestShareDialog({
   const [state, setState] = useState<CreateState>({ status: "idle" });
 
   const create = async () => {
+    if (via !== "guest" || !canCreate || state.status === "creating") return;
     setState({ status: "creating" });
     const result = await createGuestShare({
       environmentId: threadRef.environmentId,
@@ -123,42 +126,67 @@ function GuestShareDialog({
           <DialogTitle>
             <T>Share with guest</T>
           </DialogTitle>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm font-medium">
+              <T>Share via</T>
+            </span>
+            <ToggleGroup
+              aria-label={gt`Share via`}
+              value={[via]}
+              disabled={state.status === "creating"}
+              onValueChange={([next]) => {
+                if (next === "guest" || next === "mcp") setVia(next);
+              }}
+            >
+              <Toggle value="guest">
+                <T>Guest link</T>
+              </Toggle>
+              <Toggle value="mcp">
+                <T>MCP link</T>
+              </Toggle>
+            </ToggleGroup>
+          </div>
           <DialogDescription>
-            <T>
-              The guest sees the thread as you do, including command output and the agent&apos;s
-              reasoning. Each message they send waits for you.
-            </T>
+            {via === "guest"
+              ? gt`Guests see this thread’s conversation and attachments. You approve each message before the agent receives it.`
+              : gt`An agent can access projects and threads across this environment. The link alone grants no access. You approve its sign-in separately.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          {state.status === "created" ? (
-            <div className="flex items-center gap-2">
-              <Input
-                readOnly
-                aria-label={gt`Guest link`}
-                value={state.url}
-                onFocus={(event) => event.currentTarget.select()}
-              />
-              <Button size="sm" variant="outline" onClick={() => copyToClipboard(state.url)}>
-                {isCopied ? <CheckIcon /> : <CopyIcon />}
-                {isCopied ? gt`Copied` : gt({ context: "verb, copy the link" })`Copy`}
-              </Button>
-            </div>
+          {via === "mcp" ? (
+            <GuestMcpShare environmentId={threadRef.environmentId} />
           ) : (
-            <p className="text-muted-foreground text-sm">
-              {activeShare !== null
-                ? gt`A new link ends the current one.`
-                : gt`The link works once and expires in 24 hours.`}
-            </p>
+            <>
+              {state.status === "created" ? (
+                <div className="flex items-center gap-2">
+                  <Input
+                    readOnly
+                    aria-label={gt`Guest link`}
+                    value={state.url}
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  <Button size="sm" variant="outline" onClick={() => copyToClipboard(state.url)}>
+                    {isCopied ? <CheckIcon /> : <CopyIcon />}
+                    {isCopied ? gt`Copied` : gt({ context: "verb, copy the link" })`Copy`}
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-muted-foreground text-sm">
+                  {activeShare !== null
+                    ? gt`A new link ends the current one.`
+                    : gt`The link works once and expires in 24 hours.`}
+                </p>
+              )}
+              {state.status === "failed" ? (
+                <p role="alert" className="text-destructive text-xs">
+                  {state.message}
+                </p>
+              ) : null}
+            </>
           )}
-          {state.status === "failed" ? (
-            <p role="alert" className="text-destructive text-xs">
-              {state.message}
-            </p>
-          ) : null}
         </DialogPanel>
         <DialogFooter>
-          {state.status === "created" ? (
+          {via === "mcp" || state.status === "created" ? (
             <Button size="sm" onClick={onClose}>
               <T context="button that closes the dialog">Done</T>
             </Button>

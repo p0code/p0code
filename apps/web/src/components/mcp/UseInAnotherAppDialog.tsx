@@ -1,40 +1,20 @@
 import { useEnvironmentHttpBaseUrl } from "~/state/environments";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
-import {
-  managedCapabilityDenial,
-  managedRuntimeModeDenial,
-} from "@t3tools/client-runtime/contract-labels";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
-import {
-  AuthAccessWriteScope,
-  AuthMcpClientAccess,
-  type EnvironmentId,
-  mcpClientScopes,
-  sessionGrantsScope,
-} from "@t3tools/contracts";
+import { AuthMcpClientAccess, type EnvironmentId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import * as Result from "effect/Result";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 import { m } from "~/i18n/messages";
 
 import { isElectron } from "~/env";
 
-import {
-  namedClipboardTarget,
-  useCopyToClipboard,
-  writeTextToClipboard,
-} from "~/hooks/useCopyToClipboard";
-import { useNowSecond } from "~/hooks/useNowSecond";
+import { namedClipboardTarget, writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { readLocalApi } from "~/localApi";
 import { type EnvironmentPresentation, useEnvironmentIdentities } from "~/state/environments";
-import { useManagedPolicy } from "~/state/managedPolicy";
 import { peerLinkEnvironment } from "~/state/peerLinks";
-import { mintMcpApprovalCodeOn } from "~/state/peerPairingCode";
 import { useEnvironmentQuery } from "~/state/query";
-import { useEnvironmentScope, useEnvironmentSessionState } from "~/state/session";
 
 import { accessConfig, AccessOption } from "../auth/ConnectAgentSurface";
 import { CommandBlock } from "../CommandBlock";
@@ -45,6 +25,7 @@ import { RadioGroup } from "../ui/radio-group";
 import { toastManager } from "../ui/toast";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 
+import { ApprovalCode, CopyRow, useGrantableLevels } from "./McpApproval";
 import { MCP_APPS, type McpApp, mcpHandoffAction, OTHER_MCP_APP_STEPS } from "./mcpApps";
 import { closeUseInAnotherApp } from "./useInAnotherAppDialogStore";
 
@@ -103,7 +84,12 @@ function Wizard({
   const [step, setStep] = useState<Step>(0);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [picked, setPicked] = useState<AuthMcpClientAccess | null>(null);
-  const access = picked ?? DEFAULT_LEVELS.find((level) => levels.get(level) === undefined) ?? null;
+  const access =
+    picked === null
+      ? (DEFAULT_LEVELS.find((level) => !levels.has(level)) ?? null)
+      : levels.has(picked)
+        ? null
+        : picked;
   const open = gate.gate.kind === "open";
   // The level is picked on the sign-in page, so the wizard neither asks for it nor needs a code.
   const hostedApproval = false;
@@ -194,33 +180,6 @@ const DEFAULT_LEVELS: readonly AuthMcpClientAccess[] = [
   "approval-required",
   "read-only",
 ];
-
-/** Why each level cannot be granted on this environment; absent when it can. */
-function useGrantableLevels(environment: EnvironmentPresentation) {
-  const environmentId = environment.environmentId;
-  const session = useEnvironmentSessionState(environmentId).data;
-  const canMint = useEnvironmentScope(environmentId, AuthAccessWriteScope);
-  const policy = useManagedPolicy(environmentId);
-  const gt = useGT();
-  const messages = useMessages();
-  // The server refuses codes for any level when its policy keeps remote clients out.
-  const remoteDenial = managedCapabilityDenial(policy, "remoteClients", messages);
-  return new Map(
-    AuthMcpClientAccess.literals.flatMap((level) => {
-      const reason =
-        remoteDenial ??
-        (!canMint
-          ? gt`This device needs the Manage access permission on ${{ environment: environment.label }}.`
-          : session === null ||
-              !mcpClientScopes(level).every((scope) => sessionGrantsScope(session, scope))
-            ? gt`This device cannot grant this on ${{ environment: environment.label }}.`
-            : level === "read-only"
-              ? undefined
-              : managedRuntimeModeDenial(policy, level, messages));
-      return reason === undefined ? [] : [[level, reason] as const];
-    }),
-  );
-}
 
 function GateMessage({
   title,
@@ -464,99 +423,6 @@ function PrimaryAction({ app, mcpUrl }: { readonly app: McpApp; readonly mcpUrl:
         {action.label}
       </Button>
       {note}
-    </div>
-  );
-}
-
-/** "Get code" mints on click; the code is never copied or sent anywhere by itself. */
-function ApprovalCode({
-  environmentId,
-  name,
-  access,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly name: string;
-  readonly access: AuthMcpClientAccess;
-}) {
-  const [code, setCode] = useState<{
-    readonly credential: string;
-    readonly expiresAt: number;
-  } | null>(null);
-  const gt = useGT();
-  const m = useMessages();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const now = useNowSecond();
-  const live = code !== null && now < code.expiresAt;
-  const mint = async () => {
-    setPending(true);
-    setError(null);
-    const result = await mintMcpApprovalCodeOn(environmentId, access);
-    setPending(false);
-    if (Result.isSuccess(result)) {
-      setCode({
-        credential: result.success.credential,
-        expiresAt: result.success.expiresAt.epochMilliseconds,
-      });
-    } else {
-      setError(gt`Could not get a code from ${{ environment: name }}. Try again.`);
-    }
-  };
-  const left = code === null ? 0 : Math.max(0, Math.floor((code.expiresAt - now) / 1000));
-  return (
-    <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm">
-          <T>
-            Code to approve{" "}
-            <span className="font-medium">
-              <Var>{m(accessConfig[access].label)}</Var>
-            </span>
-          </T>
-        </span>
-        {live ? null : (
-          <Button size="sm" variant="outline" disabled={pending} onClick={() => void mint()}>
-            {pending ? gt`Getting code…` : code === null ? gt`Get code` : gt`New code`}
-          </Button>
-        )}
-      </div>
-      {code !== null ? (
-        live ? (
-          <>
-            <CopyRow label={gt({ context: "approval code" })`Code`} value={code.credential} />
-            <p className="text-xs text-muted-foreground">
-              {gt`Expires ${{ time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` }} · one use`}
-            </p>
-          </>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            <T>The code expired.</T>
-          </p>
-        )
-      ) : null}
-      {error ? <p className="text-xs text-destructive-foreground">{error}</p> : null}
-    </div>
-  );
-}
-
-function CopyRow({ label, value }: { readonly label: string; readonly value: string }) {
-  const { copyToClipboard, isCopied } = useCopyToClipboard({
-    timeout: 1500,
-    target: namedClipboardTarget(label),
-  });
-  const gt = useGT();
-  return (
-    <div className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2">
-      <span className="shrink-0 text-xs text-muted-foreground">{label}</span>
-      <span className="min-w-0 flex-1 truncate font-mono text-sm">{value}</span>
-      <Button
-        size="icon-xs"
-        variant="ghost"
-        aria-label={gt`Copy ${{ label }}`}
-        onClick={() => copyToClipboard(value, undefined)}
-      >
-        {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-      </Button>
     </div>
   );
 }

@@ -7,7 +7,9 @@ Everything ships from `.github/workflows/release.yml` to [GitHub Releases](https
 | **Prod** (`stable`) | `X.Y.Z`                        | push a `vX.Y.Z` tag, or dispatch `channel=stable`                         | published, marked latest |
 | **Nightly**         | `X.Y.Z-nightly.YYYYMMDD.<run>` | dispatch `channel=nightly`, or the daily 18:00 UTC schedule (from `main`) | prerelease, never latest |
 
-Each release carries the macOS arm64 DMG and zip, Linux x64/arm64 AppImage, deb and rpm, their updater manifests (`latest*.yml` or `nightly*.yml`) and blockmaps, the `p0-<version>-<platform>.tar.gz` CLI archives (darwin-arm64, linux-x64, linux-arm64), the `p0s-linux-{amd64,arm64}.tar.gz` deploy-box archives and their `.sha256` files, the standalone `p0s-install.sh` installer, `SHA256SUMS`, and `release.json` (the server's database migration head, read before a track switch). When enabled, the signed Android APK is included in SHA256SUMS. There is no macOS x64, Windows, iOS or npm build. Nothing is published to npm: `p0` on npm is an unrelated package, so never install, publish or look up `p0` there.
+Both channels publish the macOS arm64 DMG and zip, Linux x64/arm64 AppImage, deb and rpm, Windows x64/arm64 NSIS installers, updater manifests (`latest*.yml` or `nightly*.yml`) and blockmaps. CLI archives are `p0-<version>-<platform>.tar.gz` for darwin-arm64, linux-x64 and linux-arm64, and `p0-<version>-win32-<arch>.zip` on Windows.
+
+Releases also include the `p0s-linux-{amd64,arm64}.tar.gz` deploy-box archives and their `.sha256` files, the standalone `p0s-install.sh` installer, `SHA256SUMS`, and `release.json` (the server's database migration head, read before a track switch). When enabled, the signed Android APK is included in SHA256SUMS. There is no macOS x64, iOS or npm build. The `p0` package on npm is unrelated, so never install, publish or look up `p0` there.
 
 Prod installs only ever see Prod: the desktop updaters and `scripts/install.sh` select by version format, and GitHub's "latest" is set only for plain `X.Y.Z` releases.
 
@@ -53,7 +55,11 @@ was dropped once its free minutes ran out.
 
 ## Signing
 
-Without secrets, builds are unsigned (macOS CLI archives are signed ad hoc) and the macOS app updates itself through the GitHub-release updater, which checks the DMG against `SHA256SUMS`. To sign and notarize, set the secrets `CSC_LINK` (base64 `.p12`), `CSC_KEY_PASSWORD`, `APPLE_API_KEY` (raw `.p8`), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `MACOS_PROVISIONING_PROFILE`, and the variable `APPLE_TEAM_ID`. `OPENAI_API_KEY` is optional and only summarizes release notes.
+Windows builds use Azure Trusted Signing for both channels. Configure `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TRUSTED_SIGNING_ENDPOINT`, `AZURE_TRUSTED_SIGNING_ACCOUNT_NAME`, `AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME` and `AZURE_TRUSTED_SIGNING_PUBLISHER_NAME` as Actions secrets. A partial configuration fails the build. With none configured, the Windows artifacts are unsigned.
+
+Before promoting a nightly, check both Windows verification jobs and confirm that `nightly.yml` lists both `p0code-<version>-{x64,arm64}.exe` files. Prod uses `latest.yml`. Check the downloaded installer against `SHA256SUMS` and verify the expected publisher with `Get-AuthenticodeSignature` for signed builds.
+
+Without Apple secrets, macOS CLI archives are signed ad hoc and the macOS app updates itself through the GitHub-release updater, which checks the DMG against `SHA256SUMS`. To sign and notarize, set the secrets `CSC_LINK` (base64 `.p12`), `CSC_KEY_PASSWORD`, `APPLE_API_KEY` (raw `.p8`), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `MACOS_PROVISIONING_PROFILE`, and the variable `APPLE_TEAM_ID`. `OPENAI_API_KEY` is optional and only summarizes release notes.
 
 ## Put a Linux server on the updatable service
 

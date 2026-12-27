@@ -120,7 +120,11 @@ function useResolvedSettingsScope(rawSearch: SettingsScopeSearch, singleEnvironm
     targets.find((candidate) => candidate.environmentId === selected.environment?.environmentId) ??
     targets[0] ??
     null;
-  return { scope, groups, search, ...selected, targets, target };
+  const visibleEnvironments = profileSettingsScopeEnvironments(
+    orderedEnvironments,
+    hiddenEnvironments,
+  );
+  return { scope, groups, search, visibleEnvironments, ...selected, targets, target };
 }
 
 const SettingsScopeContext = createContext<

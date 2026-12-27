@@ -23,11 +23,16 @@ export function ProjectDomains({
     }),
   );
   const domains = query.data ?? [];
+  const recheck = (
+    <Button variant="ghost" size="xs" disabled={query.isPending} onClick={query.refresh}>
+      {query.isPending ? <T>Checking…</T> : <T>Check domains</T>}
+    </Button>
+  );
   if (query.error)
     return (
-      <p role="alert" className="text-xs text-destructive">
-        {query.error}
-      </p>
+      <div role="alert" className="text-xs text-destructive">
+        {query.error} {recheck}
+      </div>
     );
   if (domains.length === 0)
     return showEmpty ? (
@@ -71,20 +76,31 @@ export function ProjectDomains({
               <ExternalLinkIcon className="size-3" />
             </a>
           ) : null}
-          <Button variant="ghost" size="xs" onClick={() => query.refresh()}>
-            <T>Refresh</T>
-          </Button>
+          {recheck}
         </div>
         {custom.map((d) => (
-          <a
-            key={d.name}
-            href={d.url ?? "https://" + d.name}
-            target="_blank"
-            rel="noreferrer"
-            className="block break-all font-mono underline"
-          >
-            {d.name}
-          </a>
+          <div key={d.name} className="space-y-1">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <a
+                href={d.url ?? "https://" + d.name}
+                target="_blank"
+                rel="noreferrer"
+                className="block break-all font-mono underline"
+              >
+                {d.name}
+              </a>
+              {d.verified === undefined ? null : d.verified ? (
+                <span className="text-success">
+                  <T context="domain DNS and HTTPS status">Working</T>
+                </span>
+              ) : (
+                <span className="text-warning">
+                  <T>Not ready</T>
+                </span>
+              )}
+            </div>
+            {d.message ? <p className="wrap-anywhere text-muted-foreground">{d.message}</p> : null}
+          </div>
         ))}
         {generated?.cnameTarget ? (
           <p className="text-muted-foreground">

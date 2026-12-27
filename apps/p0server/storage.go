@@ -121,7 +121,7 @@ func (s service) restoreStopped(ctx context.Context, st *state, old, created, ma
 		*st = fresh
 	}
 	if err := s.docker.mutate(ctx, "rm", created); err != nil && !errors.Is(err, errNoContainer) {
-		return fmt.Errorf("The new container %s could not be removed. The app stays stopped, because the previous container uses the same storage. Check Docker, then start the app: %w", created[:12], err)
+		return fmt.Errorf("The new container %s could not be removed. The app stays stopped, because the previous container may use the same storage or public port. Check Docker, then start the app: %w", created[:12], err)
 	}
 	var err error
 	if restart {

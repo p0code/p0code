@@ -20,6 +20,42 @@ export interface AppView {
   cloudflareOnly?: boolean;
   requireSignIn: boolean;
 }
+export interface DomainCheck {
+  domain: string;
+  ready: boolean;
+  status: string;
+  proxied: boolean;
+  addresses: string[];
+  message: string;
+}
+export interface DomainChecks {
+  target: string;
+  cloudflareOnly: boolean;
+  domains: DomainCheck[];
+}
+export interface PortRequest {
+  id: string;
+  app: string;
+  action: "open" | "close";
+  hostPort: number;
+  containerPort: number;
+  reason: string;
+  requestedBy: string;
+  status: "pending" | "applied" | "denied" | "failed" | "expired" | "cancelled";
+  decidedBy?: string;
+  error?: string;
+  createdAt: string;
+  expiresAt: string;
+}
+export interface PortsView {
+  open: { hostPort: number; containerPort: number; protocol: "tcp"; address: string }[];
+  requests: PortRequest[];
+}
+export interface PortGrantToken {
+  id: string;
+  label: string;
+  trusted: boolean;
+}
 export interface AppList {
   engine: { available: boolean; version: string | null; message: string | null };
   apps: AppView[];
@@ -39,10 +75,23 @@ export interface AppStatus {
   error: string | null;
 }
 export interface AppDetail {
+  /** The linked database, or "" for none. */
+  database: string;
   env: Record<string, string>;
   storage: { path: string; volume: string }[];
   history: { action: string; image: string; at: string }[];
 }
+export type DatabaseEngine = "postgres" | "mysql";
+export interface DatabaseView {
+  name: string;
+  engine: DatabaseEngine;
+  kind: "managed" | "external";
+  /** `external` means p0server never tests the connection. */
+  state: "running" | "starting" | "unhealthy" | "stopped" | "missing" | "unknown" | "external";
+  approvedApps: string[];
+  linkedApps: string[];
+}
+export const DATABASES = "/api/portal/databases";
 export interface Logs {
   lines: string[];
   truncated: boolean;
@@ -288,3 +337,9 @@ export function useBuilds(name?: string) {
     reload: poll.reload,
   };
 }
+
+const anyStarting = (databases: DatabaseView[]) =>
+  databases.some((database) => database.state === "starting");
+
+/** Every database, polled faster while one starts. */
+export const useDatabases = () => usePoll<DatabaseView[]>(DATABASES, 8000, anyStarting);

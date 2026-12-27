@@ -98,7 +98,7 @@ function PlaceholderRows({
       </tr>
       {Array.from({ length: rows }, (_, row) => (
         <tr key={row} aria-hidden>
-          <td className="px-4 py-2 sm:pl-5">
+          <td className="sticky left-0 border-r border-border/60 bg-card px-3 py-2 sm:pl-5">
             {tall ? <Skeleton className="h-5 w-3/5" /> : <Skeleton className="h-4 w-3/5" />}
           </td>
           {Array.from({ length: columns - 1 }, (_, column) => (
@@ -532,7 +532,7 @@ function ProcessTreeName({
   return (
     <div
       className="grid min-w-0 grid-cols-[1.25rem_0.375rem_minmax(0,1fr)] items-center gap-2"
-      style={{ paddingLeft: `${Math.min(process.depth, 7) * 10}px` }}
+      style={{ paddingLeft: `calc(${Math.min(process.depth, 7)} * min(1.5cqi, 10px))` }}
     >
       {hasChildren ? (
         <Button
@@ -626,27 +626,25 @@ function ProcessTable({
     <div className="border-t border-border/60">
       <ScrollArea
         chainVerticalScroll
-        scrollFade
-        hideScrollbars
-        className="max-h-[min(68vh,48rem)] w-full max-w-full"
+        className="@container max-h-[min(68vh,48rem)] w-full max-w-full"
       >
-        <table className="w-full min-w-[1320px] table-fixed text-left text-xs">
+        <table className="w-full table-fixed text-left text-xs">
           <colgroup>
-            <col className="w-[20%]" />
-            <col className="w-[10%]" />
-            <col className="w-[7%]" />
-            <col className="w-[8%]" />
-            <col className="w-[9%]" />
-            <col className="w-[9%]" />
-            <col className="w-[9%]" />
-            <col className="w-[10%]" />
-            <col className="w-[8%]" />
-            <col className="w-[6%]" />
-            <col className="w-[4%]" />
+            <col className="w-[min(50cqi,16rem)]" />
+            <col className="w-32" />
+            <col className="w-20" />
+            <col className="w-24" />
+            <col className="w-24" />
+            <col className="w-24" />
+            <col className="w-24" />
+            <col className="w-24" />
+            <col className="w-24" />
+            <col className="w-20" />
+            <col className="w-16" />
           </colgroup>
           <thead className="sticky top-0 z-10 border-b border-border/60 bg-card text-3xs uppercase tracking-widest text-muted-foreground/65">
             <tr>
-              <th className="px-4 py-2 font-semibold sm:pl-5">
+              <th className="sticky left-0 z-1 border-r border-border/60 bg-card px-3 py-2 font-semibold sm:pl-5">
                 <T>Process</T>
               </th>
               <th className="px-3 py-2 font-semibold">
@@ -699,7 +697,7 @@ function ProcessTable({
             ) : null}
             {visible.map((process) => (
               <tr key={processIdentityKey(process)} className="hover:bg-muted/20">
-                <td className="px-4 py-2 sm:pl-5">
+                <td className="sticky left-0 border-r border-border/60 bg-card px-3 py-2 sm:pl-5">
                   <ProcessTreeName
                     process={process}
                     collapsed={collapsed.has(processIdentityKey(process))}
@@ -709,31 +707,31 @@ function ProcessTable({
                 <td className="truncate px-3 py-2 text-2xs text-muted-foreground">
                   {categoryLabel(process.category, messages)}
                 </td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums">
+                <td className="px-2 py-2 text-right font-mono tabular-nums">
                   {formatCpuPercent(process.cpuPercent)}%
                 </td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums">
+                <td className="px-2 py-2 text-right font-mono tabular-nums">
                   {formatCpuTime(process.cpuTimeMs / 1_000, messages)}
                 </td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums">
+                <td className="px-2 py-2 text-right font-mono tabular-nums">
                   {formatBytes(process.residentBytes)}
                 </td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums text-info-foreground">
+                <td className="px-2 py-2 text-right font-mono tabular-nums text-info-foreground">
                   {formatRate(process.ioReadBytesPerSecond)}
                 </td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums text-warning-foreground">
+                <td className="px-2 py-2 text-right font-mono tabular-nums text-warning-foreground">
                   {formatRate(process.ioWriteBytesPerSecond)}
                 </td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground">
+                <td className="px-2 py-2 text-right font-mono tabular-nums text-muted-foreground">
                   {formatBytes(process.ioReadBytes)}
                 </td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground">
+                <td className="px-2 py-2 text-right font-mono tabular-nums text-muted-foreground">
                   <SharedTooltipTrigger
                     render={<span>{formatBytes(process.ioWriteBytes)}</span>}
                     label={ioSemanticsLabel(process.ioSemantics, messages)}
                   />
                 </td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground">
+                <td className="px-2 py-2 text-right font-mono tabular-nums text-muted-foreground">
                   {process.identity.pid}
                 </td>
                 <td className="px-2 py-2 text-right sm:pr-4">
@@ -763,27 +761,22 @@ function HistoryProcessTable({
   const messages = useMessages();
   return (
     <div className="border-t border-border/60">
-      <ScrollArea
-        chainVerticalScroll
-        scrollFade
-        hideScrollbars
-        className="max-h-[28rem] w-full max-w-full"
-      >
-        <table className="w-full min-w-[1020px] table-fixed text-left text-xs">
+      <ScrollArea chainVerticalScroll className="@container max-h-[28rem] w-full max-w-full">
+        <table className="w-full table-fixed text-left text-xs">
           <colgroup>
-            <col className="w-[24%]" />
-            <col className="w-[11%]" />
-            <col className="w-[10%]" />
-            <col className="w-[10%]" />
-            <col className="w-[11%]" />
-            <col className="w-[11%]" />
-            <col className="w-[11%]" />
-            <col className="w-[7%]" />
-            <col className="w-[5%]" />
+            <col className="w-[min(50cqi,16rem)]" />
+            <col className="w-32" />
+            <col className="w-24" />
+            <col className="w-24" />
+            <col className="w-24" />
+            <col className="w-24" />
+            <col className="w-24" />
+            <col className="w-20" />
+            <col className="w-20" />
           </colgroup>
           <thead className="sticky top-0 z-10 border-b border-border/60 bg-card text-3xs uppercase tracking-widest text-muted-foreground/65">
             <tr>
-              <th className="px-4 py-2 font-semibold sm:pl-5">
+              <th className="sticky left-0 z-1 border-r border-border/60 bg-card px-3 py-2 font-semibold sm:pl-5">
                 <T>Process</T>
               </th>
               <th className="px-3 py-2 font-semibold">
@@ -824,7 +817,7 @@ function HistoryProcessTable({
             ) : null}
             {processes.map((process) => (
               <tr key={processIdentityKey(process)} className="hover:bg-muted/20">
-                <td className="px-4 py-2 sm:pl-5">
+                <td className="sticky left-0 border-r border-border/60 bg-card px-3 py-2 sm:pl-5">
                   <SharedTooltipTrigger
                     render={
                       <span className="block truncate font-medium text-foreground">
@@ -838,25 +831,25 @@ function HistoryProcessTable({
                 <td className="truncate px-3 py-2 text-2xs text-muted-foreground">
                   {categoryLabel(process.category, messages)}
                 </td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums">
+                <td className="px-2 py-2 text-right font-mono tabular-nums">
                   {formatCpuTime(process.cpuTimeMs / 1_000, messages)}
                 </td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums">
+                <td className="px-2 py-2 text-right font-mono tabular-nums">
                   {formatCpuPercent(process.maxCpuPercent)}%
                 </td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums">
+                <td className="px-2 py-2 text-right font-mono tabular-nums">
                   {formatBytes(process.peakRssBytes)}
                 </td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums text-info-foreground">
+                <td className="px-2 py-2 text-right font-mono tabular-nums text-info-foreground">
                   {formatBytes(process.ioReadBytes)}
                 </td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums text-warning-foreground">
+                <td className="px-2 py-2 text-right font-mono tabular-nums text-warning-foreground">
                   {formatBytes(process.ioWriteBytes)}
                 </td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground">
+                <td className="px-2 py-2 text-right font-mono tabular-nums text-muted-foreground">
                   {process.sampleCount}
                 </td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground sm:pr-5">
+                <td className="px-2 py-2 text-right font-mono tabular-nums text-muted-foreground sm:pr-5">
                   {process.identity.pid}
                 </td>
               </tr>
@@ -890,7 +883,7 @@ function AttributionTable({
         </colgroup>
         <thead className="border-b border-border/60 text-3xs uppercase tracking-widest text-muted-foreground/65">
           <tr>
-            <th className="px-4 py-2 font-semibold sm:pl-5">
+            <th className="sticky left-0 z-1 border-r border-border/60 bg-card px-3 py-2 font-semibold sm:pl-5">
               <T>Component</T>
             </th>
             <th className="px-3 py-2 font-semibold">
@@ -928,18 +921,18 @@ function AttributionTable({
           ) : null}
           {entries.map((entry) => (
             <tr key={`${entry.component}:${entry.operation}`} className="hover:bg-muted/20">
-              <td className="truncate px-4 py-2 font-medium text-foreground sm:pl-5">
+              <td className="sticky left-0 truncate border-r border-border/60 bg-card px-3 py-2 font-medium text-foreground sm:pl-5">
                 {entry.component}
               </td>
               <td className="truncate px-3 py-2 text-muted-foreground">{entry.operation}</td>
-              <td className="px-3 py-2 text-right font-mono tabular-nums text-info-foreground">
+              <td className="px-2 py-2 text-right font-mono tabular-nums text-info-foreground">
                 {formatBytes(entry.logicalReadBytes)}
               </td>
-              <td className="px-3 py-2 text-right font-mono tabular-nums text-warning-foreground">
+              <td className="px-2 py-2 text-right font-mono tabular-nums text-warning-foreground">
                 {formatBytes(entry.logicalWriteBytes)}
               </td>
-              <td className="px-3 py-2 text-right font-mono tabular-nums">{entry.count}</td>
-              <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground sm:pr-5">
+              <td className="px-2 py-2 text-right font-mono tabular-nums">{entry.count}</td>
+              <td className="px-2 py-2 text-right font-mono tabular-nums text-muted-foreground sm:pr-5">
                 {formatDurationSeconds(entry.durationMs / 1_000)}s
               </td>
             </tr>

@@ -156,9 +156,22 @@ export function PluginInstaller({
   };
   const alerts = [
     installations.error ? (
-      <p key="query" role="alert">
-        {m(pluginInstallError(installations.failure ?? installations.error))}
-      </p>
+      <div key="query" role="alert" className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-destructive">
+          <T>Could not load installed plugins.</T>
+        </span>
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={installations.isPending || busy}
+          onClick={() => {
+            installations.refresh();
+            onChange?.();
+          }}
+        >
+          <T>Retry</T>
+        </Button>
+      </div>
     ) : null,
     error && !dialogOpen ? (
       <p key="action" role="alert" className="text-destructive">

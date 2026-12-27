@@ -7,6 +7,7 @@ import type {
 } from "@t3tools/contracts";
 // @effect-diagnostics cryptoRandomUUID:off -- Local viewer grant identifiers in the sandboxed sharing panel.
 import { remoteCancel, remoteInput } from "./computerUse/ShareControl.ts";
+import { isOwnScreenOffer } from "./computerUse/OwnScreen.ts";
 import { decodeScreenShareCode } from "./computerUse/ScreenShareCode.ts";
 import { ipcRenderer as ipc } from "electron";
 
@@ -37,6 +38,8 @@ function endReasonText(reason: ScreenShareEndReason): string {
   }
 }
 
+const OWN_SCREEN = "This is the computer you are using. Stop and pair with a different one.";
+
 window.addEventListener("DOMContentLoaded", () => {
   document.body.innerHTML = `
 <style>
@@ -52,8 +55,11 @@ small{display:block;color:#b6cedd}
 #signedin{border-top:1px solid #345060;margin-top:12px;padding-top:10px}
 #relay-join-box{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 #relay-join-box input{flex:1 1 150px}
+header strong{flex:1}
+.view #host,.view #relay-host{display:none}
+.view video{max-height:calc(100vh - 130px)}
 </style>
-<header><strong id="status">Sharing off · Closes 10 min after opening</strong><button id="stop">Stop</button></header>
+<header><strong id="status">Sharing off · Closes 10 min after opening</strong><button id="chat" hidden>Return to chat</button><button id="stop">Stop</button></header>
 <section id="pair">
 Exchange codes privately with someone you trust. Codes include network addresses. Verify the sender before accepting.
 <p><button id="host">Create host offer</button> <button id="join">Join as viewer</button></p>
@@ -103,6 +109,13 @@ Choose what the viewer can see. Everything visible there will be shared, includi
   const relayStatus = (message: string) => {
     el("relay-status").textContent = message;
   };
+  const pairingChoices = ["host", "join", "relay-host", "relay-join"].map(button);
+  if (location.hash === "#view") {
+    status("View another computer · Closes 10 min after opening");
+    document.body.classList.add("view");
+    el("chat").hidden = false;
+    button("chat").onclick = () => ipc.send("share-return-to-chat");
+  }
   const pc = new RTCPeerConnection({ iceServers: [] });
   const channel = pc.createDataChannel("controls", { negotiated: true, id: 0 });
   const peerId = crypto.randomUUID();
@@ -170,7 +183,7 @@ Choose what the viewer can see. Everything visible there will be shared, includi
   };
 
   const lockPairingChoices = () => {
-    for (const id of ["host", "join", "relay-host", "relay-join"]) button(id).hidden = true;
+    for (const choice of pairingChoices) choice.hidden = true;
     field("relay-code-in").disabled = true;
     field("relay-name").disabled = true;
   };
@@ -189,7 +202,7 @@ Choose what the viewer can see. Everything visible there will be shared, includi
     el("relay-outbox").hidden = true;
     el("relay-request").hidden = true;
     el("relay-join-box").hidden = false;
-    for (const id of ["host", "join", "relay-host", "relay-join"]) button(id).hidden = false;
+    for (const choice of pairingChoices) choice.hidden = false;
     field("relay-code-in").disabled = false;
     field("relay-name").disabled = false;
     relayStatus(message);
@@ -279,6 +292,14 @@ Choose what the viewer can see. Everything visible there will be shared, includi
       await pc.setRemoteDescription({ type: "offer", sdp });
       status("Connecting…");
       const answer = await localDescription();
+      if (isOwnScreenOffer(sdp, answer.sdp)) {
+        relayActive = false;
+        relaySessionId = undefined;
+        void ipc.invoke("share-relay-close").catch(() => undefined);
+        relayStatus(OWN_SCREEN);
+        status("Not connected");
+        return;
+      }
       await sendRelaySignal({ type: "answer", sdp: answer.sdp ?? "" });
       relayStatus("Answer sent. Connecting…");
     } catch {
@@ -724,8 +745,12 @@ Choose what the viewer can see. Everything visible there will be shared, includi
     if (!pc.localDescription) throw new Error("No local description.");
     return pc.localDescription;
   }
-  async function publish() {
+  async function publish(offer?: string) {
     const description = await localDescription();
+    if (offer !== undefined && isOwnScreenOffer(offer, description.sdp)) {
+      status(OWN_SCREEN);
+      return;
+    }
     field("out").value = JSON.stringify(description);
     el("outbox").hidden = false;
     field("out").select();
@@ -762,7 +787,7 @@ Choose what the viewer can see. Everything visible there will be shared, includi
       await pc.setRemoteDescription({ type, sdp: code.sdp });
       el("inbox").hidden = true;
       status("Connecting…");
-      if (!host) await publish();
+      if (!host) await publish(code.sdp);
     } catch {
       status("Invalid code · Stop and pair again");
     }

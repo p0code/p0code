@@ -159,6 +159,33 @@ function visit(path: string): Disposable {
 }
 
 describe("GuestPage", () => {
+  it("scrubs the invite before checking the session and redeems only when the guest joins", async () => {
+    const credential = `${SHARE_ID}.signature`;
+    using _page = visit(`/guest#${credential}`);
+    using requests = vi
+      .spyOn(window, "fetch")
+      .mockImplementation(
+        async (_url, init) => new Response(null, { status: init?.method === "POST" ? 204 : 401 }),
+      );
+    using _stream = vi
+      .spyOn(window, "EventSource")
+      .mockImplementation(fakeEventSource([]) as never);
+    await using screen = await render(<GuestPage />);
+    await expect.element(screen.getByLabelText("Your name")).toBeVisible();
+    expect(window.location.hash).toBe("");
+    expect(requests.mock.calls).toEqual([[`/api/guest/session?share=${SHARE_ID}`]]);
+    await userEvent.fill(screen.getByLabelText("Your name"), "Sam");
+    await screen.getByRole("button", { name: "Join", exact: true }).click();
+    expect(requests).toHaveBeenCalledWith(
+      "/api/guest/redeem",
+      expect.objectContaining({
+        method: "POST",
+        redirect: "error",
+        body: JSON.stringify({ credential, name: "Sam" }),
+      }),
+    );
+  });
+
   it("shows the shared thread in the real timeline without opening an environment connection", async () => {
     using _page = visit(`/guest?share=${SHARE_ID}`);
     using _session = vi

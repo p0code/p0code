@@ -1,8 +1,14 @@
 # Plugins
 
-Plugins add features to an environment's server. Manage them in **Settings → Plugins**, under
-**Installed**. Each environment has its own plugins, and managing them needs owner access on that
-environment.
+In **Settings → Plugins**, use **Manage plugins on** to choose a machine in your current profile.
+Installing, configuring or turning on a plugin affects all projects on that machine. You need
+owner access there. Changing machines leaves the previous machine’s plugins alone.
+
+To run plugins on a remote server, first [add it as a p0code environment](./remote-access.md).
+A p0server deployment account alone does not run p0code plugins.
+
+Find bundled add-ons in **Shop**. Once you use one, it also appears in **Installed**, even
+after you turn it off.
 
 Plugins run inside the server with your user's rights. The capabilities you approve tell you what a
 plugin says it does; they are not a sandbox. Only install plugins you trust.
@@ -51,7 +57,8 @@ run. The source must include a `manifest.json`: the server never runs plugin cod
 it is before you approve it.
 If a build fails, the error says so and the server log has the tool output.
 
-A plugin built from source does not load its own settings panel in Settings → Plugins.
+On web and desktop, turn on a plugin and select **Configure** to change the settings it offers.
+Plugins built from source can use the same switches. Custom panels are limited to bundled plugins.
 
 ## Review and turn on
 

@@ -33,7 +33,7 @@ const cliHelp = `Usage: p0s [--data-dir PATH] COMMAND
 
 Run p0s COMMAND --help for options. Run commands as the service user:
   sudo -u p0server p0s pair
-  sudo -u p0server p0s connect
+On an installed service, sudo p0s connect switches to that user by itself.
 
 State: /var/lib/p0server (override with --data-dir or P0S_DATA_DIR).
 Upgrade: rerun install.sh; it backs up existing state before replacing p0s.
@@ -70,7 +70,7 @@ func cli(args []string) error {
 	}
 	dir := os.Getenv("P0S_DATA_DIR")
 	if dir == "" {
-		dir = "/var/lib/p0server"
+		dir = defaultDataDir
 	}
 	rest := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
@@ -98,6 +98,9 @@ func cli(args []string) error {
 		return errors.New("data directory cannot be empty")
 	}
 	if slices.Contains([]string{"serve", "pair", "connect", "token", "config"}, rest[0]) && !(len(rest) == 2 && (rest[1] == "--help" || rest[1] == "-h")) {
+		if err := leaveRootForConnect(rest[0], dir); err != nil {
+			return err
+		}
 		if err := checkDataOwner(dir, os.Geteuid()); err != nil {
 			return err
 		}

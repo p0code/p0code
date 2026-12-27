@@ -30,8 +30,10 @@ plugins depend only on [`@t3tools/plugin-api`](../../packages/plugin-api), never
   manifest is never read from the bundle, because importing it would run plugin code before
   consent. git runs without prompts (`GIT_ASKPASS`, `GCM_INTERACTIVE=never`), so a repository that
   needs credentials the server lacks fails instead of hanging. Each step times out after 10
-  minutes. Settings panels are hard-coded in the web app for bundled
-  plugins, so a sideloaded plugin's own panel never loads. Agents call `p0.plugins.install`
+  minutes. External plugins can declare boolean settings in their manifest. Web and desktop render
+  the switches and call the plugin's `settings.get` and `settings.set` actions with the existing
+  `plugins:manage` permission. The plugin owns defaults, validation and persistence. Custom UI
+  code still ships only with the app. Agents call `p0.plugins.install`
   (full-access threads only); it stages in the background, keeps per-source status in memory for
   `p0.plugins.list`, and still needs consent in Settings.
 - **One scope per plugin.** Enabling runs `plugin.start` in a fresh scope; disabling closes it, so
