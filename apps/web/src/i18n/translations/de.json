@@ -9430,6 +9430,18 @@
   "3d1e6abea43f6d4d": "Diesen Desktop stoppen?",
   "2735fd8d6a3bf2d7": "Alle Anwendungen auf diesem Desktop werden geschlossen. Nicht gespeicherte Änderungen gehen verloren.",
   "4ece402ab42212cd": [["seconds"], " s"],
+  "9a31e58c08c70b10": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktiver Thread"],
+        "other": [["count"], " aktive Threads"]
+      }
+    ]
+  ],
+  "ab9ea0dac2999445": "Rechnerzustand",
+  "2e56c4dba068362e": "cpu speicher ram festplatte auslastung laufende threads version status",
   "8e4c1631604e90ae": [["minutes"], " Min. ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " Std. ", ["minutes"], " Min."],
   "d982aa7a55f924d6": [["minutes"], " Min."],
