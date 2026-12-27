@@ -12513,6 +12513,8 @@
   "1b40370b6fb3115f": ["Audio indisponible. Ouvrir ", ["name"]],
   "fd17ae88c25015b1": ["Audio indisponible. Réessayer ", ["name"]],
   "e659068c7ee0070c": ["Chargement de ", ["name"]],
+  "86680f3d2728855c": "Filtrer les lignes de log",
+  "c4ada8b454345c84": "Aucun résultat.",
   "5a75006af1c51b0b": ["Mettre ", ["name"], " en pause"],
   "f79937298ade6b25": "Audio indisponible. Ouvrez le fichier ou relancez la lecture.",
   "21ef54c9ca91c869": ["Réessayer ", ["name"]],

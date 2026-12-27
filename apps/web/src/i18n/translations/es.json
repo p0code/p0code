@@ -12447,6 +12447,8 @@
   "1b40370b6fb3115f": ["Audio no disponible. Abrir ", ["name"]],
   "fd17ae88c25015b1": ["Audio no disponible. Reintentar ", ["name"]],
   "e659068c7ee0070c": ["Cargando ", ["name"]],
+  "86680f3d2728855c": "Filtrar líneas de log",
+  "c4ada8b454345c84": "No se encontraron coincidencias.",
   "5a75006af1c51b0b": ["Pausar ", ["name"]],
   "f79937298ade6b25": "Audio no disponible. Abre el archivo o vuelve a intentar la reproducción.",
   "21ef54c9ca91c869": ["Reintentar ", ["name"]],

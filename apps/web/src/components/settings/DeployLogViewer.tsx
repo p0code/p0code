@@ -6,6 +6,7 @@ import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { deployEnvironment } from "../../state/deploy";
 import { useEnvironmentQuery } from "../../state/query";
 import { cn } from "~/lib/utils";
+import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { DialogDescription, DialogPopup, DialogTitle } from "../ui/dialog";
 
@@ -84,7 +85,15 @@ export function DeployLogViewer({
     }),
   );
   const state = status.data?.state ?? deployment.state;
-  const output = logs.data?.join("\n") ?? "";
+  const [filter, setFilter] = useState("");
+  const query = filter.trim().toLowerCase();
+  const fullLog = logs.data?.join("\n") ?? "";
+  const output = query
+    ? fullLog
+        .split("\n")
+        .filter((line) => line.toLowerCase().includes(query))
+        .join("\n")
+    : fullLog;
   const [copyError, setCopyError] = useState<string | null>(null);
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     onCopy: () => setCopyError(null),
@@ -118,6 +127,14 @@ export function DeployLogViewer({
           </DialogDescription>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Input
+            type="search"
+            aria-label={gt`Filter log lines`}
+            placeholder={gt`Filter log lines`}
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            className="min-w-0 flex-1 basis-36"
+          />
           <Button
             variant="outline"
             onClick={() => {
@@ -157,7 +174,9 @@ export function DeployLogViewer({
               ? null
               : logs.isPending
                 ? gt`Waiting for log lines…`
-                : gt`No log lines yet.`)}
+                : fullLog
+                  ? gt`No matches found.`
+                  : gt`No log lines yet.`)}
         </pre>
       </div>
     </DialogPopup>
