@@ -1824,6 +1824,13 @@ const SETTINGS_ROW_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "local-secrets",
+    title: msg("Local secrets"),
+    to: "/settings/secrets",
+    searchTerms: [msg("keychain machine password add secret api key")],
+    secretProvidersOnly: true,
+  },
+  {
     id: "secret-providers",
     title: msg("Secret providers"),
     to: "/settings/secrets",

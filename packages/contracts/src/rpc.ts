@@ -644,6 +644,7 @@ import {
 } from "./scheduledTask.ts";
 import {
   ProjectKeyInput,
+  LocalSecretInput,
   ThreadKeyInput,
   ThreadKeyInfo,
   SecretStorePastedInput,
@@ -885,6 +886,7 @@ export const WS_METHODS = {
   scheduledTasksDelete: "scheduledTasks.delete",
   scheduledTasksRunNow: "scheduledTasks.runNow",
   scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
+  secretsLocal: "secrets.local",
   secretsThreadKeys: "secrets.threadKeys",
   secretsProjectKeys: "secrets.projectKeys",
   secretsStorePasted: "secrets.storePasted",
@@ -3429,6 +3431,11 @@ const WsGuestShareListRpc = Rpc.make(WS_METHODS.guestShareList, {
   success: GuestShareListResult,
   error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
 });
+const WsLocalSecretsRpc = Rpc.make(WS_METHODS.secretsLocal, {
+  payload: LocalSecretInput,
+  success: Schema.Array(Schema.String),
+  error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
+});
 
 const WsThreadKeysRpc = Rpc.make(WS_METHODS.secretsThreadKeys, {
   payload: ThreadKeyInput,
@@ -3616,6 +3623,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksDeleteRpc,
   WsScheduledTasksRunNowRpc,
   WsScheduledTasksRotateWebhookTokenRpc,
+  WsLocalSecretsRpc,
   WsThreadKeysRpc,
   WsProjectKeysRpc,
   WsSecretsStorePastedRpc,

@@ -172,6 +172,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.workflowsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsAbout]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsGetDefinition]: AuthFilesystemReadScope,
+  [WS_METHODS.secretsLocal]: AuthProvidersManageScope,
   [WS_METHODS.secretsThreadKeys]: AuthProvidersManageScope,
   [WS_METHODS.secretsProjectKeys]: AuthProvidersManageScope,
   [WS_METHODS.secretsStorePasted]: AuthOrchestrationOperateScope,

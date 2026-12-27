@@ -17,6 +17,7 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { LegacyKeychainImportRow } from "./LegacyKeychainImportRow";
+import { LocalSecrets } from "./LocalSecrets";
 import { SecretProviderDialog } from "./SecretProviderDialog";
 import { classifySecretProvider } from "./SecretProviderDialog.logic";
 import { SECRET_PROVIDER_KINDS } from "./secretProviderKinds";
@@ -40,7 +41,7 @@ export function SecretsSettingsPanel() {
       {connected && credentialStorage !== undefined ? (
         <p className="px-1 text-xs text-muted-foreground">
           <T>
-            Credentials: <Var>{credentialStorage.label}</Var>
+            Server credentials: <Var>{credentialStorage.label}</Var>
           </T>
         </p>
       ) : null}
@@ -112,6 +113,14 @@ function EnvironmentSecretProviders({
       : undefined;
   return (
     <>
+      {environment.serverConfig?.localSecrets === true ? (
+        <LocalSecrets
+          key={environmentId}
+          environmentId={environmentId}
+          label={environment.label}
+          readOnly={readOnly}
+        />
+      ) : null}
       <SettingsSection
         {...setting("secret-providers")}
         headerAction={

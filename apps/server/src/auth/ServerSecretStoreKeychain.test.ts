@@ -1,5 +1,15 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  EnvironmentId,
+  DEFAULT_SERVER_SETTINGS,
+  localSecretReference,
+  SecretProviderId,
+  LocalSecretInput,
+} from "@t3tools/contracts";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import { manageLocalSecrets, withLocalSecrets } from "../secrets/LocalSecrets.ts";
 import { assert, it } from "@effect/vitest";
 import {
   boundedKeychainStore,
@@ -20,6 +30,7 @@ import * as Path from "effect/Path";
 import * as ServerConfig from "../config.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 
+const decodeLocalSecretInput = Schema.decodeEffect(LocalSecretInput);
 const encode = (text: string) => new TextEncoder().encode(text);
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
@@ -331,6 +342,119 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         Effect.map((error) => assert.equal(error._tag, "SecretStoreBackendError")),
       );
     });
+
+    it.effect("keeps manually saved local secrets isolated even with file credentials", () => {
+      const keychain = memoryKeychainStore();
+      return withStore(
+        keychain,
+        (store, secretsDir) =>
+          Effect.gen(function* () {
+            const environmentId = EnvironmentId.make("first");
+            const other = EnvironmentId.make("other");
+            const name = "OPENAI_API_KEY";
+            const reference = localSecretReference(environmentId, name);
+            const settings = Effect.succeed(DEFAULT_SERVER_SETTINGS);
+            const manage = (input: LocalSecretInput) =>
+              manageLocalSecrets(store, environmentId, input, settings, () => Effect.void);
+            const resolver = withLocalSecrets(
+              {
+                read: (references) => {
+                  assert.deepEqual(
+                    references.map((value) => value.reference),
+                    ["external"],
+                  );
+                  return Effect.succeed(["external result"]);
+                },
+                label: Effect.succeed,
+                invalidate: () => Effect.void,
+              },
+              store,
+              environmentId,
+            );
+            const request = yield* decodeLocalSecretInput({
+              environmentId,
+              action: "add",
+              name,
+              secret: "  example token  ",
+            });
+            assert.notInclude(JSON.stringify(request), "example token");
+            assert.deepEqual(yield* manage(request), [name]);
+            assert.deepEqual(yield* manage({ environmentId, action: "list" }), [name]);
+            assert.equal((yield* manage(request).pipe(Effect.flip)).reason, "key_exists");
+            assert.equal(
+              (yield* manage({ environmentId: other, action: "remove", name }).pipe(Effect.flip))
+                .reason,
+              "key_not_granted",
+            );
+            assert.deepEqual(
+              yield* resolver.read([
+                localSecretReference(other, name),
+                reference,
+                { provider: SecretProviderId.make("work"), reference: "external" },
+                localSecretReference(environmentId, "../OTHER"),
+              ]),
+              [undefined, "  example token  ", "external result", undefined],
+            );
+            yield* manage({
+              environmentId,
+              action: "replace",
+              name,
+              secret: Redacted.make("replacement"),
+            });
+            assert.deepEqual(yield* resolver.read([reference]), ["replacement"]);
+            const used = {
+              ...DEFAULT_SERVER_SETTINGS,
+              cloudSpeechCredentials: {
+                ...DEFAULT_SERVER_SETTINGS.cloudSpeechCredentials,
+                openai: reference,
+              },
+            };
+            const remove = { environmentId, action: "remove", name } as const;
+            assert.equal(
+              (yield* manageLocalSecrets(
+                store,
+                environmentId,
+                remove,
+                Effect.succeed(used),
+                () => Effect.void,
+              ).pipe(Effect.flip)).reason,
+              "local_secret_in_use",
+            );
+            assert.equal(store.storage?.backend, "file");
+            assert.deepEqual(yield* files(secretsDir), ["keychain-namespace"]);
+            assert.deepEqual(yield* manage(remove), []);
+            assert.deepEqual(yield* resolver.read([reference]), [undefined]);
+            assert.equal(keychain.entries.size, 0);
+          }),
+        { env: {} },
+      );
+    });
+
+    it.effect("never falls back to a file when the local keychain cannot open", () =>
+      withStore(
+        "unavailable",
+        (store, secretsDir) =>
+          Effect.gen(function* () {
+            const environmentId = EnvironmentId.make("test");
+            const error = yield* manageLocalSecrets(
+              store,
+              environmentId,
+              {
+                environmentId,
+                action: "add",
+                name: "API_KEY",
+                secret: Redacted.make("fake-value"),
+              },
+              Effect.succeed(DEFAULT_SERVER_SETTINGS),
+              () => Effect.void,
+            ).pipe(Effect.flip);
+            assert.equal(error.reason, "local_keychain_unavailable");
+            assert.isFalse((yield* files(secretsDir)).some((file) => file.endsWith(".bin")));
+            assert.notInclude(JSON.stringify(error), "fake-value");
+          }),
+        { env: {} },
+      ),
+    );
 
     it.effect("uses owner-only files in an owner-only directory by default", () => {
       const keychain = countingKeychain(memoryKeychainStore());
