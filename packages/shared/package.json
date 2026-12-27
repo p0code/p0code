@@ -305,6 +305,10 @@
       "types": "./src/keybindingMatching.ts",
       "import": "./src/keybindingMatching.ts"
     },
+    "./kicadBoard": {
+      "types": "./src/kicadBoard.ts",
+      "import": "./src/kicadBoard.ts"
+    },
     "./threadTranscript": {
       "types": "./src/threadTranscript.ts",
       "import": "./src/threadTranscript.ts"
