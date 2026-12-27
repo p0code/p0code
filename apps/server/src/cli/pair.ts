@@ -21,6 +21,7 @@ import {
   DEFAULT_TAILSCALE_SERVE_PORT,
   ensureTailscaleServe,
   readTailscaleServeRootHolder,
+  readTailscaleServePortIsShareable,
   readTailscaleStatus,
 } from "@t3tools/tailscale";
 import * as Console from "effect/Console";
@@ -255,7 +256,11 @@ const formatPairOutput = (input: {
 type EnvironmentProbeResult =
   | { readonly _tag: "descriptor"; readonly descriptor: ExecutionEnvironmentDescriptor }
   | { readonly _tag: "unreachable" }
+  | { readonly _tag: "path-not-mounted" }
   | { readonly _tag: "not-a-p0-server" };
+
+// Tailscale Serve's reply for a path without a handler. It is Go's stock one, so other servers send it too.
+const GO_NOT_FOUND_BODY = "404 page not found\n";
 
 const probeEnvironmentDescriptor: (
   baseUrl: string,
@@ -267,6 +272,8 @@ const probeEnvironmentDescriptor: (
     // Servers of different ages answer different paths; anything else (the web app's HTML
     // fallback, a 404, a proxy failing one path) means "try the next one".
     let unreachable = false;
+    let unmounted = false;
+    let occupied = false;
     for (const path of ENVIRONMENT_DESCRIPTOR_PATHS) {
       const request = HttpClientRequest.get(new URL(path, baseUrl).toString());
       const outcome = yield* client.execute(request).pipe(
@@ -275,11 +282,20 @@ const probeEnvironmentDescriptor: (
           // Gateway errors identify stale proxy mappings that pairing may repair.
           response.status === 502 || response.status === 503 || response.status === 504
             ? Effect.succeed({ _tag: "unreachable" } as const)
-            : HttpClientResponse.filterStatusOk(response).pipe(
-                Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionEnvironmentDescriptor)),
-                Effect.map((descriptor) => ({ _tag: "descriptor", descriptor }) as const),
-                Effect.orElseSucceed(() => ({ _tag: "not-a-p0-server" }) as const),
-              ),
+            : response.status === 404
+              ? response.text.pipe(
+                  Effect.map((body) =>
+                    body === GO_NOT_FOUND_BODY
+                      ? ({ _tag: "path-not-mounted" } as const)
+                      : ({ _tag: "not-a-p0-server" } as const),
+                  ),
+                  Effect.orElseSucceed(() => ({ _tag: "not-a-p0-server" }) as const),
+                )
+              : HttpClientResponse.filterStatusOk(response).pipe(
+                  Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionEnvironmentDescriptor)),
+                  Effect.map((descriptor) => ({ _tag: "descriptor", descriptor }) as const),
+                  Effect.orElseSucceed(() => ({ _tag: "not-a-p0-server" }) as const),
+                ),
         ),
         // Covers the body too, so a port occupant that stalls after its headers cannot hang pair.
         Effect.timeoutOrElse({
@@ -288,7 +304,14 @@ const probeEnvironmentDescriptor: (
         }),
       );
       if (outcome._tag === "descriptor") return outcome;
+      if (outcome._tag === "path-not-mounted") unmounted = true;
+      if (outcome._tag === "not-a-p0-server") occupied = true;
       if (outcome._tag === "unreachable") unreachable = true;
+    }
+    if (unmounted) {
+      return occupied || unreachable
+        ? ({ _tag: "not-a-p0-server" } as const)
+        : ({ _tag: "path-not-mounted" } as const);
     }
     return unreachable
       ? ({ _tag: "unreachable" } as const)
@@ -448,7 +471,7 @@ const resolveTailscalePairingBase = Effect.fn("pair.resolveTailscalePairingBase"
       servePort: input.servePort,
     });
 
-    // Only unreachable ports or this environment's mappings are safe to reconfigure.
+    // Only unreachable ports, free Serve roots or this environment's mappings are safe to reconfigure.
     const existing = yield* probeEnvironmentDescriptor(baseUrl);
     if (existing._tag === "descriptor") {
       if (existing.descriptor.environmentId !== input.target.descriptor.environmentId) {
@@ -461,6 +484,16 @@ const resolveTailscalePairingBase = Effect.fn("pair.resolveTailscalePairingBase"
     }
     if (existing._tag === "not-a-p0-server") {
       return yield* new ServePortOccupiedError({ servePort: input.servePort });
+    }
+    // A listener the Serve config does not show may have sent the 404, and publishing would hide it.
+    // Publishing would also end another app's Funnel on this port.
+    if (existing._tag === "path-not-mounted") {
+      const shareable = yield* readTailscaleServePortIsShareable(input.servePort).pipe(
+        Effect.mapError((cause) => new TailscaleUnavailableError({ cause })),
+      );
+      if (!shareable) {
+        return yield* new ServePortOccupiedError({ servePort: input.servePort });
+      }
     }
 
     const localTarget = resolveTailscaleLocalTarget(input.target.state);
