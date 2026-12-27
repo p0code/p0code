@@ -20497,6 +20497,7 @@
   "30afd2c44f5e825d": "No modo Automático, compartilhar as solicitações de permissão elegíveis com o revisor do servidor, que pode usar um modelo externo. Ele pode conceder permissão uma única vez ou deixar a decisão com você.",
   "318507f4df33c981": "Configure um executável confiável ou um modelo de revisão do OpenCode com P0CODE_PERMISSION_REVIEWER no servidor e reinicie o servidor.",
   "4c9fe8fee66631ce": "Custom permission reviewer",
+  "990a9abd0dc49fb2": ["Abrir site implantado · ", ["host"]],
   "e4ca6af30278cfd4": "Novos projetos",
   "684552d8719c3a60": "Deixe vazio para usar \"~/\" quando o navegador de Adicionar projeto abrir.",
   "45d2bd7dfbb9f73a": "Redefinir o diretório base para adicionar projetos para o padrão",

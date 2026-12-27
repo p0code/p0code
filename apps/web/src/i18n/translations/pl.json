@@ -21907,6 +21907,7 @@
   "30afd2c44f5e825d": "W trybie automatycznym przekazuj prośby o zatwierdzenie spełniające kryteria do recenzenta na serwerze. Recenzent może korzystać z zewnętrznego modelu i jednorazowo zatwierdzić działanie lub pozostawić decyzję Tobie.",
   "318507f4df33c981": "Użyj zmiennej P0CODE_PERMISSION_REVIEWER na serwerze, aby wskazać zaufany plik wykonywalny lub model OpenCode do weryfikacji, a następnie uruchom serwer ponownie.",
   "4c9fe8fee66631ce": "Custom permission reviewer",
+  "990a9abd0dc49fb2": ["Otwórz wdrożoną witrynę · ", ["host"]],
   "e4ca6af30278cfd4": "Nowe projekty",
   "684552d8719c3a60": "Zostaw puste, aby użyć \"~/\" przy otwarciu okna dodawania projektu.",
   "45d2bd7dfbb9f73a": "Zresetuj katalog bazowy dodawania projektów do domyślnego",

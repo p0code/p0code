@@ -137,6 +137,8 @@ import {
 } from "./promptLinks/copyPromptLink";
 import { useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
+import { latestReadyDeploymentUrl } from "@t3tools/client-runtime/state/deploy";
+import { useDeployOverview } from "../state/deploy";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
@@ -930,6 +932,10 @@ function OpenCommandPaletteDialog(props: {
   const currentProjectEnvironmentId =
     activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null;
   const currentProjectId = activeThread?.projectId ?? activeDraftThread?.projectId ?? null;
+  const deployOverview = useDeployOverview(currentProjectEnvironmentId);
+  const deployedSite = currentProjectId
+    ? latestReadyDeploymentUrl(deployOverview, currentProjectId)
+    : null;
   const scratchTargetEnvironmentId = scratchEnvironmentId(currentProjectEnvironmentId);
   const supportsTriage = (environmentId: EnvironmentId | null) =>
     environments.find((environment) => environment.environmentId === environmentId)?.serverConfig
@@ -1711,6 +1717,19 @@ function OpenCommandPaletteDialog(props: {
       shortcutCommand: "preview.find",
       run: async () => {
         dispatchPreviewAction("find");
+      },
+    });
+  }
+
+  if (deployedSite) {
+    actionItems.push({
+      kind: "action",
+      value: "action:open-deployment",
+      title: gt`Open deployed site · ${{ host: deployedSite.host }}`,
+      searchTerms: ["deploy", "live", "site", deployedSite.host],
+      icon: <LinkIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await readLocalApi()?.shell.openExternal(deployedSite.href);
       },
     });
   }
