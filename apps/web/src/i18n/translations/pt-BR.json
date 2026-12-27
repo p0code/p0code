@@ -12347,6 +12347,8 @@
   "1b40370b6fb3115f": ["Áudio indisponível. Abrir ", ["name"]],
   "fd17ae88c25015b1": ["Áudio indisponível. Tentar ", ["name"], " novamente"],
   "e659068c7ee0070c": ["Carregando ", ["name"]],
+  "86680f3d2728855c": "Filtrar linhas de log",
+  "c4ada8b454345c84": "Nenhum resultado encontrado.",
   "5a75006af1c51b0b": ["Pausar ", ["name"]],
   "f79937298ade6b25": "Áudio indisponível. Abra o arquivo ou tente reproduzir novamente.",
   "21ef54c9ca91c869": ["Tentar ", ["name"], " novamente"],

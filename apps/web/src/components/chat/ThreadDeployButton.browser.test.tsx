@@ -349,6 +349,16 @@ describe("ThreadDeployButton", () => {
     expect(mocks.refreshStatus).toHaveBeenCalledOnce();
     await userEvent.click(dialog.getByRole("button", { name: "Copy" }));
     expect(write).toHaveBeenCalledWith(mocks.logLines.join("\n"));
+    const filter = dialog.getByRole("searchbox", { name: "Filter log lines" });
+    await filter.fill("ts2304");
+    expect(output.element().textContent).toBe(mocks.logLines[2]);
+    await userEvent.click(dialog.getByRole("button", { name: "Copy" }));
+    expect(write).toHaveBeenLastCalledWith(mocks.logLines[2]);
+    await filter.fill("absent");
+    await expect.element(output).toHaveTextContent("No matches found.");
+    await expect.element(dialog.getByRole("button", { name: "Copy" })).toBeDisabled();
+    await filter.fill("");
+    expect(output.element().textContent).toBe(mocks.logLines.join("\n"));
     await userEvent.keyboard("{Escape}");
     await expect.element(dialog).not.toBeInTheDocument();
     await expect.element(page.getByTestId("thread-deploy-button")).toHaveFocus();

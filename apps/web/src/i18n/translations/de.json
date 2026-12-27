@@ -12422,6 +12422,8 @@
   "1b40370b6fb3115f": ["Audio nicht verfügbar. ", ["name"], " öffnen"],
   "fd17ae88c25015b1": ["Audio nicht verfügbar. ", ["name"], " erneut versuchen"],
   "e659068c7ee0070c": [["name"], " wird geladen"],
+  "86680f3d2728855c": "Logzeilen filtern",
+  "c4ada8b454345c84": "Keine Treffer gefunden.",
   "5a75006af1c51b0b": [["name"], " pausieren"],
   "f79937298ade6b25": "Audio nicht verfügbar. Öffne die Datei oder versuche die Wiedergabe erneut.",
   "21ef54c9ca91c869": [["name"], " erneut versuchen"],

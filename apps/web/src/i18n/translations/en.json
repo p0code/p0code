@@ -12145,6 +12145,8 @@
   "1b40370b6fb3115f": ["Audio unavailable. Open ", ["name"]],
   "fd17ae88c25015b1": ["Audio unavailable. Retry ", ["name"]],
   "e659068c7ee0070c": ["Loading ", ["name"]],
+  "86680f3d2728855c": "Filter log lines",
+  "c4ada8b454345c84": "No matches found.",
   "5a75006af1c51b0b": ["Pause ", ["name"]],
   "f79937298ade6b25": "Audio unavailable. Open the file or retry playback.",
   "21ef54c9ca91c869": ["Retry ", ["name"]],
