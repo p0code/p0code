@@ -172,6 +172,7 @@ export interface Preferences {
   readonly threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
   readonly workingShelfEnabled?: boolean;
   readonly boringSidebarEnabled?: boolean;
+  readonly foldBackgroundUpdates?: boolean;
   /** The kind of question the Workflows tab's Needs you list was last narrowed to. */
   readonly workflowQuestionKind?: string;
   readonly useLastProjectForNewThreads?: boolean;
@@ -278,6 +279,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
     workingShelfEnabled?: boolean;
     boringSidebarEnabled?: boolean;
+    foldBackgroundUpdates?: boolean;
     workflowQuestionKind?: string;
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
@@ -446,6 +448,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.boringSidebarEnabled === "boolean") {
     preferences.boringSidebarEnabled = parsed.boringSidebarEnabled;
+  }
+  if (typeof parsed.foldBackgroundUpdates === "boolean") {
+    preferences.foldBackgroundUpdates = parsed.foldBackgroundUpdates;
   }
   if (typeof parsed.workflowQuestionKind === "string") {
     preferences.workflowQuestionKind = parsed.workflowQuestionKind;

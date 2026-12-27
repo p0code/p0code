@@ -10245,6 +10245,8 @@
   "6274c9c302ffafc6": "Barra lateral",
   "ccc1e5c173b087a2": "Barra lateral sem graça (agrupar por projeto)",
   "305873990baf4738": "Agrupa as threads da barra lateral em pastas de projeto. As threads fixadas ficam no topo, e Adiadas e Concluídas ficam abaixo das pastas.",
+  "344b046f45cf423f": "Recolher atualizações em segundo plano",
+  "66ee644d27c2e355": "Recolha as atualizações breves de subagentes, pull requests e GitHub Actions quando uma resposta mais recente as substituir. Expanda o tempo de trabalho para vê-las novamente.",
   "2f50aa20dc2b1bf0": "Grupos de threads",
   "af6b4f3907152a1f": "Mantém threads relacionadas de uma máquina juntas na lista de threads, com threads de outros projetos e máquinas. Os agentes dela podem ler e alterar grupos. Ative em cada máquina. Crie e edite grupos na web ou no desktop.",
   "eaa192350a5a77de": "Checkout rápido de worktree",

@@ -2914,8 +2914,12 @@ it.each([false, true])(
         streaming: false,
       },
     });
-    const present = (intervening: TimelineEntry[] = []) =>
+    const present = (
+      intervening: TimelineEntry[] = [],
+      display: { foldBackgroundUpdates?: boolean; expandedRunIds?: ReadonlySet<RunId> } = {},
+    ) =>
       deriveMessagesTimelineRows({
+        ...display,
         timelineEntries: [
           work("launch-tools", "initial", 1),
           ...["wake-a", "wake-b"].map((subagentId) => ({
@@ -2973,6 +2977,29 @@ it.each([false, true])(
       expect(separated).toContain("unrelated");
       expect(separated).toContain("summary");
     }
+
+    const watches = [
+      work("pr", "pr", 28, "monitor"),
+      answer("pr-update", "pr", 29),
+      work("actions", "actions", 30, "monitor"),
+      answer("actions-update", "actions", 31),
+    ];
+    const updateIds = watches.map((entry) => entry.id);
+    expect(present(watches).map((row) => row.id)).toEqual(expect.arrayContaining(updateIds));
+    // With the Labs toggle on, pull request and GitHub Actions updates join too, and only
+    // replaced ones fold.
+    const folded = present(watches, { foldBackgroundUpdates: true }).map((row) => row.id);
+    expect(folded.filter((id) => id.startsWith("turn-fold:"))).toEqual(["turn-fold:initial"]);
+    expect(folded).toContain("launched");
+    expect(folded).toContain(isWorking ? "actions-update" : "summary");
+    for (const hidden of ["ack-a", "pr", "pr-update", ...(isWorking ? [] : ["actions-update"])]) {
+      expect(folded).not.toContain(hidden);
+    }
+    const opened = present(watches, {
+      foldBackgroundUpdates: true,
+      expandedRunIds: new Set([RunId.make("initial")]),
+    }).map((row) => row.id);
+    expect(opened).toEqual(expect.arrayContaining(updateIds));
   },
 );
 

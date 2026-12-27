@@ -10282,6 +10282,8 @@
   "6274c9c302ffafc6": "Barre latérale",
   "ccc1e5c173b087a2": "Barre latérale classique (regrouper par projet)",
   "305873990baf4738": "Regroupe les fils de la barre latérale dans des dossiers de projet. Les fils épinglés restent en haut, les fils reportés et clos restent sous les dossiers.",
+  "344b046f45cf423f": "Replier les mises à jour en arrière-plan",
+  "66ee644d27c2e355": "Replier les brèves mises à jour des sous-agents, des pull requests et de GitHub Actions quand une réponse plus récente les remplace. Dépliez la durée de travail pour les revoir.",
   "2f50aa20dc2b1bf0": "Groupes de fils",
   "af6b4f3907152a1f": "Garde ensemble dans la liste des fils les fils liés d'une machine, avec des fils d'autres projets et machines. Ses agents peuvent lire et modifier les groupes. Activez-le pour chaque machine. Créez et modifiez les groupes sur le Web ou sur ordinateur.",
   "eaa192350a5a77de": "Checkout rapide des worktrees",

@@ -9930,6 +9930,8 @@
   "6274c9c302ffafc6": "側邊欄",
   "ccc1e5c173b087a2": "Boring sidebar (group by project)",
   "305873990baf4738": "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.",
+  "344b046f45cf423f": "摺疊背景更新",
+  "66ee644d27c2e355": "當較新的回覆取代子智慧體、提取要求和 GitHub Actions 的簡短更新時，將這些更新摺疊。展開工作時間即可再次查看。",
   "2f50aa20dc2b1bf0": "Thread groups",
   "af6b4f3907152a1f": "Keep a machine's related threads together in the thread list, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. Create and edit groups on web or desktop.",
   "eaa192350a5a77de": "快速建立工作樹",

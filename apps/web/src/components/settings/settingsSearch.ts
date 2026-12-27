@@ -666,6 +666,16 @@ const SETTINGS_ROW_SEARCH_ITEMS = [
     searchTerms: [msg("beta group related threads sidebar machines")],
   },
   {
+    id: "fold-background-updates",
+    title: msg("Fold background updates"),
+    to: "/settings/labs",
+    searchTerms: [
+      msg(
+        "beta collapse hide subagent review pull request GitHub Actions watch status replies chat",
+      ),
+    ],
+  },
+  {
     id: "deployment-advisories",
     title: msg("Alerts for deployed projects"),
     to: "/settings/labs",

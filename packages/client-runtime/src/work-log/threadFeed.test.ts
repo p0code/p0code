@@ -30,6 +30,7 @@ import {
   createThreadFeedCache,
   deriveThreadFeedPresentation,
   messageFoldRunId,
+  type ThreadFeedDisplay,
   threadFeedEntryMatchesSource,
   type ThreadFeedCache,
   type ThreadFeedEntry,
@@ -431,6 +432,61 @@ it("folds settled subagent wakes into the response that launched them", () => {
   const rows = deriveThreadFeedPresentation(separated, latestRun("completed"), new Set());
   expect(rows.some((row) => row.id.includes("unrelated"))).toBe(true);
   expect(rows.some((row) => row.id.includes("final"))).toBe(true);
+
+  // With the Labs toggle on, pull request and GitHub Actions updates join too, and only
+  // replaced ones fold.
+  const monitor = (id: string, outcome: "updated" | "failed", second: number, summary: string) =>
+    inRun(id, {
+      ...base(`${id}-notice`, at(second), second),
+      type: "notification",
+      source: { kind: "monitor" },
+      outcome,
+      summary,
+    });
+  const watched = feedFor([
+    monitor("watch", "updated", 12, "#1: new comments"),
+    reply("watch-update", "watch", 13, 13),
+    monitor("actions", "failed", 14, "GitHub Actions run finished (failure)"),
+    reply("actions-update", "actions", 15, 15),
+  ]);
+  const present = (display: Partial<ThreadFeedDisplay>, expandedRunIds = new Set<RunId>()) =>
+    deriveThreadFeedPresentation(
+      watched,
+      latestRun("completed"),
+      expandedRunIds,
+      new Set(),
+      null,
+      false,
+      undefined,
+      { toolCallVisibility: "showAll", revealedMessageId: null, ...display },
+    );
+  const has = (entries: ReadonlyArray<{ id: string }>, id: string) =>
+    entries.some((entry) => entry.id.includes(id));
+  const updates = ["watch-notice", "watch-update", "actions-notice", "actions-update"];
+  const off = present({ foldBackgroundUpdates: false });
+  for (const id of updates) expect(has(off, id)).toBe(true);
+  const on = present({ foldBackgroundUpdates: true });
+  expect(has(on, "launched")).toBe(true);
+  expect(has(on, "final")).toBe(true);
+  for (const id of ["ack-a", ...updates]) expect(has(on, id)).toBe(false);
+
+  // Jumping to a folded update opens the fold it landed in.
+  const foldDisplay = { toolCallVisibility: "showAll", foldBackgroundUpdates: true } as const;
+  const target = messageFoldRunId(
+    watched,
+    "actions-update",
+    on,
+    latestRun("completed"),
+    foldDisplay,
+  );
+  expect(target).toBe(runId);
+  const opened = present({ foldBackgroundUpdates: true }, new Set([runId]));
+  for (const id of updates) expect(has(opened, id)).toBe(true);
+
+  // Zen has no fold to open, so the toggle changes nothing there.
+  const zen = (foldBackgroundUpdates: boolean) =>
+    present({ toolCallVisibility: "zen", foldBackgroundUpdates }).map((entry) => entry.id);
+  expect(zen(true)).toEqual(zen(false));
 });
 
 it.each(["/compact", "Continue"])(
