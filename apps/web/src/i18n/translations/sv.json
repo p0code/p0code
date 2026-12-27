@@ -3846,6 +3846,26 @@
       }
     ]
   ],
+  "eb63bac3e61e6d62": "Stoppad vid en användningsgräns",
+  "708b7f827271c16b": ["Subagent till ", ["parent"]],
+  "6b93f6d3492fc57b": ["Återställ ", ["target"]],
+  "9b78a3de72531a63": ["Driftsätt till ", ["target"]],
+  "abcf000ed92b58d6": [["provider"], ": ", ["used"], " % använt"],
+  "c37dddc8b3a5a072": "Förfrågningar om svar",
+  "b2aa6fb05d67719f": "Misslyckade driftsättningar",
+  "2a1adc374948a52f": "Inget behöver dig",
+  "1d9511ccf1bc7f39": "Driftsättningsstatus har inte lästs in",
+  "1d8d992f311ad550": "Agentaktivitet",
+  "5c48403aa344bbf4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " objekt behöver dig"],
+        "other": [["count"], " objekt behöver dig"]
+      }
+    ]
+  ],
   "340cc1b374fc2446": [
     [
       "status",

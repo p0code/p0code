@@ -3892,6 +3892,26 @@
       }
     ]
   ],
+  "eb63bac3e61e6d62": "Arrêté à une limite d’utilisation",
+  "708b7f827271c16b": ["Sous-agent de ", ["parent"]],
+  "6b93f6d3492fc57b": ["Restaurer la version précédente de ", ["target"]],
+  "9b78a3de72531a63": ["Déployer sur ", ["target"]],
+  "abcf000ed92b58d6": [["provider"], " : ", ["used"], " % utilisé"],
+  "c37dddc8b3a5a072": "Demandes de réponse",
+  "b2aa6fb05d67719f": "Déploiements en échec",
+  "2a1adc374948a52f": "Rien ne requiert votre attention",
+  "1d9511ccf1bc7f39": "Statut du déploiement non chargé",
+  "1d8d992f311ad550": "Activité des agents",
+  "5c48403aa344bbf4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " élément requiert votre attention"],
+        "other": [["count"], " éléments requièrent votre attention"]
+      }
+    ]
+  ],
   "340cc1b374fc2446": [
     [
       "status",

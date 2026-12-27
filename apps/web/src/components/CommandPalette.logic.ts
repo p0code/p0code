@@ -56,15 +56,13 @@ export const RECENT_THREAD_LIMIT = 12;
 export const ITEM_ICON_CLASS = "size-4 text-icon-muted";
 export const ADDON_ICON_CLASS = "size-4";
 
-/** Jump among actionable requests, with the current thread as an anchor even after answering it. */
-export function nextThreadNeedingYou(input: {
+/** Threads holding a request the user can answer now, child threads included. */
+export function threadsNeedingYou(input: {
   readonly visible: ReadonlyArray<Thread>;
   readonly writable: ReadonlySet<EnvironmentId>;
-  readonly activeKey: string | null;
-  readonly sortOrder: SidebarThreadSortOrder;
   readonly now: string;
-}): Thread | null {
-  const { visible, writable, activeKey, sortOrder, now } = input;
+}): Thread[] {
+  const { visible, writable, now } = input;
   const requests = visible.filter(
     (thread) =>
       (thread.hasPendingApprovals ||
@@ -76,7 +74,7 @@ export function nextThreadNeedingYou(input: {
       writable.has(thread.environmentId) &&
       !effectiveSnoozed(thread, { now }),
   );
-  if (requests.length === 0) return null;
+  if (requests.length === 0) return [];
 
   const listed = new Map(
     filterSearchableThreads(requests).map((thread) => [
@@ -84,7 +82,7 @@ export function nextThreadNeedingYou(input: {
       thread,
     ]),
   );
-  const targets = requests.filter((thread) => {
+  return requests.filter((thread) => {
     if (!thread.hasPendingApprovals && !thread.hasPendingUserInput) return false;
     const ref = scopeThreadRef(thread.environmentId, thread.id);
     if (listed.has(scopedThreadKey(ref))) return true;
@@ -100,6 +98,18 @@ export function nextThreadNeedingYou(input: {
         ?.pendingSubagentRequest === request
     );
   });
+}
+
+/** Jump among actionable requests, with the current thread as an anchor even after answering it. */
+export function nextThreadNeedingYou(input: {
+  readonly visible: ReadonlyArray<Thread>;
+  readonly writable: ReadonlySet<EnvironmentId>;
+  readonly activeKey: string | null;
+  readonly sortOrder: SidebarThreadSortOrder;
+  readonly now: string;
+}): Thread | null {
+  const { visible, activeKey, sortOrder } = input;
+  const targets = threadsNeedingYou(input);
   if (targets.length === 0) return null;
   const active =
     activeKey === null

@@ -3875,6 +3875,26 @@
       }
     ]
   ],
+  "eb63bac3e61e6d62": "Detenido por un límite de uso",
+  "708b7f827271c16b": ["Subagente de ", ["parent"]],
+  "6b93f6d3492fc57b": ["Revertir ", ["target"]],
+  "9b78a3de72531a63": ["Desplegar en ", ["target"]],
+  "abcf000ed92b58d6": [["provider"], ": ", ["used"], "% usado"],
+  "c37dddc8b3a5a072": "Solicitudes de respuesta",
+  "b2aa6fb05d67719f": "Despliegues fallidos",
+  "2a1adc374948a52f": "Nada necesita tu atención",
+  "1d9511ccf1bc7f39": "Estado del despliegue no cargado",
+  "1d8d992f311ad550": "Actividad de agentes",
+  "5c48403aa344bbf4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " elemento necesita tu atención"],
+        "other": [["count"], " elementos necesitan tu atención"]
+      }
+    ]
+  ],
   "340cc1b374fc2446": [
     [
       "status",
