@@ -160,6 +160,7 @@ import {
 } from "./ConnectionsSettings.logic";
 import { ITEM_ROW_CLASSNAME } from "./itemRows";
 
+import { MachineHealthOverview } from "./MachineHealthOverview";
 import { LocalEnvironmentMcpUrlRow, SavedBackendListRow } from "./SavedEnvironmentRows";
 
 const DEFAULT_TAILSCALE_SERVE_PORT = 443;
@@ -1974,6 +1975,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         />
       </SettingsSection>
 
+      <MachineHealthOverview />
       {environmentsView === "list"
         ? peerLinkHosts.map((environment, index) => (
             <LinkedEnvironmentsSettings

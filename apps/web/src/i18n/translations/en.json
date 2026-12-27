@@ -9288,6 +9288,18 @@
   "3d1e6abea43f6d4d": "Stop this desktop?",
   "2735fd8d6a3bf2d7": "All applications on this desktop will close. Unsaved changes will be lost.",
   "4ece402ab42212cd": [["seconds"], "s"],
+  "9a31e58c08c70b10": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " active thread"],
+        "other": [["count"], " active threads"]
+      }
+    ]
+  ],
+  "ab9ea0dac2999445": "Machine health",
+  "2e56c4dba068362e": "cpu memory ram disk load running threads version status",
   "8e4c1631604e90ae": [["minutes"], "m ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "m"],
   "d982aa7a55f924d6": [["minutes"], "m"],

@@ -9458,6 +9458,18 @@
   "3d1e6abea43f6d4d": "Arrêter ce bureau ?",
   "2735fd8d6a3bf2d7": "Toutes les applications de ce bureau vont se fermer. Les modifications non enregistrées seront perdues.",
   "4ece402ab42212cd": [["seconds"], " s"],
+  "9a31e58c08c70b10": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil actif"],
+        "other": [["count"], " fils actifs"]
+      }
+    ]
+  ],
+  "ab9ea0dac2999445": "État des machines",
+  "2e56c4dba068362e": "cpu processeur mémoire ram disque charge en cours fils version statut",
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
   "d982aa7a55f924d6": [["minutes"], " min"],

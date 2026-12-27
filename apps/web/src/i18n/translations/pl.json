@@ -10355,6 +10355,20 @@
   "3d1e6abea43f6d4d": "Zatrzymać ten pulpit?",
   "2735fd8d6a3bf2d7": "Wszystkie aplikacje na tym pulpicie zostaną zamknięte. Niezapisane zmiany zostaną utracone.",
   "4ece402ab42212cd": [["seconds"], "s"],
+  "9a31e58c08c70b10": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktywny wątek"],
+        "few": [["count"], " aktywne wątki"],
+        "many": [["count"], " aktywnych wątków"],
+        "other": [["count"], " aktywnego wątku"]
+      }
+    ]
+  ],
+  "ab9ea0dac2999445": "Kondycja maszyny",
+  "2e56c4dba068362e": "cpu pamięć ram dysk obciążenie uruchomione wątki wersja stan",
   "8e4c1631604e90ae": [["minutes"], "m ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "m"],
   "d982aa7a55f924d6": [["minutes"], "m"],

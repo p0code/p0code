@@ -9410,6 +9410,18 @@
   "3d1e6abea43f6d4d": "¿Detener este escritorio?",
   "2735fd8d6a3bf2d7": "Se cerrarán todas las aplicaciones de este escritorio. Se perderán los cambios sin guardar.",
   "4ece402ab42212cd": [["seconds"], " s"],
+  "9a31e58c08c70b10": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo activo"],
+        "other": [["count"], " hilos activos"]
+      }
+    ]
+  ],
+  "ab9ea0dac2999445": "Estado de las máquinas",
+  "2e56c4dba068362e": "cpu procesador memoria ram disco carga en ejecución hilos versión estado",
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
   "d982aa7a55f924d6": [["minutes"], " min"],
