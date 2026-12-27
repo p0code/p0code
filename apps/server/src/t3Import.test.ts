@@ -226,6 +226,21 @@ describe("applying the t3 import on boot", () => {
     });
   });
 
+  it("leaves a home used since the import was accepted as it is", async () => {
+    const { homeDirectory, appHome, stockHome } = temporaryHome();
+    seedUsedHome(appHome);
+    seedStockHome(stockHome);
+    const markerPath = writePendingMarker(appHome, stockHome);
+
+    const result = await applyPendingT3Import({ appHome, stockHome, keychain: null });
+
+    expect(result.status).toBe("failed");
+    expect(NodeFS.existsSync(markerPath)).toBe(false);
+    // Nothing was moved aside to make room.
+    expect(NodeFS.readdirSync(homeDirectory).toSorted()).toEqual([".p0code", ".t3"]);
+    expect(await isT3ImportHomeFresh(appHome)).toBe(false);
+  });
+
   it("fails safely and clears the marker when the source is newer", async () => {
     const { appHome, stockHome } = temporaryHome();
     seedBootstrapHome(appHome);

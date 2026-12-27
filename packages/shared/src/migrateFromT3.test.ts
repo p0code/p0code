@@ -684,6 +684,32 @@ describe("migrateFromT3", () => {
   });
 });
 
+describe("a source whose WAL has no shared-memory file", () => {
+  it("imports what the WAL holds without creating a file in the source", async () => {
+    const fixture = makeFixture();
+    fixture.database.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;");
+    fixture.database.exec("CREATE TABLE in_wal (id INTEGER); INSERT INTO in_wal VALUES (7);");
+    const path = NodePath.join(fixture.userdata, "statev2.sqlite");
+    const parts = [path, `${path}-wal`].map((file) => [file, NodeFS.readFileSync(file)] as const);
+    fixture.database.close();
+    for (const [file, bytes] of parts) NodeFS.writeFileSync(file, bytes);
+    assert.isFalse(NodeFS.existsSync(`${path}-shm`));
+
+    await migrateFromT3({ from: fixture.from, to: fixture.to });
+
+    assert.isFalse(NodeFS.existsSync(`${path}-shm`));
+    const copy = new NodeSqlite.DatabaseSync(
+      NodePath.join(fixture.to, "userdata", "statev2.sqlite"),
+      { readOnly: true },
+    );
+    try {
+      assert.equal(copy.prepare("SELECT id FROM in_wal").get()?.id, 7);
+    } finally {
+      copy.close();
+    }
+  });
+});
+
 describe("shouldOfferT3Import", () => {
   it("offers only for a fresh p0code home next to a stock T3 Code database", async () => {
     const fixture = makeFixture();
