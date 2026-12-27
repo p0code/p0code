@@ -25,13 +25,7 @@ import { useThreadActions } from "~/hooks/useThreadActions";
 import { useMergedSettings } from "~/hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "~/modelSelection";
 import { providerInstanceEntriesFor } from "~/providerInstances";
-import {
-  useProfileProjects,
-  useProfileThreads,
-  useProjects,
-  useSteadyThreadShells,
-  waitForThreadShell,
-} from "~/state/entities";
+import { useProfileProjects, useProjects, waitForThreadShell } from "~/state/entities";
 import { primarySeparatingAccountProfileSettingsAtom } from "~/state/projects";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -52,14 +46,9 @@ import {
 import { SettingsRow, SETTINGS_PICKER_TRIGGER_CLASSNAME } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
+import { BOT_AVATARS, botTitlePrefix, legacyBotPrefix, useProfileBots } from "./useProfileBots";
 
 const noProviders = Atom.make(null);
-const avatars = ["🤖", "🦊", "🦉", "🐙"];
-const prefix = (avatar: string) => `${avatar} Bot · `;
-
-// Keep bots created before profile registration discoverable until saved or renamed.
-const legacyPrefix = (title: string) =>
-  avatars.map(prefix).find((marker) => title.startsWith(marker));
 
 export function BotsSettingsRow() {
   const gt = useGT();
@@ -94,13 +83,7 @@ export function BotsSettingsRow() {
     ];
   });
   const hosts = new Map(environments.map((env) => [env.environmentId, env]));
-  const bots = useProfileThreads(useSteadyThreadShells()).filter(
-    (thread) =>
-      thread.archivedAt === null &&
-      matchesScheduledTaskScope(scope, thread.environmentId, thread.projectId) &&
-      (hosts.get(thread.environmentId)?.serverConfig?.settings.botThreads?.[thread.id] ||
-        legacyPrefix(thread.title)),
-  );
+  const bots = useProfileBots();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState("🤖");
@@ -154,7 +137,7 @@ export function BotsSettingsRow() {
         input: {
           threadId,
           projectId: project.id,
-          title: prefix(avatar) + name.trim(),
+          title: botTitlePrefix(avatar) + name.trim(),
           modelSelection,
           interactionMode: "default",
           runtimeMode: "approval-required",
@@ -249,7 +232,7 @@ export function BotsSettingsRow() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectPopup>
-                  {avatars.map((icon) => (
+                  {BOT_AVATARS.map((icon) => (
                     <SelectItem key={icon} value={icon}>
                       {icon}
                     </SelectItem>
@@ -386,7 +369,7 @@ export function BotsSettingsRow() {
             key={scopedThreadKey(scopeThreadRef(bot.environmentId, bot.id))}
             bot={bot}
             pinBot={pinBot}
-            titlePrefix={legacyPrefix(bot.title)}
+            titlePrefix={legacyBotPrefix(bot.title)}
             registration={registration}
             profiles={profiles}
             profile={profile}
