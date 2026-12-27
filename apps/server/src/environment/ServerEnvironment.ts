@@ -250,6 +250,7 @@ export const make = Effect.gen(function* () {
       issues: true,
       linkedThreadRefreshes: true,
       issueLinkedThreads: true,
+      guestShareList: true,
       issueTrackerAccounts: true,
       sideChats: true,
       vcsBranchStatus: true,

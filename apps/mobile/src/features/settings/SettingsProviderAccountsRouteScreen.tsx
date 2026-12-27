@@ -38,12 +38,15 @@ import { useEnvironmentsWithScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
+import { ProvidersAdvancedSection } from "./ProvidersAdvancedSection";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { AutoUpdateProvidersSection } from "./AutoUpdateProvidersSection";
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
+import { UpdateAllProviders } from "./UpdateAllProviders";
 import { AccountProfilesSection } from "./AccountProfilesSection";
 import { CLAUDE_DRIVER } from "./claude-accounts";
+import { NativeSessionsSection } from "./provider-sessions/NativeSessionsSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 import {
   PROVIDER_INSTANCE_BADGE_ACTION_ID,
@@ -65,6 +68,12 @@ export function SettingsProviderAccountsRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        {selectedTargets.length === 0 || selectedProjectKey !== null ? null : (
+          <UpdateAllProviders
+            key={selectedTargets.map(({ environmentId }) => environmentId).join()}
+            environments={selectedTargets}
+          />
+        )}
         {selectedTargets.length === 0 ? (
           <Text className="text-foreground-muted">
             <T>Select a connected environment.</T>
@@ -75,6 +84,13 @@ export function SettingsProviderAccountsRouteScreen() {
               {/* Profiles come first: switching them is the quick action on this page. */}
               {permittedEnvironments.has(environment.environmentId) ? (
                 <AccountProfilesSection
+                  environment={environment}
+                  providers={managedProviders(environment, providersByEnvironment)}
+                />
+              ) : null}
+              {selectedProjectKey === null &&
+              permittedEnvironments.has(environment.environmentId) ? (
+                <NativeSessionsSection
                   environment={environment}
                   providers={managedProviders(environment, providersByEnvironment)}
                 />
@@ -100,7 +116,10 @@ export function SettingsProviderAccountsRouteScreen() {
           ))
         )}
         {selectedProjectKey === null ? (
-          <AutoUpdateProvidersSection environments={selectedTargets} />
+          <>
+            <ProvidersAdvancedSection environments={selectedTargets} />
+            <AutoUpdateProvidersSection environments={selectedTargets} />
+          </>
         ) : null}
       </ScreenScrollView>
     </SettingsScreen>

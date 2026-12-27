@@ -7,6 +7,7 @@ import {
   type ProjectFileBackedSettingKey,
   resolveEnvironmentMachineKind,
   type ServerSettings,
+  type ServerSettingsPatch,
   type WorktreeSubmodules,
 } from "@t3tools/contracts";
 import { CheckIcon, ChevronRightIcon, LayersIcon } from "lucide-react";
@@ -24,8 +25,9 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collaps
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import type { ProjectOverrideEntry, ScopedSettingsTarget } from "./scopedSettings";
-import { isProjectScopedSettingKey } from "./scopedSettings";
+import { isProjectScopedSettingKey, scopedIdleCompaction } from "./scopedSettings";
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
+import { useUpdateScopedSettings } from "./useScopedSettings";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface InheritanceLayer {
@@ -145,17 +147,22 @@ function settingValueForLayer(settings: ServerSettings, key: keyof ServerSetting
     : settings[key];
 }
 
-/** A row that edits one field of an object setting shows that field, not the whole object. */
-function pickSettingField(value: unknown, field: string | undefined): unknown {
-  return field !== undefined && typeof value === "object" && value !== null
-    ? (value as Record<string, unknown>)[field]
-    : value;
+/** The fields of an object setting a row edits: one, or several (the rest belong to other rows). */
+export type SettingField = string | readonly string[];
+
+/** A row's part of an object setting value; any other value comes back as is. */
+function pickSettingField(value: unknown, field: SettingField | undefined): unknown {
+  if (field === undefined || typeof value !== "object" || value === null) return value;
+  const record = value as Record<string, unknown>;
+  return typeof field === "string"
+    ? record[field]
+    : Object.fromEntries(field.map((name) => [name, record[name]]));
 }
 
 export function isEnvironmentSettingCustomized(
   settings: ServerSettings,
   key: keyof ServerSettings,
-  field?: string,
+  field?: SettingField,
 ): boolean {
   return !Equal.equals(
     pickSettingField(settingValueForLayer(settings, key), field),
@@ -169,7 +176,7 @@ export function settingInheritanceLayers(
   environmentSettings: ServerSettings,
   key: keyof ServerSettings,
   resolve: MessageResolver = m,
-  field?: string,
+  field?: SettingField,
 ): readonly InheritanceLayer[] {
   const pick = (value: unknown): unknown => pickSettingField(value, field);
   const environmentValue = pick(settingValueForLayer(environmentSettings, key));
@@ -239,6 +246,27 @@ export interface SettingOverridingProject extends ProjectOverrideEntry {
   readonly open: () => void;
 }
 
+function ApplyToAll({
+  settingKey,
+  field,
+  source,
+}: {
+  settingKey: keyof ServerSettings;
+  field: SettingField | undefined;
+  source: ScopedSettingsTarget;
+}) {
+  const updateSettings = useUpdateScopedSettings();
+  const value = settingValueForLayer(source.settings, settingKey);
+  const patch: ServerSettingsPatch = {
+    [settingKey]: pickSettingField(value, typeof field === "string" ? [field] : field),
+  };
+  return (
+    <Button size="xs" variant="outline" onClick={() => updateSettings(patch, { source })}>
+      <T>Apply to all</T>
+    </Button>
+  );
+}
+
 export function SettingInheritance({
   state,
   summary,
@@ -246,6 +274,7 @@ export function SettingInheritance({
   environments,
   keys,
   field,
+  canApplyToAll,
   overridingProjects = [],
   onClearOverrides,
 }: {
@@ -257,7 +286,8 @@ export function SettingInheritance({
     "environmentId" | "label" | "displayUrl" | "serverConfig"
   >[];
   keys: readonly (keyof ServerSettings)[];
-  field?: string | undefined;
+  field?: SettingField | undefined;
+  canApplyToAll: boolean;
   overridingProjects?: readonly SettingOverridingProject[];
   onClearOverrides?: (entries: readonly ProjectOverrideEntry[]) => void;
 }) {
@@ -310,7 +340,9 @@ export function SettingInheritance({
         resolution: {
           winner: winningLayer?.key,
           layers: layers.map(({ key, value }) => [key, value]),
-          settings: keys.map((settingKey) => settingValueForLayer(target.settings, settingKey)),
+          settings: keys.map((settingKey) =>
+            pickSettingField(settingValueForLayer(target.settings, settingKey), field),
+          ),
         },
       },
     ];
@@ -323,6 +355,11 @@ export function SettingInheritance({
     ) ?? chains[0];
   const machineLabelFor = (environmentId: string) =>
     chains.find((entry) => entry.target.environmentId === environmentId)?.machineLabel ?? "";
+  // An older server reads "Never" as another mode, so it is not copied there.
+  const canCopyFrom = (source: ScopedSettingsTarget) =>
+    key !== "idleCompaction" ||
+    globalIdleCompaction(source.settings) !== "off" ||
+    scopedIdleCompaction(targets).neverAvailable;
   const groups: (typeof chains)[] = [];
   for (const chain of hasMultipleEnvironments && primary
     ? [primary, ...chains.filter((entry) => entry !== primary)]
@@ -471,6 +508,14 @@ export function SettingInheritance({
                     ) : null}
                   </>
                 )}
+                {canApplyToAll &&
+                canCopyFrom(target) &&
+                chains.some((other) => !Equal.equals(other.resolution, first.resolution)) &&
+                winningLayer?.key === (target.projectId === null ? "environment" : "project") ? (
+                  <div className="px-2.5 pt-1.5">
+                    <ApplyToAll settingKey={key} field={field} source={target} />
+                  </div>
+                ) : null}
                 {(() => {
                   const overriding = overridingProjects.filter((project) =>
                     members.some((member) => member.target.environmentId === project.environmentId),

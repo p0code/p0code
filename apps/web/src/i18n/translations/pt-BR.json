@@ -8652,6 +8652,9 @@
   "45811c243d5d7bf8": ["Não foi possível salvar as refs do VCS: ", ["cause"]],
   "4ef02a5c2b548f20": ["Não foi possível remover as refs do VCS: ", ["cause"]],
   "ceadee7225c4cd7f": ["Não foi possível limpar as refs do VCS: ", ["cause"]],
+  "850ba6fd38377f70": "Não foi possível parar de compartilhar",
+  "7e11663d5385e332": "Threads compartilhadas",
+  "7281db75fc850ed0": "link de convidado parar de compartilhar revogar encerrar acesso",
   "6860d64b09c85f0d": ["Não foi possível limpar o ambiente: ", ["cause"]],
   "6c720aad1f79ecb0": "O IndexedDB não está disponível neste contexto do navegador.",
   "87e220f3f4ac1c6a": "Erro desconhecido do IndexedDB",
@@ -9453,6 +9456,18 @@
   "3d1e6abea43f6d4d": "Parar esta área de trabalho?",
   "2735fd8d6a3bf2d7": "Todos os aplicativos desta área de trabalho serão fechados. As alterações não salvas serão perdidas.",
   "4ece402ab42212cd": [["seconds"], " s"],
+  "9a31e58c08c70b10": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread ativa"],
+        "other": [["count"], " threads ativas"]
+      }
+    ]
+  ],
+  "ab9ea0dac2999445": "Integridade das máquinas",
+  "2e56c4dba068362e": "cpu processador memória ram disco carga em execução threads versão status",
   "8e4c1631604e90ae": [["minutes"], "min ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "min"],
   "d982aa7a55f924d6": [["minutes"], "min"],
@@ -11873,6 +11888,12 @@
   "fc03ea4f0b8998b7": "Igual a /side",
   "cdba0f49a3696806": "Iniciar uma nova sessão; as mensagens anteriores continuam visíveis",
   "5b64e8bec77304dd": "Executar comando do provedor",
+  "e52765b6de6e856c": "Aplicar a todos",
+  "9b85cddd49582738": [
+    "Modelo indisponível em ",
+    ["environments"],
+    ". A seleção anterior foi mantida nesses ambientes."
+  ],
   "e9be2b28ba668425": ["Skill ", ["scope"]],
   "574819fc38a37ad1": "Executar skill do provedor",
   "aa0675d23935cd93": "Pull requests não estão disponíveis para este projeto.",
@@ -12474,6 +12495,8 @@
   "1b40370b6fb3115f": ["Áudio indisponível. Abrir ", ["name"]],
   "fd17ae88c25015b1": ["Áudio indisponível. Tentar ", ["name"], " novamente"],
   "e659068c7ee0070c": ["Carregando ", ["name"]],
+  "86680f3d2728855c": "Filtrar linhas de log",
+  "c4ada8b454345c84": "Nenhum resultado encontrado.",
   "5a75006af1c51b0b": ["Pausar ", ["name"]],
   "f79937298ade6b25": "Áudio indisponível. Abra o arquivo ou tente reproduzir novamente.",
   "21ef54c9ca91c869": ["Tentar ", ["name"], " novamente"],
@@ -19291,6 +19314,7 @@
   "fcb5f3c4d4753326": "Esta conexão não pode aprovar comandos. Use um cliente que possa usar o terminal.",
   "8e312c92e9aaa529": "Escolha um projeto para gerenciar o nome, o ícone, os checkouts e as ações dele.",
   "1fc8349c3ff7e61a": "Seus projetos",
+  "7dfcc6cc27c638f6": ["Atualizar ", ["server"], " por meio de"],
   "067beea7d8f6e2c9": "Mostrar todos os ambientes",
   "eb576a5feda7b535": "Abrir",
   "e134599f9e75ef5e": "Matiz da cor de destaque",
@@ -20626,6 +20650,7 @@
   "30afd2c44f5e825d": "No modo Automático, compartilhar as solicitações de permissão elegíveis com o revisor do servidor, que pode usar um modelo externo. Ele pode conceder permissão uma única vez ou deixar a decisão com você.",
   "318507f4df33c981": "Configure um executável confiável ou um modelo de revisão do OpenCode com P0CODE_PERMISSION_REVIEWER no servidor e reinicie o servidor.",
   "4c9fe8fee66631ce": "Custom permission reviewer",
+  "990a9abd0dc49fb2": ["Abrir site implantado · ", ["host"]],
   "e4ca6af30278cfd4": "Novos projetos",
   "684552d8719c3a60": "Deixe vazio para usar \"~/\" quando o navegador de Adicionar projeto abrir.",
   "45d2bd7dfbb9f73a": "Redefinir o diretório base para adicionar projetos para o padrão",
@@ -22879,7 +22904,6 @@
     ["environment"],
     ". Selecione esse ambiente para escolher o modelo dele separadamente."
   ],
-  "d0e044944aaf0bfb": "Este modelo não está disponível em um ambiente selecionado. Selecione esse ambiente para escolher o modelo dele separadamente.",
   "b5550427288c7e1b": "Esta conexão não tem permissão para alterar estas configurações.",
   "1c87438d92076772": ["Não foi possível salvar em ", ["label"], ": ", ["message"]],
   "ec5403735cffbcd4": "Não foi possível iniciar a gravação do atalho.",

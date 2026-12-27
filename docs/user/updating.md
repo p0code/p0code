@@ -45,12 +45,11 @@ are skipped.
 
 The desktop app and its embedded server restart together. Check the selected version and interruption warning before continuing. Machines you skip can be updated later.
 
-A shared deploy server appears once under **Deploy servers**. The machine
-name below its address shows which connection sends the update request.
-If two machines can update the same host, p0code uses the first eligible
-connection. The deploy server checkbox counts toward that machine's selection,
-so the machine can show a dash even when **Desktop app** is unchecked.
-A skipped or failed deploy server does not stop the other updates.
+When several connected machines use the same public deploy hostname, it is listed once with all of
+them. Select the server separately and pick the machine that sends the update. A machine that cannot send it, such as one where you
+do not have permission, shows why. If the machine you picked is already disconnected when the update
+is about to be sent, p0code uses another listed machine that can. Once the update is sent it is never
+sent again through a different machine, even if it fails or the reply is lost.
 
 While it runs, the button widens to show progress. It names a machine that is
 taking longer than usual, and offers **Retry** for a p0code server that failed. Click

@@ -11,7 +11,11 @@ import {
   type SubagentWorkflowGroup,
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import { REASONING_EFFORT_OPTION_IDS } from "@t3tools/client-runtime/state/thread-execution";
-import type { OrchestrationV2Subagent, ServerProvider } from "@t3tools/contracts";
+import type {
+  ThreadSubagentOverviewRow,
+  ThreadSubagentsOverview,
+} from "@t3tools/client-runtime/state/thread-subagents";
+import type { OrchestrationV2Subagent, ServerProvider, ThreadId } from "@t3tools/contracts";
 import { resolveSelectableModel } from "@t3tools/shared/model";
 import { msg } from "gt-react-native";
 
@@ -194,4 +198,101 @@ export function workflowMemberDetail(
     detail: subagentCardPreview(member),
     error: member.status === "failed" ? subagentCardDetail(member.error) : null,
   };
+}
+
+/** The agent a row shows; an agent known only by its thread shell takes its details from there. */
+export function overviewRowSubagent(row: ThreadSubagentOverviewRow) {
+  if (row.subagent !== null) return row.subagent;
+  if (row.childShell === null) return null;
+  return {
+    threadId: row.parentThreadId,
+    childThreadId: row.childThreadId,
+    model: row.childShell.modelSelection.model,
+    modelSelection: row.childShell.modelSelection,
+    providerInstanceId: row.childShell.providerInstanceId,
+    title: row.childShell.title || null,
+    prompt: "",
+    status: row.status,
+    result: null,
+  };
+}
+
+export interface ThreadAgentsFilter {
+  readonly query: string;
+  readonly tone: SubagentRowTone | null;
+}
+
+export interface FilteredThreadAgents {
+  readonly rows: ReadonlyArray<ThreadSubagentOverviewRow>;
+  readonly memberDescendants: ThreadSubagentsOverview["workflowMemberDescendants"];
+  /** Workflow members to show, by member id. Null when nothing is filtered. */
+  readonly memberIds: ReadonlySet<string> | null;
+}
+
+function keepWithAncestors(
+  rows: ReadonlyArray<ThreadSubagentOverviewRow>,
+  matches: (row: ThreadSubagentOverviewRow) => boolean,
+): ReadonlyArray<ThreadSubagentOverviewRow> {
+  const kept: ThreadSubagentOverviewRow[] = [];
+  // Rows come parent first, so walking back from a kept row the first shallower one is its parent.
+  let keptDepth = 0;
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index]!;
+    if (!matches(row) && row.depth >= keptDepth) continue;
+    kept.push(row);
+    keptDepth = row.depth;
+  }
+  return kept.reverse();
+}
+
+/** Narrows the overview to matching agents and the agents above them, so nesting still reads. */
+export function filterThreadAgents(
+  overview: Pick<ThreadSubagentsOverview, "rows" | "workflowMemberDescendants">,
+  filter: ThreadAgentsFilter,
+  resolve: MessageResolver = m,
+): FilteredThreadAgents {
+  const query = filter.query.trim().toLowerCase();
+  if (query === "" && filter.tone === null) {
+    return {
+      rows: overview.rows,
+      memberDescendants: overview.workflowMemberDescendants,
+      memberIds: null,
+    };
+  }
+  const matchesTone = (status: OrchestrationV2Subagent["status"]) =>
+    filter.tone === null || rowTone(status) === filter.tone;
+  const matchesQuery = (...texts: ReadonlyArray<string | null | undefined>) =>
+    query === "" || texts.some((text) => text?.toLowerCase().includes(query));
+  const matchesAgent = (row: ThreadSubagentOverviewRow) => {
+    const agent = overviewRowSubagent(row);
+    if (agent === null || !matchesTone(row.status)) return false;
+    const { title, detail, runsOn } = resolveSubagentRowPresentation(agent, false, resolve);
+    return matchesQuery(title, detail, runsOn, agent.model);
+  };
+
+  const memberDescendants = new Map<ThreadId, ReadonlyArray<ThreadSubagentOverviewRow>>();
+  for (const [threadId, rows] of overview.workflowMemberDescendants) {
+    const kept = keepWithAncestors(rows, matchesAgent);
+    if (kept.length > 0) memberDescendants.set(threadId, kept);
+  }
+
+  const memberIds = new Set<string>();
+  const rows = keepWithAncestors(overview.rows, (row) => {
+    if (row.workflowGroup === null) return matchesAgent(row);
+    const { workflow, phases, unphasedMembers } = row.workflowGroup;
+    const nameMatches = matchesQuery(workflow.workflowName, workflow.title);
+    let memberMatches = false;
+    for (const member of [...phases.flatMap((phase) => phase.members), ...unphasedMembers]) {
+      const matches =
+        (matchesTone(member.status) &&
+          (nameMatches ||
+            matchesQuery(member.title, subagentCardPreview(member), member.error, member.model))) ||
+        (member.childThreadId !== null && memberDescendants.has(member.childThreadId as ThreadId));
+      if (!matches) continue;
+      memberIds.add(member.id);
+      memberMatches = true;
+    }
+    return memberMatches || (nameMatches && matchesTone(row.status));
+  });
+  return { rows, memberDescendants, memberIds };
 }

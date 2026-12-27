@@ -8583,6 +8583,9 @@
   "45811c243d5d7bf8": ["Kunde inte spara VCS-refs: ", ["cause"]],
   "4ef02a5c2b548f20": ["Kunde inte ta bort VCS-refs: ", ["cause"]],
   "ceadee7225c4cd7f": ["Kunde inte rensa VCS-refs: ", ["cause"]],
+  "850ba6fd38377f70": "Kunde inte sluta dela",
+  "7e11663d5385e332": "Delade trådar",
+  "7281db75fc850ed0": "gästlänk sluta dela återkalla avsluta åtkomst",
   "6860d64b09c85f0d": ["Kunde inte rensa miljön: ", ["cause"]],
   "6c720aad1f79ecb0": "IndexedDB är inte tillgängligt i den här webbläsarkontexten.",
   "87e220f3f4ac1c6a": "Okänt IndexedDB-fel",
@@ -9379,6 +9382,18 @@
   "3d1e6abea43f6d4d": "Stoppa det här skrivbordet?",
   "2735fd8d6a3bf2d7": "Alla program på det här skrivbordet stängs. Osparade ändringar går förlorade.",
   "4ece402ab42212cd": [["seconds"], " s"],
+  "9a31e58c08c70b10": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktiv tråd"],
+        "other": [["count"], " aktiva trådar"]
+      }
+    ]
+  ],
+  "ab9ea0dac2999445": "Datorns hälsa",
+  "2e56c4dba068362e": "cpu minne ram disk belastning aktiva trådar version status",
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
   "d982aa7a55f924d6": [["minutes"], " min"],
@@ -11808,6 +11823,12 @@
   "fc03ea4f0b8998b7": "Samma som /side",
   "cdba0f49a3696806": "Starta en ny session; tidigare meddelanden förblir synliga",
   "5b64e8bec77304dd": "Kör leverantörskommando",
+  "e52765b6de6e856c": "Tillämpa på alla",
+  "9b85cddd49582738": [
+    "Modellen är inte tillgänglig i ",
+    ["environments"],
+    ". Det tidigare valet behölls där."
+  ],
   "e9be2b28ba668425": [["scope"], "-färdighet"],
   "574819fc38a37ad1": "Kör leverantörsfärdighet",
   "aa0675d23935cd93": "Pull requests är inte tillgängliga för det här projektet.",
@@ -12401,6 +12422,8 @@
   "1b40370b6fb3115f": ["Ljudet är inte tillgängligt. Öppna ", ["name"]],
   "fd17ae88c25015b1": ["Ljudet är inte tillgängligt. Försök igen med ", ["name"]],
   "e659068c7ee0070c": ["Läser in ", ["name"]],
+  "86680f3d2728855c": "Filtrera loggrader",
+  "c4ada8b454345c84": "Inga träffar hittades.",
   "5a75006af1c51b0b": ["Pausa ", ["name"]],
   "f79937298ade6b25": "Ljudet är inte tillgängligt. Öppna filen eller försök spela upp igen.",
   "21ef54c9ca91c869": ["Försök igen med ", ["name"]],
@@ -19178,6 +19201,7 @@
   "fcb5f3c4d4753326": "Den här anslutningen kan inte godkänna kommandon. Använd en klient som får använda terminalen.",
   "8e312c92e9aaa529": "Välj ett projekt för att hantera dess namn, ikon, utcheckningar och åtgärder.",
   "1fc8349c3ff7e61a": "Dina projekt",
+  "7dfcc6cc27c638f6": ["Uppdatera ", ["server"], " via"],
   "067beea7d8f6e2c9": "Visa alla miljöer",
   "eb576a5feda7b535": "Öppna",
   "e134599f9e75ef5e": "Accentfärgens nyans",
@@ -20518,6 +20542,7 @@
   "30afd2c44f5e825d": "I läget Auto skickas förfrågningar om godkännande som uppfyller villkoren till serverns granskare. Granskaren kan använda en extern modell och kan godkänna åtgärden en gång eller låta dig avgöra.",
   "318507f4df33c981": "Ange en betrodd körbar fil eller en granskningsmodell för OpenCode med P0CODE_PERMISSION_REVIEWER på servern och starta sedan om servern.",
   "4c9fe8fee66631ce": "Custom permission reviewer",
+  "990a9abd0dc49fb2": ["Öppna driftsatt webbplats · ", ["host"]],
   "e4ca6af30278cfd4": "Nya projekt",
   "684552d8719c3a60": "Lämna tomt för att använda ”~/” när bläddraren Lägg till projekt öppnas.",
   "45d2bd7dfbb9f73a": "Återställ baskatalog för nya projekt till standard",
@@ -22771,7 +22796,6 @@
     ["environment"],
     ". Välj den miljön för att välja dess modell separat."
   ],
-  "d0e044944aaf0bfb": "Modellen är inte tillgänglig i en vald miljö. Välj den miljön för att välja dess modell separat.",
   "b5550427288c7e1b": "Den här anslutningen saknar behörighet att ändra de här inställningarna.",
   "1c87438d92076772": ["Kunde inte spara på ", ["label"], ": ", ["message"]],
   "ec5403735cffbcd4": "Kunde inte starta inspelning av kortkommando.",

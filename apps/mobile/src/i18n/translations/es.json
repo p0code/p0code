@@ -3500,6 +3500,35 @@
   "b5943dd2cffc2eaa": "Esta noche",
   "e1196451c6b504c9": "Mañana",
   "504971142f6036b6": "La próxima semana",
+  "7fd508716da071e1": "Compactar hilos inactivos",
+  "7328ef5a5167c6e2": "Avanzado",
+  "85a695899f0fee37": "Hilos de Claude de más de 200.000 tokens. «Antes de caducar la caché»: beta.",
+  "47df001126c2c3d8": "Comprobaciones de estado",
+  "254a0df29d26ca17": "Mixto",
+  "9015fb7c3fbd1578": ["No se puede cambiar ", ["environment"]],
+  "940ee98ee3c7a51e": ["No se puede cambiar en ", ["count"], " entornos"],
+  "12be08143e973c23": "Desactivado",
+  "e057f123111a678b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cada ", ["count"], " minuto"],
+        "other": ["Cada ", ["count"], " minutos"]
+      }
+    ]
+  ],
+  "f0dc72d44eabad5a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cada ", ["count"], " segundo"],
+        "other": ["Cada ", ["count"], " segundos"]
+      }
+    ]
+  ],
+  "bed764f3d7060bcc": "Antes de caducar la caché",
   "cba52a6b34d8905d": "Indefinidamente",
   "d769ba36527a337e": "Oculto",
   "2f6c81d757321d23": "ahora",
@@ -5640,6 +5669,7 @@
   "096aa525ba0f6be1": "Use a desktop app",
   "db33e42cde6e999b": "Ejecutar una tarea programada",
   "98523561eba124b7": "Gestionar mensajes en cola",
+  "7e11663d5385e332": "Hilos compartidos",
   "d2979ed0d123c217": "Gestionar preguntas pendientes",
   "8d6121f852cb7856": "Listar mensajes en cola",
   "5e3c7c602e902d63": "Leer un mensaje en cola",
@@ -8216,6 +8246,10 @@
   "91d9b01ea9009bb3": "Cerrar filtro de etiquetas",
   "23f502eecfad76da": "Cerrar filtro de autores",
   "ce89e5688d38d96b": "Borrar búsqueda de etiquetas",
+  "c1f2dd846804523e": "Todos",
+  "360765e3facc6595": "Detenido",
+  "503d0e1a9196f594": "Buscar agentes",
+  "2a9f3e10e7bd6305": "Ningún agente coincide",
   "9717a51a17fd5411": "Borrar búsqueda de autores",
   "11bcecdb3aa5806e": "No hay autores coincidentes",
   "437648969f55db6f": "El host no respondió. Inténtalo de nuevo en un momento.",
@@ -8752,6 +8786,7 @@
       }
     ]
   ],
+  "fcfd9931dae568c4": "Conecta un entorno para cambiar sus ajustes.",
   "8b0e2886155800bd": [
     "¿Permitir que se ejecuten los flujos de trabajo de esta ",
     [
@@ -9680,6 +9715,41 @@
   "8edd95f4b3296668": "Borrar todas las cachés",
   "e71312b4146fa272": "Cachés de entornos",
   "07c08d8848b6b769": ["Borrar ", ["size"]],
+  "4b615738deb70c94": "Actualizar todo",
+  "ee259f524d89c2a9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " actualización en ", ["environment"], "."],
+        "other": [["count"], " actualizaciones en ", ["environment"], "."]
+      }
+    ]
+  ],
+  "a2dc6f9019170ad9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " actualización en ", ["environments"], " entornos."],
+        "other": [["count"], " actualizaciones en ", ["environments"], " entornos."]
+      }
+    ]
+  ],
+  "666af1b83069d690": "Falló la actualización del proveedor.",
+  "eb94b23fe20192fe": "La actualización del proveedor no terminó.",
+  "d401d208d8c246e9": [
+    [
+      "total",
+      "plural",
+      {
+        "one": ["Falló la actualización de ", ["failed"], " de ", ["total"], " proveedor"],
+        "other": ["Fallaron ", ["failed"], " de ", ["total"], " actualizaciones de proveedores"]
+      }
+    ]
+  ],
+  "c36d8cc2ca5c87b3": "Falló la actualización del proveedor",
+  "cddefc89c74b753c": "Fallaron las actualizaciones de proveedores",
   "3a006fac1ccf309d": "Borrar cachés",
   "990fbcf67ee6866e": ["Borrar ", ["size"], " de datos en caché"],
   "4a9e45a2d7e44691": "Almacenamiento no disponible",
@@ -10239,6 +10309,18 @@
   "e24e7413a7f190ff": "La entrada de voz usa el primer micrófono conectado de esta lista. Un micrófono con cable o Bluetooth se añade por su nombre la primera vez que dictas con él conectado; hasta entonces aparece en Otros. Desliza hacia la izquierda sobre un micrófono con nombre para olvidarlo. Android puede usar otro micrófono si no puede enrutar el preferido.",
   "a8d3f1c412a28aa6": "La entrada de voz usa el primer micrófono conectado de esta lista. Un micrófono con cable o Bluetooth se añade por su nombre la primera vez que dictas con él conectado; hasta entonces aparece en Otros. Desliza hacia la izquierda sobre un micrófono con nombre para olvidarlo.",
   "149b7764c5cbf7b3": [["title"], ", ", ["kind"], ", ", ["position"], " de ", ["count"]],
+  "d625821545e3ae43": "Sesiones nativas",
+  "e516960215bf709e": "Añade un proyecto antes de importar sesiones.",
+  "c4f2e7b1283ce298": "No se pudo importar la sesión ACP",
+  "ad1ef7833f46d69f": "¿Eliminar esta sesión?",
+  "3b9d0db798240a55": ["“", ["name"], "” se elimina definitivamente de ", ["environment"], "."],
+  "3862574b70773511": "No se pudo eliminar la sesión ACP",
+  "5225dbce031c356d": "No se pudieron listar las sesiones ACP",
+  "67a4000edcc7641e": "No hay sesiones en este proyecto.",
+  "d732f806391636c1": "Importar",
+  "c6ab5df45811c818": "Eliminar",
+  "95b073613e3f05cc": "Sesión sin título",
+  "72c4913365ddfd69": "Falló la operación ACP.",
   "de8c535b20542f32": "Olvidar",
   "c067130b3f0daf9d": ["Olvidar ", ["title"]],
   "a71ffae963a09dca": "Selecciona un ajuste",

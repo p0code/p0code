@@ -8659,6 +8659,9 @@
   "45811c243d5d7bf8": ["Impossible d’enregistrer les refs VCS : ", ["cause"]],
   "4ef02a5c2b548f20": ["Impossible de supprimer les refs VCS : ", ["cause"]],
   "ceadee7225c4cd7f": ["Impossible d’effacer les refs VCS : ", ["cause"]],
+  "850ba6fd38377f70": "Impossible d’arrêter le partage",
+  "7e11663d5385e332": "Fils partagés",
+  "7281db75fc850ed0": "lien invité arrêter le partage révoquer retirer l'accès",
   "6860d64b09c85f0d": ["Impossible d’effacer l’environnement : ", ["cause"]],
   "6c720aad1f79ecb0": "IndexedDB n’est pas disponible dans ce contexte de navigateur.",
   "87e220f3f4ac1c6a": "Erreur IndexedDB inconnue",
@@ -9460,6 +9463,18 @@
   "3d1e6abea43f6d4d": "Arrêter ce bureau ?",
   "2735fd8d6a3bf2d7": "Toutes les applications de ce bureau vont se fermer. Les modifications non enregistrées seront perdues.",
   "4ece402ab42212cd": [["seconds"], " s"],
+  "9a31e58c08c70b10": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil actif"],
+        "other": [["count"], " fils actifs"]
+      }
+    ]
+  ],
+  "ab9ea0dac2999445": "État des machines",
+  "2e56c4dba068362e": "cpu processeur mémoire ram disque charge en cours fils version statut",
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
   "d982aa7a55f924d6": [["minutes"], " min"],
@@ -11898,6 +11913,12 @@
   "fc03ea4f0b8998b7": "Identique à /side",
   "cdba0f49a3696806": "Démarrer une nouvelle session ; les messages précédents restent visibles",
   "5b64e8bec77304dd": "Exécuter une commande du fournisseur",
+  "e52765b6de6e856c": "Appliquer à tous",
+  "9b85cddd49582738": [
+    "Modèle indisponible sur ",
+    ["environments"],
+    ". La sélection actuelle y est conservée."
+  ],
   "e9be2b28ba668425": ["Skill ", ["scope"]],
   "574819fc38a37ad1": "Exécuter un skill du fournisseur",
   "aa0675d23935cd93": "Les pull requests ne sont pas disponibles pour ce projet.",
@@ -12509,6 +12530,8 @@
   "1b40370b6fb3115f": ["Audio indisponible. Ouvrir ", ["name"]],
   "fd17ae88c25015b1": ["Audio indisponible. Réessayer ", ["name"]],
   "e659068c7ee0070c": ["Chargement de ", ["name"]],
+  "86680f3d2728855c": "Filtrer les lignes de log",
+  "c4ada8b454345c84": "Aucun résultat.",
   "5a75006af1c51b0b": ["Mettre ", ["name"], " en pause"],
   "f79937298ade6b25": "Audio indisponible. Ouvrez le fichier ou relancez la lecture.",
   "21ef54c9ca91c869": ["Réessayer ", ["name"]],
@@ -19332,6 +19355,7 @@
   "fcb5f3c4d4753326": "Cette connexion ne peut pas approuver de commandes. Utilisez un client qui peut utiliser le terminal.",
   "8e312c92e9aaa529": "Choisissez un projet pour gérer son nom, son icône, ses checkouts et ses actions.",
   "1fc8349c3ff7e61a": "Vos projets",
+  "7dfcc6cc27c638f6": ["Mettre à jour ", ["server"], " via"],
   "067beea7d8f6e2c9": "Afficher tous les environnements",
   "eb576a5feda7b535": "Ouvrir",
   "e134599f9e75ef5e": "Teinte de la couleur d’accent",
@@ -20689,6 +20713,7 @@
   "30afd2c44f5e825d": "En mode Auto, transmettre les demandes d’autorisation admissibles au vérificateur du serveur, qui peut utiliser un modèle externe. Il peut accorder une autorisation ponctuelle ou vous laisser décider.",
   "318507f4df33c981": "Sur le serveur, configurez un exécutable de confiance ou un modèle de vérification OpenCode avec P0CODE_PERMISSION_REVIEWER, puis redémarrez le serveur.",
   "4c9fe8fee66631ce": "Custom permission reviewer",
+  "990a9abd0dc49fb2": ["Ouvrir le site déployé · ", ["host"]],
   "e4ca6af30278cfd4": "Nouveaux projets",
   "684552d8719c3a60": "Laissez vide pour utiliser « ~/ » à l’ouverture du navigateur Ajouter un projet.",
   "45d2bd7dfbb9f73a": "Réinitialiser le répertoire de base pour l’ajout de projets à la valeur par défaut",
@@ -22956,7 +22981,6 @@
     ["environment"],
     ". Sélectionnez cet environnement pour choisir son modèle séparément."
   ],
-  "d0e044944aaf0bfb": "Ce modèle n’est pas disponible dans un environnement sélectionné. Sélectionnez cet environnement pour choisir son modèle séparément.",
   "b5550427288c7e1b": "Cette connexion n’est pas autorisée à modifier ces paramètres.",
   "1c87438d92076772": ["Impossible d’enregistrer sur ", ["label"], " : ", ["message"]],
   "ec5403735cffbcd4": "Impossible de démarrer l’enregistrement du raccourci.",

@@ -22,11 +22,13 @@ import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
 import { T, useGT, useMessages } from "gt-react-native";
-import { use } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { use, useRef, useState } from "react";
+import { Pressable, ScrollView, type TextInputInstance, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
+import { Chip } from "../../components/ui/Chip";
+import { SearchField } from "../../components/ui/SearchField";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { SheetPane } from "../../components/ui/SheetPane";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -37,6 +39,11 @@ import {
 } from "../../state/threads";
 import { InspectorSheetContext } from "../layout/workspace-inspector-sheet";
 import { SubagentRow } from "./SubagentRow";
+import {
+  filterThreadAgents,
+  overviewRowSubagent,
+  type ThreadAgentsFilter,
+} from "./threadAgentsPresentation";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import { SubagentStopButton } from "./SubagentStopButton";
 import { ThreadWorkflowGroup } from "./ThreadWorkflowGroup";
@@ -112,6 +119,8 @@ export function useThreadHasSubagents(target: AgentsTarget | null): boolean {
   });
 }
 
+const NO_FILTER: ThreadAgentsFilter = { query: "", tone: null };
+
 export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   const target = props.route.params;
   const isInspector = props.presentation === "inspector";
@@ -141,6 +150,13 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   ];
   const reach = useLinkedThreadReach(target.environmentId, reachSubagents);
   const hasLiveAgent = overview.liveCount > 0;
+  // The inspector stays mounted when its thread changes, and a filter belongs to one thread.
+  const threadKey = `${target.environmentId}:${target.threadId}`;
+  const [filterState, setFilterState] = useState({ threadKey, filter: NO_FILTER });
+  const filter = filterState.threadKey === threadKey ? filterState.filter : NO_FILTER;
+  const setFilter = (next: Partial<ThreadAgentsFilter>) =>
+    setFilterState({ threadKey, filter: { ...filter, ...next } });
+  const shown = filterThreadAgents(overview, filter, messages);
 
   const openChildThread = (child: SubagentThreadTarget, title: string | null = null) => {
     void Haptics.selectionAsync();
@@ -212,25 +228,35 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   const content = (
     <ScrollView
       nestedScrollEnabled
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       className="flex-1"
       // UIKit must inset content beneath the floating translucent iOS header.
       contentInsetAdjustmentBehavior="automatic"
       contentContainerClassName="px-5 pb-6"
       contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
     >
+      {overview.rows.length > 0 ? (
+        <ThreadAgentsFilterBar key={threadKey} filter={filter} onChange={setFilter} />
+      ) : null}
       {overview.rows.length === 0 ? (
         <Text className="pt-6 text-center text-sm text-foreground-muted">
           <T>No agents yet</T>
         </Text>
+      ) : shown.rows.length === 0 ? (
+        <Text className="pt-6 text-center text-sm text-foreground-muted">
+          <T>No matching agents</T>
+        </Text>
       ) : (
-        overview.rows.map((row) =>
+        shown.rows.map((row) =>
           row.workflowGroup !== null && row.subagent !== null ? (
             <ThreadWorkflowGroup
               key={row.key}
               environmentId={target.environmentId}
               subagent={row.rawSubagent ?? row.subagent}
               group={row.workflowGroup}
-              memberDescendants={overview.workflowMemberDescendants}
+              memberDescendants={shown.memberDescendants}
+              memberIds={shown.memberIds}
               renderDescendant={(descendant) => (
                 <View
                   key={descendant.key}
@@ -275,6 +301,52 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   );
 }
 
+function ThreadAgentsFilterBar(props: {
+  readonly filter: ThreadAgentsFilter;
+  readonly onChange: (next: Partial<ThreadAgentsFilter>) => void;
+}) {
+  const gt = useGT();
+  const inputRef = useRef<TextInputInstance>(null);
+  const tones = [
+    { tone: null, label: gt({ context: "filter, agents in any status" })`All` },
+    { tone: "working", label: gt({ context: "agent status" })`Working` },
+    { tone: "completed", label: gt({ context: "agent status" })`Completed` },
+    { tone: "failed", label: gt({ context: "agent status" })`Failed` },
+    { tone: "stopped", label: gt({ context: "agent status" })`Stopped` },
+  ] as const;
+  return (
+    <View className="gap-2 pt-2 pb-1">
+      <View className="flex-row">
+        <SearchField
+          inputRef={inputRef}
+          autoFocus={false}
+          accessibilityLabel={gt`Search agents`}
+          clearAccessibilityLabel={gt`Clear search`}
+          placeholder={gt`Search agents`}
+          value={props.filter.query}
+          onChangeText={(query) => props.onChange({ query })}
+        />
+      </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        className="-mx-5"
+        contentContainerClassName="gap-2 px-5"
+      >
+        {tones.map(({ tone, label }) => (
+          <Chip
+            key={label}
+            label={label}
+            selected={props.filter.tone === tone}
+            onPress={() => props.onChange({ tone })}
+          />
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
 function AgentRow(props: {
   readonly environmentId: EnvironmentId;
   readonly row: ThreadSubagentOverviewRow;
@@ -284,21 +356,7 @@ function AgentRow(props: {
 }) {
   const { row, reach } = props;
   const gt = useGT();
-  const displaySubagent =
-    row.subagent ??
-    (row.childShell !== null
-      ? {
-          threadId: row.parentThreadId,
-          childThreadId: row.childThreadId,
-          model: row.childShell.modelSelection.model,
-          modelSelection: row.childShell.modelSelection,
-          providerInstanceId: row.childShell.providerInstanceId,
-          title: row.childShell.title || null,
-          prompt: "",
-          status: row.status,
-          result: null,
-        }
-      : null);
+  const displaySubagent = overviewRowSubagent(row);
   if (displaySubagent === null) return null;
 
   const target: SubagentThreadTarget | null =

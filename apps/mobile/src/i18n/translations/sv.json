@@ -3475,6 +3475,35 @@
   "b5943dd2cffc2eaa": "I kväll",
   "e1196451c6b504c9": "I morgon",
   "504971142f6036b6": "Nästa vecka",
+  "7fd508716da071e1": "Komprimera inaktiva trådar",
+  "7328ef5a5167c6e2": "Avancerat",
+  "85a695899f0fee37": "För Claude-trådar över 200 000 tokens. ”Innan cachen går ut” är i beta.",
+  "47df001126c2c3d8": "Statuskontroller",
+  "254a0df29d26ca17": "Blandat",
+  "9015fb7c3fbd1578": ["Kan inte ändra ", ["environment"]],
+  "940ee98ee3c7a51e": ["Kan inte ändra ", ["count"], " miljöer"],
+  "12be08143e973c23": "Av",
+  "e057f123111a678b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Varje minut"],
+        "other": ["Var ", ["count"], ":e minut"]
+      }
+    ]
+  ],
+  "f0dc72d44eabad5a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Varje sekund"],
+        "other": ["Var ", ["count"], ":e sekund"]
+      }
+    ]
+  ],
+  "bed764f3d7060bcc": "Innan cachen går ut",
   "cba52a6b34d8905d": "Tills vidare",
   "d769ba36527a337e": "Dold",
   "2f6c81d757321d23": "nu",
@@ -5611,6 +5640,7 @@
   "096aa525ba0f6be1": "Use a desktop app",
   "db33e42cde6e999b": "Kör en schemalagd uppgift",
   "98523561eba124b7": "Hantera köade meddelanden",
+  "7e11663d5385e332": "Delade trådar",
   "d2979ed0d123c217": "Hantera väntande frågor",
   "8d6121f852cb7856": "Lista köade meddelanden",
   "5e3c7c602e902d63": "Läs ett köat meddelande",
@@ -8139,6 +8169,10 @@
   "91d9b01ea9009bb3": "Stäng etikettfiltret",
   "23f502eecfad76da": "Stäng författarfiltret",
   "ce89e5688d38d96b": "Rensa etikettsökningen",
+  "c1f2dd846804523e": "Alla",
+  "360765e3facc6595": "Stoppad",
+  "503d0e1a9196f594": "Sök agenter",
+  "2a9f3e10e7bd6305": "Inga matchande agenter",
   "9717a51a17fd5411": "Rensa författarsökningen",
   "11bcecdb3aa5806e": "Inga matchande författare",
   "437648969f55db6f": "Värden svarade inte. Försök igen om en stund.",
@@ -8676,6 +8710,7 @@
       }
     ]
   ],
+  "fcfd9931dae568c4": "Anslut en miljö för att ändra dess inställningar.",
   "8b0e2886155800bd": [
     "Tillåta att arbetsflödena för den här ",
     [
@@ -9593,6 +9628,41 @@
   "8edd95f4b3296668": "Rensa alla cacher",
   "e71312b4146fa272": "Miljöcacher",
   "07c08d8848b6b769": ["Rensa ", ["size"]],
+  "4b615738deb70c94": "Uppdatera alla",
+  "ee259f524d89c2a9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uppdatering på ", ["environment"], "."],
+        "other": [["count"], " uppdateringar på ", ["environment"], "."]
+      }
+    ]
+  ],
+  "a2dc6f9019170ad9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uppdatering i ", ["environments"], " miljöer."],
+        "other": [["count"], " uppdateringar i ", ["environments"], " miljöer."]
+      }
+    ]
+  ],
+  "666af1b83069d690": "Leverantörsuppdateringen misslyckades.",
+  "eb94b23fe20192fe": "Leverantörsuppdateringen slutfördes inte.",
+  "d401d208d8c246e9": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["failed"], " av ", ["total"], " leverantörsuppdatering misslyckades"],
+        "other": [["failed"], " av ", ["total"], " leverantörsuppdateringar misslyckades"]
+      }
+    ]
+  ],
+  "c36d8cc2ca5c87b3": "Leverantörsuppdateringen misslyckades",
+  "cddefc89c74b753c": "Leverantörsuppdateringarna misslyckades",
   "3a006fac1ccf309d": "Rensa cacher",
   "990fbcf67ee6866e": ["Rensa ", ["size"], " cachade data"],
   "4a9e45a2d7e44691": "Lagringen är inte tillgänglig",
@@ -10156,6 +10226,18 @@
   "e24e7413a7f190ff": "Röstinmatning använder den första anslutna mikrofonen i listan. En trådbunden mikrofon eller Bluetooth-mikrofon läggs till med namn första gången du dikterar med den ansluten; fram till dess hamnar den under Annan. Svep åt vänster på en namngiven mikrofon för att glömma den. Android kan ändå använda en annan mikrofon om den föredragna inte kan dirigeras.",
   "a8d3f1c412a28aa6": "Röstinmatning använder den första anslutna mikrofonen i listan. En trådbunden mikrofon eller Bluetooth-mikrofon läggs till med namn första gången du dikterar med den ansluten; fram till dess hamnar den under Annan. Svep åt vänster på en namngiven mikrofon för att glömma den.",
   "149b7764c5cbf7b3": [["title"], ", ", ["kind"], ", ", ["position"], " av ", ["count"]],
+  "d625821545e3ae43": "Inbyggda sessioner",
+  "e516960215bf709e": "Lägg till ett projekt innan du importerar sessioner.",
+  "c4f2e7b1283ce298": "Kunde inte importera ACP-sessionen",
+  "ad1ef7833f46d69f": "Vill du ta bort den här sessionen?",
+  "3b9d0db798240a55": ["”", ["name"], "” tas bort permanent från ", ["environment"], "."],
+  "3862574b70773511": "Kunde inte ta bort ACP-sessionen",
+  "5225dbce031c356d": "Kunde inte lista ACP-sessioner",
+  "67a4000edcc7641e": "Inga sessioner i det här projektet.",
+  "d732f806391636c1": "Importera",
+  "c6ab5df45811c818": "Ta bort",
+  "95b073613e3f05cc": "Namnlös session",
+  "72c4913365ddfd69": "ACP-åtgärden misslyckades.",
   "de8c535b20542f32": "Glöm",
   "c067130b3f0daf9d": ["Glöm ", ["title"]],
   "a71ffae963a09dca": "Välj en inställning",
