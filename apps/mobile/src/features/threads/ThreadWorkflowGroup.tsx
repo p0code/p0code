@@ -53,6 +53,8 @@ export function ThreadWorkflowGroup(props: {
   readonly onOpen: (threadId: ThreadId) => void;
   readonly memberDescendants?: ReadonlyMap<ThreadId, ReadonlyArray<ThreadSubagentOverviewRow>>;
   readonly renderDescendant?: (row: ThreadSubagentOverviewRow) => ReactNode;
+  /** Set while the list is filtered: only these members show, whatever their phase. */
+  readonly memberIds?: ReadonlySet<string> | null;
 }) {
   const { group } = props;
   const gt = useGT();
@@ -62,7 +64,13 @@ export function ThreadWorkflowGroup(props: {
   );
   const [selected, setSelected] = useState<string | null>(null);
   const rail = workflowRail(group, m);
-  const open = rail.find((item) => item.key === selected);
+  const memberIds = props.memberIds ?? null;
+  const open = memberIds === null ? rail.find((item) => item.key === selected) : undefined;
+  const members =
+    memberIds === null
+      ? open?.members
+      : rail.flatMap((item) => item.members.filter((member) => memberIds.has(member.id)));
+  const showRail = memberIds === null && rail.length > 0;
   const label = group.workflow.workflowName ?? group.workflow.title;
   const statusLabel = resolveSubagentRowPresentation(props.subagent, false, m).statusLabel;
 
@@ -73,9 +81,15 @@ export function ThreadWorkflowGroup(props: {
           <RowPressable
             accessibilityRole="button"
             accessibilityLabel={gt`${{ label }} workflow, ${{ status: statusLabel }}`}
-            accessibilityHint={open ? gt`Collapses the workflow` : gt`Opens the current phase`}
-            accessibilityState={{ expanded: open !== undefined }}
-            disabled={rail.length === 0}
+            accessibilityHint={
+              !showRail
+                ? undefined
+                : open
+                  ? gt`Collapses the workflow`
+                  : gt`Opens the current phase`
+            }
+            accessibilityState={{ expanded: open !== undefined || Boolean(members?.length) }}
+            disabled={!showRail}
             onPress={() => setSelected(nextWorkflowSelection(rail, selected))}
             className="min-w-0 flex-1 active:opacity-70"
           >
@@ -84,7 +98,7 @@ export function ThreadWorkflowGroup(props: {
               statusLabel={statusLabel}
               timing={group.workflow}
               accessory={
-                rail.length > 0 ? (
+                showRail ? (
                   <SymbolView
                     name={open ? "chevron.up" : "chevron.down"}
                     size={12}
@@ -100,7 +114,7 @@ export function ThreadWorkflowGroup(props: {
             className="mr-2"
           />
         </View>
-        {rail.length > 0 ? (
+        {showRail ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -146,7 +160,7 @@ export function ThreadWorkflowGroup(props: {
             })}
           </ScrollView>
         ) : null}
-        {open === undefined ? null : open.members.length === 0 ? (
+        {members === undefined ? null : members.length === 0 && memberIds === null ? (
           <Text
             textRole="footnote"
             className="border-t border-border-subtle px-4 py-3 text-foreground-muted"
@@ -154,7 +168,7 @@ export function ThreadWorkflowGroup(props: {
             <T>No agents yet</T>
           </Text>
         ) : (
-          open.members.map((member) => {
+          members.map((member) => {
             const memberThreadId =
               member.childThreadId === null ? null : ThreadId.make(member.childThreadId);
             const descendants =

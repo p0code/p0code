@@ -1,4 +1,5 @@
-import type { GitHubActionWatch, ScopedThreadRef } from "@t3tools/contracts";
+import type { GitHubActionWatch, ScopedThreadRef, ThreadPullRequestLink } from "@t3tools/contracts";
+import { pullRequestWatchTaskId } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { msg, useGT, useMessages } from "gt-react";
 import {
   ChevronDownIcon,
@@ -15,10 +16,12 @@ import { useState } from "react";
 import { cn } from "~/lib/utils";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { ComposerBanner } from "./ComposerBanner";
+import { isComposerWatch } from "./composerWatches";
 
 const FAILED = {
   label: msg({ context: "check status" })`Failed`,
@@ -114,29 +117,34 @@ function runLabels(run: GitHubActionWatch, runs: ReadonlyArray<GitHubActionWatch
   return { tooltip, name: tooltip, suffix: shorten ? `#…${tail}` : `#${id}` };
 }
 
-/** The GitHub Actions runs this thread waits on, on one line until the user expands it. */
+/** Keep PRs and workflow runs together. Dismiss only the selected watch. */
 export function GitHubActionStatus({
   threadRef,
-  runs,
+  runs = [],
+  pullRequests,
   canOperate,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly runs: ReadonlyArray<GitHubActionWatch> | undefined;
+  readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink> | undefined;
   readonly canOperate: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
   const remove = useAtomCommand(threadEnvironment.removeGitHubAction);
+  const setWatch = useAtomCommand(threadEnvironment.watchPullRequest, { reportFailure: true });
   const [expanded, setExpanded] = useState(false);
   const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
 
   // A failure is worth the only visible line; otherwise show what is still pending.
   const headline =
-    runs?.find((run) => presentation(run).Icon === CircleXIcon) ??
-    runs?.find((run) => run.conclusion === null) ??
-    runs?.[0];
-  if (runs === undefined || headline === undefined) return null;
+    runs.find((run) => presentation(run).Icon === CircleXIcon) ??
+    runs.find((run) => run.conclusion === null) ??
+    runs[0];
+  const watched = pullRequests?.filter(isComposerWatch) ?? [];
+  if (!headline && watched.length === 0) return null;
   const others = runs.filter((run) => run !== headline);
+  const extra = others.length + Math.max(0, watched.length - 1);
 
   const stopTracking = async (watchId: string) => {
     setRemoving((current) => new Set(current).add(watchId));
@@ -148,73 +156,155 @@ export function GitHubActionStatus({
     setRemoving((current) => new Set([...current].filter((id) => id !== watchId)));
   };
 
+  const stopWatching = async (link: ThreadPullRequestLink) => {
+    const key = pullRequestWatchTaskId(link);
+    setRemoving((current) => new Set(current).add(key));
+    const { host, repository, number } = link;
+    await setWatch({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId, host, repository, number, watching: false },
+    });
+    setRemoving((current) => new Set([...current].filter((id) => id !== key)));
+  };
+  const toggle =
+    extra > 0 ? (
+      <Button
+        size="xs"
+        variant="ghost-muted"
+        aria-expanded={expanded}
+        aria-label={
+          watched.length > 1 ? gt`More` : gt`Other workflow runs: ${{ count: others.length }}`
+        }
+        onClick={() => setExpanded(!expanded)}
+      >
+        <span className="text-xs font-normal">+{extra}</span>
+        <ChevronDownIcon className={cn("size-3", !expanded && "rotate-180")} />
+      </Button>
+    ) : null;
+
   return (
-    <ComposerBanner.Attachment className="group/github-actions transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none">
+    <ComposerBanner.Attachment className="group/github-actions @container/watches transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none">
       <ComposerBanner.Root
         data-github-action-status="true"
         width="content"
         // Beside other notices it fills the row, so their joined edges line up.
         className="group-not-only/github-actions:w-full"
       >
-        {(expanded ? [headline, ...others] : [headline]).map((run) => {
-          const { Icon, className, label } = presentation(run);
-          const { tooltip, name: accessibleName, suffix } = runLabels(run, runs);
-          return (
-            <ComposerBanner.Row key={run.id}>
-              <ComposerBanner.Icon>
-                <Icon aria-hidden className={cn("size-3", className)} />
-              </ComposerBanner.Icon>
-              <ComposerBanner.Content role="status" className="whitespace-nowrap">
-                <SharedTooltipTrigger
-                  label={tooltip}
-                  render={
-                    <a
-                      href={run.url}
-                      aria-label={accessibleName}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex min-w-0 items-center gap-1 rounded-sm hover:underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-                    />
-                  }
-                >
-                  <span className="truncate">{run.name}</span>
-                  {suffix ? (
-                    <span className="shrink-0 max-w-full truncate font-mono text-2xs text-muted-foreground">
-                      {suffix}
-                    </span>
-                  ) : null}
-                </SharedTooltipTrigger>
-                {suffix ? null : <ComposerBanner.Separator />}
-                <span
-                  className={cn("flex-none text-muted-foreground", suffix && "max-w-1/2 truncate")}
-                >
-                  {m(label)}
-                </span>
-              </ComposerBanner.Content>
-              <ComposerBanner.Actions className="flex-nowrap">
-                {run === headline && others.length > 0 ? (
-                  <Button
-                    size="xs"
-                    variant="ghost-muted"
-                    aria-expanded={expanded}
-                    aria-label={gt`Other workflow runs: ${{ count: others.length }}`}
-                    onClick={() => setExpanded(!expanded)}
-                  >
-                    <span className="text-xs font-normal">+{others.length}</span>
-                    <ChevronDownIcon className={cn("size-3", !expanded && "rotate-180")} />
-                  </Button>
-                ) : null}
-                {canOperate ? (
-                  <ComposerBanner.Dismiss
-                    aria-label={gt`Stop tracking ${{ name: accessibleName }}`}
-                    disabled={removing.has(run.id)}
-                    onClick={() => void stopTracking(run.id)}
+        <div
+          className={cn(
+            "min-w-0 scrollbar-gutter-both",
+            expanded
+              ? "max-h-[30dvh] overflow-y-auto"
+              : "flex flex-col @min-[380px]/watches:flex-row @min-[380px]/watches:items-center",
+          )}
+        >
+          {(expanded ? watched : watched.slice(0, 1)).map((link, index) => {
+            const { number, repository, url, snapshot } = link;
+            const key = pullRequestWatchTaskId(link);
+            const title = `${repository}#${number}`;
+            const checks = snapshot?.checksState;
+            return (
+              <ComposerBanner.Row
+                key={key}
+                className={cn(
+                  !expanded &&
+                    headline &&
+                    "@min-[380px]/watches:w-auto @min-[380px]/watches:shrink-0 @min-[380px]/watches:me-1 @min-[380px]/watches:pe-1 @min-[380px]/watches:border-e @min-[380px]/watches:border-border",
+                )}
+              >
+                <ComposerBanner.Icon>
+                  <PullRequestGlyph.pullRequest
+                    aria-hidden
+                    className={cn(
+                      checks === "passing" && "text-success",
+                      checks === "failing" && "text-destructive",
+                    )}
                   />
-                ) : null}
-              </ComposerBanner.Actions>
-            </ComposerBanner.Row>
-          );
-        })}
+                </ComposerBanner.Icon>
+                <ComposerBanner.Content>
+                  <SharedTooltipTrigger
+                    label={snapshot?.title ? `${title} · ${snapshot.title}` : title}
+                    render={
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={title}
+                        className="truncate hover:underline"
+                      />
+                    }
+                  >
+                    {expanded ? title : `#${number}`}
+                  </SharedTooltipTrigger>
+                  {expanded || !headline ? (
+                    <span className="text-muted-foreground">{gt`Watching`}</span>
+                  ) : null}
+                </ComposerBanner.Content>
+                <ComposerBanner.Actions className="flex-nowrap">
+                  {index === 0 ? toggle : null}
+                  {canOperate ? (
+                    <ComposerBanner.Dismiss
+                      aria-label={gt`Stop watching #${{ number }}`}
+                      disabled={removing.has(key)}
+                      onClick={() => void stopWatching(link)}
+                    />
+                  ) : null}
+                </ComposerBanner.Actions>
+              </ComposerBanner.Row>
+            );
+          })}
+          {(headline ? (expanded ? [headline, ...others] : [headline]) : []).map((run) => {
+            const { Icon, className, label } = presentation(run);
+            const { tooltip, name: accessibleName, suffix } = runLabels(run, runs);
+            return (
+              <ComposerBanner.Row key={run.id}>
+                <ComposerBanner.Icon>
+                  <Icon aria-hidden className={cn("size-3", className)} />
+                </ComposerBanner.Icon>
+                <ComposerBanner.Content role="status" className="whitespace-nowrap">
+                  <SharedTooltipTrigger
+                    label={tooltip}
+                    render={
+                      <a
+                        href={run.url}
+                        aria-label={accessibleName}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex min-w-0 items-center gap-1 rounded-sm hover:underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                      />
+                    }
+                  >
+                    <span className="truncate">{run.name}</span>
+                    {suffix ? (
+                      <span className="shrink-0 max-w-full truncate font-mono text-2xs text-muted-foreground">
+                        {suffix}
+                      </span>
+                    ) : null}
+                  </SharedTooltipTrigger>
+                  {suffix ? null : <ComposerBanner.Separator />}
+                  <span
+                    className={cn(
+                      "flex-none text-muted-foreground",
+                      suffix && "max-w-1/2 truncate",
+                    )}
+                  >
+                    {m(label)}
+                  </span>
+                </ComposerBanner.Content>
+                <ComposerBanner.Actions className="flex-nowrap">
+                  {watched.length === 0 && run === headline ? toggle : null}
+                  {canOperate ? (
+                    <ComposerBanner.Dismiss
+                      aria-label={gt`Stop tracking ${{ name: accessibleName }}`}
+                      disabled={removing.has(run.id)}
+                      onClick={() => void stopTracking(run.id)}
+                    />
+                  ) : null}
+                </ComposerBanner.Actions>
+              </ComposerBanner.Row>
+            );
+          })}
+        </div>
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>
   );

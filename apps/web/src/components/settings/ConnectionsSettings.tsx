@@ -3,6 +3,7 @@ import { T3ConnectDeviceRows, T3ConnectRefreshButton } from "./T3ConnectDevices"
 import { publicOriginAdvertisedEndpoint } from "./pairingUrls";
 import { useT3ConnectBridgeHostedAppUrl } from "./useT3ConnectBridgeHostedAppUrl";
 import { SelfRelaySettings } from "./SelfRelaySettings";
+import { SharedThreadsSettings } from "./SharedThreadsSettings";
 import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
@@ -160,6 +161,7 @@ import {
 } from "./ConnectionsSettings.logic";
 import { ITEM_ROW_CLASSNAME } from "./itemRows";
 
+import { MachineHealthOverview } from "./MachineHealthOverview";
 import { LocalEnvironmentMcpUrlRow, SavedBackendListRow } from "./SavedEnvironmentRows";
 
 const DEFAULT_TAILSCALE_SERVE_PORT = 443;
@@ -1850,6 +1852,9 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     return (
       <SettingsPageContainer>
         {primarySettings}
+        {accessEnvironmentId && accessEnvironment?.connection.phase === "connected" ? (
+          <SharedThreadsSettings environmentId={accessEnvironmentId} />
+        ) : null}
         {accessEnvironmentId &&
         accessEnvironment?.serverConfig?.environment.capabilities.selfRelay ? (
           <SelfRelaySettings environmentId={accessEnvironmentId} />
@@ -1974,6 +1979,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         />
       </SettingsSection>
 
+      <MachineHealthOverview />
       {environmentsView === "list"
         ? peerLinkHosts.map((environment, index) => (
             <LinkedEnvironmentsSettings

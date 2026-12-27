@@ -10,6 +10,7 @@ import {
   type DeploymentState,
   DeployServerUpdateAttempt,
   type DeployServerUpdateResult,
+  DeployStorage,
 } from "@t3tools/contracts";
 import {
   checkDeployProvider,
@@ -134,6 +135,7 @@ export const readConnectionLine = (
 const encodeEnvJson = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
 );
+const encodeStorageJson = Schema.encodeEffect(Schema.fromJsonString(DeployStorage));
 
 const requireName = (id: string) =>
   /^[a-z0-9][a-z0-9-]{0,47}$/.test(id)
@@ -151,6 +153,7 @@ const isHostname = (value: string) =>
 
 const AppView = Schema.Struct({
   domains: Schema.optionalKey(Schema.Array(Schema.String)),
+  storage: Schema.optionalKey(Schema.Array(Schema.String)),
   subdomain: Schema.optionalKey(Schema.String),
   oomKilled: Schema.optionalKey(Schema.Boolean),
   name: Schema.String,
@@ -681,14 +684,38 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
         Effect.mapError(() => new PluginError({ message: "Could not encode the variables." })),
       );
       const query = new URLSearchParams({ name, dockerfile: relativeDockerfile });
-      const request = HttpClientRequest.post(`${connection.url}${BUILDS}?${query}`).pipe(
+      // Older servers ignore unknown headers. Never let them accept a build that needs storage.
+      const foldersJson =
+        input.storage === undefined
+          ? undefined
+          : yield* encodeStorageJson(input.storage).pipe(
+              Effect.mapError(
+                () => new PluginError({ message: "Could not encode the storage folders." }),
+              ),
+            );
+      const route = foldersJson === undefined ? BUILDS : `${BUILDS}/with-storage`;
+      const request = HttpClientRequest.post(`${connection.url}${route}?${query}`).pipe(
         HttpClientRequest.bodyUint8Array(archive, "application/gzip"),
-        Object.keys(env).length === 0
-          ? (request) => request
-          : HttpClientRequest.setHeader("x-deploy-env", Buffer.from(envJson).toString("base64")),
+        HttpClientRequest.setHeaders({
+          ...(Object.keys(env).length === 0
+            ? {}
+            : { "x-deploy-env": Buffer.from(envJson).toString("base64") }),
+          ...(foldersJson === undefined
+            ? {}
+            : { "x-deploy-storage": Buffer.from(foldersJson).toString("base64") }),
+        }),
       );
       const started = yield* call(connection, request, BuildView, UPLOAD_TIMEOUT).pipe(
-        Effect.mapError(toPluginError),
+        foldersJson === undefined
+          ? (upload) => upload
+          : Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+        Effect.mapError((error) =>
+          foldersJson !== undefined && (error.status === 404 || error.status === 405)
+            ? new PluginError({
+                message: "Update p0server to deploy with persistent folders, then try again.",
+              })
+            : toPluginError(error),
+        ),
       );
       return { deploymentId: started.image };
     }),
@@ -746,6 +773,7 @@ export const makeP0ServerDeployProvider = Effect.fn("makeP0ServerDeployProvider"
       return {
         deploymentId: input.deploymentId,
         state: stateOf(app.value),
+        ...(app.value.storage === undefined ? {} : { storage: app.value.storage }),
         ...(app.value.url === "" ? {} : { url: app.value.url }),
         ...(message === undefined ? {} : { message }),
       };

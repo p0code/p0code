@@ -300,7 +300,10 @@ const fakeServer = () => {
           apps: [app],
         });
       }
-      if (url.pathname === "/api/deploy/docker/builds") {
+      if (
+        url.pathname === "/api/deploy/docker/builds" ||
+        url.pathname === "/api/deploy/docker/builds/with-storage"
+      ) {
         if (request.method === "POST" && uploadFailure !== null) {
           return reply(uploadFailure.status, uploadFailure.body);
         }
@@ -322,8 +325,14 @@ const fakeServer = () => {
     layer: Layer.mergeAll(NodeServices.layer, Layer.succeed(HttpClient.HttpClient, client)),
     requests,
     setBuild: (next: Record<string, unknown>) => void (build = next),
-    setApp: (next: typeof app & { oomKilled?: boolean; subdomain?: string; domains?: string[] }) =>
-      void (app = next),
+    setApp: (
+      next: typeof app & {
+        oomKilled?: boolean;
+        subdomain?: string;
+        domains?: string[];
+        storage?: string[];
+      },
+    ) => void (app = next),
     failUpload: (status: number, body: unknown) => void (uploadFailure = { status, body }),
   };
 };
@@ -513,6 +522,8 @@ describe("p0server provider", () => {
       });
       assert.strictEqual(result.deploymentId, "p0s-build/web:1");
       const upload = server.requests.find((request) => request.method === "POST");
+      assert.strictEqual(upload?.url.pathname, "/api/deploy/docker/builds");
+      assert.isUndefined(upload?.headers["x-deploy-storage"]);
       assert.strictEqual(upload?.url.searchParams.get("name"), "web");
       assert.strictEqual(upload?.url.searchParams.get("dockerfile"), "Dockerfile");
       assert.deepStrictEqual(
@@ -623,6 +634,54 @@ describe("p0server provider", () => {
       assert.strictEqual((yield* status("p0s-build/web:0")).state, "canceled");
     }).pipe(Effect.provide(server.layer));
   });
+
+  it.effect(
+    "requires a storage-aware build and reports only the deployed app's actual folders",
+    () => {
+      const server = fakeServer();
+      return Effect.gen(function* () {
+        const provider = yield* makeP0ServerDeployProvider(fakeStorage().storage);
+        yield* provider.link({ account: ACCOUNT, token: LINE });
+        const root = yield* Effect.promise(() => tempProject({ Dockerfile: "FROM nginx" }));
+        const deploy = provider.deploy({
+          account: ACCOUNT,
+          target: { kind: "docker-app", id: "web" },
+          source: { kind: "local-build", projectRoot: root },
+          environment: "production",
+          storage: ["/data", "/uploads"],
+        });
+        const { deploymentId } = yield* deploy;
+        const upload = server.requests.at(-1);
+        assert.strictEqual(upload?.url.pathname, "/api/deploy/docker/builds/with-storage");
+        assert.deepStrictEqual(
+          JSON.parse(Buffer.from(upload?.headers["x-deploy-storage"] ?? "", "base64").toString()),
+          ["/data", "/uploads"],
+        );
+        const status = provider.deploymentStatus({ account: ACCOUNT, deploymentId });
+        assert.notProperty(yield* status, "storage");
+        server.setBuild({ image: deploymentId, name: "web", state: "ready" });
+        const app = { name: "web", image: deploymentId, state: "running", health: "none", url: "" };
+        server.setApp({ ...app, storage: ["/data"] });
+        assert.deepStrictEqual((yield* status).storage, ["/data"]);
+        server.setApp({ ...app, storage: [] });
+        assert.deepStrictEqual((yield* status).storage, []);
+        server.setApp({ ...app, image: "p0s-build/web:2", storage: ["/other"] });
+        assert.notProperty(yield* status, "storage");
+
+        for (const code of [404, 405]) {
+          server.failUpload(code, "");
+          const before = server.requests.length;
+          assert.include((yield* deploy.pipe(Effect.flip)).message, "Update p0server");
+          assert.strictEqual(server.requests.length, before + 1);
+        }
+        server.failUpload(409, { message: "storage already configured" });
+        assert.strictEqual(
+          (yield* deploy.pipe(Effect.flip)).message,
+          "Storage already configured.",
+        );
+      }).pipe(Effect.provide(server.layer));
+    },
+  );
 
   it.effect("reads attached hosts without inferring DNS or TLS verification", () => {
     const server = fakeServer();

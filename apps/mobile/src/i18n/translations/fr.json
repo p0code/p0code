@@ -2870,6 +2870,7 @@
   "a9406cb603a18154": "Images jointes",
   "d18a37db2d462005": ["Fichier : ", ["name"]],
   "27a6b1d0f7d6626c": "Nouveau fil",
+  "a7176246592abe76": "Lecture seule",
   "65a50986c7272583": "Lecture seule",
   "9de35f14a75f98a8": "Vous avez le contrôle",
   "643c9b87c32198a6": "L’agent a le contrôle",
@@ -3516,6 +3517,35 @@
   "b5943dd2cffc2eaa": "Ce soir",
   "e1196451c6b504c9": "Demain",
   "504971142f6036b6": "La semaine prochaine",
+  "7fd508716da071e1": "Compacter les fils inactifs",
+  "7328ef5a5167c6e2": "Avancé",
+  "85a695899f0fee37": "Fils Claude de plus de 200 000 tokens. « Avant expiration du cache » : bêta.",
+  "47df001126c2c3d8": "Vérifications d’état",
+  "254a0df29d26ca17": "Mixte",
+  "9015fb7c3fbd1578": [["environment"], " non modifiable"],
+  "940ee98ee3c7a51e": ["Non modifiable sur ", ["count"], " environnements"],
+  "12be08143e973c23": "Désactivé",
+  "e057f123111a678b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Toutes les ", ["count"], " minutes"],
+        "other": ["Toutes les ", ["count"], " minutes"]
+      }
+    ]
+  ],
+  "f0dc72d44eabad5a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Toutes les ", ["count"], " secondes"],
+        "other": ["Toutes les ", ["count"], " secondes"]
+      }
+    ]
+  ],
+  "bed764f3d7060bcc": "Avant expiration du cache",
   "cba52a6b34d8905d": "Indéfiniment",
   "d769ba36527a337e": "Masqué",
   "2f6c81d757321d23": "maintenant",
@@ -5654,6 +5684,7 @@
   "096aa525ba0f6be1": "Use a desktop app",
   "db33e42cde6e999b": "Exécuter une tâche planifiée",
   "98523561eba124b7": "Gérer les messages en file d’attente",
+  "7e11663d5385e332": "Fils partagés",
   "d2979ed0d123c217": "Traiter les questions en attente",
   "8d6121f852cb7856": "Lister les messages en file d’attente",
   "5e3c7c602e902d63": "Lire un message en file d’attente",
@@ -8236,6 +8267,10 @@
   "91d9b01ea9009bb3": "Fermer le filtre de libellés",
   "23f502eecfad76da": "Fermer le filtre d’auteurs",
   "ce89e5688d38d96b": "Effacer la recherche de libellés",
+  "c1f2dd846804523e": "Tous",
+  "360765e3facc6595": "Arrêté",
+  "503d0e1a9196f594": "Rechercher des agents",
+  "2a9f3e10e7bd6305": "Aucun agent correspondant",
   "9717a51a17fd5411": "Effacer la recherche d’auteurs",
   "11bcecdb3aa5806e": "Aucun auteur correspondant",
   "437648969f55db6f": "L’hôte n’a pas répondu. Réessayez dans un instant.",
@@ -8772,6 +8807,7 @@
       }
     ]
   ],
+  "fcfd9931dae568c4": "Connectez un environnement pour modifier ses paramètres.",
   "8b0e2886155800bd": [
     "Autoriser l’exécution des workflows de cette ",
     [
@@ -9700,6 +9736,41 @@
   "8edd95f4b3296668": "Vider tous les caches",
   "e71312b4146fa272": "Caches des environnements",
   "07c08d8848b6b769": ["Libérer ", ["size"]],
+  "4b615738deb70c94": "Tout mettre à jour",
+  "ee259f524d89c2a9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mise à jour sur ", ["environment"], "."],
+        "other": [["count"], " mises à jour sur ", ["environment"], "."]
+      }
+    ]
+  ],
+  "a2dc6f9019170ad9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mise à jour sur ", ["environments"], " environnements."],
+        "other": [["count"], " mises à jour sur ", ["environments"], " environnements."]
+      }
+    ]
+  ],
+  "666af1b83069d690": "Échec de la mise à jour du fournisseur.",
+  "eb94b23fe20192fe": "La mise à jour du fournisseur ne s’est pas terminée.",
+  "d401d208d8c246e9": [
+    [
+      "total",
+      "plural",
+      {
+        "one": ["Échec de ", ["failed"], " mise à jour de fournisseur sur ", ["total"]],
+        "other": ["Échec de ", ["failed"], " mises à jour de fournisseurs sur ", ["total"]]
+      }
+    ]
+  ],
+  "c36d8cc2ca5c87b3": "Échec de la mise à jour du fournisseur",
+  "cddefc89c74b753c": "Échec des mises à jour des fournisseurs",
   "3a006fac1ccf309d": "Vider les caches",
   "990fbcf67ee6866e": ["Libérer ", ["size"], " de données en cache"],
   "4a9e45a2d7e44691": "Stockage indisponible",
@@ -10267,6 +10338,18 @@
   "e24e7413a7f190ff": "La saisie vocale utilise le premier microphone connecté de cette liste. Un microphone filaire ou Bluetooth est ajouté par son nom la première fois que vous dictez avec lui ; d’ici là, il est classé dans Autre. Balayez vers la gauche sur un microphone nommé pour l’oublier. Android peut quand même utiliser un autre microphone si le microphone préféré ne peut pas être sélectionné.",
   "a8d3f1c412a28aa6": "La saisie vocale utilise le premier microphone connecté de cette liste. Un microphone filaire ou Bluetooth est ajouté par son nom la première fois que vous dictez avec lui ; d’ici là, il est classé dans Autre. Balayez vers la gauche sur un microphone nommé pour l’oublier.",
   "149b7764c5cbf7b3": [["title"], ", ", ["kind"], ", ", ["position"], " sur ", ["count"]],
+  "d625821545e3ae43": "Sessions natives",
+  "e516960215bf709e": "Ajoutez un projet avant d’importer des sessions.",
+  "c4f2e7b1283ce298": "Impossible d’importer la session ACP",
+  "ad1ef7833f46d69f": "Supprimer cette session ?",
+  "3b9d0db798240a55": ["« ", ["name"], " » est définitivement supprimée de ", ["environment"], "."],
+  "3862574b70773511": "Impossible de supprimer la session ACP",
+  "5225dbce031c356d": "Impossible de lister les sessions ACP",
+  "67a4000edcc7641e": "Aucune session dans ce projet.",
+  "d732f806391636c1": "Importer",
+  "c6ab5df45811c818": "Supprimer",
+  "95b073613e3f05cc": "Session sans titre",
+  "72c4913365ddfd69": "L’opération ACP a échoué.",
   "de8c535b20542f32": "Oublier",
   "c067130b3f0daf9d": ["Oublier ", ["title"]],
   "a71ffae963a09dca": "Sélectionnez un paramètre",

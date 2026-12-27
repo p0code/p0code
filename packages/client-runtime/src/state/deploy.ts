@@ -281,6 +281,29 @@ export function projectDeploySummary(
   return { ...target, latestDeployment };
 }
 
+/** Only offer a successful deployment of the project's current default target. */
+export function latestReadyDeploymentUrl(
+  overview: DeployOverview | null,
+  projectId: ProjectId,
+): URL | null {
+  const target = deployTargetFor(overview, projectId);
+  if (!overview || !target?.account) return null;
+  const { mapping, account } = target;
+  const latest = overview.deployments.find(
+    (record) =>
+      record.projectId === projectId &&
+      record.accountId === account.id &&
+      record.pluginId === account.pluginId &&
+      record.targetKind === mapping.targetKind &&
+      record.targetName === mapping.targetName &&
+      record.environment === mapping.defaultEnvironment &&
+      record.state === "ready",
+  );
+  if (!latest?.url) return null;
+  const url = URL.parse(latest.url);
+  return url?.protocol === "https:" && !url.username && !url.password ? url : null;
+}
+
 export interface ThreadDeploySummary extends ResolvedDeployTarget {
   readonly deployment: DeployRecord;
 }

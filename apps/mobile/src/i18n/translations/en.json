@@ -2797,6 +2797,7 @@
   "a9406cb603a18154": "Attached images",
   "d18a37db2d462005": ["File: ", ["name"]],
   "27a6b1d0f7d6626c": "New thread",
+  "a7176246592abe76": "View only",
   "65a50986c7272583": "Read-only",
   "9de35f14a75f98a8": "You have control",
   "643c9b87c32198a6": "Agent has control",
@@ -3428,6 +3429,35 @@
   "b5943dd2cffc2eaa": "This evening",
   "e1196451c6b504c9": "Tomorrow",
   "504971142f6036b6": "Next week",
+  "7fd508716da071e1": "Compact idle threads",
+  "7328ef5a5167c6e2": "Advanced",
+  "85a695899f0fee37": "For Claude threads over 200,000 tokens. “Before cache expires” is in beta.",
+  "47df001126c2c3d8": "Status checks",
+  "254a0df29d26ca17": "Mixed",
+  "9015fb7c3fbd1578": ["Can't change ", ["environment"]],
+  "940ee98ee3c7a51e": ["Can't change ", ["count"], " environments"],
+  "12be08143e973c23": "Off",
+  "e057f123111a678b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Every ", ["count"], " minute"],
+        "other": ["Every ", ["count"], " minutes"]
+      }
+    ]
+  ],
+  "f0dc72d44eabad5a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Every ", ["count"], " second"],
+        "other": ["Every ", ["count"], " seconds"]
+      }
+    ]
+  ],
+  "bed764f3d7060bcc": "Before cache expires",
   "cba52a6b34d8905d": "Indefinitely",
   "d769ba36527a337e": "Hidden",
   "2f6c81d757321d23": "now",
@@ -5548,6 +5578,7 @@
   "096aa525ba0f6be1": "Use a desktop app",
   "db33e42cde6e999b": "Run a scheduled task",
   "98523561eba124b7": "Manage queued messages",
+  "7e11663d5385e332": "Shared threads",
   "d2979ed0d123c217": "Handle pending questions",
   "8d6121f852cb7856": "List queued messages",
   "5e3c7c602e902d63": "Read a queued message",
@@ -8080,6 +8111,10 @@
   "91d9b01ea9009bb3": "Close label filter",
   "23f502eecfad76da": "Close author filter",
   "ce89e5688d38d96b": "Clear label search",
+  "c1f2dd846804523e": "All",
+  "360765e3facc6595": "Stopped",
+  "503d0e1a9196f594": "Search agents",
+  "2a9f3e10e7bd6305": "No matching agents",
   "9717a51a17fd5411": "Clear author search",
   "11bcecdb3aa5806e": "No matching authors",
   "437648969f55db6f": "The host didn't answer. Try again in a moment.",
@@ -8617,6 +8652,7 @@
       }
     ]
   ],
+  "fcfd9931dae568c4": "Connect an environment to change its settings.",
   "8b0e2886155800bd": [
     "Allow this ",
     [
@@ -9541,6 +9577,41 @@
   "8edd95f4b3296668": "Clear All Caches",
   "e71312b4146fa272": "Environment caches",
   "07c08d8848b6b769": ["Clear ", ["size"]],
+  "4b615738deb70c94": "Update all",
+  "ee259f524d89c2a9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " update on ", ["environment"], "."],
+        "other": [["count"], " updates on ", ["environment"], "."]
+      }
+    ]
+  ],
+  "a2dc6f9019170ad9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " update on ", ["environments"], " environments."],
+        "other": [["count"], " updates on ", ["environments"], " environments."]
+      }
+    ]
+  ],
+  "666af1b83069d690": "Provider update failed.",
+  "eb94b23fe20192fe": "Provider update did not finish.",
+  "d401d208d8c246e9": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["failed"], " of ", ["total"], " provider updates failed"],
+        "other": [["failed"], " of ", ["total"], " provider updates failed"]
+      }
+    ]
+  ],
+  "c36d8cc2ca5c87b3": "Provider update failed",
+  "cddefc89c74b753c": "Provider updates failed",
   "3a006fac1ccf309d": "Clear caches",
   "990fbcf67ee6866e": ["Clear ", ["size"], " of cached data"],
   "4a9e45a2d7e44691": "Storage unavailable",
@@ -10091,6 +10162,18 @@
   "e24e7413a7f190ff": "Voice input uses the first connected microphone in this list. A wired or Bluetooth microphone is added by name the first time you dictate with it connected; until then it falls under Other. Swipe left on a named microphone to forget it. Android may still use a different microphone if the preferred one can’t be routed.",
   "a8d3f1c412a28aa6": "Voice input uses the first connected microphone in this list. A wired or Bluetooth microphone is added by name the first time you dictate with it connected; until then it falls under Other. Swipe left on a named microphone to forget it.",
   "149b7764c5cbf7b3": [["title"], ", ", ["kind"], ", ", ["position"], " of ", ["count"]],
+  "d625821545e3ae43": "Native sessions",
+  "e516960215bf709e": "Add a project before importing sessions.",
+  "c4f2e7b1283ce298": "Could not import ACP session",
+  "ad1ef7833f46d69f": "Delete this session?",
+  "3b9d0db798240a55": ["“", ["name"], "” is permanently deleted from ", ["environment"], "."],
+  "3862574b70773511": "Could not delete ACP session",
+  "5225dbce031c356d": "Could not list ACP sessions",
+  "67a4000edcc7641e": "No sessions in this project.",
+  "d732f806391636c1": "Import",
+  "c6ab5df45811c818": "Delete",
+  "95b073613e3f05cc": "Untitled session",
+  "72c4913365ddfd69": "The ACP operation failed.",
   "de8c535b20542f32": "Forget",
   "c067130b3f0daf9d": ["Forget ", ["title"]],
   "a71ffae963a09dca": "Select a setting",

@@ -402,7 +402,12 @@ The agent can end its turn while it waits. The server checks about every 15 seco
 same thread once with the result, even if you closed the app and the server stayed online. Watches
 survive server restarts. A failed build, lost access or the 24-hour time limit also wakes the agent.
 A watch grants no additional deployment permissions. Stop, settle or archive the thread to end its watches.
-Each thread can watch five runs at a time. Dismiss a finished run to watch a rerun at the same URL.
+Each thread can watch five runs at a time.
+
+After you rerun a workflow on GitHub, ask the agent to watch the same URL again. This replaces the
+finished row and waits for a newer attempt, even if GitHub still shows the old result. Watching never
+starts a workflow. If the previous watch expired or lost access, you can resume it for the same attempt.
+Results saved before p0code tracked attempt numbers need to be dismissed once before rewatching.
 
 ### Pull request watches
 

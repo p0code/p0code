@@ -39,6 +39,7 @@ const decodeRun = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Struct({
       id: Schema.Int,
+      run_attempt: Schema.Int.check(Schema.isGreaterThan(0)),
       name: Schema.optional(Schema.NullOr(Schema.String)),
       status: Schema.String.check(Schema.isPattern(/^[a-z_]{1,40}$/)),
       conclusion: Schema.NullOr(Schema.String.check(Schema.isPattern(/^[a-z_]{1,40}$/))),
@@ -114,6 +115,7 @@ export const readGitHubActionRun = Effect.fn("readGitHubActionRun")(function* (
     return yield* invalidResponse();
   const nextEtag = response.headers.etag;
   return {
+    runAttempt: run.run_attempt,
     status: run.status,
     conclusion: run.conclusion,
     name: run.name || `Run ${runId}`,

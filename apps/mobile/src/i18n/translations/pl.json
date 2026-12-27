@@ -3444,6 +3444,7 @@
   "a9406cb603a18154": "Załączone obrazy",
   "d18a37db2d462005": ["Plik: ", ["name"]],
   "27a6b1d0f7d6626c": "Nowy wątek",
+  "a7176246592abe76": "Tylko podgląd",
   "65a50986c7272583": "Tylko odczyt",
   "9de35f14a75f98a8": "Masz kontrolę",
   "643c9b87c32198a6": "Agent ma kontrolę",
@@ -4127,6 +4128,39 @@
   "b5943dd2cffc2eaa": "Dziś wieczorem",
   "e1196451c6b504c9": "Jutro",
   "504971142f6036b6": "W przyszłym tygodniu",
+  "7fd508716da071e1": "Kompaktuj bezczynne wątki",
+  "7328ef5a5167c6e2": "Zaawansowane",
+  "85a695899f0fee37": "Wątki Claude powyżej 200 000 tokenów. „Przed wygaśnięciem cache” to beta.",
+  "47df001126c2c3d8": "Sprawdzanie stanu",
+  "254a0df29d26ca17": "Mieszany",
+  "9015fb7c3fbd1578": ["Nie można zmienić: ", ["environment"]],
+  "940ee98ee3c7a51e": ["Nie można zmienić w środowiskach: ", ["count"]],
+  "12be08143e973c23": "Wyłączone",
+  "e057f123111a678b": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Co ", ["count"], " minuty"],
+        "many": ["Co ", ["count"], " minut"],
+        "one": ["Co ", ["count"], " minutę"],
+        "other": ["Co ", ["count"], " minuty"]
+      }
+    ]
+  ],
+  "f0dc72d44eabad5a": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Co ", ["count"], " sekundy"],
+        "many": ["Co ", ["count"], " sekund"],
+        "one": ["Co ", ["count"], " sekundę"],
+        "other": ["Co ", ["count"], " sekundy"]
+      }
+    ]
+  ],
+  "bed764f3d7060bcc": "Przed wygaśnięciem cache",
   "cba52a6b34d8905d": "Bezterminowo",
   "d769ba36527a337e": "Ukryty",
   "2f6c81d757321d23": "teraz",
@@ -6283,6 +6317,7 @@
   "096aa525ba0f6be1": "Use a desktop app",
   "db33e42cde6e999b": "Uruchom zaplanowane zadanie",
   "98523561eba124b7": "Zarządzaj wiadomościami w kolejce",
+  "7e11663d5385e332": "Udostępnione wątki",
   "d2979ed0d123c217": "Obsłuż oczekujące pytania",
   "8d6121f852cb7856": "Wyświetl listę wiadomości w kolejce",
   "5e3c7c602e902d63": "Przeczytaj wiadomość w kolejce",
@@ -9179,6 +9214,10 @@
   "91d9b01ea9009bb3": "Zamknij filtr etykiet",
   "23f502eecfad76da": "Zamknij filtr autora",
   "ce89e5688d38d96b": "Wyczyść wyszukiwanie etykiet",
+  "c1f2dd846804523e": "Wszystkie",
+  "360765e3facc6595": "Zatrzymano",
+  "503d0e1a9196f594": "Szukaj agentów",
+  "2a9f3e10e7bd6305": "Brak pasujących agentów",
   "9717a51a17fd5411": "Wyczyść wyszukiwanie autora",
   "11bcecdb3aa5806e": "Brak pasujących autorów",
   "437648969f55db6f": "Host nie odpowiedział. Spróbuj ponownie za chwilę.",
@@ -9729,6 +9768,7 @@
       }
     ]
   ],
+  "fcfd9931dae568c4": "Połącz środowisko, aby zmienić jego ustawienia.",
   "8b0e2886155800bd": [
     "Pozwolić, aby workflowy tego ",
     [
@@ -10679,6 +10719,47 @@
   "8edd95f4b3296668": "Wyczyść całą pamięć podręczną",
   "e71312b4146fa272": "Pamięć podręczna środowisk",
   "07c08d8848b6b769": ["Wyczyść ", ["size"]],
+  "4b615738deb70c94": "Zaktualizuj wszystkie",
+  "ee259f524d89c2a9": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " aktualizacje w ", ["environment"], "."],
+        "many": [["count"], " aktualizacji w ", ["environment"], "."],
+        "one": [["count"], " aktualizacja w ", ["environment"], "."],
+        "other": [["count"], " aktualizacji w ", ["environment"], "."]
+      }
+    ]
+  ],
+  "a2dc6f9019170ad9": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " aktualizacje, środowiska: ", ["environments"], "."],
+        "many": [["count"], " aktualizacji, środowiska: ", ["environments"], "."],
+        "one": [["count"], " aktualizacja, środowiska: ", ["environments"], "."],
+        "other": [["count"], " aktualizacji, środowiska: ", ["environments"], "."]
+      }
+    ]
+  ],
+  "666af1b83069d690": "Aktualizacja dostawcy nie powiodła się.",
+  "eb94b23fe20192fe": "Aktualizacja dostawcy nie zakończyła się.",
+  "d401d208d8c246e9": [
+    [
+      "total",
+      "plural",
+      {
+        "few": [["failed"], " z ", ["total"], " aktualizacji dostawców nie powiodły się"],
+        "many": [["failed"], " z ", ["total"], " aktualizacji dostawców nie powiodło się"],
+        "one": [["failed"], " z ", ["total"], " aktualizacji dostawcy nie powiodła się"],
+        "other": [["failed"], " z ", ["total"], " aktualizacji dostawców nie powiodło się"]
+      }
+    ]
+  ],
+  "c36d8cc2ca5c87b3": "Aktualizacja dostawcy nie powiodła się",
+  "cddefc89c74b753c": "Aktualizacje dostawców nie powiodły się",
   "3a006fac1ccf309d": "Wyczyść pamięć podręczną",
   "990fbcf67ee6866e": ["Wyczyść ", ["size"], " danych w pamięci podręcznej"],
   "4a9e45a2d7e44691": "Pamięć niedostępna",
@@ -11241,6 +11322,18 @@
   "e24e7413a7f190ff": "Wprowadzanie głosowe używa pierwszego połączonego mikrofonu z tej listy. Mikrofon przewodowy lub Bluetooth jest dodawany po nazwie przy pierwszym dyktowaniu z nim połączonym; do tego czasu jest w Inne. Przesuń w lewo nazwany mikrofon, aby go zapomnieć. Android może nadal używać innego mikrofonu, jeśli preferowanego nie da się skierować.",
   "a8d3f1c412a28aa6": "Wprowadzanie głosowe używa pierwszego połączonego mikrofonu z tej listy. Mikrofon przewodowy lub Bluetooth jest dodawany po nazwie przy pierwszym dyktowaniu z nim połączonym; do tego czasu jest w Inne. Przesuń w lewo nazwany mikrofon, aby go zapomnieć.",
   "149b7764c5cbf7b3": [["title"], ", ", ["kind"], ", ", ["position"], " z ", ["count"]],
+  "d625821545e3ae43": "Sesje natywne",
+  "e516960215bf709e": "Dodaj projekt przed importowaniem sesji.",
+  "c4f2e7b1283ce298": "Nie udało się zaimportować sesji ACP",
+  "ad1ef7833f46d69f": "Usunąć tę sesję?",
+  "3b9d0db798240a55": ["Sesja „", ["name"], "” zostanie trwale usunięta z ", ["environment"], "."],
+  "3862574b70773511": "Nie udało się usunąć sesji ACP",
+  "5225dbce031c356d": "Nie udało się wyświetlić listy sesji ACP",
+  "67a4000edcc7641e": "Brak sesji w tym projekcie.",
+  "d732f806391636c1": "Importuj",
+  "c6ab5df45811c818": "Usuń",
+  "95b073613e3f05cc": "Sesja bez tytułu",
+  "72c4913365ddfd69": "Operacja ACP nie powiodła się.",
   "de8c535b20542f32": "Zapomnij",
   "c067130b3f0daf9d": ["Zapomnij ", ["title"]],
   "a71ffae963a09dca": "Wybierz ustawienie",

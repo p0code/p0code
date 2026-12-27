@@ -8492,6 +8492,9 @@
   "45811c243d5d7bf8": ["Could not save vcs refs: ", ["cause"]],
   "4ef02a5c2b548f20": ["Could not remove vcs refs: ", ["cause"]],
   "ceadee7225c4cd7f": ["Could not clear vcs refs: ", ["cause"]],
+  "850ba6fd38377f70": "Could not stop sharing",
+  "7e11663d5385e332": "Shared threads",
+  "7281db75fc850ed0": "guest link stop sharing revoke end access",
   "6860d64b09c85f0d": ["Could not clear environment: ", ["cause"]],
   "6c720aad1f79ecb0": "IndexedDB is unavailable in this browser context.",
   "87e220f3f4ac1c6a": "Unknown IndexedDB error",
@@ -9288,6 +9291,18 @@
   "3d1e6abea43f6d4d": "Stop this desktop?",
   "2735fd8d6a3bf2d7": "All applications on this desktop will close. Unsaved changes will be lost.",
   "4ece402ab42212cd": [["seconds"], "s"],
+  "9a31e58c08c70b10": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " active thread"],
+        "other": [["count"], " active threads"]
+      }
+    ]
+  ],
+  "ab9ea0dac2999445": "Machine health",
+  "2e56c4dba068362e": "cpu memory ram disk load running threads version status",
   "8e4c1631604e90ae": [["minutes"], "m ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "m"],
   "d982aa7a55f924d6": [["minutes"], "m"],
@@ -11688,6 +11703,12 @@
   "fc03ea4f0b8998b7": "Same as /side",
   "cdba0f49a3696806": "Start a fresh session; earlier messages stay visible",
   "5b64e8bec77304dd": "Run provider command",
+  "e52765b6de6e856c": "Apply to all",
+  "9b85cddd49582738": [
+    "Model unavailable on ",
+    ["environments"],
+    ". Kept the existing selection there."
+  ],
   "e9be2b28ba668425": [["scope"], " skill"],
   "574819fc38a37ad1": "Run provider skill",
   "aa0675d23935cd93": "Pull requests are not available for this project.",
@@ -12273,6 +12294,8 @@
   "1b40370b6fb3115f": ["Audio unavailable. Open ", ["name"]],
   "fd17ae88c25015b1": ["Audio unavailable. Retry ", ["name"]],
   "e659068c7ee0070c": ["Loading ", ["name"]],
+  "86680f3d2728855c": "Filter log lines",
+  "c4ada8b454345c84": "No matches found.",
   "5a75006af1c51b0b": ["Pause ", ["name"]],
   "f79937298ade6b25": "Audio unavailable. Open the file or retry playback.",
   "21ef54c9ca91c869": ["Retry ", ["name"]],
@@ -19071,6 +19094,7 @@
   "fcb5f3c4d4753326": "This connection cannot approve commands. Use a client that can use the terminal.",
   "8e312c92e9aaa529": "Choose a project to manage its name, icon, checkouts and actions.",
   "1fc8349c3ff7e61a": "Your projects",
+  "7dfcc6cc27c638f6": ["Update ", ["server"], " through"],
   "067beea7d8f6e2c9": "Show all environments",
   "eb576a5feda7b535": "Open",
   "e134599f9e75ef5e": "Accent color hue",
@@ -20406,6 +20430,7 @@
   "30afd2c44f5e825d": "In Auto mode, share eligible prompts with the server’s reviewer, which may use an external model. It can approve once or leave the decision to you.",
   "318507f4df33c981": "Configure a trusted executable or an OpenCode review model with P0CODE_PERMISSION_REVIEWER on the server, then restart it.",
   "4c9fe8fee66631ce": "Custom permission reviewer",
+  "990a9abd0dc49fb2": ["Open deployed site · ", ["host"]],
   "e4ca6af30278cfd4": "New projects",
   "684552d8719c3a60": "Leave empty to use \"~/\" when the Add Project browser opens.",
   "45d2bd7dfbb9f73a": "Reset add project base directory to default",
@@ -22617,7 +22642,6 @@
     ["environment"],
     ". Select that environment to choose its model separately."
   ],
-  "d0e044944aaf0bfb": "This model is unavailable on a selected environment. Select that environment to choose its model separately.",
   "b5550427288c7e1b": "This connection lacks permission to change these settings.",
   "1c87438d92076772": ["Could not save on ", ["label"], ": ", ["message"]],
   "ec5403735cffbcd4": "Could not start shortcut recording.",

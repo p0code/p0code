@@ -2871,6 +2871,7 @@
   "a9406cb603a18154": "Angehängte Bilder",
   "d18a37db2d462005": ["Datei: ", ["name"]],
   "27a6b1d0f7d6626c": "Neuer Thread",
+  "a7176246592abe76": "Nur ansehen",
   "65a50986c7272583": "Schreibgeschützt",
   "9de35f14a75f98a8": "Du hast die Steuerung",
   "643c9b87c32198a6": "Der Agent hat die Steuerung",
@@ -3524,6 +3525,35 @@
   "b5943dd2cffc2eaa": "Heute Abend",
   "e1196451c6b504c9": "Morgen",
   "504971142f6036b6": "Nächste Woche",
+  "7fd508716da071e1": "Inaktive Threads komprimieren",
+  "7328ef5a5167c6e2": "Erweitert",
+  "85a695899f0fee37": "Für Claude-Threads mit über 200.000 Tokens. „Vor Ablauf des Caches“ ist Beta.",
+  "47df001126c2c3d8": "Statusprüfungen",
+  "254a0df29d26ca17": "Gemischt",
+  "9015fb7c3fbd1578": [["environment"], " nicht änderbar"],
+  "940ee98ee3c7a51e": [["count"], " Umgebungen nicht änderbar"],
+  "12be08143e973c23": "Aus",
+  "e057f123111a678b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Jede Minute"],
+        "other": ["Alle ", ["count"], " Minuten"]
+      }
+    ]
+  ],
+  "f0dc72d44eabad5a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Jede Sekunde"],
+        "other": ["Alle ", ["count"], " Sekunden"]
+      }
+    ]
+  ],
+  "bed764f3d7060bcc": "Vor Ablauf des Caches",
   "cba52a6b34d8905d": "Unbegrenzt",
   "d769ba36527a337e": "Ausgeblendet",
   "2f6c81d757321d23": "jetzt",
@@ -5682,6 +5712,7 @@
   "096aa525ba0f6be1": "Use a desktop app",
   "db33e42cde6e999b": "Geplante Aufgabe ausführen",
   "98523561eba124b7": "Eingereihte Nachrichten verwalten",
+  "7e11663d5385e332": "Geteilte Threads",
   "d2979ed0d123c217": "Offene Fragen bearbeiten",
   "8d6121f852cb7856": "Eingereihte Nachrichten auflisten",
   "5e3c7c602e902d63": "Eingereihte Nachricht lesen",
@@ -8253,6 +8284,10 @@
   "91d9b01ea9009bb3": "Label-Filter schließen",
   "23f502eecfad76da": "Autor-Filter schließen",
   "ce89e5688d38d96b": "Label-Suche leeren",
+  "c1f2dd846804523e": "Alle",
+  "360765e3facc6595": "Gestoppt",
+  "503d0e1a9196f594": "Agenten suchen",
+  "2a9f3e10e7bd6305": "Keine passenden Agenten",
   "9717a51a17fd5411": "Autor-Suche leeren",
   "11bcecdb3aa5806e": "Keine passenden Autoren",
   "437648969f55db6f": "Der Host hat nicht geantwortet. Versuch es gleich noch einmal.",
@@ -8768,6 +8803,7 @@
       }
     ]
   ],
+  "fcfd9931dae568c4": "Verbinde eine Umgebung, um ihre Einstellungen zu ändern.",
   "8b0e2886155800bd": [
     [
       "term",
@@ -9671,6 +9707,41 @@
   "8edd95f4b3296668": "Alle Caches leeren",
   "e71312b4146fa272": "Umgebungs-Caches",
   "07c08d8848b6b769": [["size"], " leeren"],
+  "4b615738deb70c94": "Alle aktualisieren",
+  "ee259f524d89c2a9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Update auf ", ["environment"], "."],
+        "other": [["count"], " Updates auf ", ["environment"], "."]
+      }
+    ]
+  ],
+  "a2dc6f9019170ad9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Update in ", ["environments"], " Umgebungen."],
+        "other": [["count"], " Updates in ", ["environments"], " Umgebungen."]
+      }
+    ]
+  ],
+  "666af1b83069d690": "Anbieter-Update fehlgeschlagen.",
+  "eb94b23fe20192fe": "Anbieter-Update wurde nicht abgeschlossen.",
+  "d401d208d8c246e9": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["failed"], " von ", ["total"], " Anbieter-Updates fehlgeschlagen"],
+        "other": [["failed"], " von ", ["total"], " Anbieter-Updates fehlgeschlagen"]
+      }
+    ]
+  ],
+  "c36d8cc2ca5c87b3": "Anbieter-Update fehlgeschlagen",
+  "cddefc89c74b753c": "Anbieter-Updates fehlgeschlagen",
   "3a006fac1ccf309d": "Caches leeren",
   "990fbcf67ee6866e": [["size"], " zwischengespeicherte Daten leeren"],
   "4a9e45a2d7e44691": "Speicher nicht verfügbar",
@@ -10232,6 +10303,18 @@
   "e24e7413a7f190ff": "Die Spracheingabe verwendet das erste verbundene Mikrofon in dieser Liste. Ein kabelgebundenes oder Bluetooth-Mikrofon wird beim ersten Diktieren mit ihm namentlich hinzugefügt; bis dahin fällt es unter „Sonstige“. Wische auf einem benannten Mikrofon nach links, um es zu vergessen. Android verwendet eventuell trotzdem ein anderes Mikrofon, wenn das bevorzugte nicht geroutet werden kann.",
   "a8d3f1c412a28aa6": "Die Spracheingabe verwendet das erste verbundene Mikrofon in dieser Liste. Ein kabelgebundenes oder Bluetooth-Mikrofon wird beim ersten Diktieren mit ihm namentlich hinzugefügt; bis dahin fällt es unter „Sonstige“. Wische auf einem benannten Mikrofon nach links, um es zu vergessen.",
   "149b7764c5cbf7b3": [["title"], ", ", ["kind"], ", ", ["position"], " von ", ["count"]],
+  "d625821545e3ae43": "Native Sitzungen",
+  "e516960215bf709e": "Füge ein Projekt hinzu, bevor du Sitzungen importierst.",
+  "c4f2e7b1283ce298": "ACP-Sitzung konnte nicht importiert werden",
+  "ad1ef7833f46d69f": "Diese Sitzung löschen?",
+  "3b9d0db798240a55": ["„", ["name"], "“ wird dauerhaft von ", ["environment"], " gelöscht."],
+  "3862574b70773511": "ACP-Sitzung konnte nicht gelöscht werden",
+  "5225dbce031c356d": "ACP-Sitzungen konnten nicht aufgelistet werden",
+  "67a4000edcc7641e": "Keine Sitzungen in diesem Projekt.",
+  "d732f806391636c1": "Importieren",
+  "c6ab5df45811c818": "Löschen",
+  "95b073613e3f05cc": "Unbenannte Sitzung",
+  "72c4913365ddfd69": "Der ACP-Vorgang ist fehlgeschlagen.",
   "de8c535b20542f32": "Vergessen",
   "c067130b3f0daf9d": [["title"], " vergessen"],
   "a71ffae963a09dca": "Einstellung auswählen",

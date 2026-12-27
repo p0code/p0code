@@ -9528,6 +9528,9 @@
   "45811c243d5d7bf8": ["Nie udało się zapisać refów vcs: ", ["cause"]],
   "4ef02a5c2b548f20": ["Nie udało się usunąć refów vcs: ", ["cause"]],
   "ceadee7225c4cd7f": ["Nie udało się wyczyścić refów vcs: ", ["cause"]],
+  "850ba6fd38377f70": "Nie udało się przestać udostępniać",
+  "7e11663d5385e332": "Udostępnione wątki",
+  "7281db75fc850ed0": "link gościa przestań udostępniać cofnij zakończ dostęp",
   "6860d64b09c85f0d": ["Nie udało się wyczyścić środowiska: ", ["cause"]],
   "6c720aad1f79ecb0": "IndexedDB jest niedostępne w tym kontekście przeglądarki.",
   "87e220f3f4ac1c6a": "Nieznany błąd IndexedDB",
@@ -10355,6 +10358,20 @@
   "3d1e6abea43f6d4d": "Zatrzymać ten pulpit?",
   "2735fd8d6a3bf2d7": "Wszystkie aplikacje na tym pulpicie zostaną zamknięte. Niezapisane zmiany zostaną utracone.",
   "4ece402ab42212cd": [["seconds"], "s"],
+  "9a31e58c08c70b10": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktywny wątek"],
+        "few": [["count"], " aktywne wątki"],
+        "many": [["count"], " aktywnych wątków"],
+        "other": [["count"], " aktywnego wątku"]
+      }
+    ]
+  ],
+  "ab9ea0dac2999445": "Kondycja maszyny",
+  "2e56c4dba068362e": "cpu pamięć ram dysk obciążenie uruchomione wątki wersja stan",
   "8e4c1631604e90ae": [["minutes"], "m ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "m"],
   "d982aa7a55f924d6": [["minutes"], "m"],
@@ -12879,6 +12896,12 @@
   "fc03ea4f0b8998b7": "To samo co /side",
   "cdba0f49a3696806": "Rozpocznij nową sesję; wcześniejsze wiadomości pozostają widoczne",
   "5b64e8bec77304dd": "Uruchom polecenie dostawcy",
+  "e52765b6de6e856c": "Zastosuj do wszystkich",
+  "9b85cddd49582738": [
+    "Model jest niedostępny w środowiskach ",
+    ["environments"],
+    ". Zachowano tam dotychczasowy wybór."
+  ],
   "e9be2b28ba668425": ["umiejętność ", ["scope"]],
   "574819fc38a37ad1": "Uruchom umiejętność dostawcy",
   "aa0675d23935cd93": "Pull requesty nie są dostępne dla tego projektu.",
@@ -13505,6 +13528,8 @@
   "1b40370b6fb3115f": ["Audio jest niedostępne. Otwórz ", ["name"]],
   "fd17ae88c25015b1": ["Audio jest niedostępne. Ponów próbę: ", ["name"]],
   "e659068c7ee0070c": ["Wczytywanie ", ["name"]],
+  "86680f3d2728855c": "Filtruj wiersze logów",
+  "c4ada8b454345c84": "Nie znaleziono dopasowań.",
   "5a75006af1c51b0b": ["Wstrzymaj ", ["name"]],
   "f79937298ade6b25": "Audio jest niedostępne. Otwórz plik lub ponów odtwarzanie.",
   "21ef54c9ca91c869": ["Ponów próbę: ", ["name"]],
@@ -20701,6 +20726,7 @@
   "fcb5f3c4d4753326": "To połączenie nie może zatwierdzać poleceń. Użyj klienta, który może korzystać z terminala.",
   "8e312c92e9aaa529": "Wybierz projekt, aby zarządzać jego nazwą, ikoną, checkoutami i akcjami.",
   "1fc8349c3ff7e61a": "Twoje projekty",
+  "7dfcc6cc27c638f6": ["Zaktualizuj ", ["server"], " przez"],
   "067beea7d8f6e2c9": "Pokaż wszystkie środowiska",
   "eb576a5feda7b535": "Otwórz",
   "e134599f9e75ef5e": "Odcień koloru akcentu",
@@ -22065,6 +22091,7 @@
   "30afd2c44f5e825d": "W trybie automatycznym przekazuj prośby o zatwierdzenie spełniające kryteria do recenzenta na serwerze. Recenzent może korzystać z zewnętrznego modelu i jednorazowo zatwierdzić działanie lub pozostawić decyzję Tobie.",
   "318507f4df33c981": "Użyj zmiennej P0CODE_PERMISSION_REVIEWER na serwerze, aby wskazać zaufany plik wykonywalny lub model OpenCode do weryfikacji, a następnie uruchom serwer ponownie.",
   "4c9fe8fee66631ce": "Custom permission reviewer",
+  "990a9abd0dc49fb2": ["Otwórz wdrożoną witrynę · ", ["host"]],
   "e4ca6af30278cfd4": "Nowe projekty",
   "684552d8719c3a60": "Zostaw puste, aby użyć \"~/\" przy otwarciu okna dodawania projektu.",
   "45d2bd7dfbb9f73a": "Zresetuj katalog bazowy dodawania projektów do domyślnego",
@@ -24395,7 +24422,6 @@
     ["environment"],
     ". Wybierz to środowisko, aby osobno wybrać jego model."
   ],
-  "d0e044944aaf0bfb": "Ten model jest niedostępny w jednym z wybranych środowisk. Wybierz to środowisko, aby osobno wybrać jego model.",
   "b5550427288c7e1b": "To połączenie nie ma uprawnień do zmiany tych ustawień.",
   "1c87438d92076772": ["Nie udało się zapisać na ", ["label"], ": ", ["message"]],
   "ec5403735cffbcd4": "Nie udało się rozpocząć nagrywania skrótu.",

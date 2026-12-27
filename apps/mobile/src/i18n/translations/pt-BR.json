@@ -2843,6 +2843,7 @@
   "a9406cb603a18154": "Imagens anexadas",
   "d18a37db2d462005": ["Arquivo: ", ["name"]],
   "27a6b1d0f7d6626c": "Nova thread",
+  "a7176246592abe76": "Somente leitura",
   "65a50986c7272583": "Somente leitura",
   "9de35f14a75f98a8": "Você tem o controle",
   "643c9b87c32198a6": "O agente tem o controle",
@@ -3501,6 +3502,35 @@
   "b5943dd2cffc2eaa": "Hoje à noite",
   "e1196451c6b504c9": "Amanhã",
   "504971142f6036b6": "Na próxima semana",
+  "7fd508716da071e1": "Compactar threads ociosas",
+  "7328ef5a5167c6e2": "Avançado",
+  "85a695899f0fee37": "Threads do Claude com mais de 200.000 tokens. “Antes de expirar o cache”: beta.",
+  "47df001126c2c3d8": "Verificações de status",
+  "254a0df29d26ca17": "Misto",
+  "9015fb7c3fbd1578": ["Não é possível alterar ", ["environment"]],
+  "940ee98ee3c7a51e": ["Não é possível alterar ", ["count"], " ambientes"],
+  "12be08143e973c23": "Desativado",
+  "e057f123111a678b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["A cada ", ["count"], " minuto"],
+        "other": ["A cada ", ["count"], " minutos"]
+      }
+    ]
+  ],
+  "f0dc72d44eabad5a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["A cada ", ["count"], " segundo"],
+        "other": ["A cada ", ["count"], " segundos"]
+      }
+    ]
+  ],
+  "bed764f3d7060bcc": "Antes de expirar o cache",
   "cba52a6b34d8905d": "Indefinidamente",
   "d769ba36527a337e": "Oculto",
   "2f6c81d757321d23": "agora",
@@ -5639,6 +5669,7 @@
   "096aa525ba0f6be1": "Use a desktop app",
   "db33e42cde6e999b": "Executar uma tarefa agendada",
   "98523561eba124b7": "Gerenciar mensagens na fila",
+  "7e11663d5385e332": "Threads compartilhadas",
   "d2979ed0d123c217": "Tratar perguntas pendentes",
   "8d6121f852cb7856": "Listar mensagens na fila",
   "5e3c7c602e902d63": "Ler uma mensagem na fila",
@@ -8202,6 +8233,10 @@
   "91d9b01ea9009bb3": "Fechar filtro de rótulos",
   "23f502eecfad76da": "Fechar filtro de autores",
   "ce89e5688d38d96b": "Limpar pesquisa de rótulos",
+  "c1f2dd846804523e": "Todos",
+  "360765e3facc6595": "Parado",
+  "503d0e1a9196f594": "Pesquisar agentes",
+  "2a9f3e10e7bd6305": "Nenhum agente correspondente",
   "9717a51a17fd5411": "Limpar pesquisa de autores",
   "11bcecdb3aa5806e": "Nenhum autor correspondente",
   "437648969f55db6f": "O host não respondeu. Tente novamente em instantes.",
@@ -8737,6 +8772,7 @@
       }
     ]
   ],
+  "fcfd9931dae568c4": "Conecte um ambiente para alterar as configurações dele.",
   "8b0e2886155800bd": [
     "Permitir que os workflows ",
     [
@@ -9674,6 +9710,41 @@
   "8edd95f4b3296668": "Limpar todos os caches",
   "e71312b4146fa272": "Caches dos ambientes",
   "07c08d8848b6b769": ["Limpar ", ["size"]],
+  "4b615738deb70c94": "Atualizar tudo",
+  "ee259f524d89c2a9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " atualização em ", ["environment"], "."],
+        "other": [["count"], " atualizações em ", ["environment"], "."]
+      }
+    ]
+  ],
+  "a2dc6f9019170ad9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " atualização em ", ["environments"], " ambientes."],
+        "other": [["count"], " atualizações em ", ["environments"], " ambientes."]
+      }
+    ]
+  ],
+  "666af1b83069d690": "Falha ao atualizar o provedor.",
+  "eb94b23fe20192fe": "A atualização do provedor não terminou.",
+  "d401d208d8c246e9": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["failed"], " de ", ["total"], " atualização de provedor falhou"],
+        "other": [["failed"], " de ", ["total"], " atualizações de provedores falharam"]
+      }
+    ]
+  ],
+  "c36d8cc2ca5c87b3": "Falha ao atualizar o provedor",
+  "cddefc89c74b753c": "Falha ao atualizar os provedores",
   "3a006fac1ccf309d": "Limpar caches",
   "990fbcf67ee6866e": ["Limpar ", ["size"], " de dados em cache"],
   "4a9e45a2d7e44691": "Armazenamento indisponível",
@@ -10230,6 +10301,18 @@
   "e24e7413a7f190ff": "A entrada de voz usa o primeiro microfone conectado desta lista. Um microfone com fio ou Bluetooth é adicionado pelo nome na primeira vez que você dita com ele conectado; até lá, ele fica em Outros. Deslize para a esquerda em um microfone com nome para esquecê-lo. O Android ainda pode usar outro microfone se o preferido não puder ser roteado.",
   "a8d3f1c412a28aa6": "A entrada de voz usa o primeiro microfone conectado desta lista. Um microfone com fio ou Bluetooth é adicionado pelo nome na primeira vez que você dita com ele conectado; até lá, ele fica em Outros. Deslize para a esquerda em um microfone com nome para esquecê-lo.",
   "149b7764c5cbf7b3": [["title"], ", ", ["kind"], ", ", ["position"], " de ", ["count"]],
+  "d625821545e3ae43": "Sessões nativas",
+  "e516960215bf709e": "Adicione um projeto antes de importar sessões.",
+  "c4f2e7b1283ce298": "Não foi possível importar a sessão ACP",
+  "ad1ef7833f46d69f": "Excluir esta sessão?",
+  "3b9d0db798240a55": ["“", ["name"], "” é excluída permanentemente de ", ["environment"], "."],
+  "3862574b70773511": "Não foi possível excluir a sessão ACP",
+  "5225dbce031c356d": "Não foi possível listar as sessões ACP",
+  "67a4000edcc7641e": "Nenhuma sessão neste projeto.",
+  "d732f806391636c1": "Importar",
+  "c6ab5df45811c818": "Excluir",
+  "95b073613e3f05cc": "Sessão sem título",
+  "72c4913365ddfd69": "A operação ACP falhou.",
   "de8c535b20542f32": "Esquecer",
   "c067130b3f0daf9d": ["Esquecer ", ["title"]],
   "a71ffae963a09dca": "Selecione uma configuração",

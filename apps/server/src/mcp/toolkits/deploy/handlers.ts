@@ -237,6 +237,7 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
         ...(input.directory === undefined ? {} : { directory: input.directory }),
         ...(sourceKind === "git" && input.branch !== undefined ? { branch: input.branch } : {}),
         ...(input.envVars === undefined ? {} : { envVars: input.envVars }),
+        ...(input.storage === undefined ? {} : { storage: input.storage }),
         threadId: caller.threadId,
       });
     }),

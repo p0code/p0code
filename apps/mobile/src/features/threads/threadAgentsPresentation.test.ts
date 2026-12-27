@@ -3,10 +3,15 @@ import {
   deriveWorkflowGroups,
   projectedSubagentsToRuntime,
 } from "@t3tools/client-runtime/state/subagentRuntime";
-import { type OrchestrationV2SubagentWorkflow } from "@t3tools/contracts";
+import type { ThreadSubagentOverviewRow } from "@t3tools/client-runtime/state/thread-subagents";
+import { type OrchestrationV2SubagentWorkflow, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-import { resolveSubagentRowPresentation, workflowRail } from "./threadAgentsPresentation";
+import {
+  filterThreadAgents,
+  resolveSubagentRowPresentation,
+  workflowRail,
+} from "./threadAgentsPresentation";
 
 const base = {
   title: null,
@@ -90,5 +95,75 @@ describe("workflowRail", () => {
       ["Report", "queued", 0],
       ["Other", "queued", 1],
     ]);
+  });
+});
+
+describe("filterThreadAgents", () => {
+  const row = (
+    title: string,
+    depth: number,
+    status: ThreadSubagentOverviewRow["status"],
+    workflowGroup: unknown = null,
+  ) =>
+    ({
+      key: title,
+      depth,
+      status,
+      subagent: { ...base, title, status, model: null },
+      workflowGroup,
+    }) as unknown as ThreadSubagentOverviewRow;
+  const memberThread = ThreadId.make("member-thread");
+  const member = (id: string, status: string, childThreadId: ThreadId | null = null) => ({
+    id,
+    title: id,
+    status,
+    childThreadId,
+    progress: null,
+    result: null,
+    error: null,
+    model: null,
+  });
+  const overview = {
+    rows: [
+      row("Build", 0, "completed"),
+      row("Lint", 1, "completed"),
+      row("Fix types", 2, "failed"),
+      row("Docs", 1, "completed"),
+      row("Review", 0, "running", {
+        workflow: { title: "Review", workflowName: null },
+        phases: [{ members: [member("reader", "completed"), member("judge", "failed")] }],
+        unphasedMembers: [member("helper", "completed", memberThread)],
+      }),
+    ],
+    workflowMemberDescendants: new Map([
+      [memberThread, [row("Dig", 1, "completed"), row("Probe", 2, "failed")]],
+    ]),
+  };
+  const shown = (query: string, tone: "working" | "completed" | "failed" | "stopped" | null) => {
+    const result = filterThreadAgents(overview, { query, tone });
+    return {
+      rows: result.rows.map(({ key }) => key),
+      members: result.memberIds && [...result.memberIds],
+      descendants: [...result.memberDescendants.values()].flat().map(({ key }) => key),
+    };
+  };
+
+  it("keeps the agents above a match, inside workflows too", () => {
+    expect(shown("", "failed")).toEqual({
+      rows: ["Build", "Lint", "Fix types", "Review"],
+      members: ["judge", "helper"],
+      descendants: ["Dig", "Probe"],
+    });
+    expect(shown(" DOCS ", null)).toEqual({
+      rows: ["Build", "Docs"],
+      members: [],
+      descendants: [],
+    });
+    expect(shown("review", "completed")).toEqual({
+      rows: ["Review"],
+      members: ["reader", "helper"],
+      descendants: [],
+    });
+    expect(shown("docs", "failed").rows).toEqual([]);
   });
 });

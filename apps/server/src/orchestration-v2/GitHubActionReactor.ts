@@ -73,8 +73,14 @@ export const makeSweep = Effect.fn("GitHubActionReactor.makeSweep")(function* (
     }
     const run = result.success;
     if (run === null) return;
+    // A rerun keeps its URL. GitHub can still return the previous attempt after a restart.
+    if (run.runAttempt < (watch.runAttempt ?? 1)) {
+      hints.set(watch.id, run.etag ? { etag: run.etag } : {});
+      return;
+    }
     const name = run.name.replace(/\s+/g, " ").trim().slice(0, 160) || watch.name;
     if (
+      run.runAttempt !== watch.runAttempt ||
       run.status !== watch.status ||
       name !== watch.name ||
       run.headSha !== watch.headSha ||
@@ -83,6 +89,7 @@ export const makeSweep = Effect.fn("GitHubActionReactor.makeSweep")(function* (
       yield* sync(threadId, {
         ...watch,
         name,
+        runAttempt: run.runAttempt,
         headSha: run.headSha,
         status: run.status,
         conclusion: run.conclusion,

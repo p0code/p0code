@@ -8621,6 +8621,9 @@
   "45811c243d5d7bf8": ["No se pudieron guardar las refs de VCS: ", ["cause"]],
   "4ef02a5c2b548f20": ["No se pudieron quitar las refs de VCS: ", ["cause"]],
   "ceadee7225c4cd7f": ["No se pudieron borrar las refs de VCS: ", ["cause"]],
+  "850ba6fd38377f70": "No se pudo dejar de compartir",
+  "7e11663d5385e332": "Hilos compartidos",
+  "7281db75fc850ed0": "enlace de invitado dejar de compartir revocar quitar acceso",
   "6860d64b09c85f0d": ["No se pudo borrar el entorno: ", ["cause"]],
   "6c720aad1f79ecb0": "IndexedDB no está disponible en este contexto del navegador.",
   "87e220f3f4ac1c6a": "Error desconocido de IndexedDB",
@@ -9410,6 +9413,18 @@
   "3d1e6abea43f6d4d": "¿Detener este escritorio?",
   "2735fd8d6a3bf2d7": "Se cerrarán todas las aplicaciones de este escritorio. Se perderán los cambios sin guardar.",
   "4ece402ab42212cd": [["seconds"], " s"],
+  "9a31e58c08c70b10": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo activo"],
+        "other": [["count"], " hilos activos"]
+      }
+    ]
+  ],
+  "ab9ea0dac2999445": "Estado de las máquinas",
+  "2e56c4dba068362e": "cpu procesador memoria ram disco carga en ejecución hilos versión estado",
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
   "d982aa7a55f924d6": [["minutes"], " min"],
@@ -11837,6 +11852,12 @@
   "fc03ea4f0b8998b7": "Igual que /side",
   "cdba0f49a3696806": "Iniciar una sesión nueva; los mensajes anteriores siguen visibles",
   "5b64e8bec77304dd": "Ejecutar comando del proveedor",
+  "e52765b6de6e856c": "Aplicar a todos",
+  "9b85cddd49582738": [
+    "Modelo no disponible en ",
+    ["environments"],
+    ". Se mantuvo la selección anterior en esos entornos."
+  ],
   "e9be2b28ba668425": ["Skill de ", ["scope"]],
   "574819fc38a37ad1": "Ejecutar skill del proveedor",
   "aa0675d23935cd93": "Las pull requests no están disponibles para este proyecto.",
@@ -12444,6 +12465,8 @@
   "1b40370b6fb3115f": ["Audio no disponible. Abrir ", ["name"]],
   "fd17ae88c25015b1": ["Audio no disponible. Reintentar ", ["name"]],
   "e659068c7ee0070c": ["Cargando ", ["name"]],
+  "86680f3d2728855c": "Filtrar líneas de log",
+  "c4ada8b454345c84": "No se encontraron coincidencias.",
   "5a75006af1c51b0b": ["Pausar ", ["name"]],
   "f79937298ade6b25": "Audio no disponible. Abre el archivo o vuelve a intentar la reproducción.",
   "21ef54c9ca91c869": ["Reintentar ", ["name"]],
@@ -19261,6 +19284,7 @@
   "fcb5f3c4d4753326": "Esta conexión no puede aprobar comandos. Usa un cliente que pueda usar el terminal.",
   "8e312c92e9aaa529": "Elige un proyecto para gestionar su nombre, icono, checkouts y acciones.",
   "1fc8349c3ff7e61a": "Tus proyectos",
+  "7dfcc6cc27c638f6": ["Actualizar ", ["server"], " a través de"],
   "067beea7d8f6e2c9": "Mostrar todos los entornos",
   "eb576a5feda7b535": "Abrir",
   "e134599f9e75ef5e": "Tono del color de acento",
@@ -20608,6 +20632,7 @@
   "30afd2c44f5e825d": "En modo Automático, compartir las solicitudes de permiso que cumplan los requisitos con el revisor del servidor, que puede usar un modelo externo. Puede conceder permiso una sola vez o dejar la decisión en tus manos.",
   "318507f4df33c981": "Configura un ejecutable de confianza o un modelo de revisión de OpenCode con P0CODE_PERMISSION_REVIEWER en el servidor y luego reinicia el servidor.",
   "4c9fe8fee66631ce": "Custom permission reviewer",
+  "990a9abd0dc49fb2": ["Abrir el sitio desplegado · ", ["host"]],
   "e4ca6af30278cfd4": "Proyectos nuevos",
   "684552d8719c3a60": "Déjalo vacío para usar \"~/\" cuando se abra el explorador de Añadir proyecto.",
   "45d2bd7dfbb9f73a": "Restablecer el directorio base para añadir proyectos al valor predeterminado",
@@ -22855,7 +22880,6 @@
     ["environment"],
     ". Selecciona ese entorno para elegir su modelo por separado."
   ],
-  "d0e044944aaf0bfb": "Este modelo no está disponible en un entorno seleccionado. Selecciona ese entorno para elegir su modelo por separado.",
   "b5550427288c7e1b": "Esta conexión no tiene permiso para cambiar estos ajustes.",
   "1c87438d92076772": ["No se pudo guardar en ", ["label"], ": ", ["message"]],
   "ec5403735cffbcd4": "No se pudo iniciar la grabación del atajo.",
