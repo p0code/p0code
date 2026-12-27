@@ -29,6 +29,6 @@ Choose a custom agent from your Copilot configuration or the project's `.github/
 - **Auto** uses Copilot's assisted approval.
 - **Full access** skips ordinary approval requests. Organization policies, sandbox limits and human-only approvals still apply.
 
-Project hooks, language servers and MCP servers in project agents require a trusted folder or Full access. Copilot uses its own CLI settings, including URL rules, disabled skills and sandbox options. It can load MCP servers from its configuration alongside p0code tools.
+Project hooks, language servers and MCP servers in project agents require a trusted folder or Full access. Copilot uses its own CLI settings, including URL rules, disabled skills and sandbox options. If an organization policy conflicts with the requested sandbox settings, p0code stops the launch or resume and shows the error. It can load MCP servers from its configuration alongside p0code tools.
 
 Follow-ups can steer the active turn. Background commands keep reporting output and a finished background agent can start a continuation. Use **Stop** to stop the work. Fork, rewind and `/compact` are available. Close the matching Copilot CLI session before continuing a thread in p0code.

@@ -747,6 +747,31 @@ describe("CopilotAdapter", () => {
       ),
     );
 
+    it.effect("keeps the requested sandbox when managed policy rejects launch or resume", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          for (const resume of [false, true]) {
+            const { copilot, thread } = yield* open({});
+            if (resume) yield* thread.turn("First turn");
+            copilot.settings = { sandbox: { value: { enabled: true }, default: {} } };
+            const conflict = resume
+              ? Object.assign(new Error("Policy conflict"), {
+                  data: { code: "managed_sandbox_policy_conflict" },
+                })
+              : new Error("Sandbox configuration update violates managed policy");
+            const create = vi.spyOn(copilot.client, "createSession").mockRejectedValue(conflict);
+            const restore = vi.spyOn(copilot.client, "resumeSession").mockRejectedValue(conflict);
+
+            const error = yield* Effect.flip(thread.startTurn("Stay isolated"));
+            assert.equal(create.mock.calls.length + restore.mock.calls.length, 1);
+            const options = resume ? restore.mock.calls[0]?.[1] : create.mock.calls[0]?.[0];
+            assert.isTrue(options?.permissions?.sandbox?.enabled);
+            assert.include(String(error.cause), "sandbox");
+          }
+        }),
+      ),
+    );
+
     it.effect(
       "omits unsupported programmatic tool calling and preserves explicit settings on resume",
       () =>

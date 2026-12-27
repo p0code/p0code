@@ -329,6 +329,7 @@ export class CopilotSdkError extends Schema.TaggedError<CopilotSdkError>()("Copi
     "unsupported_version",
     "not_signed_in",
     "session_missing",
+    "sandbox_conflict",
     "request_failed",
   ]),
   /** The version that ran, when `unsupported_version` could still read it. */
@@ -355,6 +356,8 @@ export function copilotFailureMessage({ reason, operation, version }: CopilotSdk
       return `${version === undefined ? "This GitHub Copilot CLI version" : `GitHub Copilot CLI ${version}`} is not compatible with p0code. Update it in Settings > Providers or run \`copilot ${COPILOT_UPDATE_ARGS.join(" ")}\`, then try again.`;
     case "not_signed_in":
       return "GitHub Copilot is not signed in. Sign in from Settings > Providers, then try again.";
+    case "sandbox_conflict":
+      return "GitHub Copilot refused the requested sandbox settings. Check your organization's policy and Copilot CLI sandbox settings before retrying.";
     case "session_missing":
       return "GitHub Copilot no longer has this conversation.";
     case "request_failed":
@@ -369,6 +372,17 @@ export const errorText = (cause: unknown): string =>
 // The SDK rejects with plain errors, so only their text tells these cases apart.
 function failureReason(cause: unknown): CopilotSdkError["reason"] {
   const text = errorText(cause);
+  const data =
+    typeof cause === "object" && cause !== null && "data" in cause ? cause.data : undefined;
+  const code = typeof data === "object" && data !== null && "code" in data ? data.code : data;
+  if (
+    code === "managed_sandbox_policy_conflict" ||
+    /sandbox configuration update violates managed policy|managed_sandbox_policy_conflict/iu.test(
+      text,
+    )
+  ) {
+    return "sandbox_conflict";
+  }
   if (/protocol version mismatch|unknown option|--headless/iu.test(text)) {
     return "unsupported_version";
   }

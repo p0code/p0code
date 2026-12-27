@@ -394,12 +394,6 @@ const MODEL_CHANGE_REASONS: Partial<Record<string, string>> = {
 const SESSION_OPEN_ELSEWHERE =
   "This conversation is open in another GitHub Copilot client, such as the Copilot CLI. Close it there, then send your message again.";
 
-/** Company policy can forbid the sandbox settings a user chose for themselves. */
-const refusesSandbox = ({ cause }: CopilotSdkError) =>
-  /sandbox configuration update violates managed policy|managed_sandbox_policy_conflict/iu.test(
-    `${errorText(cause)} ${JSON.stringify(typeof cause === "object" && cause !== null && "data" in cause ? cause.data : "")}`,
-  );
-
 function turnFailure(
   data: CopilotEventOf<"session.error">["data"],
   now: DateTime.Utc,
@@ -2298,37 +2292,31 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
         state.sessionKey = sessionKey;
         state.companyRules = Deferred.makeUnsafe();
         yield* reportStartupPhase(state.created ? "resume" : "launch");
-        const openNative = (user: CopilotUserSettings) => {
-          const nativeOptions = sessionOptions(
-            state,
-            sessionKey,
-            selection,
-            { ...config, user },
-            withheld,
-            models,
-          );
-          const create = copilotCall("session.create", () =>
-            client.createSession({ ...nativeOptions, sessionId: state.nativeId }),
-          );
-          return state.created
-            ? copilotCall("session.resume", () =>
-                client.resumeSession(state.nativeId, {
-                  ...nativeOptions,
-                  suppressResumeEvent: true,
-                }),
-              ).pipe(
-                Effect.catchIf(
-                  (error) => error.reason === "session_missing" && neverRan,
-                  () => create,
-                ),
-              )
-            : create;
-        };
-        const session = yield* openNative(config.user).pipe(
-          Effect.catchIf(
-            (error) => config.user.sandbox !== undefined && refusesSandbox(error),
-            () => openNative({ ...config.user, sandbox: undefined }),
-          ),
+        const nativeOptions = sessionOptions(
+          state,
+          sessionKey,
+          selection,
+          config,
+          withheld,
+          models,
+        );
+        const create = copilotCall("session.create", () =>
+          client.createSession({ ...nativeOptions, sessionId: state.nativeId }),
+        );
+        const openNative = state.created
+          ? copilotCall("session.resume", () =>
+              client.resumeSession(state.nativeId, {
+                ...nativeOptions,
+                suppressResumeEvent: true,
+              }),
+            ).pipe(
+              Effect.catchIf(
+                (error) => error.reason === "session_missing" && neverRan,
+                () => create,
+              ),
+            )
+          : create;
+        const session = yield* openNative.pipe(
           Effect.ensuring(Effect.suspend(() => reportStartupPhase(undefined))),
         );
         state.rules = config.user.rules;
