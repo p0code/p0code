@@ -59,6 +59,48 @@ node scripts/offload-build.mjs --deploy-only --app p0server.json --image "$IMAGE
 
 For multiple regions, pass that same digest to every destination. For a mix of architectures, use a builder that supports both and pass `--platform linux/amd64,linux/arm64` in a single build. Keep the published version available in your registry for redeploys.
 
+## Reuse a deployment preset
+
+For repeat releases of an existing app, keep a JSON file per environment, such as `production.json`. A preset replaces `--app`. It fixes the Buildx builder, Linux platforms, registry repository, app name, container port and one to eight named destinations. The optional `hostname` checks that the selected app has that generated address or custom domain.
+
+```json
+{
+  "builder": "build-box",
+  "platform": "linux/amd64,linux/arm64",
+  "repository": "ghcr.io/acme/web",
+  "app": "web",
+  "port": 3000,
+  "hostname": "shop.example.com",
+  "regions": {
+    "eu": "https://eu-admin.example.com",
+    "us": "https://us-admin.example.com"
+  }
+}
+```
+
+Keep credentials and runtime variables out of presets. Review the builder and repository before sending your code. Selecting a preset alone validates it and prints a local preview without contacting Docker or any server.
+
+```sh
+node scripts/offload-build.mjs --preset production.json
+```
+
+Check the named builder on the build machine with `docker buildx ls`. Build and push once, keeping the returned digest.
+
+```sh
+IMAGE=$(node scripts/offload-build.mjs --preset production.json --build-only --tag "$(git rev-parse HEAD)")
+```
+
+On the deployment machine, load the EU host's `P0S_TOKEN` from your secret manager and set its trusted address independently. Pass the pinned image reference as `IMAGE` if the build ran elsewhere.
+
+```sh
+export P0S_URL=https://eu-admin.example.com
+node scripts/offload-build.mjs --preset production.json --deploy-only --region eu --image "$IMAGE"
+```
+
+The helper checks the repository and admin origin before sending credentials. It reads the existing app and checks the hostname, then deploys only to the selected region. Avoid concurrent edits because the check and deployment are separate requests. Verify the app before repeating the deploy command with another region and its own URL and token.
+
+[Attach custom domains in the portal](./p0server.md#use-your-own-domain). The helper leaves DNS and load balancing unchanged. Verify public DNS, HTTPS and routing separately. For relay-managed rollouts, use the [multi-region plugin](./multi-region.md) with the same image digest instead of separate deploy commands.
+
 ## Build with GitHub Actions
 
 1. Copy [the workflow](../p0server/offload-build.yml) to `.github/workflows/offload-build.yml` in **your app repository**, with the helper and `p0server.json` at the paths above. The example builds for Linux AMD64 and publishes to `ghcr.io/owner/repo`. Allow the repository to write that package and give the host pull access.
