@@ -21261,6 +21261,8 @@
   "217b8df0fc8e3f8c": "Schowek jest niedostępny podczas kopiowania adresu URL MCP.",
   "1cd9f4b9279781b9": "Nie udało się skopiować adresu URL MCP do schowka.",
   "874677ba5dd6e121": "Skopiowano adres URL MCP",
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "6595ad358d877e28": "Filtruj środowiska",
   "1c2db511899e1153": ["Dodaj go do agenta, np. claude mcp add --transport http t3 ", ["url"]],
   "2fb402f2177b704f": "Nie udało się skopiować adresu URL MCP",
   "98bf1d8f67015315": "Nie udało się skopiować Trace ID",

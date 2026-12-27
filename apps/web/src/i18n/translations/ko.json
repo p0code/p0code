@@ -18874,6 +18874,8 @@
   "217b8df0fc8e3f8c": "MCP URL을 복사하는 중 클립보드 API를 사용할 수 없습니다.",
   "1cd9f4b9279781b9": "MCP URL을 클립보드에 복사하지 못했습니다.",
   "874677ba5dd6e121": "MCP URL을 복사했습니다",
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "6595ad358d877e28": "환경 필터링",
   "1c2db511899e1153": ["에이전트에 추가하세요. 예: claude mcp add --transport http t3 ", ["url"]],
   "2fb402f2177b704f": "MCP URL을 복사할 수 없습니다",
   "98bf1d8f67015315": "추적 ID를 복사할 수 없습니다",

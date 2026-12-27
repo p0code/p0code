@@ -18575,6 +18575,8 @@
   "217b8df0fc8e3f8c": "复制 MCP URL 时剪贴板 API 不可用。",
   "1cd9f4b9279781b9": "无法将 MCP URL 复制到剪贴板。",
   "874677ba5dd6e121": "已复制 MCP URL",
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "6595ad358d877e28": "筛选环境",
   "1c2db511899e1153": ["将其添加到智能体，例如 claude mcp add --transport http t3 ", ["url"]],
   "2fb402f2177b704f": "无法复制 MCP URL",
   "98bf1d8f67015315": "无法复制追踪 ID",

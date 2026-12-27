@@ -19754,6 +19754,8 @@
   "217b8df0fc8e3f8c": "Urklipps-API:t är inte tillgängligt vid kopiering av MCP-URL:en.",
   "1cd9f4b9279781b9": "Kunde inte kopiera MCP-URL:en till urklipp.",
   "874677ba5dd6e121": "MCP-URL kopierad",
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "6595ad358d877e28": "Filtrera miljöer",
   "1c2db511899e1153": [
     "Lägg till den i en agent, t.ex. claude mcp add --transport http t3 ",
     ["url"]

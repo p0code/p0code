@@ -18958,6 +18958,8 @@
   "217b8df0fc8e3f8c": "MCP の URL をコピーする際にクリップボード API を利用できませんでした。",
   "1cd9f4b9279781b9": "MCP の URL をクリップボードにコピーできませんでした。",
   "874677ba5dd6e121": "MCP URL をコピーしました",
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "6595ad358d877e28": "環境を絞り込む",
   "1c2db511899e1153": [
     "エージェントに追加してください。例: claude mcp add --transport http t3 ",
     ["url"]
