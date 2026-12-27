@@ -59,6 +59,7 @@ vi.mock("../ui/toast", () => ({
       return "toast";
     },
     update: () => state.menuFinished?.(),
+    close: () => {},
   },
 }));
 
@@ -140,6 +141,25 @@ it("saves the original image and copies the decoded preview", async () => {
 
   expect(state.download).toHaveBeenCalledWith("https://host.test/scan.tiff", "scan.tiff");
   expect(state.png).toHaveBeenCalledWith("blob:decoded-preview");
+});
+
+it("discards a late image decode after a file copy", async () => {
+  const png = Promise.withResolvers<Blob>();
+  state.png.mockReturnValueOnce(png.promise);
+  const writeClipboardPng = vi.fn();
+  const copyFile = vi.fn().mockResolvedValue("copied");
+  vi.stubGlobal("window", { desktopBridge: { writeClipboardPng, copyFile } });
+  const actions = useMediaActions({
+    kind: "image",
+    name: "scan.png",
+    src: "https://host.test/scan.png",
+  });
+  const older = actions.copyImage();
+  await actions.copyFile();
+  png.resolve(new Blob(["png"]));
+  await older;
+  expect(copyFile).toHaveBeenCalledOnce();
+  expect(writeClipboardPng).not.toHaveBeenCalled();
 });
 
 it("copies through the desktop main process, which works while the window is unfocused", async () => {

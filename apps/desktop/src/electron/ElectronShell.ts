@@ -1,3 +1,4 @@
+import { beginClipboardCopy } from "./ElectronClipboard.ts";
 import { MAC_PERMISSION_SETTINGS_URLS } from "../permissions/MacPermission.ts";
 import {
   isLocalEditorFileUrl,
@@ -112,7 +113,10 @@ export const make = ElectronShell.of({
     );
   }),
   copyText: Effect.fn("ElectronShell.copyText")(function (text) {
-    return Effect.promise(() => Electron.clipboard.writeText(text).catch(() => undefined));
+    return Effect.promise(() => {
+      beginClipboardCopy();
+      return Electron.clipboard.writeText(text).catch(() => undefined);
+    });
   }),
   showItemInFolder: Effect.fn("ElectronShell.showItemInFolder")(function (path) {
     return Effect.sync(() => Electron.shell.showItemInFolder(path));

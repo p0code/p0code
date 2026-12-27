@@ -34,7 +34,7 @@ import { m } from "../../i18n/messages";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { canCopyFiles, copyFileToClipboard } from "../files/useFileCopy";
+import { beginMediaCopy, canCopyFiles, copyFileToClipboard } from "../files/useFileCopy";
 import { downloadMedia, readMediaBlob, readMediaPng } from "./mediaContent";
 import { focusedClipboard } from "../../threadPopoutStore";
 
@@ -110,8 +110,10 @@ export function useMediaActions(source: MediaActionSource) {
     assertCanReadMedia();
     const desktop = typeof window === "undefined" ? undefined : window.desktopBridge;
     if (desktop) {
+      const isCurrent = beginMediaCopy();
       const png = await readMediaPng(source.copyImageSrc ?? (await actionUrl()));
-      await desktop.writeClipboardPng(new Uint8Array(await png.arrayBuffer()));
+      const bytes = new Uint8Array(await png.arrayBuffer());
+      if (isCurrent()) await desktop.writeClipboardPng(bytes);
       return;
     }
     if (!focusedClipboard()?.write || typeof ClipboardItem === "undefined") {

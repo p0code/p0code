@@ -1,4 +1,5 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -51,7 +52,21 @@ const isWayland = Effect.gen(function* () {
   return isWaylandSession(yield* HostProcess.Platform, yield* HostProcess.Environment);
 });
 
-let latestWrite = 0;
+// File downloads, image decoding and Wayland focus waits must all yield to a newer copy.
+let latestCopy: Deferred.Deferred<"superseded"> | null = null;
+
+export function beginClipboardCopy() {
+  const previous = latestCopy;
+  const token = Deferred.makeUnsafe<"superseded">();
+  latestCopy = token;
+  if (previous) Deferred.doneUnsafe(previous, Effect.succeed("superseded" as const));
+  return {
+    isCurrent: () => latestCopy === token,
+    superseded: Deferred.await(token),
+  };
+}
+
+type ClipboardCopy = ReturnType<typeof beginClipboardCopy>;
 
 /**
  * Electron learns late that the focus is gone, and encoding an image takes long enough to lose it,
@@ -59,12 +74,12 @@ let latestWrite = 0;
  */
 const releaseDroppedWrite = Effect.fn("ElectronClipboard.releaseDroppedWrite")(function* (
   formats: ClipboardFormats,
-  current: number,
+  copy: ClipboardCopy,
 ) {
   if (Option.isNone(yield* windowBlurred.pipe(Effect.timeoutOption("1 second")))) return;
   yield* windowFocused;
   const hasOwnCopy = attempt(() => Electron.clipboard.has(OWN_COPY_FORMAT));
-  if (current !== latestWrite || !(yield* hasOwnCopy)) return;
+  if (!(yield* hasOwnCopy) || !copy.isCurrent()) return;
   // Only after Chromium gives up its claim does it show what the compositor holds. If that is not
   // this copy, the write was dropped and another app's copy must stay. X11 has no such second view,
   // but there another app's copy ends the claim by itself.
@@ -72,7 +87,7 @@ const releaseDroppedWrite = Effect.fn("ElectronClipboard.releaseDroppedWrite")(f
     Electron.clipboard.clear();
     if (!(yield* hasOwnCopy)) return;
   }
-  if (current === latestWrite) yield* write(formats);
+  if (copy.isCurrent()) yield* write(formats);
 });
 
 /**
@@ -82,11 +97,12 @@ const releaseDroppedWrite = Effect.fn("ElectronClipboard.releaseDroppedWrite")(f
  */
 const writeFocused = Effect.fn("ElectronClipboard.writeFocused")(function* (
   formats: ClipboardFormats,
+  copy: ClipboardCopy,
 ) {
-  const current = ++latestWrite;
+  if (!copy.isCurrent()) return;
   const ownCopy = { ...formats, [OWN_COPY_FORMAT]: "1" };
   yield* write(ownCopy);
-  yield* releaseDroppedWrite(ownCopy, current).pipe(
+  yield* releaseDroppedWrite(ownCopy, copy).pipe(
     Effect.catch((error) => Effect.logWarning("Could not check a clipboard write.", error)),
     Effect.forkDetach,
   );
@@ -95,18 +111,24 @@ const writeFocused = Effect.fn("ElectronClipboard.writeFocused")(function* (
 /** Waits for the focus on Wayland, since a file can take minutes to download. */
 export const writeClipboardFile = Effect.fn("ElectronClipboard.writeFile")(function* (
   formats: ClipboardFormats,
+  copy: ClipboardCopy,
 ) {
-  if (!(yield* isWayland)) return yield* write(formats);
-  yield* windowFocused;
-  yield* writeFocused(formats);
+  const wayland = yield* isWayland;
+  if (wayland) yield* windowFocused;
+  if (!copy.isCurrent()) return false;
+  yield* wayland ? writeFocused(formats, copy) : write(formats);
+  return true;
 });
 
 /** Fails without the focus on Wayland: a late write would replace what was copied since. */
 export const writeClipboardPng = Effect.fn("ElectronClipboard.writePng")(function* (
   png: Uint8Array,
 ) {
+  const copy = beginClipboardCopy();
   const formats = { "image/png": new Blob([Uint8Array.from(png)], { type: "image/png" }) };
-  if (!(yield* isWayland)) return yield* write(formats);
+  const wayland = yield* isWayland;
+  if (!copy.isCurrent()) return;
+  if (!wayland) return yield* write(formats);
   if (!Electron.BrowserWindow.getFocusedWindow()) return yield* new ClipboardUnfocusedError();
-  yield* writeFocused(formats);
+  yield* writeFocused(formats, copy);
 });

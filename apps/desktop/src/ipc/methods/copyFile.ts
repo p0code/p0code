@@ -1,6 +1,5 @@
 import { DesktopCopyFileInputSchema, DesktopCopyFileResultSchema } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -11,7 +10,11 @@ import * as Stream from "effect/Stream";
 import * as Electron from "electron";
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
-import { windowFocused, writeClipboardFile } from "../../electron/ElectronClipboard.ts";
+import {
+  beginClipboardCopy,
+  windowFocused,
+  writeClipboardFile,
+} from "../../electron/ElectronClipboard.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as IpcChannels from "../channels.ts";
 import { makeIpcMethod } from "../DesktopIpc.ts";
@@ -20,7 +23,7 @@ import { getHostEnvironmentId } from "./localEnvironment.ts";
 
 // No URL field: asset URLs carry signed tokens.
 class CopyFileError extends Schema.TaggedError<CopyFileError>()("CopyFileError", {
-  reason: Schema.Literals(["fetch-failed", "web-page", "clipboard-failed"]),
+  reason: Schema.Literals(["fetch-failed", "web-page", "clipboard-failed", "superseded"]),
 }) {}
 
 const failWith = (reason: CopyFileError["reason"]) => () => new CopyFileError({ reason });
@@ -49,19 +52,26 @@ const removeCopies = Effect.fn("desktop.copyFile.removeCopies")(function* (
   );
 });
 
-const writeFileToClipboard = Effect.fn("desktop.copyFile.writeClipboard")(function* (file: string) {
+const writeFileToClipboard = Effect.fn("desktop.copyFile.writeClipboard")(function* (
+  file: string,
+  copy: ReturnType<typeof beginClipboardCopy>,
+) {
   const { path, platform } = yield* DesktopEnvironment.DesktopEnvironment;
   const uri = (yield* path.toFileUrl(file)).href;
-  yield* writeClipboardFile({
-    // Electron maps this type to each platform's native "copied files" format.
-    "text/uri-list": uri,
-    // Thunar pastes files only from this one.
-    ...(platform === "linux"
-      ? {
-          'electron application/osclipboard;format="x-special/gnome-copied-files"': `copy\n${uri}`,
-        }
-      : {}),
-  }).pipe(Effect.mapError(failWith("clipboard-failed")));
+  const written = yield* writeClipboardFile(
+    {
+      // Electron maps this type to each platform's native "copied files" format.
+      "text/uri-list": uri,
+      // Thunar pastes files only from this one.
+      ...(platform === "linux"
+        ? {
+            'electron application/osclipboard;format="x-special/gnome-copied-files"': `copy\n${uri}`,
+          }
+        : {}),
+    },
+    copy,
+  ).pipe(Effect.mapError(failWith("clipboard-failed")));
+  if (!written) return yield* new CopyFileError({ reason: "superseded" });
 });
 
 const download = Effect.fn("desktop.copyFile.download")(function* (url: string, target: string) {
@@ -116,17 +126,15 @@ const markDownloaded = Effect.fn("desktop.copyFile.markDownloaded")(function* (f
   }
 });
 
-// The clipboard is shared, so only the most recent copy may write to it.
-let latestCopy: Deferred.Deferred<"superseded"> | null = null;
+let fileCopyStarted = false;
 
 export const copyFile = makeIpcMethod({
   channel: IpcChannels.COPY_FILE_CHANNEL,
   payload: DesktopCopyFileInputSchema,
   result: DesktopCopyFileResultSchema,
   handler: Effect.fn("desktop.ipc.copyFile")(function* (input) {
-    const superseded = yield* Deferred.make<"superseded">();
-    if (latestCopy) yield* Deferred.succeed(latestCopy, "superseded");
-    latestCopy = superseded;
+    fileCopyStarted = true;
+    const request = beginClipboardCopy();
     const fs = yield* FileSystem.FileSystem;
     const { path, platform, stateDir } = yield* DesktopEnvironment.DesktopEnvironment;
 
@@ -140,7 +148,7 @@ export const copyFile = makeIpcMethod({
           : yield* Effect.promise(() => hostFileOutsideState(hostPath, stateDir));
       let directory: string | null = null;
       if (original !== null) {
-        yield* writeFileToClipboard(original);
+        yield* writeFileToClipboard(original, request);
       } else {
         const root = yield* copiesDirectory;
         yield* fs.makeDirectory(root, { recursive: true });
@@ -156,15 +164,16 @@ export const copyFile = makeIpcMethod({
               ),
             ),
           ),
-          Effect.andThen(writeFileToClipboard(target)),
+          Effect.andThen(writeFileToClipboard(target, request)),
           Effect.onError(() =>
             fs.remove(created, { recursive: true, force: true }).pipe(Effect.ignore),
           ),
         );
       }
       // The clipboard now refers to this copy only, unless a newer one is already downloading.
-      if (latestCopy === superseded) {
-        yield* removeCopies((yield* listCopies).filter((copy) => copy !== directory));
+      const copies = yield* listCopies;
+      if (request.isCurrent()) {
+        yield* removeCopies(copies.filter((copy) => copy !== directory));
       }
       return "copied" as const;
     });
@@ -173,7 +182,7 @@ export const copyFile = makeIpcMethod({
       Effect.catch((error) =>
         Effect.succeed(error._tag === "CopyFileError" ? error.reason : ("write-failed" as const)),
       ),
-      Effect.raceFirst(Deferred.await(superseded)),
+      Effect.raceFirst(request.superseded),
     );
   }),
 });
@@ -187,7 +196,7 @@ export const removeStaleCopies = Effect.gen(function* () {
   const holdsFiles = yield* Effect.promise(() =>
     Electron.clipboard.has("text/uri-list").catch(() => true),
   );
-  // Listed before the check, so a copy that starts meanwhile is not in the list.
+  // If a file copy started while reading, let that request clean up after itself.
   const copies = yield* listCopies;
-  if (!holdsFiles && latestCopy === null) yield* removeCopies(copies);
+  if (!holdsFiles && !fileCopyStarted) yield* removeCopies(copies);
 }).pipe(Effect.withSpan("desktop.copyFile.removeStaleCopies"));

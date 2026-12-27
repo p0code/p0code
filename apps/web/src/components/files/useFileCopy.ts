@@ -16,13 +16,18 @@ export function canCopyFiles(): boolean {
 // Resolving a slow remote file must not overwrite a copy the user made after it.
 let latestCopy = 0;
 
+export function beginMediaCopy() {
+  const copy = ++latestCopy;
+  return () => copy === latestCopy;
+}
+
 /** Copies the file and reports it in a toast, at once for a file that has to download first. */
 export async function copyFileToClipboard(
   m: M,
   environmentId: EnvironmentId | null,
   source: () => Promise<Omit<DesktopCopyFileInput, "environmentId">>,
 ): Promise<void> {
-  const copy = ++latestCopy;
+  const isCurrent = beginMediaCopy();
   let toast: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   if (environmentId === null || environmentId !== readHostEnvironmentId()) {
@@ -33,16 +38,15 @@ export async function copyFileToClipboard(
     });
   } else {
     timer = setTimeout(() => {
-      if (copy !== latestCopy) return;
+      if (!isCurrent()) return;
       toast = toastManager.add({ type: "loading", title: m(msg("Copying file…")) });
     }, 300);
   }
   try {
     const file = await source();
-    const result =
-      copy === latestCopy
-        ? await window.desktopBridge?.copyFile?.({ ...file, environmentId })
-        : "superseded";
+    const result = isCurrent()
+      ? await window.desktopBridge?.copyFile?.({ ...file, environmentId })
+      : "superseded";
     clearTimeout(timer);
     if (result === "superseded") {
       if (toast !== undefined) toastManager.close(toast);
@@ -67,7 +71,7 @@ export async function copyFileToClipboard(
     });
   } catch (cause) {
     clearTimeout(timer);
-    if (copy !== latestCopy) {
+    if (!isCurrent()) {
       if (toast !== undefined) toastManager.close(toast);
       return;
     }
