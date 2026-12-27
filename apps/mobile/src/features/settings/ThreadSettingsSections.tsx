@@ -93,7 +93,7 @@ export function SettingsLabsRouteScreen() {
           title={gt`MCP gateway`}
           icon="server.rack"
           setting="mcpGatewayEnabled"
-          description={gt`Agents reach HTTP MCP servers through p0code, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.`}
+          description={gt`p0code handles HTTP server sign-ins and starts command servers on first use once it knows their tools. Restart the agent to apply changes.`}
         />
       </ScrollView>
     </SettingsScreen>

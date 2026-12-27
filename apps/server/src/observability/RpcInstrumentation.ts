@@ -155,6 +155,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: "scheduledTasks",
   [WS_METHODS.secretsThreadKeys]: "secrets",
   [WS_METHODS.secretsProjectKeys]: "secrets",
+  [WS_METHODS.secretsStorePasted]: "secrets",
   [WS_METHODS.secretsAnswerRequest]: "secrets",
 
   [WS_METHODS.guestShareCreate]: "guest-share",

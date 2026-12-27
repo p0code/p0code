@@ -66,3 +66,50 @@ it("invalidates a route after switching to another account", () => {
   );
   assert.isFalse(gatewayStillAllows(settings, { projectId: null }, routed));
 });
+
+it("rechecks command arguments, account and startup mode before first use", () => {
+  const account = ProviderInstanceId.make("codex");
+  const thread = { projectId: null, providerInstanceId: account };
+  const command = {
+    name: "files",
+    transport: { type: "stdio" as const, command: "files-mcp", args: ["workspace"], env: [] },
+  };
+  const settings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    mcpGatewayEnabled: true,
+    mcpServers: {
+      files: { providerInstanceId: account, enabled: true, transport: command.transport },
+    },
+  };
+  assert.isTrue(gatewayStillAllows(settings, thread, command));
+  assert.isFalse(
+    gatewayStillAllows(
+      settings,
+      { ...thread, providerInstanceId: ProviderInstanceId.make("work") },
+      command,
+    ),
+  );
+  assert.isFalse(
+    gatewayStillAllows(
+      settings,
+      { ...thread, toolOverrides: { mcpServers: { files: false } } },
+      command,
+    ),
+  );
+  assert.isFalse(
+    gatewayStillAllows(settings, thread, {
+      ...command,
+      transport: { ...command.transport, args: ["other"] },
+    }),
+  );
+  assert.isFalse(
+    gatewayStillAllows(
+      {
+        ...settings,
+        mcpServers: { files: { enabled: true, transport: { ...command.transport, eager: true } } },
+      },
+      thread,
+      command,
+    ),
+  );
+});

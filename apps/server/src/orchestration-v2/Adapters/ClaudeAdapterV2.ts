@@ -36,8 +36,11 @@ import {
   claudeCompactionCutPoint,
   claudeCopyOf,
   claudeCursorInTranscript,
+  claudeTranscriptLines,
+  claudeTranscriptReader,
+  type ClaudeTranscriptReadOptions,
   claudePreparedCompactionTail,
-  detachClaudeCompactionTasks,
+  detachClaudeCompactionTask,
   isUnusedClaudeCompaction,
 } from "./claudePreparedCompaction.ts";
 
@@ -59,11 +62,9 @@ import {
   type CanUseTool,
   type ElicitationRequest,
   type ElicitationResult,
-  forkSession as forkClaudeSession,
   type EffortLevel,
   type ForkSessionOptions,
   type ForkSessionResult,
-  getSessionMessages,
   getSubagentMessages,
   type HookCallback,
   type McpServerStatus as ClaudeMcpServerStatus,
@@ -264,6 +265,7 @@ import {
   mcpToolPresentation,
   normalizeMcpText,
 } from "@t3tools/provider-core/server/mcpToolPresentation";
+import { prepareClaudeStdio } from "./ClaudeStdio.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -1771,12 +1773,6 @@ function claudeTranscriptHasUnseenMessages(
   return anchored ? claudeMessagesBeforeTrailingAborts(unseen) > 0 : undefined;
 }
 
-const claudeConfigDirOf = (
-  path: Path.Path,
-  environment: NodeJS.ProcessEnv,
-  homeDirectory: string,
-) => path.resolve(environment.CLAUDE_CONFIG_DIR ?? path.join(homeDirectory, ".claude"));
-
 // The SDK reads CLAUDE_CONFIG_DIR from process.env. Isolate custom homes in a
 // worker so concurrent providers keep the server's environment.
 const runClaudeWorker = Effect.fn("runClaudeWorker")(function* (input: {
@@ -2627,24 +2623,11 @@ export const layerQueryRunner: Layer.Layer<
             options: input.options,
           },
         });
-        const hostEnvironment = yield* HostProcess.Environment;
-        const homeDirectory = yield* HostProcess.HomeDirectory;
-        const usesHostConfig =
-          claudeConfigDirOf(path, input.environment, homeDirectory) ===
-          claudeConfigDirOf(path, hostEnvironment, homeDirectory);
-        const fork: Effect.Effect<
-          ForkSessionResult & { readonly headMessageId?: string },
-          unknown
-        > = usesHostConfig
-          ? Effect.tryPromise({
-              try: () => forkClaudeSession(input.sessionId, input.options),
-              catch: (cause) => queryRunnerError(cause, "forkSession"),
-            })
-          : forkClaudeSessionInWorker(input).pipe(
-              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-              Effect.provideService(Path.Path, path),
-            );
-        const result = yield* fork.pipe(
+        // The SDK reads the whole transcript, hundreds of MB in long sessions, so it runs in
+        // the history worker for every Claude home.
+        const result = yield* forkClaudeSessionInWorker(input).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(Path.Path, path),
           Effect.mapError((cause) => queryRunnerError(cause, "forkSession")),
         );
         yield* logProtocolEvent({
@@ -2655,22 +2638,7 @@ export const layerQueryRunner: Layer.Layer<
             sessionId: result.sessionId,
           },
         });
-        // The SDK remaps copied UUIDs. Capture the inherited head before the
-        // fork's first run appends messages.
-        const headMessageId = usesHostConfig
-          ? yield* Effect.tryPromise({
-              try: () =>
-                getSessionMessages(
-                  result.sessionId,
-                  input.options.dir === undefined ? {} : { dir: input.options.dir },
-                ),
-              catch: (cause) => queryRunnerError(cause, "getSessionMessages"),
-            }).pipe(
-              Effect.map((messages) => messages.at(-1)?.uuid),
-              Effect.orElseSucceed(() => undefined),
-            )
-          : result.headMessageId;
-        return headMessageId === undefined ? result : { ...result, headMessageId };
+        return result;
       }),
       subagentLaunchToolUseId: Effect.fn("ClaudeAgentSdkQueryRunner.subagentLaunchToolUseId")(
         function* (input: ClaudeAgentSdkSubagentLookupInput) {
@@ -3877,6 +3845,20 @@ const estimateClaudePdfPages = (bytes: Buffer): number | null => {
   }
   return catalog && pageTree && pages > 0 && count === pages ? pages : null;
 };
+
+const CLAUDE_PROJECT_SCAN_CONCURRENCY = 64;
+
+// Claude usually names a project's folder after its cwd, but hashes long paths and resolves links,
+// and a thread that moved left its files elsewhere. So the other folders still need a look.
+function claudeProjectsOwnFirst(projects: ReadonlyArray<string>, cwd: string) {
+  const ownProject = cwd.replace(/[^a-zA-Z0-9]/g, "-");
+  return [
+    projects.filter((project) => project === ownProject),
+    projects.filter((project) => project !== ownProject),
+  ];
+}
+
+const NEWLINE = new Uint8Array([0x0a]);
 
 const CLAUDE_ATTACHMENT_MAX_BYTES = 28 * 1024 * 1024;
 const CLAUDE_ATTACHMENT_MAX_PAGES = 100;
@@ -9574,22 +9556,23 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             configDir ?? path.join(yield* HostProcess.HomeDirectory, ".claude"),
             "projects",
           );
-          // Claude names the project folder after the resolved, possibly hashed, cwd; find the session instead.
-          let found: string | undefined;
-          for (const project of yield* fileSystem
+          const projects = yield* fileSystem
             .readDirectory(projectsDir)
-            .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))) {
-            const candidate = path.join(projectsDir, project, context.nativeThreadId, "subagents");
-            if (
-              yield* fileSystem
-                .exists(path.join(candidate, `agent-${taskId}.jsonl`))
-                .pipe(Effect.orElseSucceed(() => false))
-            ) {
-              found = candidate;
-              break;
-            }
+            .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+          for (const group of claudeProjectsOwnFirst(projects, cwd)) {
+            const [transcriptDir] = yield* Effect.filter(
+              group.map((project) =>
+                path.join(projectsDir, project, context.nativeThreadId, "subagents"),
+              ),
+              (candidate) =>
+                fileSystem
+                  .exists(path.join(candidate, `agent-${taskId}.jsonl`))
+                  .pipe(Effect.orElseSucceed(() => false)),
+              { concurrency: CLAUDE_PROJECT_SCAN_CONCURRENCY },
+            );
+            if (transcriptDir !== undefined) return { transcriptDir, configDir };
           }
-          return found === undefined ? undefined : { transcriptDir: found, configDir };
+          return undefined;
         });
 
         // Reads on from `from` until the first reply or the end of what is written; undefined when unreadable.
@@ -15116,9 +15099,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const locateClaudeTranscript = Effect.fnUntraced(function* (nativeThreadId: string) {
           const projectsDir = yield* claudeProjectsDir;
           let newest: { readonly path: string; readonly mtime: number } | undefined;
-          for (const project of yield* fileSystem.readDirectory(projectsDir)) {
-            const candidate = path.join(projectsDir, project, `${nativeThreadId}.jsonl`);
-            const info = yield* fileSystem.stat(candidate).pipe(Effect.option);
+          const candidates = yield* Effect.forEach(
+            yield* fileSystem.readDirectory(projectsDir),
+            (project) => {
+              const candidate = path.join(projectsDir, project, `${nativeThreadId}.jsonl`);
+              return fileSystem.stat(candidate).pipe(
+                Effect.option,
+                Effect.map((info) => ({ candidate, info })),
+              );
+            },
+            { concurrency: CLAUDE_PROJECT_SCAN_CONCURRENCY },
+          );
+          for (const { candidate, info } of candidates) {
             if (Option.isNone(info) || info.value.type !== "File") continue;
             const mtime = Option.getOrUndefined(info.value.mtime)?.getTime() ?? 0;
             if (newest === undefined || mtime > newest.mtime) newest = { path: candidate, mtime };
@@ -15600,6 +15592,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
           });
+          const relayed = yield* prepareClaudeStdio(mcpSession, queryOptions).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          );
+          if (relayed)
+            queryOptions.mcpServers = {
+              ...queryOptions.mcpServers,
+              ...claudeUserMcpServers(relayed),
+            };
           if (shouldResume) {
             yield* adoptClaudeSessionTaskList({
               environment: adapterOptions.environment,
@@ -16853,31 +16854,32 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           // Any message in any transcript copy means Claude may still resume it.
           let found = false;
           let unreadable = false;
-          for (const project of yield* fileSystem.readDirectory(projectsDir)) {
-            const transcriptPath = path.join(projectsDir, project, `${nativeThreadId}.jsonl`);
-            // Stray files beside the project dirs fail with ENOTDIR.
-            if (
-              !(yield* fileSystem.exists(transcriptPath).pipe(Effect.orElseSucceed(() => false)))
-            ) {
-              continue;
+          const projects = yield* fileSystem.readDirectory(projectsDir);
+          for (const group of claudeProjectsOwnFirst(projects, session.cwd)) {
+            const transcripts = yield* Effect.filter(
+              group.map((project) => path.join(projectsDir, project, `${nativeThreadId}.jsonl`)),
+              (transcript) => fileSystem.exists(transcript).pipe(Effect.orElseSucceed(() => false)),
+              { concurrency: CLAUDE_PROJECT_SCAN_CONCURRENCY },
+            );
+            for (const transcriptPath of transcripts) {
+              const conversationLine = yield* fileSystem
+                .stream(transcriptPath)
+                .pipe(
+                  Stream.decodeText,
+                  Stream.splitLines,
+                  Stream.filter(isClaudeConversationLine),
+                  Stream.runHead,
+                  Effect.option,
+                );
+              if (Option.isNone(conversationLine)) {
+                unreadable = true;
+                continue;
+              }
+              if (Option.isSome(conversationLine.value)) {
+                return "conversation" as const;
+              }
+              found = true;
             }
-            const conversationLine = yield* fileSystem
-              .stream(transcriptPath)
-              .pipe(
-                Stream.decodeText,
-                Stream.splitLines,
-                Stream.filter(isClaudeConversationLine),
-                Stream.runHead,
-                Effect.option,
-              );
-            if (Option.isNone(conversationLine)) {
-              unreadable = true;
-              continue;
-            }
-            if (Option.isSome(conversationLine.value)) {
-              return "conversation" as const;
-            }
-            found = true;
           }
           return found && !unreadable ? ("empty" as const) : ("missing" as const);
         });
@@ -16912,12 +16914,68 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
 
         const readTranscript = Effect.fn("ClaudeAdapterV2.readTranscript")(function* (
           nativeThreadId: string,
+          options?: ClaudeTranscriptReadOptions,
         ) {
           const transcriptPath = yield* locateClaudeTranscript(nativeThreadId);
-          return transcriptPath === undefined
-            ? undefined
-            : { path: transcriptPath, text: yield* fileSystem.readFileString(transcriptPath) };
+          if (transcriptPath === undefined) return undefined;
+          const reader = claudeTranscriptReader(options);
+          yield* fileSystem
+            .stream(transcriptPath)
+            .pipe(Stream.runForEach((chunk) => Effect.sync(() => reader.push(chunk))));
+          return { path: transcriptPath, ...reader.end() };
         });
+
+        // Rewrites the copy through a sibling file, so a failure leaves the copy as it was.
+        const detachCopyTasks = Effect.fn("ClaudeAdapterV2.detachCopyTasks")(function* (
+          copyPath: string,
+          sourceSessionId: string,
+        ) {
+          const nextPath = `${copyPath}.${yield* random.uuidV4()}.tmp`;
+          let changed = false;
+          let output: Array<Uint8Array> = [];
+          const detach = (bytes: Uint8Array) => {
+            const line = new TextDecoder().decode(bytes);
+            const detached = detachClaudeCompactionTask(line, sourceSessionId);
+            if (detached === line) return bytes;
+            changed = true;
+            return Buffer.from(detached);
+          };
+          const lines = claudeTranscriptLines((bytes) => output.push(detach(bytes), NEWLINE));
+          const write = (file: FileSystem.File) =>
+            Effect.suspend(() => {
+              const bytes = Buffer.concat(output);
+              output = [];
+              return file.writeAll(bytes);
+            });
+          const { mode } = yield* fileSystem.stat(copyPath);
+          yield* Effect.gen(function* () {
+            yield* Effect.scoped(
+              Effect.gen(function* () {
+                const file = yield* fileSystem.open(nextPath, { flag: "wx", mode: mode & 0o777 });
+                yield* fileSystem.stream(copyPath).pipe(
+                  Stream.runForEach((chunk) => {
+                    lines.push(chunk);
+                    return write(file);
+                  }),
+                );
+                output.push(detach(lines.end()));
+                yield* write(file);
+              }),
+            );
+            if (changed) yield* fileSystem.rename(nextPath, copyPath);
+          }).pipe(
+            Effect.ensuring(fileSystem.remove(nextPath, { force: true }).pipe(Effect.ignore)),
+          );
+        });
+
+        const transcriptDigest = (transcriptPath: string) =>
+          fileSystem.stream(transcriptPath).pipe(
+            Stream.runFold(
+              () => NodeCrypto.createHash("sha256"),
+              (hash, chunk) => hash.update(chunk),
+            ),
+            Effect.map((hash) => hash.digest("hex")),
+          );
 
         // A background compaction moves the thread to a copy whose entries have new ids, so a
         // cursor recorded before it names the source's entry; find the copy of it.
@@ -16931,14 +16989,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const seen = new Set(visited).add(nativeThreadId);
             const transcript = yield* readTranscript(nativeThreadId);
             if (transcript === undefined) return undefined;
-            const found = claudeCursorInTranscript(transcript.text, cursor);
+            const found = claudeCursorInTranscript(transcript.entries, cursor);
             if (found.uuid !== undefined) return found.uuid;
             for (const source of found.sources) {
               const sourceCursor = yield* resolveCopiedCursor(source, cursor, seen);
               const copy =
                 sourceCursor === undefined
                   ? undefined
-                  : claudeCopyOf(transcript.text, source, sourceCursor);
+                  : claudeCopyOf(transcript.entries, source, sourceCursor);
               if (copy !== undefined) return copy;
             }
             return undefined;
@@ -16950,7 +17008,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           function* (prepared: ProviderAdapter.ProviderAdapterV2PreparedCompaction) {
             if (prepared.nativeThreadId === prepared.sourceNativeThreadId) return;
             const copy = yield* readTranscript(prepared.nativeThreadId);
-            if (!copy || !isUnusedClaudeCompaction(copy.text, prepared.cutPoint)) return;
+            if (!copy || !isUnusedClaudeCompaction(copy.entries, prepared.cutPoint)) return;
             yield* fileSystem.remove(copy.path);
             yield* fileSystem.remove(copy.path.replace(/\.jsonl$/, ""), {
               recursive: true,
@@ -17126,9 +17184,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 "Claude runs this session with another model selection than the thread's",
               );
             }
-            const source = yield* readTranscript(sourceNativeThreadId);
+            const source = yield* readTranscript(sourceNativeThreadId, { live: true });
             const cutPoint =
-              source === undefined ? undefined : claudeCompactionCutPoint(source.text);
+              source === undefined ? undefined : claudeCompactionCutPoint(source.entries);
             if (cutPoint === undefined) return null;
             const prepared = yield* Effect.acquireRelease(
               queryRunner
@@ -17150,15 +17208,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 Exit.isFailure(exit) ? discardPreparedCompaction(copy) : Effect.void,
             );
             if (prepared.nativeThreadId === sourceNativeThreadId) return null;
-            if (source?.text.includes('"backgroundTaskId"')) {
+            if (source?.backgroundTasks) {
               const copy = yield* readTranscript(prepared.nativeThreadId);
-              const contents = copy && detachClaudeCompactionTasks(copy.text, sourceNativeThreadId);
-              if (!copy || contents === undefined) {
+              if (!copy || !isUnusedClaudeCompaction(copy.entries)) {
                 return yield* backgroundCompactionError(
                   "Claude could not detach background tasks from the copy",
                 );
               }
-              if (contents !== copy.text) yield* fileSystem.writeFileString(copy.path, contents);
+              yield* detachCopyTasks(copy.path, sourceNativeThreadId);
             }
             const compaction = yield* compactCopy(live, threadId, prepared.nativeThreadId).pipe(
               Effect.timeout(CLAUDE_BACKGROUND_COMPACTION_TIMEOUT),
@@ -17224,27 +17281,32 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               );
             });
             if (yield* sourceBusy) return null;
-            const copyTranscript = yield* readTranscript(prepared.nativeThreadId);
-            if (copyTranscript === undefined || !isUnusedClaudeCompaction(copyTranscript.text))
+            const copyTranscript = yield* readTranscript(prepared.nativeThreadId, { digest: true });
+            const copyEntries = copyTranscript?.entries;
+            if (
+              copyTranscript === undefined ||
+              copyEntries === undefined ||
+              !isUnusedClaudeCompaction(copyEntries)
+            )
               return null;
-            const planTail = (sourceText: string, newUuid: () => string, sourceLive = false) =>
+            const readSource = (live: boolean) =>
+              readTranscript(source, { live, keepAfter: prepared.cutPoint });
+            const planTail = (
+              sourceEntries: ReadonlyArray<object> | undefined,
+              sourceLive = false,
+            ) =>
               claudePreparedCompactionTail({
-                source: sourceText,
-                sourceLive,
+                source: sourceEntries,
                 settledCursor: sourceLive
                   ? null
                   : settledTurnByNativeThread.get(source)?.nativeMessageCursor,
-                copy: copyTranscript.text,
+                copy: copyEntries,
                 sourceSessionId: source,
                 copySessionId: prepared.nativeThreadId,
                 cutPoint: prepared.cutPoint,
-                newUuid,
               });
-            const openSource = yield* readTranscript(source);
-            if (
-              openSource === undefined ||
-              planTail(openSource.text, () => "", true) === undefined
-            ) {
+            const openSource = yield* readSource(true);
+            if (openSource === undefined || planTail(openSource.entries, true) === undefined) {
               return null;
             }
             if (yield* sourceBusy) return null;
@@ -17260,20 +17322,21 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ) {
               return null;
             }
-            const sourceTranscript = yield* readTranscript(source);
+            const sourceTranscript = yield* readSource(false);
             if (sourceTranscript === undefined) return null;
-            const planned = planTail(sourceTranscript.text, () => "");
-            if (planned === undefined) return null;
-            const uuids = yield* Effect.forEach(planned.lines, () => random.uuidV4());
-            let nextUuid = 0;
-            const tail = planTail(sourceTranscript.text, () => uuids[nextUuid++]!);
+            const tail = planTail(sourceTranscript.entries);
             if (tail === undefined) return null;
-            if ((yield* fileSystem.readFileString(copyTranscript.path)) !== copyTranscript.text)
+            const uuids = yield* Effect.forEach(Array.from({ length: tail.size }), () =>
+              random.uuidV4(),
+            );
+            let nextUuid = 0;
+            const lines = tail.lines(() => uuids[nextUuid++]!);
+            if ((yield* transcriptDigest(copyTranscript.path)) !== copyTranscript.digest)
               return null;
-            if (tail.lines.length > 0) {
+            if (lines.length > 0) {
               yield* fileSystem.writeFileString(
                 copyTranscript.path,
-                `${copyTranscript.text.endsWith("\n") ? "" : "\n"}${tail.lines.join("\n")}\n`,
+                `${copyTranscript.endsWithNewline ? "" : "\n"}${lines.join("\n")}\n`,
                 { flag: "a" },
               );
             }

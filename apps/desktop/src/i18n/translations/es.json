@@ -252,6 +252,7 @@
   "4a406815f8830c75": "Compara esta huella con la que aparece en el terminal del servidor. Continúa solo si coinciden y confías en la red.",
   "0b5b18ce5695dd0c": "Ha cambiado la identidad del servidor de la interfaz",
   "15966797423d9820": "¿Confías en este servidor de interfaz?",
+  "e7526290d42a763c": ["Abrir ", ["appName"]],
   "45e4a6de6b15817b": "Sin sugerencias",
   "65f3b974446a77d7": "Copiar enlace",
   "699e785bd8e7ccee": "Copiar dirección de correo",

@@ -257,6 +257,7 @@ export const replayServer = (
       ...(yield* opencode.connect({ baseUrl: BASE_URL, password: "replay" })),
       url: BASE_URL,
       version: transcript.version,
+      environment: {},
       external: options?.external ?? false,
       ...(options?.external ? {} : { processExit: options?.processExit ?? Effect.never }),
     };

@@ -67,7 +67,7 @@ function found(
   return Option.isSome(decoded) ? { name, transport: decoded.value, ...rest } : undefined;
 }
 
-// The `mcpServers` shape Claude, Cursor (Grok Build), Kiro, Antigravity and fx share.
+// The `mcpServers` shape Claude, Cursor (Grok Build), GitHub Copilot, Kiro, Antigravity and fx share.
 const JSON_ENTRY_KEYS = new Set([
   "type",
   "command",
@@ -302,6 +302,8 @@ const configFiles = Effect.fn("AgentMcpServers.configFiles")(function* (settings
       else add("Codex", path.join(root, "config.toml"), parseCodexToml);
     } else if (driver === "cursor") {
       add("Grok Build", path.join(dir("CURSOR_CONFIG_DIR", ".cursor"), "mcp.json"));
+    } else if (driver === "githubCopilot") {
+      add("GitHub Copilot", path.join(dir("COPILOT_HOME", ".copilot"), "mcp-config.json"));
     } else if (driver === "kiro") {
       add("Kiro", path.join(home, ".kiro", "settings", "mcp.json"));
     } else if (driver === "antigravity") {

@@ -1,3 +1,8 @@
+import {
+  plaintextStorageQuestion,
+  providerSignOutNote,
+  providerSignOutBlocked,
+} from "@t3tools/client-runtime/provider-sign-in";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -311,10 +316,13 @@ function ProviderAccount({
   function startSignIn(methodId?: string) {
     void run(() => start(methodId ? { environmentId, input: { instanceId, methodId } } : target));
   }
+  const blocked = providerSignOutBlocked(provider);
   function signOut() {
+    const note = providerSignOutNote(provider, environment.label);
     Dialog.alert(
       gt`Sign out?`,
-      gt`Running threads sharing this sign-in on ${{ environment: environment.label }} will stop. Thread history is kept.`,
+      gt`Running threads sharing this sign-in on ${{ environment: environment.label }} will stop. Thread history is kept.` +
+        (note === null ? "" : " " + m(note)),
       [
         { text: gt`Cancel`, style: "cancel" },
         {
@@ -447,7 +455,11 @@ function ProviderAccount({
         <ProviderAccountSummary key={email} name={name} status={status} email={email} />
         {trailing}
       </View>
+      {!active && blocked ? (
+        <Text className="px-4 pb-3 text-sm text-foreground">{m(blocked)}</Text>
+      ) : null}
       {interaction?.type === "deviceCode" ||
+      interaction?.type === "plaintextStorage" ||
       interaction?.type === "terminal" ||
       interaction?.type === "credentials" ||
       showCallback ||
@@ -478,6 +490,25 @@ function ProviderAccount({
                     if (sent) setDraft({ id: "", values: {} });
                   });
                 }}
+              />
+            </>
+          ) : null}
+          {interaction?.type === "plaintextStorage" ? (
+            <>
+              <Text selectable className="text-foreground">
+                {m(plaintextStorageQuestion(name, environment.label))}
+              </Text>
+              <SettingsActionRow
+                icon="arrow.right"
+                label={gt`Save without encryption`}
+                disabled={disabled}
+                onPress={() => void send({ type: "plaintextStorage", allow: true })}
+              />
+              <SettingsActionRow
+                icon="xmark"
+                label={gt`Don't save`}
+                disabled={disabled}
+                onPress={() => void send({ type: "plaintextStorage", allow: false })}
               />
             </>
           ) : null}

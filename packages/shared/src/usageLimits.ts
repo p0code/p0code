@@ -60,6 +60,7 @@ export function exhaustedUsageWindow(
   const windows = provider?.usageLimits?.windows ?? [];
   const exhausted = windows.filter(
     (window) =>
+      window.overageAllowed !== true &&
       (window.usedPercent ?? 0) >= 100 &&
       (model === undefined || usageWindowAppliesToModel(window, model)) &&
       (!window.resetsAt ||

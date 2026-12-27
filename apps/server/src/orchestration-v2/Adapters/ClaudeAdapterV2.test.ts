@@ -116,6 +116,8 @@ import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 import {
   claudeCompactionCutPoint,
   claudePreparedCompactionTail,
+  claudeTranscriptReader,
+  readClaudeTranscriptText,
 } from "./claudePreparedCompaction.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
@@ -3229,6 +3231,17 @@ describe("ClaudeAdapterV2 native fork", () => {
 });
 
 describe("ClaudeAdapterV2 background compaction", () => {
+  it("reassembles split UTF-8 and only tolerates an incomplete last line from a live writer", () => {
+    const text = JSON.stringify({ type: "user", uuid: "u1", message: { content: "你好" } });
+    const bytes = Buffer.from(text + '\n{"type":');
+    for (const live of [true, false]) {
+      const reader = claudeTranscriptReader({ live });
+      for (let index = 0; index < bytes.length; index++)
+        reader.push(bytes.subarray(index, index + 1));
+      assert.deepEqual(reader.end().entries, live ? [JSON.parse(text)] : undefined);
+    }
+  });
+
   it("cuts only where every tool call has its result, and copies only a tail that answers its own calls", () => {
     const sessionId = "44444444-4444-4444-8444-444444444444";
     const copySessionId = "55555555-5555-4555-8555-555555555555";
@@ -3265,47 +3278,45 @@ describe("ClaudeAdapterV2 background compaction", () => {
       line("r2", "r1", "user", [result("tool-b")]),
       line("a2", "r2", "assistant", [{ type: "text", text: "Both ran" }], "end_turn"),
     ];
-    assert.equal(claudeCompactionCutPoint(parallel.join("\n")), "a0");
-    assert.equal(claudeCompactionCutPoint(finished.join("\n")), "a2");
+    const cutOf = (text: string) =>
+      claudeCompactionCutPoint(readClaudeTranscriptText(text, { live: true }).entries);
+    assert.equal(cutOf(parallel.join("\n")), "a0");
+    assert.equal(cutOf(finished.join("\n")), "a2");
 
-    const copyAt = (cutPoint: string) =>
-      [
-        { type: "user", uuid: "c0", parentUuid: null, sessionId: copySessionId },
-        {
-          type: "assistant",
-          uuid: "c1",
-          parentUuid: "c0",
-          sessionId: copySessionId,
-          forkedFrom: { sessionId, messageUuid: cutPoint },
-        },
-        {
-          type: "system",
-          subtype: "compact_boundary",
-          uuid: "c2",
-          parentUuid: null,
-          sessionId: copySessionId,
-        },
-        {
-          type: "user",
-          uuid: "c3",
-          parentUuid: "c2",
-          isCompactSummary: true,
-          sessionId: copySessionId,
-        },
-      ]
-        .map((entry) => JSON.stringify(entry))
-        .join("\n");
+    const copyAt = (cutPoint: string) => [
+      { type: "user", uuid: "c0", parentUuid: null, sessionId: copySessionId },
+      {
+        type: "assistant",
+        uuid: "c1",
+        parentUuid: "c0",
+        sessionId: copySessionId,
+        forkedFrom: { sessionId, messageUuid: cutPoint },
+      },
+      {
+        type: "system",
+        subtype: "compact_boundary",
+        uuid: "c2",
+        parentUuid: null,
+        sessionId: copySessionId,
+      },
+      {
+        type: "user",
+        uuid: "c3",
+        parentUuid: "c2",
+        isCompactSummary: true,
+        sessionId: copySessionId,
+      },
+    ];
     let next = 0;
     const tail = (source: ReadonlyArray<string>, cutPoint: string, settledCursor?: string) =>
       claudePreparedCompactionTail({
         settledCursor,
-        source: source.join("\n"),
+        source: readClaudeTranscriptText(source.join("\n"), { keepAfter: cutPoint }).entries,
         copy: copyAt(cutPoint),
         sourceSessionId: sessionId,
         copySessionId,
         cutPoint,
-        newUuid: () => `n${next++}`,
-      })?.lines;
+      })?.lines(() => `n${next++}`);
     assert.lengthOf(tail(finished, "a0") ?? [], 5);
     assert.isUndefined(tail(finished.slice(0, 2), "a0", "a2"));
     const steers = ["first", "second"].map((prompt) =>
@@ -3347,11 +3358,11 @@ describe("ClaudeAdapterV2 background compaction", () => {
     );
     const [rd, re, rc] = branched.slice(6, 9);
     // The first call's result is in, but its sibling calls still run.
-    assert.equal(claudeCompactionCutPoint([...branched.slice(0, 6), rc].join("\n")), "a0");
+    assert.equal(cutOf([...branched.slice(0, 6), rc].join("\n")), "a0");
     // Every result is in, the chain's continuation is not: the newest result's branch is left
     // behind once the next entry hangs off the first call's result.
-    assert.equal(claudeCompactionCutPoint([...branched.slice(0, 6), rc, rd, re].join("\n")), "a0");
-    assert.equal(claudeCompactionCutPoint(branched.join("\n")), "a3");
+    assert.equal(cutOf([...branched.slice(0, 6), rc, rd, re].join("\n")), "a0");
+    assert.equal(cutOf(branched.join("\n")), "a3");
     const copied = (source: ReadonlyArray<string>) =>
       (tail(source, "a0") ?? []).map((entry) => JSON.parse(entry).forkedFrom.messageUuid);
     // A result linked only by its tool id is left out once the chain answers that call, as the

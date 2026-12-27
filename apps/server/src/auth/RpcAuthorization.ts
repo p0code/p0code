@@ -13,6 +13,7 @@ import {
   requiredScopesForProjectMutation,
   ProjectMutation,
   SecretRequestAnswerInput,
+  SecretStorePastedInput,
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
   AuthEnvironmentMaintainScope,
@@ -173,6 +174,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.workflowsGetDefinition]: AuthFilesystemReadScope,
   [WS_METHODS.secretsThreadKeys]: AuthProvidersManageScope,
   [WS_METHODS.secretsProjectKeys]: AuthProvidersManageScope,
+  [WS_METHODS.secretsStorePasted]: AuthOrchestrationOperateScope,
   [WS_METHODS.secretsAnswerRequest]: AuthOrchestrationOperateScope,
 
   // Delivery logs hold request bodies, so they need the same scope as the URL.
@@ -364,6 +366,7 @@ const DeployOverviewRequest = Schema.Struct({
 });
 const decodeDeployOverviewRequest = Schema.decodeUnknownSync(DeployOverviewRequest);
 const decodeAssetCreateUrlInput = Schema.decodeUnknownSync(AssetCreateUrlInput);
+const decodeSecretStorePasted = Schema.decodeUnknownSync(SecretStorePastedInput);
 const decodeSecretRequestAnswer = Schema.decodeUnknownSync(SecretRequestAnswerInput);
 const decodeListTextGeneratorModelsInput = Schema.decodeUnknownSync(ListTextGeneratorModelsInput);
 
@@ -440,6 +443,9 @@ export const requiredScopesForRpcCall = (
   }
   // A reference answer has the server read a secret the caller names, as a saved reference does.
   // Typed values can use any field names, so the answer's type decides, not its shape.
+  if (method === WS_METHODS.secretsStorePasted && "reference" in decodeSecretStorePasted(payload)) {
+    return [AuthOrchestrationOperateScope, AuthProvidersManageScope];
+  }
   if (method === WS_METHODS.secretsAnswerRequest) {
     const { answer } = decodeSecretRequestAnswer(payload);
     if (answer.type === "reference" || ("saveForProject" in answer && answer.saveForProject))

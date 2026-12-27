@@ -552,8 +552,8 @@ function readMcpServerSnippet(entry: unknown): unknown {
     ...("providerInstanceId" in entry ? { providerInstanceId: entry.providerInstanceId } : {}),
   };
   if (typeof entry.command === "string") {
-    const { args, env } = entry;
-    const transport = { type: "stdio", command: entry.command, args, env: variables(env) };
+    const { args, env, eager } = entry;
+    const transport = { type: "stdio", command: entry.command, args, env: variables(env), eager };
     return { ...enabled, transport: withoutUndefined(transport) };
   }
   // Google's docs and some editors write `serverUrl`.

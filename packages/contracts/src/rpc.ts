@@ -645,6 +645,8 @@ import {
   ProjectKeyInput,
   ThreadKeyInput,
   ThreadKeyInfo,
+  SecretStorePastedInput,
+  SecretStorePastedResult,
   SecretRequestAnswerInput,
   SecretRequestError,
 } from "./secretRequest.ts";
@@ -884,6 +886,7 @@ export const WS_METHODS = {
   scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
   secretsThreadKeys: "secrets.threadKeys",
   secretsProjectKeys: "secrets.projectKeys",
+  secretsStorePasted: "secrets.storePasted",
   secretsAnswerRequest: "secrets.answerRequest",
 
   guestShareCreate: "guestShare.create",
@@ -3429,6 +3432,11 @@ const WsProjectKeysRpc = Rpc.make(WS_METHODS.secretsProjectKeys, {
   success: Schema.Array(Schema.String),
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
 });
+const WsSecretsStorePastedRpc = Rpc.make(WS_METHODS.secretsStorePasted, {
+  payload: SecretStorePastedInput,
+  success: SecretStorePastedResult,
+  error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
+});
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   payload: SecretRequestAnswerInput,
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
@@ -3601,6 +3609,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksRotateWebhookTokenRpc,
   WsThreadKeysRpc,
   WsProjectKeysRpc,
+  WsSecretsStorePastedRpc,
   WsSecretsAnswerRequestRpc,
 
   WsScheduledTasksListWebhookDeliveriesRpc,

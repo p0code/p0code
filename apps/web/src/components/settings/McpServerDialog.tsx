@@ -311,6 +311,13 @@ function McpServerForm({
                   onChange={(event) => update({ args: event.target.value })}
                 />
               </Field>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={draft.eager ?? false}
+                  onCheckedChange={(eager) => update({ eager })}
+                />
+                <T>Start with every session, even when the MCP gateway has cached the tools</T>
+              </label>
             </>
           )}
           <div className="grid gap-2">

@@ -19,6 +19,7 @@ const PROVIDER_GROUPS = [
   [/cursor/, "cursor"],
   [/opencode/, "opencode"],
   [/grok/, "grok"],
+  [/copilot/, "copilot"],
   [/antigravity|gemini/, "antigravity"],
 ] as const;
 

@@ -125,6 +125,7 @@ export function buildComposerSlashCommandItems(
     /** T3's `/clear` replaces the provider's, which would clear a session T3 still treats as live. */
     readonly offersFreshSession?: boolean;
     readonly offersSideChat?: boolean;
+    readonly offersSecret?: boolean;
     readonly offersWrapped?: boolean;
     readonly selectedProviderStatus: Pick<ServerProvider, "driver" | "slashCommands"> | null;
   },
@@ -143,6 +144,14 @@ export function buildComposerSlashCommandItems(
       ]
     : [];
 
+  if (input.offersSecret && "secret".includes(query))
+    items.push({
+      id: "cmd:secret",
+      type: "slash-command",
+      command: "secret",
+      label: "/secret",
+      description: resolve(msg("Add a key or password, kept out of chat")),
+    });
   if (input.offersWrapped && "wrapped".includes(query)) {
     items.push({
       id: "cmd:wrapped",
@@ -182,6 +191,7 @@ export function buildComposerSlashCommandItems(
   }
   for (const command of input.selectedProviderStatus?.slashCommands ?? []) {
     if (!command.name.toLowerCase().includes(query)) continue;
+    if (command.name === "secret") continue;
     if (command.name === "clear" && input.offersFreshSession) continue;
     if (command.name === "compact" && !input.hasCompactableConversation) continue;
     if (command.name === USAGE_LIMITS_COMMAND.name && input.offersUsageLimits && !input.hasThread) {
@@ -290,6 +300,7 @@ export function useComposerCommandMenu({
   onChangeDraftMessage,
   onUsageLimits,
   onOpenModelPicker,
+  onAddSecret,
   onOpenWrapped,
   modelOptions,
   modelProviders,
@@ -319,6 +330,7 @@ export function useComposerCommandMenu({
   /** `/model` opens this picker instead of inserting text. */
   readonly onOpenModelPicker: () => void;
   /** `/wrapped` opens the Wrapped story instead of inserting text. */
+  readonly onAddSecret?: (at: number) => void;
   readonly onOpenWrapped?: () => void;
   readonly modelOptions?: ReadonlyArray<ModelOption>;
   readonly modelProviders?: ReadonlyArray<ServerProvider>;
@@ -434,6 +446,7 @@ export function useComposerCommandMenu({
           offersUsageLimits,
           offersFreshSession: onFreshSession !== undefined,
           offersSideChat,
+          offersSecret: onAddSecret !== undefined,
           offersWrapped: onOpenWrapped !== undefined,
           selectedProviderStatus: selectedProviderStatus
             ? {
@@ -706,6 +719,10 @@ export function useComposerCommandMenu({
     };
     if (item.type === "slash-command" && item.command === "model") {
       clearTriggerThen(onOpenModelPicker);
+      return;
+    }
+    if (item.type === "slash-command" && item.command === "secret" && onAddSecret) {
+      clearTriggerThen(() => onAddSecret(trigger.rangeStart));
       return;
     }
     if (item.type === "slash-command" && item.command === "wrapped" && onOpenWrapped) {

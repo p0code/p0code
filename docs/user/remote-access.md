@@ -3,6 +3,11 @@
 Connect a phone, browser, or another desktop app to p0code running on a different
 machine. That machine must stay running and reachable while you work. To move the work off your laptop, use a [remote sandbox](./sandboxes.md).
 
+On Windows and Linux, enable **Settings → Labs → Keep running in tray** to keep
+agents and remote connections running when you close the window. Open or quit
+p0code from the tray icon. Choose **Turn on notifications** to hear when a thread
+needs you. On Linux without a system tray, closing the window quits p0code.
+
 ## Self-hosted relay
 
 **A relay is optional.** To pair directly, paste a pairing link in **Settings → Environments → Add**. If you only want to deploy, paste the `p0s connect` link in **Settings → Deploy → Add → Your server**.

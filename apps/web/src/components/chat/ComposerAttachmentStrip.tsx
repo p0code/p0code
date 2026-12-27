@@ -13,6 +13,7 @@ import {
   FileIcon,
   FolderIcon,
   ImageIcon,
+  LockIcon,
   AudioLinesIcon,
   PaperclipIcon,
   PlayIcon,
@@ -775,8 +776,10 @@ export function ComposerAttachInput({
 export function ComposerAttachButton({
   onOpenPicker,
   onPickFolder,
+  onAddSecret,
   onAudioPrompt,
 }: {
+  readonly onAddSecret?: (() => void) | undefined;
   readonly onAudioPrompt?: (() => void) | undefined;
   readonly onOpenPicker: () => void;
   /** Present when a folder can be attached; the button then opens a Files / Folder menu. */
@@ -786,7 +789,7 @@ export function ComposerAttachButton({
   const label = onPickFolder ? gt`Attach files or a folder` : gt`Attach files`;
   // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
   const icon = <PaperclipIcon className="translate-y-px" />;
-  if (onPickFolder === undefined && !onAudioPrompt) {
+  if (onPickFolder === undefined && !onAudioPrompt && !onAddSecret) {
     return (
       <SharedTooltipTrigger
         render={
@@ -830,6 +833,12 @@ export function ComposerAttachButton({
           <MenuItem onClick={onPickFolder}>
             <FolderIcon />
             <T context="attach menu item, opens a folder picker">Folder…</T>
+          </MenuItem>
+        )}
+        {onAddSecret && (
+          <MenuItem onClick={onAddSecret}>
+            <LockIcon />
+            <T>Add a secret</T>
           </MenuItem>
         )}
         {onAudioPrompt && (

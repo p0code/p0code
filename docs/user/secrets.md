@@ -6,6 +6,19 @@ private card instead of in the chat.
 
 Web and desktop show **Settings → Secrets** by default on updated p0code servers. To hide the provider picker, set `T3CODE_FEATURE_FLAGS=secret_providers=0` on the server and restart it. Hiding the picker leaves existing references in effect.
 
+## Add a secret to a message
+
+On web, desktop or mobile, choose **Add a secret** from the attachment menu or select
+**/secret** in the composer. Enter a name such as `SERVICE_TOKEN` and the value. If you have
+permission to manage providers, you can also select a configured 1Password or Bitwarden reference.
+This requires a server that supports composer secrets.
+
+**Add to message** writes the value immediately to an owner-only file on the thread's machine.
+The draft gets the name and file path. Removing the reference or discarding the draft does
+not delete the file. Files expire after 24 hours. The agent and other processes running as
+the same OS user can read them, so use a credential with only the permissions the task needs.
+For credentials you want to reuse later, see the thread key instructions below.
+
 ## Connect 1Password
 
 p0code reads 1Password secrets with the

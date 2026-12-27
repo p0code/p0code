@@ -100,6 +100,21 @@ T3 Code signed in to through the MCP gateway. OpenCode 1.x gets
 them only when T3 Code starts the OpenCode server, not on one set by URL. Muse Code and Pi aren't
 supported yet.
 
+### Starting command servers on first use
+
+With **MCP gateway** on, p0code starts a command once to learn its tools. Later sessions
+in the same workspace can use that saved list and start their own process on the first
+call. A stale list can trigger a background refresh. p0code reuses lists less than four hours old
+on the machine that runs the agent. Each client has its own process and session,
+including subagents. Revoking the provider session ends its relay.
+
+For a command that needs to start immediately, such as a file watcher, edit it under
+**Settings → Tools** and check **Start with every session**, or set `"eager": true` next to
+`"command"` in its settings file. With the gateway off, the agent handles startup directly.
+Claude and Codex also keep direct startup when
+managed settings could restrict commands. Only servers added through p0code use
+this feature. Agent configuration files are unchanged.
+
 ## Skills
 
 Under **Settings → Tools → Shared skills**, enter a public GitHub repository URL,

@@ -330,6 +330,10 @@ import {
   resolveLocalFilePath,
 } from "./folderDrop";
 import { useFreshSessionArmed } from "./freshSessionArms";
+import { AddSecretDialog } from "./AddSecretDialog";
+import { useAtomValue } from "@effect/atom-react";
+import { serverEnvironment } from "../../state/server";
+import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import { pendingDraftWork } from "./pendingDraftWork";
 
 import { closeOpenPopups } from "../ui/open-popups";
@@ -1182,6 +1186,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         ? providerInstanceEntries.find((entry) => hasProviderSetup(entry.snapshot))?.instanceId
         : undefined))
     : undefined;
+  const supportsSecret = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.pastedSecretFiles === true,
+  );
+  const canSendSecret = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const secretAvailable = supportsSecret && canSendSecret && !questionRequest;
+  const [addingSecret, setAddingSecret] = useState<{ key: string; at: number } | null>(null);
+  if (addingSecret && addingSecret.key !== attachmentTargetKey) setAddingSecret(null);
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   // One object per open, so a late close from an earlier wizard cannot clear a newer one.
   const [addProviderRequest, setAddProviderRequest] = useState<{
@@ -1459,6 +1471,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isLoading: isComposerMenuLoading,
     emptyState: composerMenuEmptyState,
   } = useComposerMenuItems({
+    secretAvailable,
     composerTrigger,
     environmentId,
     linkedEnvironments,
@@ -2457,6 +2470,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return;
       }
+      if (item.command === "secret") {
+        if (
+          secretAvailable &&
+          applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
+            expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+            focusEditorAfterReplace: false,
+          })
+        ) {
+          setComposerHighlightedItemId(null);
+          setAddingSecret({ key: attachmentTargetKey, at: trigger.rangeStart });
+        }
+        return;
+      }
       if (item.command === "wrapped") {
         const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
           expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
@@ -3354,7 +3380,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const insertComposerText = (
     text: string,
-    position: "cursor" | "end",
+    /** A number is an expanded prompt offset. */
+    position: "cursor" | "end" | number,
     options?: {
       ensureLeadingBoundary?: boolean;
       citationCommentAnchor?: AssistantCitationSourceAnchor;
@@ -3373,7 +3400,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       text = importPastedComposerText(options.clipboardPaste, importContextFragment);
     }
     const prompt = promptRef.current;
-    const cursor = position === "cursor" ? readLiveComposerSelection().start : prompt.length;
+    const cursor =
+      position === "cursor"
+        ? readLiveComposerSelection().start
+        : position === "end"
+          ? prompt.length
+          : Math.min(position, prompt.length);
     const needsLeadingSpace =
       (options?.ensureLeadingBoundary ?? false) &&
       cursor > 0 &&
@@ -4452,6 +4484,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     <ComposerAttachButton
       onOpenPicker={() => composerAttachInputRef.current?.click()}
       onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
+      onAddSecret={
+        secretAvailable
+          ? () =>
+              setAddingSecret({ key: attachmentTargetKey, at: readLiveComposerSelection().start })
+          : undefined
+      }
       onAudioPrompt={audioTarget ? openAudioPrompt : undefined}
     />
   ) : null;
@@ -5099,6 +5137,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   return (
     <>
       {composerForm}
+      {secretAvailable && addingSecret?.key === attachmentTargetKey ? (
+        <AddSecretDialog
+          key={attachmentTargetKey}
+          environmentId={environmentId}
+          threadId={activeThreadId ?? routeThreadRef.threadId}
+          takenNames={pastedSecretReferenceFiles(prompt).map((ref) => ref.name)}
+          onAdd={(reference) =>
+            attachmentTargetKeyRef.current === addingSecret.key &&
+            insertComposerTextStable(reference + " ", addingSecret.at, {
+              ensureLeadingBoundary: true,
+            })
+          }
+          close={() => setAddingSecret(null)}
+        />
+      ) : null}
       {addProviderRequest ? (
         <Suspense fallback={null}>
           <LazyComposerAddProviderDialog
