@@ -368,13 +368,18 @@ func (b *builds) unfinished(name string) []string {
 
 // An upload only replaces an app that uploads made, never one deployed from a registry image,
 // so a project that happens to share its name cannot take that app over.
-func uploadMayReplace(st *state, name string) error {
+func uploadMayReplace(st *state, name string, storage []string) error {
 	a, ok := st.Apps[name]
 	if !ok {
 		return st.available(name, name)
 	}
 	if !isBuiltImage(a.Current.Image) {
 		return fmt.Errorf("%s already runs %s on this server; deploy under another app name", name, a.Current.Image)
+	}
+	// Storage is a first-deploy option. Retries may repeat it, but a source upload
+	// must never hide existing files or detach an app's volumes.
+	if storage != nil && !slices.Equal(a.Storage, storage) {
+		return fmt.Errorf("%s already exists with different storage folders. Omit storage to keep them or change them in the p0server panel", name)
 	}
 	return nil
 }
@@ -396,6 +401,29 @@ func envHeader(r *http.Request) (map[string]string, error) {
 		return nil, errors.New("X-Deploy-Env must be base64 JSON")
 	}
 	return env, nil
+}
+
+// A distinct endpoint prevents older servers from ignoring the header and
+// deploying an app that expects persistent storage without its volumes.
+const storageBuildRoute = "POST " + buildPath + "/with-storage"
+
+func storageHeader(r *http.Request) ([]string, error) {
+	headers := r.Header.Values("X-Deploy-Storage")
+	if r.Pattern != storageBuildRoute {
+		if len(headers) != 0 {
+			return nil, errors.New("X-Deploy-Storage requires the /with-storage endpoint")
+		}
+		return nil, nil
+	}
+	if len(headers) != 1 {
+		return nil, errors.New("expected one X-Deploy-Storage header")
+	}
+	data, err := base64.StdEncoding.DecodeString(headers[0])
+	var paths []string
+	if err != nil || json.Unmarshal(data, &paths) != nil || len(paths) == 0 {
+		return nil, errors.New("X-Deploy-Storage must be a non-empty array of folder paths encoded as base64 JSON")
+	}
+	return paths, nil
 }
 
 // POST /api/deploy/docker/builds?name=web&dockerfile=Dockerfile with a tar (or tar.gz) build
@@ -439,7 +467,7 @@ func (s service) registerBuild(mux *http.ServeMux) {
 		}
 		respond(w, 200, v)
 	})
-	mux.HandleFunc("POST "+buildPath, func(w http.ResponseWriter, r *http.Request) {
+	uploadBuild := func(w http.ResponseWriter, r *http.Request) {
 		if !tokenOnly(w, r) {
 			return
 		}
@@ -447,12 +475,17 @@ func (s service) registerBuild(mux *http.ServeMux) {
 		if dockerfile == "" {
 			dockerfile = "Dockerfile"
 		}
+		storage, err := storageHeader(r)
+		if err != nil {
+			apiError(w, 400, "invalid", err)
+			return
+		}
 		env, err := envHeader(r)
 		if err == nil && (!appPattern.MatchString(name) || !validDockerfile(dockerfile)) {
 			err = errors.New("invalid app name or Dockerfile path")
 		}
 		if err == nil {
-			err = deployInput{Name: name, Source: source{Kind: "image", Image: builtImagePrefix + name}, Env: env}.validate()
+			err = deployInput{Name: name, Source: source{Kind: "image", Image: builtImagePrefix + name}, Env: env, Storage: storage}.validate()
 		}
 		if err != nil {
 			apiError(w, 400, "invalid", err)
@@ -464,7 +497,7 @@ func (s service) registerBuild(mux *http.ServeMux) {
 			apiError(w, 500, "failed", err)
 			return
 		}
-		if err := uploadMayReplace(&existing, name); err != nil {
+		if err := uploadMayReplace(&existing, name, storage); err != nil {
 			apiError(w, 409, "invalid", err)
 			return
 		}
@@ -515,7 +548,7 @@ func (s service) registerBuild(mux *http.ServeMux) {
 			apiError(w, 500, "failed", err)
 			return
 		}
-		if err := uploadMayReplace(&st, name); err != nil {
+		if err := uploadMayReplace(&st, name, storage); err != nil {
 			os.Remove(upload.Name())
 			apiError(w, 409, "invalid", err)
 			return
@@ -532,12 +565,14 @@ func (s service) registerBuild(mux *http.ServeMux) {
 			apiError(w, status, "failed", err)
 			return
 		}
-		go s.runBuild(v, upload.Name(), dockerfile, env)
+		go s.runBuild(v, upload.Name(), dockerfile, env, storage)
 		respond(w, 202, started)
-	})
+	}
+	mux.HandleFunc("POST "+buildPath, uploadBuild)
+	mux.HandleFunc(storageBuildRoute, uploadBuild)
 }
 
-func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[string]string) {
+func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[string]string, storage []string) {
 	defer os.Remove(contextFile)
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -596,13 +631,13 @@ func (s service) runBuild(v *buildView, contextFile, dockerfile string, env map[
 	}
 	url := ""
 	err = s.store.access(func(st *state) error {
-		// Again here: the panel may have deployed an image under this name during the build.
-		if err := uploadMayReplace(st, v.Name); err != nil {
+		// During the build the panel may have deployed an image or changed storage.
+		if err := uploadMayReplace(st, v.Name, storage); err != nil {
 			return err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
-		if err := s.deploy(ctx, st, deployInput{Name: v.Name, Source: source{Kind: "image", Image: v.Image}, Env: env}); err != nil {
+		if err := s.deploy(ctx, st, deployInput{Name: v.Name, Source: source{Kind: "image", Image: v.Image}, Env: env, Storage: storage}); err != nil {
 			return err
 		}
 		url = st.Config.url(st.Apps[v.Name].Subdomain)
