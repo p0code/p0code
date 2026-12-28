@@ -67,7 +67,7 @@ const open = async (status: SelfRelayStatus) => {
   mocks.status = status;
   const screen = await render(<SelfRelaySettings environmentId={environmentId} />);
   await screen.getByRole("button", { name: /^Self-hosted relay/ }).click();
-  await expect.element(screen.getByText("Studio Mac")).toBeVisible();
+  if (status.linked) await expect.element(screen.getByText("Studio Mac")).toBeVisible();
   return screen;
 };
 
@@ -76,7 +76,32 @@ it("shows the machine and its encryption, with no sharing forms and pinning fold
   await expect.element(screen.getByText("https://studio.relay.test")).toBeVisible();
   await expect.element(screen.getByText(/^End to end/)).toBeVisible();
   await expect.element(screen.getByText(/CAA 0 issue/)).not.toBeVisible();
-  expect(screen.container.querySelectorAll("input, [role=combobox]")).toHaveLength(0);
+  expect(
+    screen.container.querySelectorAll("input:not([type=checkbox]), [role=combobox]"),
+  ).toHaveLength(0);
+});
+
+it("defaults new relay links to account pairing and lets the owner require a code", async () => {
+  await using screen = await open({
+    ...linked,
+    linked: false,
+    connected: false,
+    slug: null,
+    relayUrl: null,
+    publicOrigin: null,
+    certificate: "unlinked",
+  });
+  const pairing = screen.getByRole("switch", { name: "Allow account pairing" });
+  await expect.element(pairing).toBeChecked();
+  await screen
+    .getByLabelText("Relay URL or setup link")
+    .fill("https://relay.test/#enroll=test-token");
+  await pairing.click();
+  await screen.getByRole("button", { name: "Link relay", exact: true }).click();
+  expect(mocks.command).toHaveBeenCalledWith("link", {
+    environmentId,
+    input: { relayUrl: "https://relay.test", token: "test-token", allowAccountPairing: false },
+  });
 });
 
 it("binds account pairing consent to the displayed machine, relay and account", async () => {
@@ -103,6 +128,10 @@ it("binds account pairing consent to the displayed machine, relay and account", 
 it("never shows certificate records for a relay behind a reverse proxy", async () => {
   await using screen = await open({ ...linked, behindProxy: true });
   await expect.element(screen.getByText(/^Reverse proxy/)).toBeVisible();
+  await expect
+    .element(screen.getByRole("switch", { name: "Allow account pairing" }))
+    .toBeDisabled();
+  await expect.element(screen.getByText(/Update the relay and p0code/)).toBeVisible();
   expect(screen.container.textContent).not.toContain("CAA");
 });
 
@@ -131,7 +160,12 @@ it("shows the reported certificate problem with a remedy, and links again withou
       "link",
       {
         environmentId,
-        input: { relayUrl: "https://relay.test", username: "howard", password: "secret" },
+        input: {
+          relayUrl: "https://relay.test",
+          username: "howard",
+          password: "secret",
+          allowAccountPairing: false,
+        },
       },
     ],
   ]);

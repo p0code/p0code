@@ -1,4 +1,14 @@
 {
+  "747b7eabda6143e4": "Zezwól na parowanie za pomocą konta",
+  "50caf7cbcfb370ec": "Po powiązaniu z kontem operator przekaźnika i urządzenia na tym koncie mogą łączyć się i wykonywać polecenia bez kodu.",
+  "9f95b609ef3341cf": "Tylko sesja z uprawnieniami do konfiguracji przekaźnika może zmienić to ustawienie.",
+  "bd3a1a8185242d29": [
+    "Włącz tę opcję tylko na zaufanym przekaźniku. Operator przekaźnika oraz każda osoba z dostępem do konta ",
+    ["_gt_1"],
+    " lub powiązanych z nim urządzeń mogą łączyć się i wykonywać polecenia bez kodu. Zmiana tego ustawienia powoduje ponowne połączenie z przekaźnikiem. Użytkownicy z aktywnymi sesjami pozostają zalogowani."
+  ],
+  "55164220969829bc": "Połącz ponownie przekaźnik, aby sprawdzić parowanie przez konto.",
+  "c5230427c96ec1d2": "Przekaźnik nie podał konta do parowania. Zaktualizuj przekaźnik i p0code, a następnie sprawdź, czy to urządzenie jest połączone z kontem.",
   "58340a699c9ec941": "Czat boczny",
   "ee478f4526b4ca8f": "Wątek",
   "e059497cb4d3306a": ["Wątek na ", ["machine"]],

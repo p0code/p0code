@@ -58,6 +58,11 @@ export const relayCommand = Command.make("relay").pipe(
       relayUrl: Argument.String("relay-url"),
       token: Flag.String("token").pipe(Flag.optional),
       tokenStdin: Flag.Boolean("token-stdin"),
+      manualPairing: Flag.Boolean("manual-pairing").pipe(
+        Flag.withDescription(
+          "Require pairing codes. Otherwise the relay operator and linked account can connect and run commands on this machine.",
+        ),
+      ),
     }).pipe(
       Command.withHandler((flags) =>
         Effect.gen(function* () {
@@ -80,7 +85,11 @@ export const relayCommand = Command.make("relay").pipe(
                     });
           if (!token.trim())
             return yield* new RelayTokenInputError({ message: "Enrollment token is empty." });
-          const input = { relayUrl: flags.relayUrl, token: token.trim() };
+          const input = {
+            relayUrl: flags.relayUrl,
+            token: token.trim(),
+            allowAccountPairing: !flags.manualPairing,
+          };
           return yield* withRelay(flags, (relay) =>
             RunningServer.changeState({
               scopes: [AuthAccessWriteScope, AuthRelayWriteScope, AuthRelayConfigureScope],

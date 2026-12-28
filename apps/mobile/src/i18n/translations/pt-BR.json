@@ -1,4 +1,14 @@
 {
+  "747b7eabda6143e4": "Permitir pareamento pela conta",
+  "50caf7cbcfb370ec": "Se uma conta estiver vinculada, o operador do relay e os dispositivos dessa conta poderão se conectar e executar comandos sem código.",
+  "9f95b609ef3341cf": "Somente sessões com permissão para configurar o relay podem alterar esta opção.",
+  "bd3a1a8185242d29": [
+    "Ative esta opção apenas em um relay confiável. O operador do relay e qualquer pessoa com acesso à conta ",
+    ["_gt_1"],
+    " ou aos dispositivos dela podem se conectar e executar comandos sem código. Alterar esta configuração restabelece a conexão com o relay. As sessões existentes continuam conectadas."
+  ],
+  "55164220969829bc": "Reconecte o relay para verificar o pareamento pela conta.",
+  "c5230427c96ec1d2": "O relay não informou uma conta de pareamento. Atualize o relay e o p0code e verifique se esta máquina está vinculada a uma conta.",
   "58340a699c9ec941": "Chat paralelo",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread em ", ["machine"]],

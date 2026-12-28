@@ -1,4 +1,9 @@
 {
+  "77f78f66018de43b": "Saisissez un code de jumelage ou vérifiez Réglages → Partage et accès → Relais auto-hébergé → Autoriser le jumelage par compte sur l’autre appareil.",
+  "9f95b609ef3341cf": "Seules les sessions autorisées à configurer le relais peuvent modifier ce réglage.",
+  "55164220969829bc": "Reconnectez le relais pour vérifier le jumelage par compte.",
+  "c5230427c96ec1d2": "Le relais n’a indiqué aucun compte de jumelage. Mettez à jour le relais et p0code, puis vérifiez que cet appareil est lié à un compte.",
+  "8f2faa65a19f72dc": "Si un compte est associé, l’opérateur du relais et les appareils de ce compte peuvent se connecter et exécuter des commandes sans code.",
   "9eb8fe4f1aacf19f": "Bac à sable de code",
   "6a73f4a6d7a15664": "Exécutez du code dans un conteneur local, sur le serveur de votre organisation ou sur Boat. Les paramètres de l’agent restent inchangés.",
   "ecbb8115eee209f8": "Conteneur local",
@@ -20432,7 +20437,6 @@
   ],
   "cd35ed1659519684": "Autoriser l’appairage via le compte",
   "4fd933eb9c4337b6": "Impossible de modifier l’option d’appairage via le compte. Actualisez la page et réessayez.",
-  "b87ae98502dd0829": "Sur l’autre machine, activez « Autoriser l’appairage via le compte » dans les paramètres de « Relais auto-hébergé ». Vous pouvez également saisir un code d’appairage ici.",
   "9fc778a80f86bacb": "Relais auto-hébergé",
   "0f00992e42c33a80": [
     "Lien de configuration pour ",

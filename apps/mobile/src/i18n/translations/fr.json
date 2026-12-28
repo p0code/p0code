@@ -1,4 +1,14 @@
 {
+  "747b7eabda6143e4": "Autoriser l’appairage via le compte",
+  "50caf7cbcfb370ec": "Si un compte est associé, l’opérateur du relais et les appareils de ce compte peuvent se connecter et exécuter des commandes sans code.",
+  "9f95b609ef3341cf": "Seules les sessions autorisées à configurer le relais peuvent modifier ce réglage.",
+  "bd3a1a8185242d29": [
+    "N’activez cette option que sur un relais de confiance. L’opérateur du relais et toute personne ayant accès au compte ",
+    ["_gt_1"],
+    " ou à ses appareils peuvent se connecter et exécuter des commandes sans code. Toute modification de cette option rétablit la connexion au relais. Les sessions existantes restent connectées."
+  ],
+  "55164220969829bc": "Reconnectez le relais pour vérifier le jumelage par compte.",
+  "c5230427c96ec1d2": "Le relais n’a indiqué aucun compte de jumelage. Mettez à jour le relais et p0code, puis vérifiez que cet appareil est lié à un compte.",
   "58340a699c9ec941": "Discussion annexe",
   "ee478f4526b4ca8f": "Fil",
   "e059497cb4d3306a": ["Fil sur ", ["machine"]],

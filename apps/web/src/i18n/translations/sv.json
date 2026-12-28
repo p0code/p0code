@@ -1,4 +1,9 @@
 {
+  "77f78f66018de43b": "Ange en parkopplingskod eller kontrollera Inställningar → Delning och åtkomst → Eget relä → Tillåt parkoppling via konto på den andra datorn.",
+  "9f95b609ef3341cf": "Endast sessioner med behörighet att konfigurera reläet kan ändra inställningen.",
+  "55164220969829bc": "Anslut reläet igen för att kontrollera parkoppling via konto.",
+  "c5230427c96ec1d2": "Reläet angav inget konto för parkoppling. Uppdatera reläet och p0code och kontrollera att datorn är kopplad till ett konto.",
+  "8f2faa65a19f72dc": "Om ett konto är länkat kan reläoperatören och enheter på det kontot ansluta och köra kommandon utan kod.",
   "9eb8fe4f1aacf19f": "Kodsandlåda",
   "6a73f4a6d7a15664": "Kör kod i en lokal container, på organisationens server eller på Boat. Agentens inställningar ändras inte.",
   "ecbb8115eee209f8": "Lokal container",
@@ -20261,7 +20266,6 @@
   ],
   "cd35ed1659519684": "Tillåt parkoppling via kontot",
   "4fd933eb9c4337b6": "Det gick inte att ändra inställningen för parkoppling via kontot. Uppdatera sidan och försök igen.",
-  "b87ae98502dd0829": "Aktivera ”Tillåt parkoppling via kontot” i inställningarna för ”Självhostad relay” på den andra datorn. Du kan också ange en parkopplingskod här.",
   "9fc778a80f86bacb": "Självhostad relay",
   "0f00992e42c33a80": [
     "Konfigurationslänk för ",

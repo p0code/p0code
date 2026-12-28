@@ -1,4 +1,9 @@
 {
+  "77f78f66018de43b": "Gib einen Kopplungscode ein oder prüfe auf dem anderen Gerät Einstellungen → Freigabe & Zugriff → Selbst gehostetes Relay → Kontokopplung erlauben.",
+  "9f95b609ef3341cf": "Nur Sitzungen mit der Berechtigung zur Relay-Konfiguration können diese Einstellung ändern.",
+  "55164220969829bc": "Verbinde das Relay erneut, um die Kontokopplung zu prüfen.",
+  "c5230427c96ec1d2": "Das Relay hat kein Konto für die Kopplung gemeldet. Aktualisiere das Relay und p0code und prüfe, ob dieses Gerät mit einem Konto verknüpft ist.",
+  "8f2faa65a19f72dc": "Bei einer Kontoverknüpfung können der Relay-Betreiber und Geräte dieses Kontos ohne Code eine Verbindung herstellen und Befehle ausführen.",
   "9eb8fe4f1aacf19f": "Code-Sandbox",
   "6a73f4a6d7a15664": "Führe Code in einem lokalen Container, auf dem Server deiner Organisation oder auf Boat aus. Die Agenteneinstellungen bleiben unverändert.",
   "ecbb8115eee209f8": "Lokaler Container",
@@ -20395,7 +20400,6 @@
   ],
   "cd35ed1659519684": "Kopplung über das Konto erlauben",
   "4fd933eb9c4337b6": "Die Kopplung über das Konto konnte nicht geändert werden. Lade die Seite neu und versuche es erneut.",
-  "b87ae98502dd0829": "Aktiviere auf dem anderen Rechner in den Einstellungen für „Selbst gehostetes Relay“ die Option „Kopplung über das Konto erlauben“. Du kannst hier auch einen Kopplungscode eingeben.",
   "9fc778a80f86bacb": "Selbst gehostetes Relay",
   "0f00992e42c33a80": [
     "Einrichtungslink für ",

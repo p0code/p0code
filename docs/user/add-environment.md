@@ -15,8 +15,8 @@ yet:
   signed in to. Select one to connect.
 - **Self-hosted relay**: other machines enrolled under the same
   [relay](./remote-access.md#self-hosted-relay) account as this one. Select one to connect. You can
-  [allow account pairing](./relay-portal.md#connect-without-typing-codes) once on the other
-  machine to connect without a code. An existing full-access [link](./remote-access.md#link-another-environment)
+  connect without a code when the other machine [allows account pairing](./relay-portal.md#connect-without-typing-codes),
+  the default for new account links. An existing full-access [link](./remote-access.md#link-another-environment)
   also works. Otherwise, create a pairing code in **Settings → Sharing & access** there and enter it here.
 
 The list uses the accounts of the environment this app runs on, and you need permission to manage

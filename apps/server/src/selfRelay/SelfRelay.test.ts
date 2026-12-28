@@ -635,6 +635,64 @@ it.live(
     }).pipe(Effect.provide(makeLayer())),
 );
 
+it.live(
+  "binds new links to the first authenticated account and never enables a later account",
+  () =>
+    Effect.gen(function* () {
+      const relay = yield* SelfRelay.SelfRelay;
+      const http = yield* httpRelay(200);
+      const issue = vi.fn(async () => "ONEUSE");
+      const account = { features: [], accountName: "owner", accountPairing: true };
+      const link = { relayUrl: http.url, token: "setup", allowAccountPairing: true };
+      const attach = () => relay.attach(NodeHttp.createServer(), () => {}, issue);
+      // Synchronize with any queued handshake writes under the relay lock.
+      const settled = () => relay.unexposePort(1);
+      try {
+        tunnelMocks.relayInfo = account;
+        yield* attach();
+        yield* relay.link(link);
+        yield* settled();
+        expect(yield* relay.status).toMatchObject({
+          accountName: "owner",
+          accountPairingEnabled: true,
+        });
+        const tunnel = tunnelMocks.tunnels.at(-1)!;
+        expect(yield* Effect.promise(() => tunnel.options.onAccountPair!(null))).toBe("ONEUSE");
+        tunnel.relayInfo = { ...account, accountName: "other" };
+        expect(yield* Effect.promise(() => tunnel.options.onAccountPair!(null))).toBeNull();
+
+        const credentials = {
+          relayUrl: http.url,
+          username: " Owner ",
+          password: "test",
+          allowAccountPairing: true,
+        };
+        yield* relay.link(credentials);
+        yield* settled();
+        expect((yield* relay.status).accountPairingEnabled).toBe(true);
+        yield* relay.link({ ...credentials, username: "someone" });
+        yield* settled();
+        expect((yield* relay.status).accountPairingEnabled).toBe(false);
+        yield* relay.link({ ...link, allowAccountPairing: false });
+        yield* settled();
+        expect((yield* relay.status).accountPairingEnabled).toBe(false);
+        expect(tunnelMocks.tunnels.at(-1)?.options.onAccountPair).toBeUndefined();
+
+        tunnelMocks.relayInfo = { features: [] };
+        yield* relay.link(link);
+        yield* settled();
+        tunnelMocks.relayInfo = account;
+        yield* attach();
+        yield* settled();
+        expect((yield* relay.status).accountPairingEnabled).toBe(false);
+        expect(tunnelMocks.tunnels.at(-1)?.options.onAccountPair).toBeUndefined();
+        expect(issue).toHaveBeenCalledTimes(1);
+      } finally {
+        tunnelMocks.relayInfo = { features: [] };
+      }
+    }).pipe(Effect.provide(makeLayer())),
+);
+
 it.effect("pins account pairing to the reviewed link and stops issuing codes after opt-out", () =>
   Effect.gen(function* () {
     const relay = yield* SelfRelay.SelfRelay;

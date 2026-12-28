@@ -1,4 +1,9 @@
 {
+  "77f78f66018de43b": "Wpisz kod parowania lub sprawdź na drugim urządzeniu Ustawienia → Udostępnianie i dostęp → Własny przekaźnik → Zezwól na parowanie przez konto.",
+  "9f95b609ef3341cf": "Tylko sesja z uprawnieniami do konfiguracji przekaźnika może zmienić to ustawienie.",
+  "55164220969829bc": "Połącz ponownie przekaźnik, aby sprawdzić parowanie przez konto.",
+  "c5230427c96ec1d2": "Przekaźnik nie podał konta do parowania. Zaktualizuj przekaźnik i p0code, a następnie sprawdź, czy to urządzenie jest połączone z kontem.",
+  "8f2faa65a19f72dc": "Po powiązaniu z kontem operator przekaźnika i urządzenia na tym koncie mogą łączyć się i wykonywać polecenia bez kodu.",
   "9eb8fe4f1aacf19f": "Piaskownica kodu",
   "6a73f4a6d7a15664": "Uruchom kod w lokalnym kontenerze, na serwerze organizacji lub w Boat. Ustawienia agenta pozostaną bez zmian.",
   "ecbb8115eee209f8": "Kontener lokalny",
@@ -21801,7 +21806,6 @@
   ],
   "cd35ed1659519684": "Zezwól na parowanie za pomocą konta",
   "4fd933eb9c4337b6": "Nie udało się zmienić ustawienia parowania za pomocą konta. Odśwież stronę i spróbuj ponownie.",
-  "b87ae98502dd0829": "Na drugim komputerze w ustawieniach „Self-hosted relay” włącz opcję „Zezwól na parowanie za pomocą konta”. Możesz też wpisać tutaj kod parowania.",
   "9fc778a80f86bacb": "Self-hosted relay",
   "0f00992e42c33a80": [
     "Link konfiguracyjny dla ",

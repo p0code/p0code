@@ -1,4 +1,14 @@
 {
+  "747b7eabda6143e4": "Kopplung über das Konto erlauben",
+  "50caf7cbcfb370ec": "Bei einer Kontoverknüpfung können der Relay-Betreiber und Geräte dieses Kontos ohne Code eine Verbindung herstellen und Befehle ausführen.",
+  "9f95b609ef3341cf": "Nur Sitzungen mit der Berechtigung zur Relay-Konfiguration können diese Einstellung ändern.",
+  "bd3a1a8185242d29": [
+    "Aktiviere diese Option nur bei einem vertrauenswürdigen Relay. Der Relay-Betreiber und alle, die Zugriff auf das Konto ",
+    ["_gt_1"],
+    " oder dessen Geräte haben, können ohne Code eine Verbindung herstellen und Befehle ausführen. Wenn du diese Einstellung änderst, wird die Verbindung zum Relay neu aufgebaut. Bestehende Sitzungen bleiben angemeldet."
+  ],
+  "55164220969829bc": "Verbinde das Relay erneut, um die Kontokopplung zu prüfen.",
+  "c5230427c96ec1d2": "Das Relay hat kein Konto für die Kopplung gemeldet. Aktualisiere das Relay und p0code und prüfe, ob dieses Gerät mit einem Konto verknüpft ist.",
   "58340a699c9ec941": "Nebenchat",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread auf ", ["machine"]],

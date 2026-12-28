@@ -95,7 +95,7 @@ export function PairingRouteSurface({
         title={gt`Pair with this environment`}
         description={
           pendingRelayWorkspaceEntry()
-            ? gt`On the other machine, turn on Allow account pairing in Self-hosted relay settings. You can also enter a pairing code here.`
+            ? gt`Enter a pairing code or check Settings → Sharing & access → Self-hosted relay → Allow account pairing on the other machine.`
             : describeAuthGate(auth.bootstrapMethods, messages)
         }
       />

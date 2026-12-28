@@ -57,11 +57,16 @@ export const SelfRelayStatus = Schema.Struct({
 export type SelfRelayStatus = typeof SelfRelayStatus.Type;
 export const SelfRelayStatusInput = Schema.Struct({ relayUrl: Schema.optionalKey(Schema.String) });
 export const SelfRelayLink = Schema.Union([
-  Schema.Struct({ relayUrl: Schema.String, token: Schema.String }),
+  Schema.Struct({
+    relayUrl: Schema.String,
+    token: Schema.String,
+    allowAccountPairing: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.Struct({
     relayUrl: Schema.String,
     username: Schema.String,
     password: Schema.String,
+    allowAccountPairing: Schema.optionalKey(Schema.Boolean),
     desiredSlug: Schema.optionalKey(Schema.String),
   }),
 ]);
