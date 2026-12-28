@@ -6,10 +6,13 @@ import {
 } from "@t3tools/client-runtime/state/thread-status";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
-import { type AccountProfileId, isEnvironmentAllowedInActiveProfile } from "@t3tools/contracts";
+import {
+  type AccountProfileId,
+  type EnvironmentId,
+  isEnvironmentAllowedInActiveProfile,
+} from "@t3tools/contracts";
 import { isThreadInActiveAccountProfile } from "@t3tools/shared/accountProfiles";
 
-import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import {
   type ActiveProfileThreadVisibility,
   resolveEffectiveProfileSettings,
@@ -72,40 +75,41 @@ export function classifyProfileActivity(
   return null;
 }
 
-/** Whether a thread would show if `profileId` were the active profile. */
-function isThreadInProfile(
-  thread: Pick<EnvironmentThreadShell, "environmentId" | "id" | "projectId">,
-  profileId: AccountProfileId,
-  visibility: Omit<ActiveProfileThreadVisibility, "hiddenEnvironments" | "hiddenProjectKeys">,
-): boolean {
-  const asProfile = <S extends { readonly activeAccountProfileId?: unknown }>(settings: S) => ({
-    ...settings,
-    activeAccountProfileId: profileId,
-  });
-  // Machines: the primary's profiles decide when it separates, as `profileHiddenEnvironmentIds`.
-  const machineSettings =
-    visibility.primarySeparating ?? visibility.separatingByEnvironment.get(thread.environmentId);
-  if (
-    machineSettings !== undefined &&
-    !isEnvironmentAllowedInActiveProfile(asProfile(machineSettings), thread.environmentId)
-  ) {
-    return false;
-  }
+type ActivityVisibility = Omit<
+  ActiveProfileThreadVisibility,
+  "hiddenEnvironments" | "hiddenProjectKeys"
+>;
+type ActivityCounts = Record<ProfileActivityKind, number>;
+
+function profilesForEnvironment(
+  environmentId: EnvironmentId,
+  visibility: ActivityVisibility,
+  counts: ReadonlyMap<AccountProfileId, ActivityCounts>,
+) {
   const settings = resolveEffectiveProfileSettings(
-    thread.environmentId,
+    environmentId,
     visibility.separatingByEnvironment,
     visibility.primarySeparating,
   );
-  if (settings === undefined) return true;
-  const projectKey =
-    thread.projectId === null ? null : `${thread.environmentId}:${thread.projectId}`;
-  const isScratchProject =
-    projectKey === null ? true : visibility.projectScratchByKey.get(projectKey);
-  return isThreadInActiveAccountProfile(asProfile(settings), {
-    id: thread.id,
-    projectId: thread.projectId,
-    ...(isScratchProject !== undefined ? { isScratchProject } : {}),
-  });
+  // The primary's machine links govern even when the remote's profiles haven't synced.
+  const machineSettings =
+    visibility.primarySeparating ?? visibility.separatingByEnvironment.get(environmentId);
+  const profiles = [];
+  for (const [activeAccountProfileId, profileCounts] of counts) {
+    if (
+      machineSettings !== undefined &&
+      !isEnvironmentAllowedInActiveProfile(
+        { accountProfiles: machineSettings.accountProfiles, activeAccountProfileId },
+        environmentId,
+      )
+    )
+      continue;
+    profiles.push({
+      counts: profileCounts,
+      settings: settings && { ...settings, activeAccountProfileId },
+    });
+  }
+  return profiles;
 }
 
 /**
@@ -116,32 +120,45 @@ function isThreadInProfile(
 export function countProfileActivity(input: {
   readonly profileIds: ReadonlyArray<AccountProfileId>;
   readonly threads: ReadonlyArray<ProfileActivityThread>;
-  readonly visibility: Omit<
-    ActiveProfileThreadVisibility,
-    "hiddenEnvironments" | "hiddenProjectKeys"
-  >;
+  readonly visibility: ActivityVisibility;
   readonly delegatedUnderParent: ReadonlySet<string>;
   /** Local visit watermarks by scoped thread key, for servers that don't send `lastVisitedAt`. */
   readonly localLastVisitedAtByKey: Readonly<Record<string, string>>;
   readonly now: string;
 }): ReadonlyMap<AccountProfileId, ProfileActivityCounts> {
-  const counts = new Map<
-    AccountProfileId,
-    { -readonly [K in keyof ProfileActivityCounts]: number }
-  >(input.profileIds.map((id) => [id, { ...EMPTY_PROFILE_ACTIVITY }]));
+  const counts = new Map<AccountProfileId, ActivityCounts>(
+    input.profileIds.map((id) => [id, { ...EMPTY_PROFILE_ACTIVITY }]),
+  );
+  const profilesByEnvironment = new Map<EnvironmentId, ReturnType<typeof profilesForEnvironment>>();
   for (const thread of input.threads) {
     if (thread.archivedAt !== null || thread.settledOverride === "settled") continue;
     if (effectiveSnoozed(thread, { now: input.now })) continue;
     const ref = { environmentId: thread.environmentId, threadId: thread.id };
     if (isShownUnderParent(ref, thread.lineage, input.delegatedUnderParent)) continue;
-    const lastVisitedAt = resolveThreadLastVisitedAt(
-      thread.lastVisitedAt,
-      input.localLastVisitedAtByKey[scopedThreadKey(ref)],
+    const localVisit =
+      thread.lastVisitedAt === undefined
+        ? input.localLastVisitedAtByKey[scopedThreadKey(ref)]
+        : undefined;
+    const kind = classifyProfileActivity(
+      localVisit === undefined ? thread : { ...thread, lastVisitedAt: localVisit },
     );
-    const kind = classifyProfileActivity({ ...thread, lastVisitedAt });
     if (kind === null) continue;
-    for (const [profileId, profileCounts] of counts) {
-      if (isThreadInProfile(thread, profileId, input.visibility)) profileCounts[kind] += 1;
+    let profiles = profilesByEnvironment.get(thread.environmentId);
+    if (!profiles) {
+      profiles = profilesForEnvironment(thread.environmentId, input.visibility, counts);
+      profilesByEnvironment.set(thread.environmentId, profiles);
+    }
+    const profiledThread = {
+      id: thread.id,
+      projectId: thread.projectId,
+      isScratchProject:
+        thread.projectId === null
+          ? true
+          : input.visibility.projectScratchByKey.get(`${thread.environmentId}:${thread.projectId}`),
+    };
+    for (const profile of profiles) {
+      if (isThreadInActiveAccountProfile(profile.settings, profiledThread))
+        profile.counts[kind] += 1;
     }
   }
   return counts;
