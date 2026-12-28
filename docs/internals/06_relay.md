@@ -38,8 +38,9 @@ same single-use pairing flow as a manual connection.
   accepts plain HTTP/WebSocket on one port, routes environment hosts over `kind: "http-proxy"`
   streams, and advertises `"behind-proxy"` during enrollment and tunnel auth. Environments opt in
   only at link time (`LinkState.behindProxy`), so a compromised E2E relay cannot downgrade an
-  existing E2E link to plaintext. Non-upgrade proxied requests force `Connection: close` so a
-  reverse proxy cannot reuse one backend socket across different `Host` headers.
+  existing E2E link to plaintext. The relay writes `Connection: close` on every reply that
+  is not an upgrade, so a reverse proxy cannot reuse one backend socket across different `Host`
+  headers. Asking for it in the request is not enough: the environment is untrusted and may ignore it.
 - **Certificates come from ACME HTTP-01 through the tunnel.** `:80` forwards only
   `/.well-known/acme-challenge/*` by Host to the owning environment, so the environment proves
   control of its own hostname without giving the relay a key or a DNS credential. HTTP-01 alone

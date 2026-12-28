@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 import * as NodeWorkerThreads from "node:worker_threads";
 import { DataRestoreError, DataSnapshotManifest, PendingRestore } from "@t3tools/contracts";
 import {
@@ -288,6 +289,107 @@ async function durableJson(file: string, value: unknown) {
   await NodeFSP.rename(temporary, file);
 }
 
+// A tunnel can keep its ID when the owner changes its address, expiry or link.
+const tunnelIdentity =
+  "json_array(id, slug, rid, expires_at, link_secret_id, target_json, target_dev, target_ino)";
+const guestIdentity = `json_array(thread_id, json_extract(payload_json, '$.guestShare.id'),
+  json_extract(payload_json, '$.guestShare.guestName'))`;
+
+// Access in the backup that may have ended since. Each query lists what is still open.
+const LIVE_ACCESS = [
+  {
+    table: "auth_sessions",
+    open: "SELECT session_id AS id FROM auth_sessions WHERE revoked_at IS NULL",
+    end: "UPDATE auth_sessions SET revoked_at = :now WHERE revoked_at IS NULL AND session_id NOT IN (SELECT value FROM json_each(:open))",
+  },
+  {
+    table: "auth_pairing_links",
+    open: "SELECT id FROM auth_pairing_links WHERE revoked_at IS NULL AND consumed_at IS NULL",
+    end: "UPDATE auth_pairing_links SET revoked_at = :now WHERE revoked_at IS NULL AND id NOT IN (SELECT value FROM json_each(:open))",
+  },
+  {
+    table: "auth_connect_devices",
+    open: "SELECT proof_key_thumbprint AS id FROM auth_connect_devices",
+    end: "DELETE FROM auth_connect_devices WHERE :now IS NOT NULL AND proof_key_thumbprint NOT IN (SELECT value FROM json_each(:open))",
+  },
+  {
+    table: "public_tunnels",
+    open: `SELECT ${tunnelIdentity} AS id FROM public_tunnels WHERE status = 'live'`,
+    end: `UPDATE public_tunnels SET status = 'paused' WHERE :now IS NOT NULL AND status = 'live'
+      AND ${tunnelIdentity} NOT IN (SELECT value FROM json_each(:open))`,
+  },
+  {
+    table: "orchestration_v2_projection_threads",
+    open: `SELECT ${guestIdentity} AS id FROM orchestration_v2_projection_threads
+      WHERE archived_at IS NULL AND deleted_at IS NULL
+        AND json_extract(payload_json, '$.guestShare.id') IS NOT NULL`,
+    // Expire the link without deleting unanswered guest messages or their attachments.
+    end: `UPDATE orchestration_v2_projection_threads
+      SET payload_json = json_set(payload_json, '$.guestShare.expiresAt', :now)
+      WHERE json_extract(payload_json, '$.guestShare.expiresAt') > :now
+        AND ${guestIdentity} NOT IN (SELECT value FROM json_each(:open))
+      RETURNING thread_id, json_extract(payload_json, '$.guestShare.id') AS share_id`,
+  },
+] as const;
+
+const hasTable = (database: NodeSqlite.DatabaseSync, name: string) =>
+  database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !==
+  undefined;
+
+/**
+ * The signing key is not part of a backup, so a token revoked since then would work again once its
+ * old row is back. Only what the database being replaced still has open stays open; when that one
+ * cannot be read, nothing does.
+ */
+function keepAccessEnded(installed: string, replaced: string) {
+  const open = new Map<string, string>();
+  try {
+    const current = new NodeSqlite.DatabaseSync(replaced, { readOnly: true });
+    try {
+      for (const access of LIVE_ACCESS)
+        if (hasTable(current, access.table))
+          open.set(
+            access.table,
+            JSON.stringify(
+              current
+                .prepare(access.open)
+                .all()
+                .map((row) => row.id)
+                .filter((id) => typeof id === "string"),
+            ),
+          );
+    } finally {
+      current.close();
+    }
+  } catch {
+    open.clear();
+  }
+  const database = new NodeSqlite.DatabaseSync(installed);
+  try {
+    const now = new Date().toISOString();
+    for (const access of LIVE_ACCESS) {
+      if (!hasTable(database, access.table)) continue;
+      const ended = database.prepare(access.end).all({ now, open: open.get(access.table) ?? "[]" });
+      if (ended.length === 0 || !hasTable(database, "orchestration_events")) continue;
+      // A projection rebuild must not bring these links back from the thread's event stream.
+      const expire = database.prepare(`
+        UPDATE orchestration_events
+        SET payload_json = json_set(payload_json, '$.guestShare.expiresAt', :now)
+        WHERE application_event_version = 2 AND aggregate_kind = 'thread'
+          AND stream_id = :thread AND json_extract(payload_json, '$.guestShare.id') = :share
+      `);
+      for (const row of ended) {
+        if (typeof row.thread_id !== "string" || typeof row.share_id !== "string") {
+          throw new Error("Invalid guest share in backup.");
+        }
+        expire.run({ now, thread: row.thread_id, share: row.share_id });
+      }
+    }
+  } finally {
+    database.close();
+  }
+}
+
 /** Called only under the server-owner lock, before any connection opens the state database. */
 export async function applyApprovedRestore(config: Config) {
   const journalPath = NodePath.join(config.stateDir, "restore-transaction.json");
@@ -358,6 +460,7 @@ export async function applyApprovedRestore(config: Config) {
       makePathRewriter(manifest.sourceBaseDir, config.baseDir)(settings).text,
     );
   }
+  keepAccessEnded(NodePath.join(install, "statev2.sqlite"), config.dbPath);
   const replaced = await NodeFSP.mkdtemp(
     NodePath.join(config.stateDir, "restore-replaced-" + Date.now() + "-"),
   );

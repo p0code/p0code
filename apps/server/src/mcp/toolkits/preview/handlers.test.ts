@@ -7,6 +7,7 @@ import {
   ProviderInstanceId,
   ThreadId,
   type PreviewAutomationRequest,
+  type RuntimeMode,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -21,9 +22,10 @@ import {
   parseThreadSegmentFromAttachmentId,
 } from "../../../attachmentStore.ts";
 import * as ServerConfig from "../../../config.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { liveThreadsLayer } from "../../McpToolAccess.testkit.ts";
+import { liveThreadShell, liveThreadsLayer } from "../../McpToolAccess.testkit.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { claimPreviewRecording, layerStandard } from "./handlers.ts";
 import { PreviewStandardToolkit } from "./tools.ts";
@@ -102,6 +104,36 @@ it.effect("preview_open navigates the opened tab to a dev server in one tool cal
     ]);
     expect(requests[1]?.tabId).toBe(tabId);
     expect(requests[1]?.tabIdExplicit).toBe(true);
+  }).pipe(withPreviewScope),
+);
+
+it.effect("only a full-access thread has the server read files for an upload", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* PreviewStandardToolkit.pipe(
+      Effect.provide(McpToolAccess.HandlersLayer.layer(layerStandard)),
+    );
+    const upload = (runtimeMode: RuntimeMode, paths: ReadonlyArray<string>) =>
+      toolkit.handle("preview_act", { action: "upload", paths }).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.map((results) => results.at(-1)?.result),
+        Effect.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (threadId) =>
+              Effect.succeed(liveThreadShell(threadId, { runtimeMode })),
+          }),
+        ),
+        Effect.result,
+        Effect.map((result) => JSON.stringify(result)),
+      );
+    for (const mode of ["approval-required", "auto-accept-edits", "auto"] as const) {
+      expect(yield* upload(mode, ["/fixture/private.txt"]), mode).toContain("capability_denied");
+      // Cancelling the picker reads nothing, so it gets as far as looking for a browser.
+      expect(yield* upload(mode, []), mode).not.toContain("capability_denied");
+    }
+    expect(yield* upload("full-access", ["/fixture/private.txt"])).not.toContain(
+      "capability_denied",
+    );
   }).pipe(withPreviewScope),
 );
 

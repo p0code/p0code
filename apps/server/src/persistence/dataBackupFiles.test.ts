@@ -131,6 +131,82 @@ it("stages without changing live data, requires approval, and preserves replaced
   );
 });
 
+it.each([false, true])(
+  "keeps access that ended after the backup ended (current database unreadable: %s)",
+  async (unreadable) => {
+    const f = await fixture();
+    f.db.exec(`
+      CREATE TABLE auth_sessions (session_id TEXT PRIMARY KEY, revoked_at TEXT);
+      CREATE TABLE auth_pairing_links (id TEXT PRIMARY KEY, revoked_at TEXT, consumed_at TEXT);
+      CREATE TABLE auth_connect_devices (proof_key_thumbprint TEXT PRIMARY KEY);
+      CREATE TABLE public_tunnels (id TEXT PRIMARY KEY, status TEXT, slug TEXT, rid TEXT,
+        expires_at INTEGER, link_secret_id TEXT, target_json TEXT, target_dev TEXT, target_ino TEXT);
+      CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, payload_json TEXT,
+        archived_at TEXT, deleted_at TEXT);
+      CREATE TABLE orchestration_events (stream_id TEXT, application_event_version INTEGER,
+        aggregate_kind TEXT, payload_json TEXT);
+      INSERT INTO orchestration_v2_projection_threads (thread_id, payload_json)
+        SELECT value, json_object('guestShare', json_object('id', value, 'expiresAt', '2099-01-01T00:00:00.000Z',
+          'guestName', NULL, 'messages', json_array('waiting')))
+        FROM json_each('["kept","closed","redeemed","archived"]');
+      INSERT INTO orchestration_events
+        SELECT thread_id, 2, 'thread', payload_json FROM orchestration_v2_projection_threads;
+      INSERT INTO auth_sessions VALUES ('kept', NULL), ('revoked-later', NULL), ('pruned-later', NULL);
+      INSERT INTO auth_pairing_links VALUES ('used-later', NULL, NULL);
+      INSERT INTO auth_connect_devices VALUES ('kept'), ('removed-later');
+      INSERT INTO public_tunnels (id, status) VALUES ('kept', 'live'), ('closed-later', 'live'), ('rotated', 'live');
+    `);
+    const { directory } = await f.snapshot();
+    f.db.exec(`
+      UPDATE auth_sessions SET revoked_at = '2026-01-01' WHERE session_id = 'revoked-later';
+      DELETE FROM auth_sessions WHERE session_id = 'pruned-later';
+      UPDATE auth_pairing_links SET consumed_at = '2026-01-01';
+      DELETE FROM auth_connect_devices WHERE proof_key_thumbprint = 'removed-later';
+      UPDATE public_tunnels SET status = 'closed' WHERE id = 'closed-later';
+      UPDATE public_tunnels SET link_secret_id = 'new' WHERE id = 'rotated';
+      UPDATE orchestration_v2_projection_threads SET payload_json = '{}' WHERE thread_id = 'closed';
+      UPDATE orchestration_v2_projection_threads SET archived_at = '2026-01-01' WHERE thread_id = 'archived';
+      UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(payload_json, '$.guestShare.guestName', 'Guest') WHERE thread_id = 'redeemed';
+    `);
+    f.db.close();
+    if (unreadable) await NodeFSP.writeFile(f.config.dbPath, "not a database");
+    const pending = await stageRestore(f.config, directory, f.plugin);
+    await approveRestore(f.config, pending.id);
+    await applyApprovedRestore(f.config);
+    const live = new NodeSqlite.DatabaseSync(f.config.dbPath, { readOnly: true });
+    const ids = (query: string) =>
+      live
+        .prepare(query)
+        .all()
+        .map((row) => row.id);
+    const kept = unreadable ? [] : ["kept"];
+    try {
+      expect(ids("SELECT session_id AS id FROM auth_sessions WHERE revoked_at IS NULL")).toEqual(
+        kept,
+      );
+      expect(ids("SELECT id FROM auth_pairing_links WHERE revoked_at IS NULL")).toEqual([]);
+      expect(ids("SELECT proof_key_thumbprint AS id FROM auth_connect_devices")).toEqual(kept);
+      expect(ids("SELECT id FROM public_tunnels WHERE status = 'live'")).toEqual(kept);
+      const stillOpen = "json_extract(payload_json, '$.guestShare.expiresAt') > '2098-01-01'";
+      expect(
+        ids(`SELECT thread_id AS id FROM orchestration_v2_projection_threads WHERE ${stillOpen}`),
+      ).toEqual(kept);
+      expect(ids(`SELECT stream_id AS id FROM orchestration_events WHERE ${stillOpen}`)).toEqual(
+        kept,
+      );
+      expect(
+        ids(
+          "SELECT json_extract(payload_json, '$.guestShare.messages[0]') AS id FROM orchestration_v2_projection_threads WHERE thread_id = 'closed'",
+        ),
+      ).toEqual(["waiting"]);
+      expect(live.prepare("SELECT COUNT(*) AS n FROM chats").get()?.n).toBe(1);
+    } finally {
+      live.close();
+    }
+  },
+);
+
 it("refuses a newer migration head and preserves an earlier pending restore", async () => {
   const f = await fixture();
   try {

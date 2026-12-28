@@ -211,7 +211,10 @@ function forwardedClientAddress(
  * Prevents reverse proxies from reusing one backend TCP socket across different Host headers on
  * non-upgrade HTTP requests, while preserving WebSocket Upgrade handshakes intact.
  */
-function rewriteProxiedHttpHead(bytes: Buffer, headerEnd: number): Buffer {
+function rewriteProxiedHttpHead(
+  bytes: Buffer,
+  headerEnd: number,
+): { readonly bytes: Buffer; readonly upgrade: boolean } {
   const lines = bytes.subarray(0, headerEnd).toString("latin1").split("\r\n");
   const requestLine = lines.shift() ?? "";
   let hasUpgrade = false;
@@ -234,7 +237,7 @@ function rewriteProxiedHttpHead(bytes: Buffer, headerEnd: number): Buffer {
     else if (name === "x-forwarded-proto") hasForwardedProto = true;
   }
   const isUpgrade = hasUpgrade && hasConnectionUpgrade;
-  if (isUpgrade && hasForwardedProto) return bytes;
+  if (isUpgrade && hasForwardedProto) return { bytes, upgrade: true };
   const rewritten = isUpgrade
     ? [...lines]
     : lines.filter((line) => {
@@ -246,7 +249,76 @@ function rewriteProxiedHttpHead(bytes: Buffer, headerEnd: number): Buffer {
   if (!isUpgrade) rewritten.push("Connection: close");
   if (!hasForwardedProto) rewritten.push("X-Forwarded-Proto: https");
   const head = Buffer.from(`${requestLine}\r\n${rewritten.join("\r\n")}\r\n\r\n`, "latin1");
-  return headerEnd + 4 < bytes.length ? Buffer.concat([head, bytes.subarray(headerEnd + 4)]) : head;
+  return {
+    bytes: Buffer.concat([head, bytes.subarray(headerEnd + 4)]),
+    upgrade: isUpgrade,
+  };
+}
+
+const REPLY_HEAD_LIMIT = 64 * 1024;
+const HEADER_LINE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+:[^\r\n\0]*$/;
+
+/**
+ * Relays an environment's reply with `Connection: close` on it. The environment may ignore the
+ * same header on the request, and the reverse proxy would then send the next request on this
+ * connection, whichever machine it is for, down this environment's tunnel. A head the proxy might
+ * read differently ends the connection instead.
+ */
+function pipeSingleReply(
+  stream: MuxStream,
+  socket: NodeNet.Socket,
+  upgrade: boolean,
+  options: { readonly end: boolean },
+): void {
+  let remaining = REPLY_HEAD_LIMIT;
+  let bytes = Buffer.alloc(0);
+  const onData = (chunk: Buffer): void => {
+    bytes = Buffer.concat([bytes, chunk]);
+    for (;;) {
+      const end = bytes.indexOf("\r\n\r\n");
+      if ((end < 0 ? bytes.length : end + 4) > remaining) {
+        stream.destroy();
+        return;
+      }
+      if (end < 0) return;
+      const lines = bytes.subarray(0, end).toString("latin1").split("\r\n");
+      const statusLine = lines.shift() ?? "";
+      const status = Number(/^HTTP\/1\.[01] (\d{3})(?: [^\r\n\0]*)?$/.exec(statusLine)?.[1]);
+      const switching = status === 101;
+      if (
+        !(status >= 100) ||
+        (switching && !upgrade) ||
+        !lines.every((line) => HEADER_LINE.test(line))
+      ) {
+        stream.destroy();
+        return;
+      }
+      const rest = bytes.subarray(end + 4);
+      if (status < 200 && !switching) {
+        remaining -= end + 4;
+        socket.write(bytes.subarray(0, end + 4));
+        bytes = rest;
+        continue;
+      }
+      stream.off("data", onData);
+      stream.pause();
+      if (switching) {
+        socket.write(bytes.subarray(0, end + 4));
+      } else {
+        const kept = lines.filter(
+          (line) => !/^(?:connection|keep-alive|proxy-connection):/i.test(line),
+        );
+        socket.write(
+          `${[statusLine, ...kept, "Connection: close"].join("\r\n")}\r\n\r\n`,
+          "latin1",
+        );
+      }
+      if (rest.length > 0) stream.unshift(rest);
+      stream.pipe(socket, options);
+      return;
+    }
+  };
+  stream.on("data", onData);
 }
 interface Tunnel {
   environment: EnrolledEnvironment;
@@ -1280,8 +1352,10 @@ export class RelayServer {
     socket: NodeNet.Socket,
     stream: MuxStream,
     initial: Buffer,
-    offline?: string,
+    // Set for plain HTTP, where a proxy in front may reuse the connection.
+    http?: { readonly upgrade: boolean; readonly offline?: string | undefined },
   ): void {
+    const offline = http?.offline;
     // A tunnel can reset or end before the machine answers. Never append HTML to a reply.
     const close = () => {
       if (offline && !stream.replied) {
@@ -1302,7 +1376,8 @@ export class RelayServer {
         else close();
       });
     }
-    stream.pipe(socket, { end: !offline });
+    if (http) pipeSingleReply(stream, socket, http.upgrade, { end: !offline });
+    else stream.pipe(socket);
   }
   private async routeTls(socket: NodeNet.Socket): Promise<void> {
     const hello = await readClientHello(socket);
@@ -1392,7 +1467,8 @@ export class RelayServer {
           );
           return;
         }
-        this.bridge(socket, stream, rewriteProxiedHttpHead(bytes, end), offline);
+        const head = rewriteProxiedHttpHead(bytes, end);
+        this.bridge(socket, stream, head.bytes, { upgrade: head.upgrade, offline });
         return;
       }
       const ownDomain = (domain: string | undefined): boolean =>
@@ -1417,7 +1493,7 @@ export class RelayServer {
         const destination = this.destination(hostname, "http", this.clientAddress(socket));
         const stream = destination && this.openStream(socket, destination);
         if (stream) {
-          this.bridge(socket, stream, bytes);
+          this.bridge(socket, stream, bytes, { upgrade: false });
           return;
         }
       }

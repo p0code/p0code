@@ -1680,6 +1680,8 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
     ),
   );
   const remoteForwardTarget = `${input.remoteHost === "::1" ? "[::1]" : input.remoteHost}:${input.remotePort}`;
+  // GatewayPorts in the user's SSH configuration would otherwise decide the bind address.
+  const localForward = `127.0.0.1:${input.localPort}:${remoteForwardTarget}`;
   const directArgs = [
     ...baseSshArgs(input.resolvedTarget, {
       batchMode: input.authOptions.batchMode ?? "no",
@@ -1699,13 +1701,11 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
     "-n",
     "-N",
     "-L",
-    `${input.localPort}:${remoteForwardTarget}`,
+    localForward,
     "--",
     hostSpec,
   ];
   const { controlPath, scope } = input;
-  // The master's own GatewayPorts would otherwise decide the bind address.
-  const controlMasterForward = `127.0.0.1:${input.localPort}:${remoteForwardTarget}`;
   const { args, stdin } =
     controlPath === null
       ? { args: directArgs, stdin: { stream: Stream.empty, endOnDone: true } }
@@ -1721,7 +1721,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
             "ControlMaster=no",
             "-T",
             "-L",
-            controlMasterForward,
+            localForward,
             "--",
             hostSpec,
             "sh -c 'exec cat >/dev/null'",
@@ -1738,13 +1738,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
     yield* Scope.addFinalizer(
       scope,
       runSshCommand(input.resolvedTarget, {
-        preHostArgs: [
-          ...controlMasterArgs(controlPath),
-          "-O",
-          "cancel",
-          "-L",
-          controlMasterForward,
-        ],
+        preHostArgs: [...controlMasterArgs(controlPath), "-O", "cancel", "-L", localForward],
       }).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(FileSystem.FileSystem, fileSystemService),

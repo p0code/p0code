@@ -10,6 +10,7 @@ import * as NodePath from "node:path";
 import {
   acpClientExecuteDisposition,
   acpMcpToolApprovalElicitationDisposition,
+  acpMcpToolApprovalResponse,
   acpPermissionDisposition,
   makeAcpClientPolicyGrants,
   type AcpRuntimePolicy,
@@ -399,8 +400,33 @@ describe("acpMcpToolApprovalElicitationDisposition", () => {
       _meta: { codex_approval_kind: "mcp_tool_call" },
     } satisfies EffectAcpSchema.CreateElicitationRequest;
 
+    const booleanSchema = { type: "object", properties: { approved: { type: "boolean" } } };
+    assert.deepStrictEqual(acpMcpToolApprovalResponse("accept", tagged.requestedSchema), {
+      action: "accept",
+      content: {},
+    });
+    assert.deepStrictEqual(acpMcpToolApprovalResponse("accept", booleanSchema), {
+      action: "accept",
+      content: { approved: true },
+    });
+    assert.deepStrictEqual(acpMcpToolApprovalResponse("decline", booleanSchema), {
+      action: "decline",
+    });
+    for (const decision of ["cancel", "acceptForSession", "acceptAlways"] as const) {
+      assert.deepStrictEqual(acpMcpToolApprovalResponse(decision, tagged.requestedSchema), {
+        action: "cancel",
+      });
+    }
+
     assert.equal(acpMcpToolApprovalElicitationDisposition(fullAccess, tagged), "allow");
     assert.equal(acpMcpToolApprovalElicitationDisposition(approvalRequired, tagged), "ask");
+    assert.equal(
+      acpMcpToolApprovalElicitationDisposition(
+        { runtimeMode: "auto-accept-edits", cwd: process.cwd() },
+        tagged,
+      ),
+      "ask",
+    );
     assert.equal(
       acpMcpToolApprovalElicitationDisposition(
         { ...fullAccess, approvalPolicy: "on-request" },

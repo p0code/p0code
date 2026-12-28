@@ -763,9 +763,11 @@ const gitCommand = Effect.fn("GitVcsDriver.gitCommand")(
     }),
 );
 
-const NO_HOOKS_ARGS = [["core.hooksPath", "/dev/null"] as const, ...HOOK_EVENT_DISABLES].flatMap(
-  ([key, value]) => ["-c", `${key}=${value}`],
-);
+const NO_HOOKS_ARGS = [
+  ["core.hooksPath", "/dev/null"] as const,
+  ["core.fsmonitor", "false"] as const,
+  ...HOOK_EVENT_DISABLES,
+].flatMap(([key, value]) => ["-c", `${key}=${value}`]);
 
 const HEAD_MOVES_SCAN_LIMIT = 512;
 const HEAD_MARK_TRAILER = "T3-Head-Moved-At";
@@ -784,7 +786,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
   const path = yield* Path.Path;
   const processes = yield* VcsProcess.VcsProcess;
   // Checkpoints and status run unasked in folders an agent can write, so no hook found there runs:
-  // not a hook file, nor one that Git 2.55 and later take from the configuration.
+  // not a hook file, a file monitor, nor one that Git 2.55 and later take from the configuration.
   const vcsProcess: VcsProcess.VcsProcess["Service"] = {
     ...processes,
     run: (input) =>

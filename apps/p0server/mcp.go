@@ -73,6 +73,17 @@ func mcpTokenAllowed(r *http.Request, st *state) bool {
 	return valid
 }
 
+// mcpAccess checks the caller's token again under the lock: a deploy can hold it for minutes, and
+// a token revoked meanwhile must not have its queued change applied.
+func (s service) mcpAccess(req *mcp.CallToolRequest, fn func(*state) error) error {
+	return s.store.access(func(st *state) error {
+		if req.Extra == nil || st.bearer(req.Extra.Header, true) == nil {
+			return errors.New("authentication required")
+		}
+		return fn(st)
+	})
+}
+
 type mcpAppAction string
 
 type mcpDeployInput struct {
@@ -142,11 +153,11 @@ func (s service) mcpServer() *mcp.Server {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "deploy_app",
 		Description: "Create or replace an app from an image and start it, then return the app. The app keeps its address across deploys.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, input mcpDeployInput) (*mcp.CallToolResult, appView, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, input mcpDeployInput) (*mcp.CallToolResult, appView, error) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
 		var value appView
-		err := s.store.access(func(st *state) error {
+		err := s.mcpAccess(req, func(st *state) error {
 			if err := s.deploy(ctx, st, deployInput{
 				Name:          input.Name,
 				Source:        source{Kind: "image", Image: input.Image},
@@ -216,7 +227,7 @@ func (s service) mcpServer() *mcp.Server {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "app_action",
 		Description: "Redeploy (pull the same image again), roll back to the previous image, start, stop or remove an app. Remove answers {removed:true}.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, input mcpActionInput) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, input mcpActionInput) (*mcp.CallToolResult, any, error) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
 		switch input.Action {
@@ -225,7 +236,7 @@ func (s service) mcpServer() *mcp.Server {
 			return nil, nil, errors.New("action must be redeploy, rollback, start, stop or remove")
 		}
 		var value any
-		err := s.store.access(func(st *state) error {
+		err := s.mcpAccess(req, func(st *state) error {
 			if err := s.action(ctx, st, input.Name, string(input.Action)); err != nil {
 				return err
 			}
@@ -260,11 +271,11 @@ func (s service) mcpServer() *mcp.Server {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "link_database",
 		Description: "Link an existing app to a database it is approved for, or unlink it. Recreates the app's container; a linked app reads the connection URL from DATABASE_URL. Unlinking keeps the data.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, input mcpDatabaseInput) (*mcp.CallToolResult, appView, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, input mcpDatabaseInput) (*mcp.CallToolResult, appView, error) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
 		var value appView
-		err := s.store.access(func(st *state) error {
+		err := s.mcpAccess(req, func(st *state) error {
 			if err := s.setDatabase(ctx, st, input.Name, input.Database); err != nil {
 				return err
 			}

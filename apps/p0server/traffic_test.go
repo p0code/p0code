@@ -127,7 +127,7 @@ func TestTrafficRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{"192.0.2.1\n}", "0.0.0.0/0", "::/0", "10.1.1.1/8", "host.test"} {
-		_, err := s.setTraffic(ctx, trafficInput{Name: "one", BlockedIPs: &[]string{bad}})
+		_, err := s.setTraffic(ctx, trafficInput{Name: "one", BlockedIPs: &[]string{bad}}, s.store.access)
 		if err == nil || !strings.Contains(err.Error(), "canonical") {
 			t.Fatalf("%s: %v", bad, err)
 		}
@@ -156,11 +156,13 @@ func TestTrafficTools(t *testing.T) {
 	}
 	s.docker = docker{run: s.run}
 	st := state{Config: config{BaseDomain: "apps.example.com"}, Apps: map[string]app{"one": {ID: id, Subdomain: "one", Current: revision{Port: 80}}}, Snippet: path}
+	_, token := issue(&st, "traffic test", false)
 	if err := s.store.save(&st); err != nil {
 		t.Fatal(err)
 	}
 	a, b := mcp.NewInMemoryTransports()
-	server, err := s.mcpServer().Connect(ctx, a, nil)
+	tools := mcpWithToken(s, token)
+	server, err := tools.Connect(ctx, a, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

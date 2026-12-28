@@ -1265,6 +1265,14 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
     maxStreams: 2, // One owner stream per source. The open WebSocket below fills it.
     trustedProxies,
   });
+  // The relay releases the per-source slot when its incoming socket closes. The app's
+  // tunnel stream can close earlier, especially on Linux.
+  const waitForOwnerSlot = () =>
+    Promise.all(
+      Array.from(relay["bridged"].keys(), (socket) =>
+        NodeEvents.EventEmitter.once(socket, "close"),
+      ),
+    );
   const seen: Array<{
     encrypted: boolean;
     remoteAddress: string | undefined;
@@ -1279,6 +1287,18 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
           ? req.headers["x-forwarded-proto"]
           : undefined,
     });
+    if (req.url === "/too-many-hints") {
+      const hint = "HTTP/1.1 103 Early Hints\r\nX-Hint: " + "x".repeat(4096) + "\r\n\r\n";
+      req.socket.end(hint.repeat(17) + "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+      return;
+    }
+    if (req.url === "/ignores-close") {
+      // An environment that keeps its side open whatever the relay asked for.
+      req.socket.write(
+        "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nKeep-Alive: timeout=60\r\nContent-Length: 2\r\n\r\nok",
+      );
+      return;
+    }
     res.end(`proxied:${req.url}`);
   });
   const appWs = new WebSocketServer({ noServer: true });
@@ -1463,10 +1483,43 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
     expect(reply.status).toBe(200);
     expect(reply.body).toBe("proxied:/hello?ok=1");
     expect(seen).toEqual([{ encrypted: true, remoteAddress: expectedAddress, proto: "https" }]);
+    await waitForOwnerSlot();
     await expect(httpsRequest(navigation)).resolves.toMatchObject({
       status: 200,
       body: `proxied:${navigation.path}`,
     });
+
+    await waitForOwnerSlot();
+    // A proxy that reuses its connections must not send another machine's request to this one.
+    const reusing = new NodeHttp.Agent({ keepAlive: true, maxSockets: 1 });
+    const fromProxy = (host: string, path: string) =>
+      new Promise<{ status: number | undefined; connection: string | undefined }>(
+        (resolve, reject) => {
+          NodeHttp.get(
+            { host: "127.0.0.1", port: ports.httpPort, agent: reusing, path, headers: { host } },
+            (res) => {
+              res.resume();
+              res.once("end", () =>
+                resolve({ status: res.statusCode, connection: res.headers.connection }),
+              );
+            },
+          ).once("error", reject);
+        },
+      );
+    const answered = seen.length;
+    expect(await fromProxy("abcdef.relay.test", "/ignores-close")).toEqual({
+      status: 200,
+      connection: "close",
+    });
+    expect(await fromProxy("other1.relay.test", "/for-another-machine")).toMatchObject({
+      status: 502,
+    });
+    expect(seen).toHaveLength(answered + 1);
+    await waitForOwnerSlot();
+    await expect(fromProxy("abcdef.relay.test", "/too-many-hints")).rejects.toThrow();
+    expect(seen).toHaveLength(answered + 2);
+    reusing.destroy();
+    await waitForOwnerSlot();
 
     // WebSocket upgrade over behind-proxy stream works end-to-end.
     const ws = new WebSocket(`wss://abcdef.relay.test:${proxyPort}/ws`, {

@@ -396,7 +396,8 @@ const make = Effect.gen(function* () {
         operation: "HandoffGit",
         command: "git",
         cwd,
-        args,
+        // A monitor the repository's configuration names would run outside the agent's sandbox.
+        args: ["-c", "core.fsmonitor=false", ...args],
         timeoutMs: options.timeoutMs ?? 120_000,
         ...(options.env === undefined ? {} : { env: options.env }),
         ...(options.onStdoutChunk === undefined ? {} : { onStdoutChunk: options.onStdoutChunk }),
