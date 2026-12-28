@@ -150,8 +150,10 @@ it.effect("turns off every kind of hook for a checkpoint", () =>
     const { checkpointRef } = yield* makeCheckpointFixture(driver, cwd);
     ran.length = 0;
     yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef });
+    yield* driver.checkpoints.resolveCleanHead(cwd);
     assert.isNotEmpty(ran);
     for (const args of ran) {
+      assert.include(args, "core.fsmonitor=false");
       assert.include(args, "core.hooksPath=/dev/null");
       assert.include(args, "hook.reference-transaction.enabled=false");
       assert.include(args, "hook.post-index-change.enabled=false");

@@ -175,7 +175,8 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
       .execute({
         operation: input.operation,
         cwd,
-        args,
+        // Cleanup runs unasked, so no file monitor the repository names may run.
+        args: ["-c", "core.fsmonitor=false", ...args],
         maxOutputBytes: INDEX_LIST_MAX_BYTES,
         timeoutMs: WORKTREE_REMOVE_TIMEOUT_MS,
         ...(env === undefined ? {} : { env }),
@@ -275,6 +276,8 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
       operation: input.operation,
       cwd: worktreePath,
       args: [
+        "-c",
+        "core.fsmonitor=false",
         "status",
         "--porcelain",
         // Leave untracked files for the removal worker so a refusal or rollback keeps them.
