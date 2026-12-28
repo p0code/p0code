@@ -117,7 +117,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 
 - [Add environment](./add-environment.md) — Find connected machines or add one by link, address or SSH.
 - [Remote access](./remote-access.md) — T3 Connect, LAN/Tailscale pairing, desktop SSH, multi-route failover, load balancing, and linked environments.
-- [Remote sandboxes](./sandboxes.md) — copy a Git project to a Docker host and monitor agents through your relay.
+- [Sandboxes](./sandboxes.md) — run code locally, on an organization host or in Boat, or copy a project to a remote Docker host.
 - [T3 Connect troubleshooting](./t3-connect-troubleshooting.md) — Diagnosing tunnel, port 7844, DNS, clock, and account errors.
 - [Cloudflare Tunnel](./cloudflare-tunnel.md) — Pair through a locally managed named tunnel.
 - [Run agents on Android](./android-local-agents.md) — Use the same phone or a spare Android host through Termux.

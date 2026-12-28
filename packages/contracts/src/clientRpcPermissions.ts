@@ -4,6 +4,7 @@ import {
   AuthDiagnosticsReadScope,
   AuthAccessWriteScope,
   AuthStandardClientScopes,
+  AuthAdministrativeClientScopes,
   AuthDeployOperateScope,
   AuthFilesystemReadScope,
   AuthRelayReadScope,
@@ -32,6 +33,8 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.serverSandboxOptions]: AuthTerminalOperateScope,
+  [WS_METHODS.serverRunSandboxCode]: AuthTerminalOperateScope,
   [WS_METHODS.serverRelayPairPeer]: AuthAccessWriteScope,
   [WS_METHODS.serverRelaySetAccountPairing]: AuthRelayWriteScope,
   [WS_METHODS.serverRelayLink]: AuthRelayWriteScope,
@@ -212,6 +215,9 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  // Sandbox runs use the host owner's container engine or cloud account.
+  if (method === WS_METHODS.serverSandboxOptions || method === WS_METHODS.serverRunSandboxCode)
+    return AuthAdministrativeClientScopes;
   if (method === WS_METHODS.serverRelayPairPeer) return AuthStandardClientScopes;
   if (method === WS_METHODS.serverReadAgentScreen) return AuthStandardClientScopes;
   if (method === WS_METHODS.cloudAgentsLaunch || method === WS_METHODS.cloudAgentsFollowUp)

@@ -90,7 +90,7 @@ const declareNamespace = <R>({ name, doc, methods }: P0Namespace<R>) => {
   return `// p0.${name}: ${doc}\ndeclare namespace p0.${name} {\n${functions.join("\n")}\n}`;
 };
 
-const GENERAL_TERMS = new Set(["p0", "api", "p0_code", "code", "script", "sandbox"]);
+const GENERAL_TERMS = new Set(["p0", "api", "p0_code", "code", "script"]);
 
 /**
  * TypeScript declarations for the namespaces a query is about, or all of them when it asks for

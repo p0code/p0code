@@ -24,6 +24,7 @@ import { runtimeModeConfig, runtimeModeOptions } from "../chat/runtimeModeConfig
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { CodeSandboxRow } from "./CodeSandboxRow";
 import { resolveProviderSandbox, type SandboxState } from "./environmentSandbox.logic";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
@@ -151,6 +152,9 @@ function SandboxRows({
           />
         ))
       )}
+      {config.environment.capabilities?.codeSandboxes ? (
+        <CodeSandboxRow environmentId={environmentId} />
+      ) : null}
       <ContainerRow environmentId={environmentId} />
     </>
   );

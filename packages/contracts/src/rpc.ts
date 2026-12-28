@@ -1,4 +1,10 @@
 import {
+  SandboxCodeOptions,
+  SandboxCodeInput,
+  SandboxCodeResult,
+  SandboxCodeError,
+} from "./codeSandbox.ts";
+import {
   ContextBreakdown,
   ContextBreakdownError,
   ContextBreakdownInput,
@@ -851,6 +857,8 @@ export const WS_METHODS = {
   serverGetTraceDiagnostics: "server.getTraceDiagnostics",
   serverGetProcessDiagnostics: "server.getProcessDiagnostics",
   serverGetHostResources: "server.getHostResources",
+  serverSandboxOptions: "server.sandboxOptions",
+  serverRunSandboxCode: "server.runSandboxCode",
   serverGetProcessResourceHistory: "server.getProcessResourceHistory",
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
@@ -1622,6 +1630,18 @@ const WsServerGetHostResourcesRpc = Rpc.make(WS_METHODS.serverGetHostResources, 
   payload: Schema.Struct({}),
   success: HostResourcesSnapshot,
   error: EnvironmentAuthorizationError,
+});
+
+const WsServerSandboxOptionsRpc = Rpc.make(WS_METHODS.serverSandboxOptions, {
+  payload: Schema.Struct({}),
+  success: SandboxCodeOptions,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerRunSandboxCodeRpc = Rpc.make(WS_METHODS.serverRunSandboxCode, {
+  payload: SandboxCodeInput,
+  success: SandboxCodeResult,
+  error: Schema.Union([SandboxCodeError, EnvironmentAuthorizationError]),
 });
 
 const WsServerGetProcessResourceHistoryRpc = Rpc.make(WS_METHODS.serverGetProcessResourceHistory, {
@@ -3615,6 +3635,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetTraceDiagnosticsRpc,
   WsServerGetProcessDiagnosticsRpc,
   WsServerGetHostResourcesRpc,
+  WsServerSandboxOptionsRpc,
+  WsServerRunSandboxCodeRpc,
   WsServerGetProcessResourceHistoryRpc,
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerRetryResourceTelemetryRpc,

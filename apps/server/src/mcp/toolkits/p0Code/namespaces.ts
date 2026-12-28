@@ -1,3 +1,4 @@
+import { sandboxNamespace } from "./codeSandbox.ts";
 import { kicadNamespace } from "./kicad.ts";
 import { regionsNamespace } from "./regions.ts";
 import { testVmNamespace } from "./testVm.ts";
@@ -17,6 +18,7 @@ export const P0_NAMESPACES: ReadonlyArray<P0Namespace<P0Services>> = [
   testVmNamespace,
   regionsNamespace,
   kicadNamespace,
+  sandboxNamespace,
 ];
 
 /** The services the namespaces' methods use; `p0_code` declares them as its dependencies. */
