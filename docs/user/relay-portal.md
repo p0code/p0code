@@ -7,8 +7,12 @@ still works through its own address and pairing link.
 ## Open your devices
 
 Signing in opens the regular p0code app on an online machine, preferring one that allows
-account pairing. **Devices** shows the current machine, saved environments and other machines
-on the account. Select **Connect** to add one or **Open** to start working there.
+account pairing. **Devices** lists your current machine and saved environments first.
+Choose **Open** to start working on a connected machine. Under **Available to connect**,
+choose **Connect** to add a machine to this workspace.
+
+Expand **Unavailable** to see offline devices and relay addresses that didn't answer.
+An address can belong to a machine you already use through another connection.
 
 **Relay account** takes you back to `/portal` to switch the machine hosting the workspace
 or sign out. If all machines are offline, the relay shows that list until one comes online.
