@@ -12,8 +12,16 @@ finish running tasks first. You can dismiss the sidebar notice and return later.
 On macOS, install p0code in a writable Applications folder before updating.
 Downloads are checked against the release checksum, and the new app must use
 the same signing certificate as the installed app. If either check fails, the
-current app stays in place. A changed signing certificate requires a manual
-installation from the release page.
+current app stays in place.
+
+Some older Mac builds have no signing certificate. If p0code reports this
+or an older updater stops at `Executable=…`, check **Settings → About** first.
+If the update already applied, no action is needed. Otherwise, download the
+signed Mac DMG for your track from [p0code releases](https://github.com/p0code/p0code/releases).
+Verify the DMG against the release’s `SHA256SUMS`, quit p0code and replace the
+app in Applications once. Later updates can use that signing certificate.
+If the **download** has no certificate or the signer unexpectedly changes,
+leave the current app in place until you can confirm the release.
 
 On Fedora, an RPM update can ask for administrator approval each time. Approve
 it in your desktop's system dialog. If you cancel, you can retry from

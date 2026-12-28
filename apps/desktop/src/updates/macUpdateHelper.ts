@@ -33,15 +33,27 @@ cleanup() {
 trap 'cleanup "\${1:-}"' EXIT
 fingerprint() {
   rm -f "$work"/cert[0-9]*
-  codesign --display --extract-certificates="$work/cert" "$1" >&2 || return 1
-  test -s "$work/cert0" || return 1
+  if ! codesign --display --extract-certificates="$work/cert" "$1" >&2; then
+    echo "macOS could not read the $2 app's signature." >&2
+    return 1
+  fi
+  if [ ! -s "$work/cert0" ]; then
+    if [ "$2" = installed ]; then
+      echo 'The installed app has no signing certificate. Install a signed copy from the releases page once to enable automatic updates.' >&2
+    else
+      echo 'The downloaded app has no signing certificate. Wait for a signed release.' >&2
+    fi
+    return 1
+  fi
   local digest
   digest=$(shasum -a 256 "$work/cert0" | cut -d ' ' -f 1) || return 1
   rm -f "$work"/cert[0-9]*
   [ -n "$digest" ] || return 1
   printf '%s\\n' "$digest"
 }
-if [ "\${1:-}" = prepare ]; then
+if [ "\${1:-}" = preflight ]; then
+  fingerprint "$app" installed >/dev/null
+elif [ "\${1:-}" = prepare ]; then
   [ -w "$app" ] && [ -w "$(dirname "$app")" ] || { echo 'Install location is not writable. Move the app to a writable Applications folder.'; exit 1; }
   if [ -e "$backup" ]; then
     codesign --verify --deep --strict "$app"
@@ -57,8 +69,8 @@ if [ "\${1:-}" = prepare ]; then
   source="\${candidates[0]}"
   test -d "$source"
   codesign --verify --deep --strict "$source"
-  current=$(fingerprint "$app")
-  incoming=$(fingerprint "$source")
+  current=$(fingerprint "$app" installed)
+  incoming=$(fingerprint "$source" downloaded)
   [ -n "$current" ] && [ "$current" = "$incoming" ] || { echo 'Update signing certificate does not match the current app.'; exit 1; }
   currentId=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")
   incomingId=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$source/Contents/Info.plist")
@@ -75,8 +87,8 @@ elif [ "\${1:-}" = install ]; then
   done
   if kill -0 ${options.pid} 2>/dev/null; then echo 'App did not quit; update cancelled.'; exit 1; fi
   codesign --verify --deep --strict "$stage"
-  current=$(fingerprint "$app")
-  staged=$(fingerprint "$stage")
+  current=$(fingerprint "$app" installed)
+  staged=$(fingerprint "$stage" downloaded)
   [ -n "$current" ] && [ "$current" = "$staged" ] || exit 1
   replacement="$(dirname "$app")/.p0code-update-$$.app"
   ditto "$stage" "$replacement"
