@@ -32,7 +32,10 @@ import {
   unknownRecord,
   type AcpRuntimePolicy,
 } from "@t3tools/provider-acp/server/clientPolicy";
-import type { AcpSessionModeState } from "@t3tools/provider-acp/server/runtimeModel";
+import {
+  findModelConfigOption,
+  type AcpSessionModeState,
+} from "@t3tools/provider-acp/server/runtimeModel";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { T3_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
 import packageJson from "../../../package.json" with { type: "json" };
@@ -319,11 +322,20 @@ export function antigravityRuntimeModeForSessionMode(modeId: string): RuntimeMod
   }
 }
 
+export function antigravityModelConfig(
+  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> | null | undefined,
+) {
+  const option =
+    findModelConfigOption(configOptions) ??
+    configOptions?.find((candidate) => candidate.id === "model");
+  return option?.type === "select" ? option : undefined;
+}
+
 export function antigravityModelOptions(
   configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
 ) {
-  const model = configOptions.find((option) => option.id === "model");
-  if (model?.type !== "select") return [];
+  const model = antigravityModelConfig(configOptions);
+  if (!model) return [];
   return model.options.flatMap((entry) => ("value" in entry ? [entry] : entry.options));
 }
 
@@ -372,18 +384,17 @@ export const applyAntigravityAcpModelSelection = Effect.fn("applyAntigravityAcpM
     readonly mapError: (cause: EffectAcpErrors.AcpError) => E;
   }): Effect.fn.Return<string | undefined, E> {
     const configOptions = yield* input.runtime.getConfigOptions;
-    const modelConfig = configOptions.find((option) => option.id === "model");
-    const current = modelConfig?.type === "select" ? modelConfig.currentValue : undefined;
+    const modelConfig = antigravityModelConfig(configOptions);
     const resolved = resolveAntigravityModel({
       configOptions,
       model: input.model,
       defaultModel: input.defaultModel,
     });
-    if (resolved === undefined) return current;
+    if (resolved === undefined) return modelConfig?.currentValue;
     const listed = antigravityModelOptions(configOptions).map((option) => option.value);
     const unlisted = !listed.includes(resolved);
     yield* input.runtime
-      .setConfigOption("model", resolved, {
+      .setConfigOption(modelConfig?.id ?? "model", resolved, {
         // A live session keeps the list it opened with, so agy decides on models added since.
         allowUnlistedValue: unlisted,
         // agy can advertise a current model it has not bound yet, and then fails the first prompt.

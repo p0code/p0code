@@ -48,7 +48,7 @@ import {
   withUsageAccess,
 } from "@t3tools/provider-core/server/usageLimits";
 
-import { antigravityThinkingConfig } from "./acp/AntigravityAcpSupport.ts";
+import { antigravityModelConfig, antigravityThinkingConfig } from "./acp/AntigravityAcpSupport.ts";
 import type { AntigravityAccountState } from "./AntigravityAccount.ts";
 
 const EMPTY_MODEL_CAPABILITIES = createModelCapabilities({ optionDescriptors: [] });
@@ -108,10 +108,8 @@ function mergeLiveThinkingConfig(
 }
 
 function sessionModelSlug(setup: SessionSetupResult): string | undefined {
-  const config = setup.configOptions?.find(
-    (option) => option.id === "model" || option.category === "model",
-  );
-  return config?.type === "select" ? config.currentValue : setup.models?.currentModelId;
+  const config = antigravityModelConfig(setup.configOptions);
+  return config?.currentValue ?? setup.models?.currentModelId;
 }
 
 export function buildAntigravityModelsFromSession(
@@ -122,20 +120,14 @@ export function buildAntigravityModelsFromSession(
     readonly authoritative?: boolean;
   },
 ): ReadonlyArray<ServerProviderModel> {
-  const config = setup.configOptions?.find(
-    (option) => option.id === "model" || option.category === "model",
-  );
-  const currentValue =
-    config?.type === "select" ? config.currentValue : setup.models?.currentModelId;
-  const entries =
-    config?.type === "select"
-      ? config.options.flatMap((entry) => ("value" in entry ? [entry] : entry.options))
-      : config === undefined
-        ? (setup.models?.availableModels.map((model) => ({
-            value: model.modelId,
-            name: model.name,
-          })) ?? [])
-        : [];
+  const config = antigravityModelConfig(setup.configOptions);
+  const currentValue = config?.currentValue ?? setup.models?.currentModelId;
+  const entries = config
+    ? config.options.flatMap((entry) => ("value" in entry ? [entry] : entry.options))
+    : (setup.models?.availableModels.map((model) => ({
+        value: model.modelId,
+        name: model.name,
+      })) ?? []);
   const authoritative = options?.authoritative ?? true;
   const defaultModel =
     options?.defaultModel !== undefined
@@ -246,7 +238,10 @@ interface AntigravityProviderOptions {
   readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   readonly rememberRuntimeModes?: (modes: ReadonlyArray<RuntimeMode>) => Effect.Effect<void>;
   /** Last saved values, because passive health checks do not open an ACP session to observe slash commands or unversioned overrides. */
-  readonly rememberedMetadata?: Pick<ServerProvider, "version" | "slashCommands">;
+  readonly rememberedMetadata?: Pick<
+    ServerProvider,
+    "version" | "slashCommands" | "models" | "auth" | "enabled"
+  >;
 }
 
 const RUNTIME_MODES_WITHOUT_AUTO = [
@@ -292,6 +287,18 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
             : {}),
           canRenewCredential: account.canRenew,
         };
+  // A version probe can mark a saved sign-in ready without ever listing models.
+  // Only reuse the matching instance's native catalog for the same saved account.
+  const saved = options.rememberedMetadata;
+  const savedModels =
+    settings.enabled &&
+    saved?.enabled &&
+    initialAccount?.hasSignIn &&
+    initialAccount.email &&
+    saved.auth.status === "authenticated" &&
+    saved.auth.email === initialAccount.email
+      ? saved.models.filter((model) => !model.isCustom)
+      : [];
   const initialDraft = {
     ...buildServerProvider({
       presentation: {
@@ -301,7 +308,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       },
       enabled: settings.enabled,
       checkedAt,
-      models: [],
+      models: savedModels,
       slashCommands: options.rememberedMetadata?.slashCommands ?? [],
       probe: {
         installed: false,
@@ -335,10 +342,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> | null | undefined,
     authoritative: boolean,
   ) => {
-    const model = configOptions?.find(
-      (option) => option.id === "model" || option.category === "model",
-    );
-    if (model?.type !== "select" || !model.currentValue) return;
+    const model = antigravityModelConfig(configOptions);
+    if (!model?.currentValue) return;
     const next = antigravityThinkingConfig(configOptions) ?? null;
     if (authoritative) {
       thinkingLevels.set(model.currentValue, next);
@@ -615,10 +620,17 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
             ...accountAuth(accountState),
           },
           checkedAt: updatedAt,
-          models: buildAntigravityModelsFromSession(started.sessionSetupResult, thinkingLevels, {
-            defaultModel: defaultModelSlug,
-            authoritative,
-          }),
+          models:
+            session?.resumed &&
+            !started.sessionSetupResult.models &&
+            !antigravityModelConfig(started.sessionSetupResult.configOptions) &&
+            draft.auth.status === "authenticated" &&
+            draft.auth.email === accountState?.email
+              ? draft.models
+              : buildAntigravityModelsFromSession(started.sessionSetupResult, thinkingLevels, {
+                  defaultModel: defaultModelSlug,
+                  authoritative,
+                }),
           supportedRuntimeModes,
           supportsTextGeneration,
           ...(cwd
@@ -648,6 +660,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
     update?: { readonly fromCatalogProbe?: boolean },
   ) {
+    // Mode and effort updates may contain no inventory. An explicit empty select still clears it.
+    if (!antigravityModelConfig(configOptions)) return;
     const authoritative = update?.fromCatalogProbe === true;
     observeThinkingLevels(configOptions, authoritative);
     const models = buildAntigravityModelsFromSession({ configOptions }, thinkingLevels, {

@@ -143,6 +143,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
     readonly clearUsage?: Effect.Effect<void>;
     readonly usageAccess?: Effect.Effect<boolean>;
+    readonly rememberedMetadata?: ServerProvider;
     readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
     readonly readAccount?: Effect.Effect<AntigravityAccountState>;
     readonly forgetAccount?: Effect.Effect<void>;
@@ -164,6 +165,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
       ...(options.probeUsage ? { probeUsage: options.probeUsage } : {}),
       ...(options.clearUsage ? { clearUsage: options.clearUsage } : {}),
       usageAccess: options.usageAccess ?? Effect.succeed(true),
+      ...(options.rememberedMetadata ? { rememberedMetadata: options.rememberedMetadata } : {}),
       ...(options.rememberedRuntimeModes
         ? { rememberedRuntimeModes: options.rememberedRuntimeModes }
         : {}),
@@ -543,7 +545,44 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
     }),
   );
 
-  it.effect("replaces live model choices and accepts an empty catalog", () =>
+  it.effect("keeps the same signed-in account's catalog through a restart and partial resume", () =>
+    Effect.gen(function* () {
+      const account: AntigravityAccountState = {
+        email: "first@example.com",
+        expiresAt: undefined,
+        credentialStatus: "valid",
+        canRenew: true,
+        hasSignIn: true,
+      };
+      const readAccount = Effect.succeed(account);
+      const first = yield* makeHarness({ readAccount });
+      yield* first.initialize;
+      yield* first.provider.onSessionStarted(started);
+      const rememberedMetadata = yield* first.provider.snapshot.getSnapshot;
+      expect(rememberedMetadata.models.length).toBeGreaterThan(0);
+      const restarted = yield* makeHarness({ readAccount, rememberedMetadata });
+      yield* restarted.initialize;
+      expect((yield* restarted.provider.snapshot.getSnapshot).models).toEqual(
+        rememberedMetadata.models,
+      );
+      yield* restarted.provider.onSessionStarted(
+        { ...started, sessionSetupResult: { sessionId: started.sessionId, configOptions: [] } },
+        undefined,
+        { resumed: true },
+      );
+      expect((yield* restarted.provider.snapshot.getSnapshot).models).toEqual(
+        rememberedMetadata.models,
+      );
+      const switched = yield* makeHarness({
+        rememberedMetadata,
+        readAccount: Effect.succeed({ ...account, email: "second@example.com" }),
+      });
+      yield* switched.initialize;
+      expect((yield* switched.provider.snapshot.getSnapshot).models).toEqual([]);
+    }),
+  );
+
+  it.effect("keeps choices on unrelated config updates but accepts an explicit empty catalog", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
       yield* harness.initialize;
@@ -570,6 +609,8 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         slashCommands: expectedCommands,
       });
       yield* harness.provider.onConfigOptionsUpdated([]);
+      expect((yield* harness.provider.snapshot.getSnapshot).models).toHaveLength(3);
+      yield* harness.provider.onConfigOptionsUpdated([{ ...modelConfig, options: [] }]);
       expect((yield* harness.provider.snapshot.getSnapshot).models).toEqual([]);
     }),
   );

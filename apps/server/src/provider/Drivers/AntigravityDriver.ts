@@ -71,6 +71,7 @@ import {
   type AntigravityAuthConfig,
 } from "../antigravityAuthSupport.ts";
 import {
+  antigravityModelConfig,
   antigravityModelOptions,
   antigravityExpandsSkillsConfigHome,
   antigravityServesT3Code,
@@ -464,7 +465,7 @@ export const AntigravityDriver: ProviderDriver<
       ),
       Effect.orElseSucceed(() => undefined),
     );
-    // The health check does not run a PATH agy, so start from the version and commands last saved.
+    // Passive health checks cannot list the signed-in account’s models or commands.
     const cachedStatus = yield* resolveProviderStatusCachePath({
       cacheDir: host.paths.providerStatusCacheDir,
       instanceId,
@@ -477,7 +478,7 @@ export const AntigravityDriver: ProviderDriver<
       cachedStatus?.instanceId === instanceId &&
       cachedStatus.driver === DRIVER &&
       cachedStatus.auth.type === auth.authMethod
-        ? { version: cachedStatus.version, slashCommands: cachedStatus.slashCommands }
+        ? cachedStatus
         : undefined;
     for (const directory of [
       directories.runtimeTemp,
@@ -947,7 +948,7 @@ export const AntigravityDriver: ProviderDriver<
       }).pipe(Effect.forkScoped);
       // Thinking levels differ per model and are reported only for the selected one.
       const configOptions = started.sessionSetupResult.configOptions ?? [];
-      const current = configOptions.find((option) => option.id === "model")?.currentValue;
+      const current = antigravityModelConfig(configOptions)?.currentValue;
       const otherModels = antigravityModelOptions(configOptions).filter(
         (model) => model.value !== current,
       );
