@@ -7,6 +7,8 @@ import type {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { withInertMentions } from "../scheduledTasks/webhookTemplate.ts";
+
 /** Bounds consecutive comment-only wakes to stop bot reply loops; check, conflict, or push news resets it. */
 export const PULL_REQUEST_WATCH_WAKE_LIMIT = 10;
 /** How long a head may go without any check before the agent is told none reported. */
@@ -411,7 +413,7 @@ function listed<T>(items: ReadonlyArray<T>, line: (item: T) => string): Array<st
 }
 
 const failedCheckLine = (check: PullRequestCheck) =>
-  `  - ${check.name}${check.status === "failure" ? "" : ` (${check.status})`}${check.url ? ` ${check.url}` : ""}`;
+  `  - ${withInertMentions(check.name)}${check.status === "failure" ? "" : ` (${check.status})`}${check.url ? ` ${check.url}` : ""}`;
 
 function changeLines(
   change: PullRequestWatchChange,
@@ -428,7 +430,10 @@ function changeLines(
     case "checks-awaiting-approval":
       return [
         `- Checks are waiting for approval or action from a maintainer${context.commit}:`,
-        ...listed(change.checks, (check) => `  - ${check.name}${check.url ? ` ${check.url}` : ""}`),
+        ...listed(
+          change.checks,
+          (check) => `  - ${withInertMentions(check.name)}${check.url ? ` ${check.url}` : ""}`,
+        ),
       ];
     case "checks-passed":
       return [
@@ -438,8 +443,9 @@ function changeLines(
       return [
         `- ${change.remarks.length} new ${change.remarks.length === 1 ? "comment" : "comments"}:`,
         ...listed(change.remarks, (remark) => {
-          const where = remark.path === null ? "" : ` on ${remark.path}`;
-          const body = snippet(remark.body);
+          const where = remark.path === null ? "" : ` on ${withInertMentions(remark.path)}`;
+          // Anyone may comment on the pull request, but only the user may call a skill or attach a file.
+          const body = withInertMentions(snippet(remark.body));
           const said = body.length === 0 ? (remark.reviewState ?? "reviewed") : `"${body}"`;
           return `  - ${remark.author?.login ?? "someone"}${where}: ${said}${remark.url ? ` ${remark.url}` : ""}`;
         }),
@@ -454,7 +460,7 @@ function changeLines(
       return [`- The branch now conflicts with ${context.baseBranch}.`];
     case "merge-queue-removed":
       return [
-        `- It was removed from the merge queue without merging${change.reason === null ? "" : `: ${change.reason}`}.`,
+        `- It was removed from the merge queue without merging${change.reason === null ? "" : `: ${withInertMentions(change.reason)}`}.`,
       ];
   }
 }
