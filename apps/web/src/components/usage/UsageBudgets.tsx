@@ -9,6 +9,7 @@ import {
 import { formatCount, formatUsd } from "@t3tools/shared/usageFormat";
 import { Atom } from "effect/reactivity";
 import { T, useGT, useLocale } from "gt-react";
+import { ChevronDownIcon, InfoIcon, PlusIcon } from "lucide-react";
 import { useContext, useState } from "react";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -22,6 +23,8 @@ import { providersIgnoringCheckedAtAtom, serverEnvironment } from "~/state/serve
 import type { EnvironmentUsageStatus } from "~/state/usage";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
   BudgetsSchema,
   PAGE_SIZE,
@@ -79,58 +82,140 @@ export function UsageBudgets({
 }: {
   environments: readonly EnvironmentUsageStatus[];
 }) {
+  const gt = useGT();
+  const [addingTo, setAddingTo] = useState<EnvironmentId | null>(null);
+  const available = environments.filter((env) => env.isConnected && env.canReadDiagnostics);
+  const only = available.length === 1 ? available[0] : undefined;
+  const adding = available.find((env) => env.environmentId === addingTo);
+  // Keep the new form beside the action, even with many saved budgets above its machine.
+  const machines = adding
+    ? [adding, ...environments.filter((env) => env !== adding)]
+    : environments;
+  const addLabel = (
+    <>
+      <PlusIcon aria-hidden />
+      <T>Add budget</T>
+    </>
+  );
   return (
     <section className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        <T>
-          Budgets are reminders on this device. They never stop agents. Each machine counts recorded
-          chats visible in the current profile. Bot totals cover the bot thread only. Account totals
-          follow the provider instance, even after a sign-in change.
-        </T>
-      </p>
-      <p className="text-xs text-muted-foreground">
-        <T>
-          Days start at midnight UTC and weeks start on Monday. Tokens include cache reads and
-          writes. Costs use model list prices. Missing records can lower totals. Refresh to see
-          recent activity.
-        </T>
-      </p>
-      {environments.map((environment) => (
-        <section key={environment.environmentId} className="min-w-0 rounded-xl border p-4">
-          <h2 className="truncate text-sm font-medium">{environment.label}</h2>
-          {environment.canReadDiagnostics && environment.isConnected ? (
-            <MachineBudgets environmentId={environment.environmentId} />
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              <T>Usage is unavailable on this machine.</T>
-            </p>
-          )}
-        </section>
-      ))}
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-[1_1_20rem]">
+          <div className="flex items-center gap-1">
+            <h2 className="text-base font-medium">
+              <T>Budget reminders</T>
+            </h2>
+            <Popover>
+              <PopoverTrigger
+                render={<Button size="icon-sm" variant="ghost" aria-label={gt`How budgets work`} />}
+              >
+                <InfoIcon aria-hidden />
+              </PopoverTrigger>
+              <PopoverPopup width="md" align="start" aria-label={gt`How budgets work`}>
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground">
+                    <T>
+                      Budgets are reminders on this device. They never stop agents. Each machine
+                      counts recorded chats visible in the current profile. Bot totals cover the bot
+                      thread only. Account totals follow the provider instance, even after a sign-in
+                      change.
+                    </T>
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    <T>
+                      Days start at midnight UTC and weeks start on Monday. Tokens include cache
+                      reads and writes. Costs use model list prices. Missing records can lower
+                      totals. Refresh to see recent activity.
+                    </T>
+                  </p>
+                </div>
+              </PopoverPopup>
+            </Popover>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            <T>
+              Track daily or weekly token use and estimated costs on this device. Agents keep
+              running when you reach a limit.
+            </T>
+          </p>
+        </div>
+        {only ? (
+          <Button
+            size="sm"
+            disabled={Boolean(adding)}
+            onClick={() => setAddingTo(only.environmentId)}
+          >
+            {addLabel}
+          </Button>
+        ) : available.length > 1 ? (
+          <Menu>
+            <MenuTrigger render={<Button size="sm" disabled={Boolean(adding)} />}>
+              {addLabel}
+              <ChevronDownIcon aria-hidden />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              {available.map((env) => (
+                <MenuItem key={env.environmentId} onClick={() => setAddingTo(env.environmentId)}>
+                  <span className="truncate">{env.label}</span>
+                </MenuItem>
+              ))}
+            </MenuPopup>
+          </Menu>
+        ) : null}
+      </header>
+      {machines.map((environment) => {
+        const { environmentId, label } = environment;
+        return environment.canReadDiagnostics && environment.isConnected ? (
+          <MachineBudgets
+            key={environmentId}
+            environmentId={environmentId}
+            label={label}
+            onClose={adding === environment ? () => setAddingTo(null) : undefined}
+          />
+        ) : (
+          <p key={environmentId} className="text-sm text-muted-foreground">
+            <span className="font-medium">{label}</span> ·{" "}
+            <T>Usage is unavailable on this machine.</T>
+          </p>
+        );
+      })}
     </section>
   );
 }
 
-function MachineBudgets({ environmentId }: { environmentId: EnvironmentId }) {
+function MachineBudgets({
+  environmentId,
+  label,
+  onClose,
+}: {
+  environmentId: EnvironmentId;
+  label: string;
+  onClose: (() => void) | undefined;
+}) {
   const gt = useGT();
   const primary = useAtomValue(primarySettings);
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
   const threads = useProfileThreads(useSteadyThreadShells());
-  if (!settings || primary === null)
-    return (
-      <p>
-        <T>Waiting for profile settings…</T>
-      </p>
-    );
   const profiles = primary?.accountProfiles.length ? primary : settings;
-  const active = resolveActiveAccountProfile(profiles);
-  if (profiles.accountProfiles.length && !active)
+  const active = profiles && resolveActiveAccountProfile(profiles);
+  if (!settings || primary === null || !profiles || (profiles.accountProfiles.length && !active)) {
     return (
-      <p>
-        <T>Select a profile to manage budgets.</T>
-      </p>
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        <span className="font-medium">{label}</span>
+        {!settings || primary === null ? (
+          <T>Waiting for profile settings…</T>
+        ) : (
+          <T>Select a profile to manage budgets.</T>
+        )}
+        {onClose && (
+          <Button size="sm" variant="ghost" onClick={onClose}>
+            <T>Cancel</T>
+          </Button>
+        )}
+      </div>
     );
+  }
   const targets = new Map([
     ["profile", active ? gt`Profile · ${{ name: active.name }}` : gt`All visible chats`],
   ]);
@@ -159,7 +244,9 @@ function MachineBudgets({ environmentId }: { environmentId: EnvironmentId }) {
     "p0code:usage-budgets:v1:" + JSON.stringify([environmentId, active?.id ?? null]);
   return (
     <BudgetList
-      key={storageKey}
+      key={JSON.stringify([storageKey, Boolean(onClose)])}
+      label={label}
+      onClose={onClose}
       environmentId={environmentId}
       storageKey={storageKey}
       targets={targets}
@@ -168,35 +255,40 @@ function MachineBudgets({ environmentId }: { environmentId: EnvironmentId }) {
 }
 
 function BudgetList({
+  label,
+  onClose,
   environmentId,
   storageKey,
   targets,
 }: {
   environmentId: EnvironmentId;
+  label: string;
+  onClose: (() => void) | undefined;
   storageKey: string;
   targets: ReadonlyMap<string, string>;
 }) {
   const gt = useGT();
   const [saved, setSaved] = useLocalStorage(storageKey, [], BudgetsSchema);
-  const [draft, setDraft] = useState<(UsageBudget & { original?: UsageBudget }) | null>(null);
+  const [draft, setDraft] = useState<(UsageBudget & { original?: UsageBudget }) | null>(
+    onClose ? { target: "profile", unit: "usd", period: "week", amount: 0 } : null,
+  );
   const budgets = saved.filter((budget) => targets.has(budget.target));
   const editing = draft && targets.has(draft.target) ? draft : null;
+  if (!onClose && budgets.length === 0 && !editing) return null;
+  const close = () => {
+    setDraft(null);
+    onClose?.();
+  };
   const selectClass = "mt-1 block h-8 w-full rounded-md border bg-background px-2 text-sm";
   return (
-    <div className="mt-2 space-y-3 text-sm">
-      {budgets.length > 0 && (
-        <BudgetMeters
-          environmentId={environmentId}
-          targets={targets}
-          budgets={budgets}
-          edit={(budget) => setDraft({ ...budget, original: budget })}
-          remove={(budget) => {
-            setSaved((current) => current.filter((other) => !sameBudget(budget, other)));
-            if (draft && sameBudget(draft.original ?? draft, budget)) setDraft(null);
-          }}
-        />
+    <section className="min-w-0 space-y-3 rounded-xl border p-4 text-sm">
+      <h3 className="truncate font-medium">{label}</h3>
+      {onClose && !editing && (
+        <Button size="sm" variant="ghost" onClick={close}>
+          <T>Cancel</T>
+        </Button>
       )}
-      {editing ? (
+      {editing && (
         <form
           className="flex flex-wrap items-end gap-2 text-xs"
           onSubmit={(event) => {
@@ -211,7 +303,7 @@ function BudgetList({
               ),
               { ...values, amount },
             ]);
-            setDraft(null);
+            close();
           }}
         >
           <label className="min-w-0 max-w-full flex-[2_1_14rem]">
@@ -271,25 +363,31 @@ function BudgetList({
               defaultValue={editing.amount || ""}
             />
           </label>
-          <Button type="submit" size="sm">
-            {editing.original || budgets.some((other) => sameBudget(editing, other))
-              ? gt`Update budget`
-              : gt`Save budget`}
-          </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setDraft(null)}>
-            <T>Cancel</T>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" size="sm">
+              {editing.original || budgets.some((other) => sameBudget(editing, other))
+                ? gt`Update budget`
+                : gt`Save budget`}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={close}>
+              <T>Cancel</T>
+            </Button>
+          </div>
         </form>
-      ) : (
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setDraft({ target: "profile", unit: "usd", period: "week", amount: 0 })}
-        >
-          <T>Add budget</T>
-        </Button>
       )}
-    </div>
+      {budgets.length > 0 && (
+        <BudgetMeters
+          environmentId={environmentId}
+          targets={targets}
+          budgets={budgets}
+          edit={(budget) => setDraft({ ...budget, original: budget })}
+          remove={(budget) => {
+            setSaved((current) => current.filter((other) => !sameBudget(budget, other)));
+            if (draft && sameBudget(draft.original ?? draft, budget)) close();
+          }}
+        />
+      )}
+    </section>
   );
 }
 
