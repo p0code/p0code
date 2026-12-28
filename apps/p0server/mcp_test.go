@@ -31,6 +31,20 @@ func tokenService(t *testing.T) (service, string) {
 	return s, token
 }
 
+func mcpWithToken(s service, token string) *mcp.Server {
+	tools := s.mcpServer()
+	// The HTTP endpoint hands tools the request's headers; an in-memory transport has none.
+	tools.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if call, ok := req.(*mcp.CallToolRequest); ok {
+				call.Extra = &mcp.RequestExtra{Header: http.Header{"Authorization": {"Bearer " + token}}}
+			}
+			return next(ctx, method, req)
+		}
+	})
+	return tools
+}
+
 func TestMcpRequiresBearerToken(t *testing.T) {
 	s, _ := tokenService(t)
 	h := s.handler()

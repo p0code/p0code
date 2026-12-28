@@ -218,11 +218,11 @@ func (s service) domainTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "configure_app_domains",
 		Description: "Add or remove an app's custom domain, or require Cloudflare for all of them, then check them. DNS itself stays with the user: tell them the record from message. A new certificate can take minutes; recheck with app_domains.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in domainsInput) (*mcp.CallToolResult, domainsView, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in domainsInput) (*mcp.CallToolResult, domainsView, error) {
 		ctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
 		var changed state
-		if err := s.store.access(func(st *state) error {
+		if err := s.mcpAccess(req, func(st *state) error {
 			if err := s.setDomains(ctx, st, in, false); err != nil {
 				return err
 			}

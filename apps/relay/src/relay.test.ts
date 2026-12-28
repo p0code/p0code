@@ -1279,6 +1279,11 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
           ? req.headers["x-forwarded-proto"]
           : undefined,
     });
+    if (req.url === "/too-many-hints") {
+      const hint = "HTTP/1.1 103 Early Hints\r\nX-Hint: " + "x".repeat(4096) + "\r\n\r\n";
+      req.socket.end(hint.repeat(17) + "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+      return;
+    }
     if (req.url === "/ignores-close") {
       // An environment that keeps its side open whatever the relay asked for.
       req.socket.write(
@@ -1500,6 +1505,7 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
       status: 502,
     });
     expect(seen).toHaveLength(answered + 1);
+    await expect(fromProxy("abcdef.relay.test", "/too-many-hints")).rejects.toThrow();
     reusing.destroy();
 
     // WebSocket upgrade over behind-proxy stream works end-to-end.

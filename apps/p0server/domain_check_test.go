@@ -117,10 +117,10 @@ func domainService(t *testing.T) (service, string, string) {
 }
 
 func TestMcpDomains(t *testing.T) {
-	s, _, _ := domainService(t)
+	s, token, _ := domainService(t)
 	ctx := t.Context()
 	a, b := mcp.NewInMemoryTransports()
-	server, err := s.mcpServer().Connect(ctx, a, nil)
+	server, err := mcpWithToken(s, token).Connect(ctx, a, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,6 +147,13 @@ func TestMcpDomains(t *testing.T) {
 		if err != nil || result.IsError || !strings.Contains(string(raw), step.want) || !strings.Contains(string(raw), `"cloudflareOnly":true`) {
 			t.Fatalf("%s: %s %v %v", step.name, raw, result.Content, err)
 		}
+	}
+	if err := s.store.access(func(st *state) error { st.Tokens = nil; return s.store.save(st) }); err != nil {
+		t.Fatal(err)
+	}
+	refused, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "configure_app_domains", Arguments: map[string]any{"name": "shop", "add": "another.my.test"}})
+	if err != nil || !refused.IsError {
+		t.Fatalf("domain change after revocation: %v, %v", refused, err)
 	}
 }
 

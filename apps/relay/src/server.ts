@@ -270,12 +270,13 @@ function pipeSingleReply(
   upgrade: boolean,
   options: { readonly end: boolean },
 ): void {
+  let remaining = REPLY_HEAD_LIMIT;
   let bytes = Buffer.alloc(0);
   const onData = (chunk: Buffer): void => {
     bytes = Buffer.concat([bytes, chunk]);
     for (;;) {
       const end = bytes.indexOf("\r\n\r\n");
-      if (end < 0 ? bytes.length > REPLY_HEAD_LIMIT : end > REPLY_HEAD_LIMIT) {
+      if ((end < 0 ? bytes.length : end + 4) > remaining) {
         stream.destroy();
         return;
       }
@@ -294,6 +295,7 @@ function pipeSingleReply(
       }
       const rest = bytes.subarray(end + 4);
       if (status < 200 && !switching) {
+        remaining -= end + 4;
         socket.write(bytes.subarray(0, end + 4));
         bytes = rest;
         continue;

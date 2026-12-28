@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -162,16 +161,7 @@ func TestTrafficTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, b := mcp.NewInMemoryTransports()
-	tools := s.mcpServer()
-	// The HTTP endpoint hands tools the request's headers; an in-memory transport has none.
-	tools.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
-		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-			if call, ok := req.(*mcp.CallToolRequest); ok {
-				call.Extra = &mcp.RequestExtra{Header: http.Header{"Authorization": {"Bearer " + token}}}
-			}
-			return next(ctx, method, req)
-		}
-	})
+	tools := mcpWithToken(s, token)
 	server, err := tools.Connect(ctx, a, nil)
 	if err != nil {
 		t.Fatal(err)
