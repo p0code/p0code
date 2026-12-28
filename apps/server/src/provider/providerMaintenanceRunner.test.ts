@@ -839,8 +839,17 @@ describe("providerMaintenanceRunner", () => {
       output: "sudo xcodebuild -license accept",
     },
     {
+      name: "a trailing colon does not turn unrelated stdout into recovery instructions",
+      stdout: "==> Downloading provider metadata\n",
+      stderr: "Error: Could not update. Please resolve this by running:\n\n",
+      code: 1,
+      message:
+        "Update command exited with code 1: Error: Could not update. Please resolve this by running:",
+      output: "Downloading provider metadata",
+    },
+    {
       name: "Homebrew error on stderr with its details on stdout",
-      stdout: "==> 1 Pinned formula\nopencode 2.0.25 -> 2.0.29\n",
+      stdout: "==> 1 Pinned formula\nopencode 2.0.25 -> 2.0.29\n==> Cleaning up\n",
       stderr: [
         "Error: Not upgrading 1 pinned package:",
         "",

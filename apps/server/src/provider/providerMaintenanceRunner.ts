@@ -346,10 +346,15 @@ function failureReason(result: ProviderMaintenanceCommandResult): string | null 
   const lines = stderrLines.includes(reason) ? stderrLines : stdoutLines;
   const below = lines.slice(lines.lastIndexOf(reason) + 1);
   const end = below.indexOf(null);
-  const details =
-    toProgressLine((end === -1 ? below : below.slice(0, end)).join(" ")) ??
-    (lines === stderrLines ? stdoutLines.findLast((line) => line !== null) : null);
-  return details ? `${reason} ${details}` : reason;
+  const details = toProgressLine((end === -1 ? below : below.slice(0, end)).join(" "));
+  if (details) return `${reason} ${details}`;
+  // Only the pinned-package diagnostic is known to split across streams. A progress
+  // line on stdout must never become the suggested command for an unrelated error.
+  if (lines === stderrLines && /Not upgrading \d+ pinned packages?:$/.test(reason)) {
+    const pinned = stdoutLines.findLast((line) => line !== null && /^\S+ \S+ -> \S+$/.test(line));
+    if (pinned) return `${reason} ${pinned}`;
+  }
+  return reason;
 }
 
 function failureMessage(result: ProviderMaintenanceCommandResult): string {
