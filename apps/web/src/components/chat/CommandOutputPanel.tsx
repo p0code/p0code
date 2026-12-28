@@ -100,6 +100,7 @@ function CommandOutputBody({ live }: { live: CommandOutputView["output"] }) {
     <div className="flex min-w-0 items-start gap-1">
       <div
         ref={scrollRef}
+        aria-keyshortcuts="Space Shift+Space"
         onScroll={(event) => {
           const element = event.currentTarget;
           const following =
