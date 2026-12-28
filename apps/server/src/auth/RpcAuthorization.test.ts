@@ -101,6 +101,60 @@ it.effect("only full sessions can list, launch, view or stop agent desktops", ()
   }),
 );
 
+it.effect("reserves sandbox configuration and execution for the host owner", () =>
+  Effect.gen(function* () {
+    const { serverSandboxOptions: options, serverRunSandboxCode: run } = WS_METHODS;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof options | typeof run> =>
+          tag !== options && tag !== run,
+      ),
+    );
+    const input = {
+      provider: "boat",
+      language: "shell",
+      code: "echo ok",
+      allowPaid: true,
+    } as const;
+    let executions = 0;
+    const handlers = group.toLayer({
+      [options]: () =>
+        Effect.succeed({
+          defaultProvider: "local" as const,
+          organizationOnly: false,
+          boatConfigured: true,
+          organizationConfigured: false,
+        }),
+      [run]: ({ provider }) =>
+        Effect.sync(() => {
+          executions++;
+          return { provider, stdout: "ok", stderr: "", exitCode: 0, truncated: false };
+        }),
+    });
+    const clientWith = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
+      );
+    for (const scopes of [
+      AuthStandardClientScopes,
+      AuthAdministrativeClientScopes.filter((scope) => scope !== AuthTerminalOperateScope),
+    ]) {
+      const client = yield* clientWith(scopes);
+      expect((yield* client[options]({}).pipe(Effect.flip))._tag).toBe(
+        "EnvironmentAuthorizationError",
+      );
+      expect((yield* client[run](input).pipe(Effect.flip))._tag).toBe(
+        "EnvironmentAuthorizationError",
+      );
+    }
+    expect(executions).toBe(0);
+    const owner = yield* clientWith(AuthAdministrativeClientScopes);
+    expect((yield* owner[options]({})).boatConfigured).toBe(true);
+    expect((yield* owner[run](input)).provider).toBe("boat");
+    expect(executions).toBe(1);
+  }),
+);
+
 it("needs standard full access to mint another machine's full pairing code", () => {
   expect(requiredScopesForRpcCall(WS_METHODS.t3ConnectPair, {})).toEqual([
     ...AuthStandardClientScopes,

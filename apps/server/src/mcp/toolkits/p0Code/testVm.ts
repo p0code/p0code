@@ -2,8 +2,8 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { PluginHost } from "../../../plugins/PluginHost.ts";
 import { testVmActions, testVmInputs } from "../../../plugins/testVm.ts";
-import { assertFullAccess, assertLiveCaller, loadCaller } from "../../threadAccess.ts";
 import { method, P0ApiError } from "./api.ts";
+import { localComputeCaller } from "./localCaller.ts";
 
 const action = <I extends Schema.Codec<unknown, unknown>, O extends Schema.Codec<unknown, unknown>>(
   name: keyof typeof testVmActions,
@@ -18,26 +18,13 @@ const action = <I extends Schema.Codec<unknown, unknown>, O extends Schema.Codec
     input,
     output,
     run: Effect.fn("p0.testVm")(function* (args) {
-      const caller = yield* loadCaller().pipe(
-        Effect.tap(assertLiveCaller),
-        Effect.tap((c) => assertFullAccess(c, "Test VMs require Full access and Default mode.")),
-        Effect.mapError((e) => new P0ApiError({ detail: e.message })),
-      );
-      if (
-        !caller.caller ||
-        caller.scope.client ||
-        caller.caller.linkOrigin ||
-        (caller.scope.runtimeModeCeiling ?? "full-access") !== "full-access"
-      )
-        return yield* new P0ApiError({
-          detail: "Test VMs require a local thread permitted Full access.",
-        });
+      const caller = yield* localComputeCaller("Test VMs");
       const host = yield* PluginHost;
       const result = yield* host
         .invoke({
           pluginId: "test-vms",
           action: name,
-          input: Object.assign({}, args, { threadId: caller.caller.id }),
+          input: Object.assign({}, args, { threadId: caller.id }),
         })
         .pipe(Effect.mapError((e) => new P0ApiError({ detail: e.message })));
       return yield* Schema.decodeUnknownEffect(output)(result).pipe(

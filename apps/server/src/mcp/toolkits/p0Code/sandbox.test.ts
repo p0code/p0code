@@ -166,21 +166,25 @@ it.live("stops a snippet that waits on a call forever", () =>
   }),
 );
 
-it.live("extends the deadline only for a call to the selected method", () =>
+it.live("extends the deadline only for calls to the selected methods", () =>
   Effect.gen(function* () {
     const runCheck = (code: string) =>
       runSandbox({
         code,
-        paths: ["kicad.drc", "usage.limits"],
+        paths: ["kicad.drc", "sandbox.run", "sandbox.options"],
         call: () => Effect.never,
         limits: { timeoutMs: 500 },
-        extendedTimeout: { path: "kicad.drc", timeoutMs: 1000 },
+        extendedTimeout: { paths: ["kicad.drc", "sandbox.run"], timeoutMs: 1000 },
       });
     expect((yield* runCheck("return await p0.kicad.drc();").pipe(Effect.flip)).detail).toContain(
       "1s",
     );
+    expect((yield* runCheck("return await p0.sandbox.run();").pipe(Effect.flip)).detail).toContain(
+      "1s",
+    );
     expect(
-      (yield* runCheck("/* p0.kicad.drc() */ await p0.usage.limits();").pipe(Effect.flip)).detail,
+      (yield* runCheck("/* p0.sandbox.run() */ await p0.sandbox.options();").pipe(Effect.flip))
+        .detail,
     ).toContain("0.5s");
   }),
 );

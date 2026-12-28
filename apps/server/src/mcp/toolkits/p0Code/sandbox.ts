@@ -183,7 +183,7 @@ export interface SandboxInput<R> {
   readonly paths: ReadonlyArray<string>;
   readonly call: (path: string, options: unknown) => Effect.Effect<unknown, P0ApiError, R>;
   readonly limits?: Partial<SandboxLimits>;
-  readonly extendedTimeout?: { readonly path: string; readonly timeoutMs: number };
+  readonly extendedTimeout?: { readonly paths: ReadonlyArray<string>; readonly timeoutMs: number };
 }
 
 export const runSandbox = Effect.fn("P0Sandbox.run")(function* <R>(input: SandboxInput<R>) {
@@ -239,7 +239,7 @@ export const runSandbox = Effect.fn("P0Sandbox.run")(function* <R>(input: Sandbo
           );
           return;
         }
-        if (input.extendedTimeout?.path === message.path) {
+        if (input.extendedTimeout?.paths.includes(message.path)) {
           timeoutMs = Math.max(timeoutMs, input.extendedTimeout.timeoutMs);
         }
         void execute(answer(message.path, message.json), { signal }).then(

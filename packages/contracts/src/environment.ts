@@ -151,6 +151,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   hostPressure: Schema.optionalKey(Schema.Boolean),
   /** Serves `server.getHostResources`; the thread details card polls it only where this is set. */
   hostResources: Schema.optionalKey(Schema.Boolean),
+  codeSandboxes: Schema.optionalKey(Schema.Boolean),
   /** Every protocol-2 server sends this; older mobile builds still read it. */
   environmentThemes: Schema.optionalKey(Schema.Boolean),
   usageLimitSources: Schema.optionalKey(Schema.Boolean),

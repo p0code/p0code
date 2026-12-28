@@ -1,4 +1,71 @@
-# Run a project in a remote sandbox
+# Sandboxes
+
+## Run a snippet
+
+In the web or desktop app, select a machine under **Settings → Environments → Sandboxing**.
+Choose **Run code**, pick a provider and language, enter JavaScript, Python or shell code
+and choose **Run**. You need an owner session on a server with code sandbox support.
+The runner sends the snippet without uploading your project. Keep credentials out of it.
+
+- **Local container** is the default. It needs no cloud subscription. It uses Docker’s
+  default context on the selected machine, or local Podman on Linux when Docker
+  doesn't have the image. It ignores your currently selected remote Docker context.
+- **Organization** runs on an operator-selected Docker context. The organization
+  can see the code and output. Use a host you trust.
+- **Boat** uses a dedicated, existing [Boat VM](https://docs.boat.dev/quickstart).
+  Its disk can persist and its credentials and network can be available to the code.
+  The dialog asks you to approve possible charges each time. p0code never creates,
+  stops or deletes the VM. Manage its lifetime and billing in Boat.
+
+The [agent provider’s sandbox](./permission-modes.md#check-which-agents-are-sandboxed)
+still governs ordinary agent commands. Changing the snippet destination leaves that
+sandbox and your thread permissions unchanged.
+
+### Prepare a runner
+
+For Docker, preload the runtime images once on the chosen host. Change
+`default` to the organization’s context name for a managed host.
+For local Podman use `podman pull` with the same image names.
+
+```sh
+docker --context default pull docker.io/library/node:24-alpine
+docker --context default pull docker.io/library/python:3.13-alpine
+```
+
+JavaScript and shell can also use a cached `node:24-bookworm`. Each run uses a
+fresh non-root container with no external network, no project mounts, a read-only
+root and temporary storage in `/tmp`. The engine must support resource limits.
+Containers share the host kernel. Use a dedicated host for untrusted workloads.
+
+For other providers, configure the p0code server process and restart it.
+
+- Set `P0CODE_SANDBOX_ORG_CONTEXT` to a named Docker context available to the
+  service user. Set `P0CODE_SANDBOX_ORG_ONLY=1` to require it for every snippet.
+  If the context is missing, the request fails. This restriction covers the snippet
+  runner only. Control other tools separately through your permission policy.
+- For Boat, sign in with the Boat CLI as the service user, make the executable
+  available on its PATH and set `P0CODE_SANDBOX_BOAT_ID` to the dedicated VM ID.
+- Set `P0CODE_SANDBOX_PROVIDER` to `local`, `organization` or `boat` to choose
+  the default. Organization-only mode takes precedence.
+
+### Let an agent run code
+
+A local **Full access** thread in **Default** mode can use `p0_code` to inspect
+destinations with `p0.sandbox.options()` and run a snippet. For example,
+
+```js
+return await p0.sandbox.run({ provider: "local", language: "python", code: "print(6 * 7)" });
+```
+
+Omit the provider to follow the server default. Boat requires `allowPaid: true`
+after explicit user approval. A Full access agent supplies this flag itself. Only
+configure Boat for agents you trust to spend from the account.
+
+Snippets are limited to 8,000 characters and a 20-second execution window.
+The result includes the exit code, stdout, stderr and a flag for truncated output.
+A missing runtime or a failed run never reroutes code to the host shell.
+
+## Run a project in a remote sandbox
 
 For a short-lived Linux VM controlled by an agent in your existing thread, see [Disposable cloud test VMs](./test-vms.md).
 

@@ -12,6 +12,7 @@ import { PluginHost } from "./plugins/PluginHost.ts";
 import { type DeployRef, DeployService } from "./deploy/DeployService.ts";
 import { DockerDeploy } from "./deploy/docker/DockerDeploy.ts";
 import { SelfRelayOperationError } from "@t3tools/contracts";
+import { runSandboxCode, sandboxOptions } from "./sandboxes/codeRunner.ts";
 import {
   type AgentDesktopInput,
   type AgentScreenResult,
@@ -3936,6 +3937,8 @@ export const layerWsRpc = (
           }),
         [WS_METHODS.serverGetProcessDiagnostics]: (_input) => processDiagnostics.read,
         [WS_METHODS.serverGetHostResources]: (_input) => hostResources.read,
+        [WS_METHODS.serverSandboxOptions]: () => Effect.sync(sandboxOptions),
+        [WS_METHODS.serverRunSandboxCode]: (input) => runSandboxCode(input),
         [WS_METHODS.serverGetProcessResourceHistory]: (input) =>
           processResourceMonitor.readHistory(input),
         [WS_METHODS.serverGetResourceTelemetryHistory]: (input) =>

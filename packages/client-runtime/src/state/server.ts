@@ -2331,6 +2331,16 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:process-diagnostics",
       tag: WS_METHODS.serverGetProcessDiagnostics,
     }),
+    sandboxOptions: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:server:sandbox-options",
+      idleTtlMs: 0,
+      execute: (_input: Record<string, never>) =>
+        requestGuarded(WS_METHODS.serverSandboxOptions, {}),
+    }),
+    runSandboxCode: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:run-sandbox-code",
+      tag: WS_METHODS.serverRunSandboxCode,
+    }),
     hostResources: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:server:host-resources",
       idleTtlMs: 0,

@@ -278,6 +278,7 @@ export const make = Effect.gen(function* () {
       steerRetract: true,
       hostPressure: true,
       hostResources: true,
+      codeSandboxes: true,
       environmentThemes: true,
       usageLimitSources: true,
       providerWorkspaceSnapshotsOnDemand: true,

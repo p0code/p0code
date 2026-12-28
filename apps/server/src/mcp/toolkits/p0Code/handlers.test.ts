@@ -3,6 +3,7 @@ import * as PluginInstaller from "../../../plugins/installer.ts";
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  type OrchestrationV2LinkOrigin,
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
@@ -11,6 +12,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import { vi } from "vite-plus/test";
 
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -26,6 +28,9 @@ import { declarationsFor } from "./api.ts";
 import * as P0Handlers from "./handlers.ts";
 import { P0_NAMESPACES } from "./namespaces.ts";
 import { P0CodeToolkit } from "./tools.ts";
+
+const runner = vi.hoisted(() => ({ sandboxOptions: vi.fn(), runSandboxCode: vi.fn() }));
+vi.mock("../../../sandboxes/codeRunner.ts", () => runner);
 
 const environmentId = EnvironmentId.make("environment:p0-code");
 const threadId = ThreadId.make("thread:p0-code");
@@ -66,7 +71,9 @@ const costLine = (costUsd: number) => ({
   output: 4,
 });
 
-type CallerModes = NonNullable<Parameters<typeof liveThreadShell>[1]>;
+type CallerModes = NonNullable<Parameters<typeof liveThreadShell>[1]> & {
+  readonly linkOrigin?: OrchestrationV2LinkOrigin;
+};
 
 const layerFor = (
   scope: Partial<McpInvocationContext.McpInvocationScope> = {},
@@ -100,7 +107,11 @@ const layerFor = (
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed(providers) }),
         Layer.mock(UsageLimitSources.UsageLimitSources)({ current: Effect.succeed([]) }),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
-          getThreadShell: () => Effect.succeed(liveThreadShell(threadId, modes)),
+          getThreadShell: () =>
+            Effect.succeed({
+              ...liveThreadShell(threadId, modes),
+              ...(modes.linkOrigin && { linkOrigin: modes.linkOrigin }),
+            }),
         }),
         Layer.mock(PluginInstaller.PluginInstaller)({}),
         Layer.mock(PluginHost)({
@@ -191,7 +202,7 @@ it.live("returns the API declarations from p0.help", () =>
     expect(result).toEqual({
       result: [
         declarationsFor(P0_NAMESPACES, "cost"),
-        "No p0 API matches. Namespaces: usage, tunnels, plugins, proxmox, testVm, regions, kicad.",
+        "No p0 API matches. Namespaces: usage, tunnels, plugins, proxmox, testVm, regions, kicad, sandbox.",
       ],
     });
   }),
@@ -289,5 +300,63 @@ it.live("binds paid VM requests to the active local thread and enforces its acce
     ]) {
       expect(yield* callTool(create, scope)).toMatchObject({ code: "invalid_request" });
     }
+  }),
+);
+
+it.live("keeps sandbox code and configuration behind the local Full access boundary", () =>
+  Effect.gen(function* () {
+    const api = declarationsFor(P0_NAMESPACES, "sandbox");
+    expect(api).toContain("declare namespace p0.sandbox");
+    expect(api).toContain('provider?: "local" | "boat" | "organization"');
+    expect(api).not.toContain("declare namespace p0.usage");
+    const run = 'return await p0.sandbox.run({language:"python", code:"print(42)"});';
+    const options = "return await p0.sandbox.options();";
+    const outside = { sessionId: "outside", label: "Outside", access: "full-access" as const };
+    for (const code of [options, run]) {
+      for (const scope of [{ runtimeModeCeiling: "auto" as const }, { client: outside }]) {
+        expect(yield* callTool(code, scope)).toMatchObject({ code: "invalid_request" });
+      }
+      expect(yield* callTool(code, undefined, { linkOrigin: outside })).toMatchObject({
+        code: "invalid_request",
+      });
+    }
+    expect(runner.sandboxOptions).not.toHaveBeenCalled();
+    expect(runner.runSandboxCode).not.toHaveBeenCalled();
+
+    const policy = {
+      defaultProvider: "organization",
+      organizationOnly: true,
+      boatConfigured: false,
+      organizationConfigured: true,
+    };
+    runner.sandboxOptions.mockReturnValueOnce(policy);
+    expect(yield* callTool(options)).toEqual({ result: policy });
+
+    const output = {
+      provider: "organization",
+      stdout: "42\n",
+      stderr: "",
+      exitCode: 0,
+      truncated: false,
+    };
+    runner.runSandboxCode.mockReturnValueOnce(Effect.succeed(output));
+    expect(yield* callTool(run)).toEqual({ result: output });
+    expect(runner.runSandboxCode).toHaveBeenCalledExactlyOnceWith({
+      language: "python",
+      code: "print(42)",
+    });
+
+    runner.runSandboxCode.mockReturnValueOnce(
+      Effect.fail({ message: "Organization policy refused this provider.", cause: "private" }),
+    );
+    expect(
+      yield* callTool(
+        'return await p0.sandbox.run({provider:"boat", allowPaid:true, language:"shell", code:"true"});',
+      ),
+    ).toMatchObject({
+      code: "invalid_request",
+      message: "Organization policy refused this provider.",
+    });
+    expect(runner.runSandboxCode).toHaveBeenCalledTimes(2);
   }),
 );
