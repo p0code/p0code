@@ -1148,7 +1148,8 @@ function useChatMarkdownState(
             : undefined
         }
       >
-        {linkLabel}
+        {/* A click launches the app, so its name always shows instead of the author's label. */}
+        {isAppBundle ? undefined : linkLabel}
       </MarkdownFileLink>
     );
   };

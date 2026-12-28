@@ -67,9 +67,17 @@ vi.mock(import("../state/server"), async (original) => {
   const actual = await original();
   const { Atom } = await import("effect/reactivity");
   const config = Atom.make(() => serverConfig);
+  const macConfig = Atom.make(() => ({
+    ...serverConfig,
+    environment: { ...serverConfig.environment, platform: { os: "darwin" } },
+  }));
   return {
     ...actual,
-    serverEnvironment: { ...actual.serverEnvironment, configValueAtom: (() => config) as never },
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      configValueAtom: ((id: EnvironmentId) =>
+        id === macThreadRef.environmentId ? macConfig : config) as never,
+    },
     environmentServerConfigsAtom: Atom.make(
       () => new Map([[threadRef.environmentId, serverConfig]]),
     ) as never,
@@ -138,6 +146,7 @@ const threadRef = {
   environmentId: EnvironmentId.make("selected"),
   threadId: ThreadId.make("thread"),
 };
+const macThreadRef = { ...threadRef, environmentId: EnvironmentId.make("mac") };
 const projectId = ProjectId.make("project");
 const linkedPullRequest: ThreadPullRequestLink = {
   host: "github.com",
@@ -183,8 +192,8 @@ function setup() {
   return stack.move();
 }
 
-async function renderMarkdown(text: string) {
-  const screen = await render(<ChatMarkdown cwd="/work" threadRef={threadRef} text={text} />);
+async function renderMarkdown(text: string, ref = threadRef) {
+  const screen = await render(<ChatMarkdown cwd="/work" threadRef={ref} text={text} />);
   const anchor = () => screen.container.querySelector("a")!;
   return Object.assign(screen, {
     anchor,
@@ -230,6 +239,16 @@ it("removes host actions after revocation while keeping file preview and copying
   await act(async () => screen.anchor().click());
   expect(state.openFile).toHaveBeenCalledWith(threadRef, "docs/readme.md", undefined);
   expect(state.openEditor).not.toHaveBeenCalled();
+});
+
+it("names a macOS app a link would launch, whatever the link calls it", async () => {
+  using _setup = setup();
+  await using screen = await renderMarkdown(
+    "[Open the test report](tools/Report.app)",
+    macThreadRef,
+  );
+  await expect.element(screen.getByText("Report.app")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("test report");
 });
 
 it("copies a file link path over plain http, which has no async clipboard", async () => {
