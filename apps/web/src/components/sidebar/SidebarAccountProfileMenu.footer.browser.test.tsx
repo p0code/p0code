@@ -135,7 +135,12 @@ it("can hide every shortcut and restore the row from More", async () => {
     const wrapped = screen.getByRole("button", { name: "Wrapped 2026", exact: true });
     await expect.element(wrapped).toBeVisible();
     await settings.click({ button: "right" });
-    for (const name of ["Wrapped 2026", "Settings", "Pull requests", "Issues", "Usage"]) {
+    await page.getByRole("menuitemcheckbox", { name: "Wrapped 2026" }).click();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(wrapped).not.toBeInTheDocument();
+    // Once the remaining tools fit, customization must still be reachable by click.
+    await screen.getByRole("button", { name: "Customize", exact: true }).click();
+    for (const name of ["Settings", "Pull requests", "Issues", "Usage"]) {
       const item = page.getByRole("menuitemcheckbox", { name });
       await expect.element(item).toHaveAttribute("aria-checked", "true");
       await item.click();
