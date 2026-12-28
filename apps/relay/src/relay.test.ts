@@ -1241,6 +1241,13 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
           ? req.headers["x-forwarded-proto"]
           : undefined,
     });
+    if (req.url === "/ignores-close") {
+      // An environment that keeps its side open whatever the relay asked for.
+      req.socket.write(
+        "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nKeep-Alive: timeout=60\r\nContent-Length: 2\r\n\r\nok",
+      );
+      return;
+    }
     res.end(`proxied:${req.url}`);
   });
   const appWs = new WebSocketServer({ noServer: true });
@@ -1429,6 +1436,33 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
       status: 200,
       body: `proxied:${navigation.path}`,
     });
+
+    // A proxy that reuses its connections must not send another machine's request to this one.
+    const reusing = new NodeHttp.Agent({ keepAlive: true, maxSockets: 1 });
+    const fromProxy = (host: string, path: string) =>
+      new Promise<{ status: number | undefined; connection: string | undefined }>(
+        (resolve, reject) => {
+          NodeHttp.get(
+            { host: "127.0.0.1", port: ports.httpPort, agent: reusing, path, headers: { host } },
+            (res) => {
+              res.resume();
+              res.once("end", () =>
+                resolve({ status: res.statusCode, connection: res.headers.connection }),
+              );
+            },
+          ).once("error", reject);
+        },
+      );
+    const answered = seen.length;
+    expect(await fromProxy("abcdef.relay.test", "/ignores-close")).toEqual({
+      status: 200,
+      connection: "close",
+    });
+    expect(await fromProxy("other1.relay.test", "/for-another-machine")).toMatchObject({
+      status: 502,
+    });
+    expect(seen).toHaveLength(answered + 1);
+    reusing.destroy();
 
     // WebSocket upgrade over behind-proxy stream works end-to-end.
     const ws = new WebSocket(`wss://abcdef.relay.test:${proxyPort}/ws`, {
