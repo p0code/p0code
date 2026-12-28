@@ -123,6 +123,7 @@ import {
 import {
   acpClientExecuteDisposition,
   acpMcpToolApprovalElicitationDisposition,
+  acpMcpToolApprovalResponse,
   acpChangedPathsOfToolCall,
   acpPermissionDisposition,
   mergeAcpChangedPaths,
@@ -8591,19 +8592,17 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
 
         const beginApprovalRequest = Effect.fnUntraced(function* (
           context: ActiveAcpTurn,
-          params: EffectAcpSchema.RequestPermissionRequest,
+          details: {
+            readonly nativeRequestId: string;
+            readonly requestKind: ProviderRequestKind;
+            readonly prompt: string | undefined;
+            readonly approvalOptions: ReadonlyArray<ProviderApprovalOption> | undefined;
+          },
           generation: number,
           transportRequestId: string,
         ) {
           yield* closeTextStreams(context);
-          const parsed = parsePermissionRequest(params);
-          const tracked =
-            params.sessionId === (yield* Ref.get(activeSessionId))
-              ? context.tools.get(params.toolCall.toolCallId)
-              : undefined;
-          const presentation = flavor.approvalPresentation?.(params, parsed, tracked);
-          const approvalOptions = flavor.approvalOptions?.(params);
-          const nativeRequestId = params.toolCall.toolCallId;
+          const { nativeRequestId, requestKind, prompt, approvalOptions } = details;
           const requestId = yield* idAllocator.allocate.runtimeRequest({
             driver,
             providerTurnId: context.providerTurnId,
@@ -8621,8 +8620,6 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           );
           const now = yield* DateTime.now;
           const nodeId = idAllocator.derive.approvalNode({ requestId });
-          const requestKind = presentation?.requestKind ?? providerRequestKind(parsed.kind);
-          const prompt = presentation?.prompt ?? parsed.detail;
           const nativeItemRef = { driver, nativeId: nativeRequestId, strength: "weak" as const };
           const ordinal = yield* resolveItemOrdinal(
             context,
@@ -8711,13 +8708,19 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             driver,
             turnItem,
           });
-          return {
-            context,
-            decision,
-            nativeResponseAcknowledgement,
-            requestId,
-            transportRequestId,
-          } as const;
+          const answer = Deferred.await(decision).pipe(
+            Effect.ensuring(
+              runRuntimeCallbackAtGeneration(
+                generation,
+                Ref.update(pendingRuntimeRequests, (current) => {
+                  const updated = new Map(current);
+                  updated.delete(String(requestId));
+                  return updated;
+                }),
+              ).pipe(Effect.asVoid),
+            ),
+          );
+          return { context, answer, transportRequestId } as const;
         });
 
         const beginUserInputRequest = Effect.fnUntraced(function* (
@@ -9725,11 +9728,22 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   if (approvalContext !== null) {
                     yield* applySteerBoundaryPermissionRequest(approvalContext, params);
                   }
+                  const parsed = parsePermissionRequest(params);
+                  const tracked =
+                    params.sessionId === (yield* Ref.get(activeSessionId))
+                      ? approvalContext.tools.get(params.toolCall.toolCallId)
+                      : undefined;
+                  const presentation = flavor.approvalPresentation?.(params, parsed, tracked);
                   return {
                     _tag: "Pending" as const,
                     pending: yield* beginApprovalRequest(
                       approvalContext,
-                      params,
+                      {
+                        nativeRequestId: params.toolCall.toolCallId,
+                        requestKind: presentation?.requestKind ?? providerRequestKind(parsed.kind),
+                        prompt: presentation?.prompt ?? parsed.detail,
+                        approvalOptions: flavor.approvalOptions?.(params),
+                      },
                       handlerGeneration,
                       transportRequestId,
                     ),
@@ -9758,25 +9772,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 );
                 return Option.isSome(checked) ? checked.value : yield* Effect.never;
               }
-              const {
-                context,
-                decision: pendingDecision,
-                requestId,
-                transportRequestId: pendingTransportRequestId,
-              } = admitted.value.pending;
+              const { context, transportRequestId: pendingTransportRequestId } =
+                admitted.value.pending;
               const parsedPermission = parsePermissionRequest(params);
-              const answered = yield* Deferred.await(pendingDecision).pipe(
-                Effect.ensuring(
-                  runRuntimeCallbackAtGeneration(
-                    handlerGeneration,
-                    Ref.update(pendingRuntimeRequests, (current) => {
-                      const updated = new Map(current);
-                      updated.delete(String(requestId));
-                      return updated;
-                    }),
-                  ).pipe(Effect.asVoid),
-                ),
-              );
+              const answered = yield* admitted.value.pending.answer;
               // A card that never offered "this session" (Kiro's, whose
               // allow_always saves a workspace rule) cannot be answered with
               // it by a stale client or a hand-made respond call.
@@ -9829,7 +9828,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 (unknownRecord(params._meta)?.codex_approval_kind === "mcp_tool_call" ||
                   transportRequestId.startsWith("mcp_tool_call_approval_"))
               ) {
-                const mcpApprovalDisposition = yield* runRuntimeCallbackAtGeneration(
+                if (!(yield* awaitRequestTurn(handlerGeneration)))
+                  return { action: "cancel" } as const;
+                const admitted = yield* runRuntimeCallbackAtGeneration(
                   handlerGeneration,
                   Effect.gen(function* () {
                     const context = yield* activeContext;
@@ -9838,8 +9839,35 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       params,
                       transportRequestId,
                     );
-                    if (disposition === undefined || disposition === "ask") {
-                      return disposition;
+                    if (disposition !== "allow") {
+                      // MCP can answer ordinary questions. Only an approval may authorize a tool.
+                      yield* applySteerBoundaryUserInputRequest(context);
+                      const ordinal = yield* Ref.getAndUpdate(
+                        nextElicitationOrdinal,
+                        (current) => current + 1,
+                      );
+                      return yield* beginApprovalRequest(
+                        context,
+                        {
+                          nativeRequestId: `${context.nativeTurnId}:elicitation:${ordinal}`,
+                          requestKind: "mcp-elicitation",
+                          prompt: params.message.trim() || "Allow this MCP tool call?",
+                          approvalOptions: [
+                            { decision: "accept", label: "Approve" },
+                            { decision: "decline", label: "Decline" },
+                          ],
+                        },
+                        handlerGeneration,
+                        transportRequestId,
+                      ).pipe(
+                        Effect.mapError(
+                          (cause) =>
+                            new EffectAcpErrors.AcpTransportError({
+                              detail: "Failed to request ACP tool approval",
+                              cause,
+                            }),
+                        ),
+                      );
                     }
                     const nativeResponseAcknowledgement = yield* Deferred.make<
                       void,
@@ -9853,10 +9881,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     return disposition;
                   }),
                 );
-                if (Option.isNone(mcpApprovalDisposition)) return yield* Effect.never;
-                if (mcpApprovalDisposition.value === "allow") {
-                  return { action: "accept", content: {} } as const;
-                }
+                if (Option.isNone(admitted)) return yield* Effect.never;
+                if (admitted.value === "allow") return { action: "accept", content: {} } as const;
+                const decision = yield* admitted.value.answer;
+                yield* acknowledgeNativeResponse(handlerGeneration, transportRequestId);
+                return acpMcpToolApprovalResponse(decision, params.requestedSchema);
               }
               if (
                 params.mode === "url" &&

@@ -9,6 +9,8 @@ T3 Code includes a built-in preview browser beside your conversation so you and 
 - **Find on page**: Press `mod+f` inside a desktop browser tab (or use its **⋮** menu if the page intercepts `mod+f`).
 - **Default browser (macOS)**: You can set the desktop app as your [default web browser](./default-browser.md).
 
+Only a Full access thread can upload files from disk through browser automation. In other modes, choose the file yourself or ask the agent to cancel the picker.
+
 ## Profiles, viewports, and settings
 
 Configure defaults in **Settings → Browser**:

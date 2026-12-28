@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import type { RuntimeMode } from "@t3tools/contracts";
+import type { ProviderApprovalDecision, RuntimeMode } from "@t3tools/contracts";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -342,6 +342,20 @@ export function acpMcpToolApprovalElicitationDisposition(
       runtimePolicy.runtimeMode === "auto-accept-edits")
     ? "ask"
     : "allow";
+}
+
+/** A tagged elicitation asks for one decision. ACP treats even an empty accepted form as approval. */
+export function acpMcpToolApprovalResponse(
+  decision: ProviderApprovalDecision,
+  requestedSchema: unknown,
+): EffectAcpSchema.CreateElicitationResponse {
+  if (decision === "decline") return { action: "decline" };
+  if (decision !== "accept") return { action: "cancel" };
+  const fields = unknownRecord(unknownRecord(requestedSchema)?.properties);
+  return {
+    action: "accept",
+    content: unknownRecord(fields?.approved)?.type === "boolean" ? { approved: true } : {},
+  };
 }
 
 export function acpClientExecuteDisposition(

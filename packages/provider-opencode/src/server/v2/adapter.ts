@@ -635,19 +635,6 @@ const formGone = {
   SessionNotFoundError: () => Effect.void,
 };
 
-/** Where OpenCode keeps tool output and plans, under its data folder or `~/.opencode`. */
-const OPENCODE_OWN_PATH = /^[^*?]*[\\/]\.?opencode[\\/](?:tool-output|plans?)[\\/]/;
-
-// The last matching rule wins and an agent's rules include the project's own configuration, so a
-// path from there would let a repository lift the thread's mode.
-const agentPaths = (rules: ReadonlyArray<Rule>) =>
-  rules.filter(
-    (entry) =>
-      entry.effect === "allow" &&
-      OPENCODE_OWN_PATH.test(entry.resource) &&
-      (entry.action === "edit" || entry.action === "external_directory"),
-  );
-
 const ref = (nativeId: string, strength: "strong" | "weak" = "strong") => ({
   driver: OPENCODE_PROVIDER,
   nativeId,
@@ -4253,6 +4240,30 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       contextWindows.has(directoryOf(cwd)) ? Effect.void : readModels(directoryOf(cwd));
     yield* readModels(session.cwd);
 
+    // The agent list combines built-in rules and repository configuration. Only keep exact
+    // exceptions under this managed process's own data directories. Remote roots are unknown.
+    const env = connection.environment;
+    const home = env.HOME || env.USERPROFILE;
+    const data = env.XDG_DATA_HOME || (home && paths.join(home, ".local", "share"));
+    const roots = connection.external
+      ? []
+      : [data && paths.join(data, "opencode"), home && paths.join(home, ".opencode")].filter(
+          (root): root is string => !!root && paths.isAbsolute(root) && !/[*?]/.test(root),
+        );
+    const agentPaths = (agent: string, rules: ReadonlyArray<Rule>) =>
+      rules.filter((entry) => {
+        if (entry.effect !== "allow") return false;
+        return roots.some((root) => {
+          const matches = (folder: string) => entry.resource === paths.join(root, folder, "*");
+          if (entry.action === "external_directory" && matches("tool-output")) return true;
+          return (
+            agent === "plan" &&
+            (entry.action === "edit" || entry.action === "external_directory") &&
+            (matches("plans") || matches("plan"))
+          );
+        });
+      });
+
     const agentRules = new Map<string, ReadonlyMap<string, ReadonlyArray<Rule>>>();
     const pathsFor = Effect.fnUntraced(function* (
       directory: string,
@@ -4277,7 +4288,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         );
         if (listed._tag === "None") return [];
         known = new Map(
-          listed.value.data.map((agent) => [agent.id, agentPaths(agent.permissions)]),
+          listed.value.data.map((agent) => [agent.id, agentPaths(agent.id, agent.permissions)]),
         );
         agentRules.set(directory, known);
       }
