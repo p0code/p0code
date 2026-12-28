@@ -143,8 +143,8 @@ export function GitHubActionStatus({
     runs[0];
   const watched = pullRequests?.filter(isComposerWatch) ?? [];
   if (!headline && watched.length === 0) return null;
-  const others = runs.filter((run) => run !== headline);
-  const extra = others.length + Math.max(0, watched.length - 1);
+  const otherRuns = Math.max(0, runs.length - 1);
+  const extra = otherRuns + Math.max(0, watched.length - 1);
 
   const stopTracking = async (watchId: string) => {
     setRemoving((current) => new Set(current).add(watchId));
@@ -173,7 +173,7 @@ export function GitHubActionStatus({
         variant="ghost-muted"
         aria-expanded={expanded}
         aria-label={
-          watched.length > 1 ? gt`More` : gt`Other workflow runs: ${{ count: others.length }}`
+          watched.length > 1 ? gt`More` : gt`Other workflow runs: ${{ count: otherRuns }}`
         }
         onClick={() => setExpanded(!expanded)}
       >
@@ -187,8 +187,12 @@ export function GitHubActionStatus({
       <ComposerBanner.Root
         data-github-action-status="true"
         width="content"
-        // Beside other notices it fills the row, so their joined edges line up.
-        className="group-not-only/github-actions:w-full"
+        // Keep dismiss targets still while labels and the number of watches change.
+        className={cn(
+          headline ? "w-72" : "w-52",
+          headline && watched.length > 0 && "@min-[380px]/watches:w-[26rem]",
+          "group-not-only/github-actions:w-full",
+        )}
       >
         <div
           className={cn(
@@ -209,7 +213,7 @@ export function GitHubActionStatus({
                 className={cn(
                   !expanded &&
                     headline &&
-                    "@min-[380px]/watches:w-auto @min-[380px]/watches:shrink-0 @min-[380px]/watches:me-1 @min-[380px]/watches:pe-1 @min-[380px]/watches:border-e @min-[380px]/watches:border-border",
+                    "@min-[380px]/watches:w-36 @min-[380px]/watches:shrink-0 @min-[380px]/watches:me-1 @min-[380px]/watches:pe-1 @min-[380px]/watches:border-e @min-[380px]/watches:border-border",
                 )}
               >
                 <ComposerBanner.Icon>
@@ -253,7 +257,7 @@ export function GitHubActionStatus({
               </ComposerBanner.Row>
             );
           })}
-          {(headline ? (expanded ? [headline, ...others] : [headline]) : []).map((run) => {
+          {(expanded ? runs : headline ? [headline] : []).map((run, index) => {
             const { Icon, className, label } = presentation(run);
             const { tooltip, name: accessibleName, suffix } = runLabels(run, runs);
             return (
@@ -292,7 +296,7 @@ export function GitHubActionStatus({
                   </span>
                 </ComposerBanner.Content>
                 <ComposerBanner.Actions className="flex-nowrap">
-                  {watched.length === 0 && run === headline ? toggle : null}
+                  {watched.length === 0 && index === 0 ? toggle : null}
                   {canOperate ? (
                     <ComposerBanner.Dismiss
                       aria-label={gt`Stop tracking ${{ name: accessibleName }}`}

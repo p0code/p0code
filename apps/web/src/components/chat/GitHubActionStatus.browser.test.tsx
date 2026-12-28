@@ -117,6 +117,12 @@ it("leads with the failed run and stops tracking only the run the user dismisses
 
   await screen.getByRole("button", { name: "Other workflow runs: 1" }).click();
   await expect.element(screen.getByText("ad4bd06")).toBeVisible();
+  // A status refresh must not change which run an expanded row dismisses.
+  const runOrder = () => Array.from(screen.container.querySelectorAll("a"), (link) => link.href);
+  const before = runOrder();
+  await screen.rerender(dock([running, { ...failed, conclusion: "success" }]));
+  await expect.element(screen.getByText("Passed")).toBeVisible();
+  expect(runOrder()).toEqual(before);
   await screen.rerender(dock([{ ...running, headSha: failed.headSha }, failed]));
   await expect.element(screen.getByText("#…45802")).toBeVisible();
   await expect.element(screen.getByText("#…10187")).toBeVisible();
