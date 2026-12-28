@@ -2955,7 +2955,11 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             "mcp_servers.shared": {
               command: "node",
               args: ["shared.js"],
-              env: { SOURCE: "pilot", T3CODE_THREAD_ID: `thread-${scenario}`, T3CODE_MCP_SERVER: "1" },
+              env: {
+                SOURCE: "pilot",
+                T3CODE_THREAD_ID: `thread-${scenario}`,
+                T3CODE_MCP_SERVER: "1",
+              },
             },
             "mcp_servers.managed": {
               command: "node",
