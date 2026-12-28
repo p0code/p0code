@@ -260,7 +260,9 @@ describe("applyAntigravityAcpModelSelection", () => {
 
   it.effect("selects the manifest default for the alias when the account offers it", () =>
     Effect.gen(function* () {
-      const { runtime, selections } = makeModelRuntime();
+      const { runtime, selections } = makeModelRuntime([
+        { ...modelConfig, id: "agent_model", category: "model" },
+      ]);
       const model = yield* applyAntigravityAcpModelSelection({
         runtime,
         model: ANTIGRAVITY_DEFAULT_MODEL,
@@ -268,7 +270,7 @@ describe("applyAntigravityAcpModelSelection", () => {
         mapError: (cause) => cause,
       });
       expect(model).toBe("gemini-saved");
-      expect(selections).toEqual(["model=gemini-saved"]);
+      expect(selections).toEqual(["agent_model=gemini-saved"]);
 
       const { runtime: advertised, selections: advertisedSelections } = makeModelRuntime();
       yield* applyAntigravityAcpModelSelection({

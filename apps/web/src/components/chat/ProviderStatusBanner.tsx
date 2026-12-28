@@ -152,6 +152,48 @@ export function getProviderStatusMessage(
       : resolve(msg`${{ provider: providerName }} provider has limited availability.`);
 }
 
+export function ProviderRefreshButton({
+  environmentId,
+  status,
+}: {
+  environmentId: EnvironmentId;
+  status: ServerProvider;
+}) {
+  const gt = useGT();
+  const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
+  const canRefresh = useAtomValue(serverEnvironment.refreshProviders.permissionAtom(environmentId));
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    label: "Refresh provider status",
+  });
+  const refreshingRef = useRef(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const refresh = async () => {
+    if (!canRefresh || refreshingRef.current) return;
+    refreshingRef.current = true;
+    setIsRefreshing(true);
+    await refreshProviders({
+      environmentId,
+      input: { instanceId: status.instanceId, refreshModels: true },
+    });
+    refreshingRef.current = false;
+    setIsRefreshing(false);
+  };
+
+  return (
+    <Button
+      aria-label={gt`Refresh ${{ provider: providerName }} provider status`}
+      disabled={!canRefresh || isRefreshing}
+      onClick={() => void refresh()}
+      size="xs"
+      variant="outline"
+    >
+      <RefreshIcon />
+      {isRefreshing ? gt`Refreshing...` : gt`Refresh`}
+    </Button>
+  );
+}
+
 export const ProviderStatusBanner = memo(function ProviderStatusBanner({
   environmentId,
   onDismiss,
@@ -167,27 +209,8 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
   const messages = useMessages();
   const navigate = useNavigate();
   const { environments } = useEnvironments();
-  const canRefresh = useAtomValue(serverEnvironment.refreshProviders.permissionAtom(environmentId));
   // Welcome refuses Set up without this, so the banner offers it only with it.
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
-    label: "Refresh provider status",
-  });
-  const refreshingRef = useRef(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-
-  const refresh = async () => {
-    if (!status || !canRefresh || refreshingRef.current) return;
-    refreshingRef.current = true;
-    setIsRefreshing(true);
-    await refreshProviders({
-      environmentId,
-      input: { instanceId: status.instanceId, refreshModels: true },
-    });
-    refreshingRef.current = false;
-    setIsRefreshing(false);
-  };
-
   if (!status || getProviderStatusBannerKey(status) === null) {
     return null;
   }
@@ -290,16 +313,7 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
                   <T>Open provider setup</T>
                 </InlineButton>
               ) : null}
-              <Button
-                aria-label={gt`Refresh ${{ provider: providerName }} provider status`}
-                disabled={!canRefresh || isRefreshing}
-                onClick={() => void refresh()}
-                size="xs"
-                variant="outline"
-              >
-                <RefreshIcon />
-                {isRefreshing ? gt`Refreshing...` : gt`Refresh`}
-              </Button>
+              <ProviderRefreshButton environmentId={environmentId} status={status} />
             </div>
           </div>
         </AlertDescription>
