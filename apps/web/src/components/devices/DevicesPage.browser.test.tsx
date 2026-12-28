@@ -2,7 +2,7 @@ import {
   BearerConnectionTarget,
   PrimaryConnectionTarget,
 } from "@t3tools/client-runtime/connection";
-import { EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+import { EnvironmentId, type SelfRelayStatus, type ServerConfig } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
@@ -12,11 +12,12 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { environmentCatalog } from "~/connection/catalog";
 import { connectPairing } from "~/connection/onboarding";
-import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import { appAtomRegistry, AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import type { EnvironmentPresentation } from "~/state/environments";
 import { peerLinkEnvironment } from "~/state/peerLinks";
 import { serverEnvironment } from "~/state/server";
 import { DevicesPage } from "./DevicesPage";
+import { RelayWorkspaceSync } from "./RelayWorkspace";
 
 const primary = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("workstation"),
@@ -58,10 +59,63 @@ function presentation(target: typeof primary | typeof saved): EnvironmentPresent
   };
 }
 
-vi.mock(import("~/state/server"), async (original) => ({
+const relay: SelfRelayStatus = {
+  slug: "workstation",
+  linked: true,
+  connected: true,
+  relayUrl: "https://relay.example",
+  publicOrigin: "https://workstation.relay.example",
+  certificate: "ready",
+  problem: null,
+  acmeAccountUri: null,
+  caaRecords: [],
+  publicHosts: false,
+  publicDomain: null,
+  ports: [],
+  accountName: "owner",
+  peerOrigins: [lab.host, "https://build.example"],
+  pairablePeerOrigins: [lab.host, "https://build.example"],
+};
+const liveStatus = Atom.make(AsyncResult.success(relay));
+const directory = Atom.make(
+  AsyncResult.success([
+    { environmentId: saved.environmentId, label: saved.label, origin: "https://build.example" },
+    { environmentId: lab.environmentId, label: lab.label, origin: lab.host },
+  ]),
+);
+vi.mock(import("~/state/session"), async (original) => ({
   ...(await original()),
-  primaryServerKeybindingsAtom: Atom.make((): ServerConfig["keybindings"] => []),
+  useEnvironmentSessionId: () => "test-session",
 }));
+vi.mock(import("~/connection/catalog"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  return {
+    ...actual,
+    environmentCatalog: {
+      ...actual.environmentCatalog,
+      catalogValueAtom: Atom.make({
+        isReady: true,
+        entries: new Map([
+          ["build", { enabled: false, target: { _tag: "BearerConnectionTarget" } }],
+        ]),
+      }) as never,
+    },
+  };
+});
+vi.mock(import("~/state/server"), async (original) => {
+  const actual = await original();
+  const allowed = Atom.make(true);
+  return {
+    ...actual,
+    primaryServerKeybindingsAtom: Atom.make((): ServerConfig["keybindings"] => []),
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      relayStatus: (() => liveStatus) as never,
+      relayPairPeer: { ...actual.serverEnvironment.relayPairPeer, permissionAtom: () => allowed },
+    },
+  };
+});
 vi.mock("../chat/GlobalVoiceInputIndicator", () => ({ GlobalVoiceInputIndicator: () => null }));
 vi.mock("~/hooks/useHandleNewThread", () => ({ useNewThreadHandler: () => vi.fn() }));
 vi.mock("~/hooks/useScratchProject", () => ({ useScratchProject: () => ({}) }));
@@ -85,7 +139,9 @@ vi.mock(import("~/state/environments"), async (original) => ({
 }));
 vi.mock(import("~/state/addableMachines"), async (original) => ({
   ...(await original()),
+  relayPeersAtom: (() => directory) as never,
   useAddableMachines: () => ({
+    relay,
     machines: [studio, lab],
     offline: [{ host: "https://travel.example", label: "Travel laptop" }],
     someUnreachable: true,
@@ -159,4 +215,73 @@ it("checks the selected device identity for automatic pairing and manual fallbac
     pairingCode: "MANUAL",
     expectedEnvironmentId: studio.environmentId,
   });
+});
+
+it("joins only approved unsaved machines and discards a code if sync stops", async () => {
+  const first = Promise.withResolvers<ReturnType<typeof issued>>();
+  function issued() {
+    return AsyncResult.success({ host: lab.host, pairingCode: "ONEUSE" });
+  }
+  const issue = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(issued());
+  const register = vi.fn().mockResolvedValue(AsyncResult.success(lab.environmentId));
+  useAtomCommand.mockImplementation((atom: unknown) => {
+    if (atom === serverEnvironment.relayPairPeer) return issue;
+    if (atom === connectPairing) return register;
+    return vi.fn();
+  });
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <RelayWorkspaceSync />
+      <DevicesPage />
+    </AppAtomRegistryProvider>,
+    { router: "/devices" },
+  );
+  const toggle = screen.getByRole("switch", { name: /Connect all relay machines/ });
+  await expect.element(toggle).not.toBeChecked();
+  expect(issue).not.toHaveBeenCalled();
+  await toggle.click();
+  await vi.waitFor(() => expect(issue).toHaveBeenCalledTimes(1));
+  expect(issue.mock.calls[0]?.[0]).toEqual({
+    environmentId: primary.environmentId,
+    input: {
+      host: lab.host,
+      environmentId: lab.environmentId,
+      workspace: { slug: relay.slug, accountName: relay.accountName },
+    },
+  });
+  await toggle.click();
+  await expect.element(toggle).not.toBeChecked();
+  first.resolve(issued());
+  await toggle.click();
+  await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(1));
+  expect(register.mock.calls[0]?.[0]).toEqual({
+    host: lab.host,
+    expectedEnvironmentId: lab.environmentId,
+    pairingCode: "ONEUSE",
+  });
+  expect(issue).toHaveBeenCalledTimes(2);
+  // A newly approved machine joins without re-pairing the previous one.
+  issue.mockResolvedValue(AsyncResult.success({ host: studio.host, pairingCode: "STUDIO" }));
+  appAtomRegistry.set(
+    liveStatus,
+    AsyncResult.success({
+      ...relay,
+      pairablePeerOrigins: [lab.host, studio.host],
+    }),
+  );
+  appAtomRegistry.set(
+    directory,
+    AsyncResult.success([
+      { environmentId: lab.environmentId, label: lab.label, origin: lab.host },
+      { environmentId: studio.environmentId, label: studio.label, origin: studio.host },
+    ]),
+  );
+  await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(2));
+  expect(register.mock.calls[1]?.[0]).toEqual({
+    host: studio.host,
+    expectedEnvironmentId: studio.environmentId,
+    pairingCode: "STUDIO",
+  });
+  expect(issue).toHaveBeenCalledTimes(3);
+  await toggle.click();
 });

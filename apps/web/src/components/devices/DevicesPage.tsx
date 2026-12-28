@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
@@ -46,6 +47,7 @@ import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { joiningRelayOrigin, RelayWorkspaceSwitch } from "./RelayWorkspace";
 
 type DeviceRow = { readonly label: string } & (
   | { readonly kind: "added"; readonly environment: EnvironmentPresentation }
@@ -57,6 +59,7 @@ export function DevicesPage() {
   const gt = useGT();
   const m = useMessages();
   const { environments } = useEnvironments();
+  const joining = useAtomValue(joiningRelayOrigin);
   const primaryId = usePrimaryEnvironmentId();
   const relayEnvironmentId = useDevicesSupported() ? primaryId : null;
   const addable = useAddableMachines(relayEnvironmentId, true);
@@ -186,7 +189,11 @@ export function DevicesPage() {
           <ConnectionStatusDot dotClassName={connectionPhaseDotClassName("available")} />
           <span className="min-w-0 truncate">
             {[
-              gt`Not connected`,
+              machine.source === "self-relay" &&
+              addable.relay?.pairablePeerOrigins &&
+              !addable.relay.pairablePeerOrigins.includes(machine.host)
+                ? gt`Account pairing off`
+                : gt`Not connected`,
               machine.source === "t3-connect" ? gt`T3 Connect` : gt`Self-hosted relay`,
               sharesLabel(row) ? hostOf(machine.host) : null,
             ]
@@ -199,10 +206,14 @@ export function DevicesPage() {
       <Button
         size="xs"
         aria-label={gt`Connect ${{ environment: row.label }}`}
-        disabled={busyId !== null}
+        disabled={busyId !== null || joining !== null}
         onClick={() => void connect(machine)}
       >
-        {busyId === machine.environmentId ? <Spinner size="sm" /> : <T>Connect</T>}
+        {busyId === machine.environmentId || joining === machine.host ? (
+          <Spinner size="sm" />
+        ) : (
+          <T>Connect</T>
+        )}
       </Button>
     </EnvironmentRow>
   );
@@ -256,6 +267,9 @@ export function DevicesPage() {
         <AppRouteModalClose />
       </header>
       <ScrollArea className="min-h-0 flex-1">
+        {relayEnvironmentId && addable.relay ? (
+          <RelayWorkspaceSwitch environmentId={relayEnvironmentId} relay={addable.relay} />
+        ) : null}
         <div className="divide-y divide-border/60">
           {rows.map((row) =>
             row.kind === "added"

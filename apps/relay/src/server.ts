@@ -13,6 +13,7 @@ import {
   updateCodePage,
 } from "./portalPage.ts";
 import { WebSocketServer, type WebSocket } from "ws";
+import { FrameType } from "@t3tools/relay-tunnel/codec";
 import { HandshakeChallenge } from "@t3tools/relay-tunnel/auth";
 import {
   negotiateWindow,
@@ -320,6 +321,8 @@ function pipeSingleReply(
 interface Tunnel {
   environment: EnrolledEnvironment;
   acceptsAccountPair: boolean;
+  /** Last snapshot sent, only present for tunnels that negotiated live discovery. */
+  peerSnapshot?: string;
   ws: WebSocket;
   mux: StreamMultiplexer;
   publicKey: string;
@@ -583,6 +586,19 @@ export class RelayServer {
     if (!tlsAddress || typeof tlsAddress === "string") throw new Error("Listeners unavailable");
     return { tlsPort: tlsAddress.port, httpPort: httpAddress.port };
   }
+  private peerDirectory(environment: EnrolledEnvironment) {
+    const peers = this.options.state.peersFor(environment);
+    const onlinePeers = peers.filter((slug) => {
+      const target = this.tunnels.get(slug);
+      return (
+        target &&
+        target.environment.userId === environment.userId &&
+        target.ws.readyState === target.ws.OPEN
+      );
+    });
+    const pairablePeers = onlinePeers.filter((slug) => this.tunnels.get(slug)?.acceptsAccountPair);
+    return { peers, onlinePeers, pairablePeers };
+  }
   private purgedAt = 0;
   refreshRevocations(): void {
     if (Date.now() - this.purgedAt >= TOKEN_PURGE_MS) {
@@ -604,7 +620,19 @@ export class RelayServer {
     try {
       this.closeBlocked();
       for (const [slug, tunnel] of this.tunnels) {
-        if (this.options.state.get(slug)?.publicKey !== tunnel.publicKey) tunnel.mux.close();
+        if (tunnel.peerSnapshot === undefined) {
+          if (this.options.state.get(slug)?.publicKey !== tunnel.publicKey) tunnel.mux.close();
+          continue;
+        }
+        // Catch out-of-process enrollment and revocation too. Never send another account's
+        // directory to an old socket after a revoke and re-link with the same key.
+        const snapshot = JSON.stringify(this.peerDirectory(tunnel.environment));
+        if (!this.options.state.isActiveAccountEnvironment(tunnel.environment)) {
+          tunnel.mux.close();
+        } else if (snapshot !== tunnel.peerSnapshot) {
+          tunnel.peerSnapshot = snapshot;
+          tunnel.mux.send({ type: FrameType.PEERS, streamId: 0, payload: Buffer.from(snapshot) });
+        }
       }
     } catch (error) {
       // Without the state file a revoked environment looks the same as a valid one.
@@ -755,6 +783,15 @@ export class RelayServer {
     const token = request.headers.cookie?.match(
       /(?:^|;\s*)__Host-p0relay=([A-Za-z0-9_-]{43})(?:;|$)/,
     )?.[1];
+    // A browser preference, never a credential. Match it only against this account's live tunnels.
+    const preferred = request.headers.cookie?.match(
+      /(?:^|;\s*)__Host-p0relay-machine=([a-z][a-z0-9]{5,31})(?:;|$)/,
+    )?.[1];
+    const rememberMachine = (slug: string) =>
+      response.appendHeader(
+        "Set-Cookie",
+        `__Host-p0relay-machine=${slug}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${slug ? 30 * 24 * 60 * 60 : 0}`,
+      );
     const operator = path === "/portal/operator";
     const updatesEnabled = this.options.updater?.canUpdate === true;
     const signIn = (status: number, error?: string) => {
@@ -771,6 +808,7 @@ export class RelayServer {
           "Set-Cookie",
           `__Host-p0relay=${session}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${session ? PORTAL_SESSION_SECONDS : 0}`,
         );
+        if (!session) rememberMachine("");
       }
     };
     const redirect = (location: string, session?: string) => {
@@ -786,7 +824,9 @@ export class RelayServer {
       const machine =
         selected !== undefined
           ? online.find((env) => env.slug === selected)
-          : (online.find((env) => this.canPairMachine(env.slug)) ?? online[0]);
+          : (online.find((env) => env.slug === preferred) ??
+            online.find((env) => this.canPairMachine(env.slug)) ??
+            online[0]);
       if (!machine) return false;
       // Mint only for an exact-origin form submission. GET may reuse the machine's session.
       const code =
@@ -794,6 +834,7 @@ export class RelayServer {
           ? await this.pairPortalMachine(session, machine.slug)
           : null;
       if (this.tunnels.get(machine.slug)?.publicKey !== machine.publicKey) return false;
+      if (selected !== undefined) rememberMachine(machine.slug);
       response.writeHead(200, portalHeaders).end(workspacePage(relayHost, machine.slug, code));
       return true;
     };
@@ -1181,13 +1222,17 @@ export class RelayServer {
           body.accountPairing === true &&
           env.userId !== null &&
           this.options.state.isActiveAccountEnvironment(env);
+        const directory =
+          accountPairing && "peerUpdates" in body && body.peerUpdates === true
+            ? this.peerDirectory(env)
+            : undefined;
         ws.send(
           JSON.stringify({
             type: "authenticated",
             ...(accountPairing ? { accountPairing: true, accountName: env.userId } : {}),
             maxStreams,
             maxWindow,
-            peers: this.options.state.peersFor(env),
+            ...(directory ?? { peers: this.options.state.peersFor(env) }),
             deployOrigins: this.options.deployOrigins ?? [],
             features: [
               ...(this.options.publicHosts ? ["public-hosts"] : []),
@@ -1219,6 +1264,7 @@ export class RelayServer {
           mux,
           publicKey: env.publicKey,
           environment: env,
+          ...(directory ? { peerSnapshot: JSON.stringify(directory) } : {}),
           acceptsAccountPair:
             accountPairing && "acceptsAccountPair" in body && body.acceptsAccountPair === true,
         };

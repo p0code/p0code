@@ -276,8 +276,9 @@ initials. When the sidebar is too narrow for every shortcut, one button shows th
 and opens the full list. If the tools beside the profiles run out of room, select **More**
 (…) to find the remaining shortcuts, including Usage and Wrapped.
 
-Right-click a shortcut at the bottom of the sidebar or choose **More → Customize** to
-pick which shortcuts to show on this device. You can also change the list in
+Select **Customize** (the sliders icon) at the bottom of the sidebar to choose which
+shortcuts to show on this device. If the row is full, choose **More → Customize**.
+You can also right-click a shortcut or change the list in
 **Settings → General → Sidebar → Navigation entries**. Hiding **Settings** moves it
 into **More**. Choose **Reset to default** in the shortcut menu to bring them all back.
 

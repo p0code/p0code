@@ -234,6 +234,8 @@ export class MuxStream extends NodeStream.Duplex {
 
 export interface MultiplexerOptions {
   onAccountPair?: AccountPairHandler;
+  /** Only for clients that negotiated live peer discovery on the authenticated socket. */
+  onPeers?: (payload: Buffer) => void;
   initiator: boolean;
   maxStreams?: number;
   /** Per-stream window agreed in the handshake. Streams stay at BASE_WINDOW without it. */
@@ -380,6 +382,11 @@ export class StreamMultiplexer extends NodeEvents.EventEmitter {
         return this.accountPairing.receive(websocketBytes(data));
       }
       const frame = decodeFrame(websocketBytes(data));
+      if (frame.type === FrameType.PEERS) {
+        if (frame.streamId || this.options.initiator || !this.options.onPeers)
+          throw new Error("Unexpected relay peer discovery frame");
+        return this.options.onPeers(frame.payload);
+      }
       if (frame.type === FrameType.PING || frame.type === FrameType.PONG) {
         if (frame.streamId || frame.payload.length) throw new Error("Invalid ping/pong");
         if (frame.type === FrameType.PONG) {

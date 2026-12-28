@@ -42,6 +42,9 @@ export const SelfRelayStatus = Schema.Struct({
   accountName: Schema.optionalKey(Schema.String),
   accountPairingEnabled: Schema.optionalKey(Schema.Boolean),
   peerOrigins: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Live subsets of peerOrigins. Older relays only send the full list at handshake. */
+  onlinePeerOrigins: Schema.optionalKey(Schema.Array(Schema.String)),
+  pairablePeerOrigins: Schema.optionalKey(Schema.Array(Schema.String)),
   deployOrigins: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The connected relay's release; absent for older relays and builds that are not a release. */
   relayVersion: Schema.optionalKey(Schema.String),
