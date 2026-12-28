@@ -20,7 +20,8 @@ encrypted pipe: TLS for your environment's address ends on your machine. To prot
 a hostile relay without DNS control, publish the account-specific CAA records described below.
 A DNS operator can remove those records and obtain another certificate; Certificate Transparency
 makes issuance visible. Running your own relay avoids a third party. There is no cloud account;
-pairing, scoped sessions, and guest links stay the environment's own authority.
+the environment issues paired sessions and guest links. With account pairing enabled,
+the relay can request a paired session even when TLS ends on your machine.
 
 ### Link or unlink a relay
 
@@ -30,6 +31,11 @@ the relay's operator. On the host, link it:
 ```bash
 p0 relay link https://relay.example.com --token-stdin
 ```
+
+New account links [allow account pairing](./relay-portal.md#connect-without-typing-codes)
+by default. The relay operator and devices on the account can connect and run commands
+without a code. If you don't trust them, turn off **Allow account pairing** before linking
+or add `--manual-pairing` to the command. Existing links keep their setting.
 
 Linking needs a client with `access:write`, `relay:write`, and `relay:configure`. Use a local administrative session or explicitly grant these scopes. `p0 relay status` shows the link, your public origin (normally
 `https://<slug>.<relay-host>`), certificate state, and any exposed ports, as JSON. `p0 relay

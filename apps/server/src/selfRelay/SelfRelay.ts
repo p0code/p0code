@@ -66,6 +66,8 @@ const LinkState = Schema.Struct({
   publicKey: Schema.String,
   ports: Schema.Array(PortRecord),
   pairingAccount: Schema.optionalKey(Schema.String),
+  /** First handshake only. Setup tokens don't tell us the account name at link time. */
+  pendingPairing: Schema.optionalKey(Schema.Union([Schema.Literal(true), Schema.String])),
   /** Domain public tunnel names live under, kept from the first connection after linking. */
   publicDomain: Schema.optionalKey(Schema.String),
   /** True when the linked relay terminates TLS at an external reverse proxy. */
@@ -526,7 +528,8 @@ const make = Effect.gen(function* () {
       }
       notifyPublicTunnels();
       void runPromise(
-        keepPublicDomain.pipe(
+        finishEnrollment(tunnel, info ?? tunnel.relayInfo).pipe(
+          Effect.andThen(keepPublicDomain),
           lock.withPermits(1),
           Effect.catch((error) => Effect.logWarning(error.message)),
         ),
@@ -640,6 +643,8 @@ const make = Effect.gen(function* () {
           const restart =
             state?.slug !== next.slug ||
             state?.pairingAccount !== next.pairingAccount ||
+            (next.pendingPairing !== undefined && state?.pendingPairing !== next.pendingPairing) ||
+            state?.privateKey !== next.privateKey ||
             state?.relayUrl !== next.relayUrl ||
             Boolean(state?.behindProxy) !== Boolean(next.behindProxy);
           state = next;
@@ -653,6 +658,19 @@ const make = Effect.gen(function* () {
       ? persist({ ...state, publicDomain: domain }, "link")
       : Effect.void;
   });
+  const finishEnrollment = (tunnel: RelayTunnelClient, info: RelayInfo | undefined) =>
+    Effect.suspend(() => {
+      if (client !== tunnel || !state?.pendingPairing) return Effect.void;
+      const { pendingPairing, ...link } = state;
+      // Never infer consent from an old link or bind a later account on reconnect.
+      const account = info?.accountPairing && info.accountName;
+      return persist(
+        account && (pendingPairing === true || pendingPairing === account)
+          ? { ...link, pairingAccount: account }
+          : link,
+        "authorize",
+      );
+    });
   const publicOrigin = Effect.sync(origin);
   const status = Effect.gen(function* () {
     const stored = yield* fs
@@ -876,7 +894,7 @@ const make = Effect.gen(function* () {
           detail: "Refresh the relay connection and try again.",
         });
       }
-      const { pairingAccount: _previous, ...link } = state;
+      const { pairingAccount: _previous, pendingPairing: _pending, ...link } = state;
       yield* persist(
         input.enabled ? { ...link, pairingAccount: input.accountName } : link,
         "authorize",
@@ -975,6 +993,9 @@ const make = Effect.gen(function* () {
           relayUrl,
           slug: enrolled.slug,
           ports: [],
+          ...(input.allowAccountPairing
+            ? { pendingPairing: "token" in input ? true : input.username.trim().toLowerCase() }
+            : {}),
           ...(enrolled.behindProxy ? { behindProxy: true } : {}),
         };
         yield* secrets

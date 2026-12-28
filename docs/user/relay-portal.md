@@ -38,10 +38,14 @@ Signing out clears the preference.
 
 ## Connect without typing codes
 
-On each machine you want to connect to, open **Settings → Sharing & access → Self-hosted
-relay** as its owner and turn on **Allow account pairing**. Update both the relay and p0code
-if the option is missing. This reconnects the tunnel. The setting starts off and resets when
-you link the relay again.
+**Allow account pairing** starts on when you link a new machine to a relay account.
+Existing links keep their setting. On the machine you want to connect to, open
+**Settings → Sharing & access → Self-hosted relay**. The switch sits below the connection
+checks. Changing it reconnects the tunnel.
+
+If the switch is missing or unavailable, update both the relay and p0code. Check that
+the machine is connected to a relay account and that your session can configure the relay.
+An accountless setup link still requires manual pairing.
 
 Only enable this if you trust the relay operator, its proxy and every machine on your account.
 Anyone who controls them can get a regular paired session, including access to files and

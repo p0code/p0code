@@ -43,6 +43,7 @@ const { ui, relay, pair, share, Children } = vi.hoisted(() => {
     relay: {
       relayStatus: vi.fn(),
       relayLink: command(),
+      relaySetAccountPairing: command(),
       relayUnlink: command(),
       relayExposePort: command(),
       relayUnexposePort: command(),
@@ -266,7 +267,11 @@ it("keeps enrollment private, gates pairing on readiness and shares only the cho
     await press("Link relay");
     expect(relay.relayLink).toHaveBeenCalledWith({
       environmentId,
-      input: { relayUrl: "https://relay.example.org", token: "private-token" },
+      input: {
+        relayUrl: "https://relay.example.org",
+        token: "private-token",
+        allowAccountPairing: true,
+      },
     });
     expect(container.innerHTML).not.toContain("private-token");
 

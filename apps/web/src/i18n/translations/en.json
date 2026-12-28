@@ -1,4 +1,9 @@
 {
+  "77f78f66018de43b": "Enter a pairing code or check Settings → Sharing & access → Self-hosted relay → Allow account pairing on the other machine.",
+  "9f95b609ef3341cf": "Only a session with permission to configure the relay can change this setting.",
+  "55164220969829bc": "Reconnect the relay to check account pairing.",
+  "c5230427c96ec1d2": "The relay didn’t report a pairing account. Update the relay and p0code, then check that this machine is linked to an account.",
+  "8f2faa65a19f72dc": "If linked to an account, the relay operator and devices on that account can connect and run commands without a code.",
   "9eb8fe4f1aacf19f": "Code sandbox",
   "6a73f4a6d7a15664": "Run a snippet in a local container, on your organization’s server or on Boat. This leaves your agent settings unchanged.",
   "ecbb8115eee209f8": "Local container",
@@ -20152,7 +20157,6 @@
   ],
   "cd35ed1659519684": "Allow account pairing",
   "4fd933eb9c4337b6": "Could not change account pairing. Refresh and try again.",
-  "b87ae98502dd0829": "On the other machine, turn on Allow account pairing in Self-hosted relay settings. You can also enter a pairing code here.",
   "9fc778a80f86bacb": "Self-hosted relay",
   "0f00992e42c33a80": ["Setup link for ", ["origin"], ". It works once, so no password is needed."],
   "9b0be32a381c6900": "Paste the one-time link from p0relay connect, or enter a relay address and sign in. Only use a relay you trust. Your password or setup token is used once and never saved.",

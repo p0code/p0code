@@ -1,4 +1,9 @@
 {
+  "77f78f66018de43b": "Introduce un código de vinculación o revisa Ajustes → Uso compartido y acceso → Relay autoalojado → Permitir vinculación de cuenta en el otro equipo.",
+  "9f95b609ef3341cf": "Solo las sesiones con permiso para configurar el relay pueden cambiar este ajuste.",
+  "55164220969829bc": "Vuelve a conectar el relay para comprobar la vinculación de cuenta.",
+  "c5230427c96ec1d2": "El relay no indicó ninguna cuenta de vinculación. Actualiza el relay y p0code y comprueba que este equipo esté vinculado a una cuenta.",
+  "8f2faa65a19f72dc": "Si vinculas una cuenta, el operador del relay y los dispositivos de esa cuenta podrán conectarse y ejecutar comandos sin código.",
   "9eb8fe4f1aacf19f": "Entorno aislado de código",
   "6a73f4a6d7a15664": "Ejecuta código en un contenedor local, en el servidor de tu organización o en Boat. Se conserva la configuración del agente.",
   "ecbb8115eee209f8": "Contenedor local",
@@ -20350,7 +20355,6 @@
   ],
   "cd35ed1659519684": "Permitir el emparejamiento mediante la cuenta",
   "4fd933eb9c4337b6": "No se pudo cambiar el ajuste de emparejamiento mediante la cuenta. Actualiza la página y vuelve a intentarlo.",
-  "b87ae98502dd0829": "En la otra máquina, activa «Permitir el emparejamiento mediante la cuenta» en los ajustes de «Relay autohospedado». También puedes introducir aquí un código de emparejamiento.",
   "9fc778a80f86bacb": "Relay autohospedado",
   "0f00992e42c33a80": [
     "Enlace de configuración para ",

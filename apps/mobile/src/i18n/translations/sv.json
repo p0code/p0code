@@ -1,4 +1,14 @@
 {
+  "747b7eabda6143e4": "Tillåt parkoppling via kontot",
+  "50caf7cbcfb370ec": "Om ett konto är länkat kan reläoperatören och enheter på det kontot ansluta och köra kommandon utan kod.",
+  "9f95b609ef3341cf": "Endast sessioner med behörighet att konfigurera reläet kan ändra inställningen.",
+  "bd3a1a8185242d29": [
+    "Aktivera bara det här alternativet på en relayserver som du litar på. Den som driver relayservern och alla som har åtkomst till kontot ",
+    ["_gt_1"],
+    " eller dess enheter kan ansluta och köra kommandon utan kod. Om du ändrar inställningen återansluts relayservern. Befintliga sessioner förblir inloggade."
+  ],
+  "55164220969829bc": "Anslut reläet igen för att kontrollera parkoppling via konto.",
+  "c5230427c96ec1d2": "Reläet angav inget konto för parkoppling. Uppdatera reläet och p0code och kontrollera att datorn är kopplad till ett konto.",
   "58340a699c9ec941": "Sidochatt",
   "ee478f4526b4ca8f": "Tråd",
   "e059497cb4d3306a": ["Tråd på ", ["machine"]],

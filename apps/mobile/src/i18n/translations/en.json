@@ -1,4 +1,14 @@
 {
+  "747b7eabda6143e4": "Allow account pairing",
+  "50caf7cbcfb370ec": "If linked to an account, the relay operator and devices on that account can connect and run commands without a code.",
+  "9f95b609ef3341cf": "Only a session with permission to configure the relay can change this setting.",
+  "bd3a1a8185242d29": [
+    "Only enable this on a trusted relay. The relay operator and anyone with access to ",
+    ["_gt_1"],
+    " or its devices can connect and run commands without a code. Changing this reconnects the relay. Existing sessions stay signed in."
+  ],
+  "55164220969829bc": "Reconnect the relay to check account pairing.",
+  "c5230427c96ec1d2": "The relay didn’t report a pairing account. Update the relay and p0code, then check that this machine is linked to an account.",
   "58340a699c9ec941": "Side chat",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread on ", ["machine"]],

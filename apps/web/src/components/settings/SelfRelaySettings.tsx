@@ -114,7 +114,7 @@ export function SelfRelaySettings({
                   </li>
                 ))}
               </ul>
-              {status.accountName && (canSetPairing || status.accountPairingEnabled) ? (
+              {!relinking ? (
                 <div className="space-y-1 border-t pt-3">
                   <div className="flex items-center justify-between gap-3">
                     <span className="font-medium">
@@ -123,7 +123,7 @@ export function SelfRelaySettings({
                     <Switch
                       aria-label={gt`Allow account pairing`}
                       checked={status.accountPairingEnabled === true}
-                      disabled={!canSetPairing || changingPairing}
+                      disabled={!canSetPairing || !status.accountName || changingPairing}
                       onCheckedChange={async (enabled) => {
                         const { relayUrl, slug, accountName } = status;
                         if (!relayUrl || !slug || !accountName) return;
@@ -139,7 +139,15 @@ export function SelfRelaySettings({
                       }}
                     />
                   </div>
-                  <p className="text-xs text-muted-foreground break-words">{gt`Only enable this on a trusted relay. The relay operator and anyone with access to ${status.accountName} or its devices can connect and run commands without a code. Changing this reconnects the relay. Existing sessions stay signed in.`}</p>
+                  <p className="text-xs text-muted-foreground break-words">
+                    {!canSetPairing
+                      ? gt`Only a session with permission to configure the relay can change this setting.`
+                      : status.accountName
+                        ? gt`Only enable this on a trusted relay. The relay operator and anyone with access to ${status.accountName} or its devices can connect and run commands without a code. Changing this reconnects the relay. Existing sessions stay signed in.`
+                        : !status.connected || status.tlsModeChanged
+                          ? gt`Reconnect the relay to check account pairing.`
+                          : gt`The relay didn’t report a pairing account. Update the relay and p0code, then check that this machine is linked to an account.`}
+                  </p>
                   {pairingFailed ? (
                     <p role="alert" className="text-destructive">
                       <T>Could not change account pairing. Refresh and try again.</T>
@@ -227,6 +235,7 @@ export function SelfRelaySettings({
               environmentId={environmentId}
               canLink={canLink}
               initialRelayUrl={status?.relayUrl ?? ""}
+              initialPairing={linked ? status?.accountPairingEnabled === true : true}
               onLinked={() => {
                 setRelinking(false);
                 query.refresh();
@@ -251,12 +260,14 @@ function RelayLinkForm({
   environmentId,
   canLink,
   initialRelayUrl,
+  initialPairing,
   onLinked,
   onCancel,
 }: {
   environmentId: EnvironmentId;
   canLink: boolean;
   initialRelayUrl: string;
+  initialPairing: boolean;
   onLinked: () => void;
   /** Set when replacing a link, which stays as it is until the new one succeeds. */
   onCancel: (() => void) | undefined;
@@ -265,6 +276,7 @@ function RelayLinkForm({
   const m = useMessages();
   const link = useAtomCommand(serverEnvironment.relayLink, { reportFailure: false });
   const [relayUrl, setRelayUrl] = useState(initialRelayUrl);
+  const [allowAccountPairing, setAllowAccountPairing] = useState(initialPairing);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [token, setToken] = useState("");
@@ -287,7 +299,7 @@ function RelayLinkForm({
     setRelayUrl(setup.relayUrl);
     setPassword("");
     setToken("");
-    const result = await link({ environmentId, input });
+    const result = await link({ environmentId, input: { ...input, allowAccountPairing } });
     if (result._tag === "Success") {
       dispatch({ type: "success" });
       onLinked();
@@ -379,6 +391,23 @@ function RelayLinkForm({
             </label>
           </>
         )}
+        <div className="space-y-1">
+          <label className="flex items-center justify-between gap-3 text-sm font-medium">
+            <T>Allow account pairing</T>
+            <Switch
+              aria-label={gt`Allow account pairing`}
+              disabled={busy || !canLink}
+              checked={allowAccountPairing}
+              onCheckedChange={setAllowAccountPairing}
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">
+            <T>
+              If linked to an account, the relay operator and devices on that account can connect
+              and run commands without a code.
+            </T>
+          </p>
+        </div>
         {form.error ? (
           <p role="alert" className="text-sm text-destructive">
             {form.error}

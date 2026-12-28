@@ -232,7 +232,7 @@ describe("AddEnvironmentDialog", () => {
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent(
-        "On the other machine, turn on Allow account pairing in Self-hosted relay settings. You can also enter a pairing code here.",
+        "Enter a pairing code or check Settings → Sharing & access → Self-hosted relay → Allow account pairing on the other machine.",
       );
     expect(mocks.connectPairing).not.toHaveBeenCalled();
     await userEvent.fill(page.getByPlaceholder("PAIRCODE"), "TYPED");

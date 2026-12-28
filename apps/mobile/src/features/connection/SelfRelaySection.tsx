@@ -15,6 +15,7 @@ import { Linking, Share, TextInput, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { useDeadlinePassed } from "../../lib/clock";
 import { serverEnvironment } from "../../state/server";
 import { authEnvironment } from "../../state/auth";
@@ -102,6 +103,7 @@ function RelaySetup({ environmentId, refresh }: EnvironmentProps & { refresh: ()
   const link = useAtomCommand(serverEnvironment.relayLink, { reportFailure: false });
   const [address, setAddress] = useState("");
   const [token, setToken] = useState("");
+  const [allowAccountPairing, setAllowAccountPairing] = useState(true);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const { relayUrl } = parseRelaySetupInput(address);
@@ -109,7 +111,10 @@ function RelaySetup({ environmentId, refresh }: EnvironmentProps & { refresh: ()
     if (pending || !relayUrl || !token.trim()) return;
     setPending(true);
     setFailed(false);
-    const result = await link({ environmentId, input: { relayUrl, token: token.trim() } });
+    const result = await link({
+      environmentId,
+      input: { relayUrl, token: token.trim(), allowAccountPairing },
+    });
     setToken("");
     setPending(false);
     if (result._tag === "Success") refresh();
@@ -159,6 +164,13 @@ function RelaySetup({ environmentId, refresh }: EnvironmentProps & { refresh: ()
         onChangeText={setToken}
         className="rounded-xl border border-border p-3 text-foreground"
       />
+      <ListToggleRow
+        label={gt`Allow account pairing`}
+        description={gt`If linked to an account, the relay operator and devices on that account can connect and run commands without a code.`}
+        value={allowAccountPairing}
+        disabled={pending}
+        onValueChange={setAllowAccountPairing}
+      />
       {failed ? (
         <Text>
           <T>Could not link the relay. Check the address and try a fresh setup link.</T>
@@ -185,6 +197,11 @@ function LinkedRelay({
 }) {
   const gt = useGT();
   const canUnlink = useAtomValue(serverEnvironment.relayUnlink.permissionAtom(environmentId));
+  const canPair = useAtomValue(
+    serverEnvironment.relaySetAccountPairing.permissionAtom(environmentId),
+  );
+  const setPairing = useAtomCommand(serverEnvironment.relaySetAccountPairing);
+  const [changingPairing, setChangingPairing] = useState(false);
   const canShare = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const unlink = useAtomCommand(serverEnvironment.relayUnlink);
   const [unlinking, setUnlinking] = useState(false);
@@ -207,6 +224,28 @@ function LinkedRelay({
                 : gt`Remote access is unavailable.`}
       </Text>
       {status.problem ? <Text selectable>{status.problem}</Text> : null}
+      <ListToggleRow
+        label={gt`Allow account pairing`}
+        description={
+          !canPair
+            ? gt`Only a session with permission to configure the relay can change this setting.`
+            : status.accountName
+              ? gt`Only enable this on a trusted relay. The relay operator and anyone with access to ${status.accountName} or its devices can connect and run commands without a code. Changing this reconnects the relay. Existing sessions stay signed in.`
+              : !status.connected || status.tlsModeChanged
+                ? gt`Reconnect the relay to check account pairing.`
+                : gt`The relay didn’t report a pairing account. Update the relay and p0code, then check that this machine is linked to an account.`
+        }
+        disabled={!canPair || !status.accountName || changingPairing || unlinking}
+        value={status.accountPairingEnabled === true}
+        onValueChange={async (enabled) => {
+          const { relayUrl, slug, accountName } = status;
+          if (!relayUrl || !slug || !accountName) return;
+          setChangingPairing(true);
+          await setPairing({ environmentId, input: { relayUrl, slug, accountName, enabled } });
+          setChangingPairing(false);
+          refresh();
+        }}
+      />
       {!status.behindProxy &&
       !status.tlsModeChanged &&
       status.certificate === "ready" &&

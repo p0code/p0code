@@ -1,4 +1,14 @@
 {
+  "747b7eabda6143e4": "Permitir el emparejamiento mediante la cuenta",
+  "50caf7cbcfb370ec": "Si vinculas una cuenta, el operador del relay y los dispositivos de esa cuenta podrán conectarse y ejecutar comandos sin código.",
+  "9f95b609ef3341cf": "Solo las sesiones con permiso para configurar el relay pueden cambiar este ajuste.",
+  "bd3a1a8185242d29": [
+    "Activa esta opción solo en un relay de confianza. El operador del relay y cualquier persona con acceso a la cuenta ",
+    ["_gt_1"],
+    " o a sus dispositivos pueden conectarse y ejecutar comandos sin código. Al cambiar esta opción, se restablece la conexión con el relay. Las sesiones abiertas siguen activas."
+  ],
+  "55164220969829bc": "Vuelve a conectar el relay para comprobar la vinculación de cuenta.",
+  "c5230427c96ec1d2": "El relay no indicó ninguna cuenta de vinculación. Actualiza el relay y p0code y comprueba que este equipo esté vinculado a una cuenta.",
   "58340a699c9ec941": "Chat lateral",
   "ee478f4526b4ca8f": "Hilo",
   "e059497cb4d3306a": ["Hilo en ", ["machine"]],

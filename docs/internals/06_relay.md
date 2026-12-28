@@ -7,10 +7,13 @@ links) is the only authority. Setup lives in the [relay runbook](../operations/0
 
 ## Account pairing
 
-By default, enrollment only provides discovery and routing. **Allow account pairing** lets
-a machine trust its relay as a pairing authority, including in TLS passthrough mode.
-A malicious relay can request access on its own, so this requires local administrative
-consent. Changing accounts or relinking requires new consent.
+**Allow account pairing** lets a machine trust its relay as a pairing authority,
+including in TLS passthrough mode. The relay can request access on its own.
+New link forms default to allowing this, and the CLI offers `--manual-pairing`.
+Existing links and clients that omit the choice grant no new access. On the first
+authenticated connection after enrollment, the machine pins the account reported
+by the relay. A password login must also match the submitted username. A missing
+or mismatched account leaves pairing disabled.
 
 Pairing uses negotiated control messages on authenticated tunnels. Visitor traffic stays
 inside binary streams. The relay checks the active account, keys and tunnel ownership

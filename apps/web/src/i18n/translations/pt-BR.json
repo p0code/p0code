@@ -1,4 +1,9 @@
 {
+  "77f78f66018de43b": "Insira um código de pareamento ou confira Configurações → Compartilhamento e acesso → Relay auto-hospedado → Permitir pareamento pela conta na outra máquina.",
+  "9f95b609ef3341cf": "Somente sessões com permissão para configurar o relay podem alterar esta opção.",
+  "55164220969829bc": "Reconecte o relay para verificar o pareamento pela conta.",
+  "c5230427c96ec1d2": "O relay não informou uma conta de pareamento. Atualize o relay e o p0code e verifique se esta máquina está vinculada a uma conta.",
+  "8f2faa65a19f72dc": "Se uma conta estiver vinculada, o operador do relay e os dispositivos dessa conta poderão se conectar e executar comandos sem código.",
   "9eb8fe4f1aacf19f": "Sandbox de código",
   "6a73f4a6d7a15664": "Execute código em um contêiner local, no servidor da sua organização ou no Boat. As configurações do agente continuam iguais.",
   "ecbb8115eee209f8": "Contêiner local",
@@ -20369,7 +20374,6 @@
   ],
   "cd35ed1659519684": "Permitir pareamento pela conta",
   "4fd933eb9c4337b6": "Não foi possível alterar a configuração de pareamento pela conta. Atualize a página e tente novamente.",
-  "b87ae98502dd0829": "Na outra máquina, ative “Permitir pareamento pela conta” nas configurações de “Relay auto-hospedado”. Você também pode inserir um código de pareamento aqui.",
   "9fc778a80f86bacb": "Relay auto-hospedado",
   "0f00992e42c33a80": [
     "Link de configuração de ",
