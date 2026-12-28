@@ -257,9 +257,10 @@ type trafficInput struct {
 	BlockedIPs *[]string `json:"blockedIps,omitempty"`
 }
 
-func (s service) setTraffic(ctx context.Context, in trafficInput) (trafficView, error) {
+// access takes the deployment lock and checks the caller again under it.
+func (s service) setTraffic(ctx context.Context, in trafficInput, access func(func(*state) error) error) (trafficView, error) {
 	var view trafficView
-	err := s.store.access(func(st *state) error {
+	err := access(func(st *state) error {
 		a, ok := st.Apps[in.Name]
 		if !ok {
 			return errMissing
@@ -318,7 +319,7 @@ func (s service) registerTraffic(mux *http.ServeMux) {
 		if err := decode(w, r, &in); err != nil {
 			return nil, err
 		}
-		return s.setTraffic(ctx, in)
+		return s.setTraffic(ctx, in, func(fn func(*state) error) error { return s.adminAccess(r, fn) })
 	})
 }
 
@@ -331,10 +332,10 @@ func (s service) trafficTools(server *mcp.Server) {
 		v, err := s.traffic.view(&st, in.Name)
 		return nil, v, err
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "configure_app_traffic", Description: "Set waf or analytics per app. Optional blockedIps replaces the entire list (up to 64 direct peer IPs/CIDRs, [] clears) enforced only with WAF on. Analytics retains peer IPs in memory."}, func(ctx context.Context, _ *mcp.CallToolRequest, in trafficInput) (*mcp.CallToolResult, trafficView, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "configure_app_traffic", Description: "Set waf or analytics per app. Optional blockedIps replaces the entire list (up to 64 direct peer IPs/CIDRs, [] clears) enforced only with WAF on. Analytics retains peer IPs in memory."}, func(ctx context.Context, req *mcp.CallToolRequest, in trafficInput) (*mcp.CallToolResult, trafficView, error) {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		v, err := s.setTraffic(ctx, in)
+		v, err := s.setTraffic(ctx, in, func(fn func(*state) error) error { return s.mcpAccess(req, fn) })
 		return nil, v, err
 	})
 }

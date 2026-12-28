@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -127,7 +128,7 @@ func TestTrafficRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{"192.0.2.1\n}", "0.0.0.0/0", "::/0", "10.1.1.1/8", "host.test"} {
-		_, err := s.setTraffic(ctx, trafficInput{Name: "one", BlockedIPs: &[]string{bad}})
+		_, err := s.setTraffic(ctx, trafficInput{Name: "one", BlockedIPs: &[]string{bad}}, s.store.access)
 		if err == nil || !strings.Contains(err.Error(), "canonical") {
 			t.Fatalf("%s: %v", bad, err)
 		}
@@ -156,11 +157,22 @@ func TestTrafficTools(t *testing.T) {
 	}
 	s.docker = docker{run: s.run}
 	st := state{Config: config{BaseDomain: "apps.example.com"}, Apps: map[string]app{"one": {ID: id, Subdomain: "one", Current: revision{Port: 80}}}, Snippet: path}
+	_, token := issue(&st, "traffic test", false)
 	if err := s.store.save(&st); err != nil {
 		t.Fatal(err)
 	}
 	a, b := mcp.NewInMemoryTransports()
-	server, err := s.mcpServer().Connect(ctx, a, nil)
+	tools := s.mcpServer()
+	// The HTTP endpoint hands tools the request's headers; an in-memory transport has none.
+	tools.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if call, ok := req.(*mcp.CallToolRequest); ok {
+				call.Extra = &mcp.RequestExtra{Header: http.Header{"Authorization": {"Bearer " + token}}}
+			}
+			return next(ctx, method, req)
+		}
+	})
+	server, err := tools.Connect(ctx, a, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

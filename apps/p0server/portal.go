@@ -243,7 +243,7 @@ func (s service) registerPortal(mux *http.ServeMux) {
 		if body.Env == nil {
 			return nil, errors.New("env is required")
 		}
-		err := s.store.access(func(st *state) error { return s.setEnv(ctx, st, r.PathValue("name"), body.Env) })
+		err := s.adminAccess(r, func(st *state) error { return s.setEnv(ctx, st, r.PathValue("name"), body.Env) })
 		return okBody{err == nil}, err
 	})
 	s.portalRoute(mux, "POST /api/portal/apps/{name}/storage", func(ctx context.Context, w http.ResponseWriter, r *http.Request, _ state) (any, error) {
@@ -254,7 +254,7 @@ func (s service) registerPortal(mux *http.ServeMux) {
 		if body.Storage == nil {
 			return nil, errors.New("storage is required")
 		}
-		err := s.store.access(func(st *state) error { return s.setStorage(ctx, st, r.PathValue("name"), body.Storage) })
+		err := s.adminAccess(r, func(st *state) error { return s.setStorage(ctx, st, r.PathValue("name"), body.Storage) })
 		return okBody{err == nil}, err
 	})
 }

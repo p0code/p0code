@@ -65,6 +65,23 @@ func TestMcpRequiresBearerToken(t *testing.T) {
 	}
 }
 
+func TestMcpChangeRechecksTokenUnderTheLock(t *testing.T) {
+	s, token := tokenService(t)
+	req := &mcp.CallToolRequest{Extra: &mcp.RequestExtra{Header: http.Header{"Authorization": {"Bearer " + token}}}}
+	runs := 0
+	change := func(*state) error { runs++; return nil }
+	if err := s.mcpAccess(req, change); err != nil || runs != 1 {
+		t.Fatalf("live token: %v, ran %d times", err, runs)
+	}
+	// Revoked after the request was let in, while it waited for the lock.
+	if err := s.store.access(func(st *state) error { st.Tokens = nil; return s.store.save(st) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.mcpAccess(req, change); err == nil || runs != 1 {
+		t.Fatalf("revoked token: %v, ran %d times", err, runs)
+	}
+}
+
 func TestMcpListApps(t *testing.T) {
 	s, token := tokenService(t)
 	fake := func(_ context.Context, bin string, args ...string) ([]byte, error) {
