@@ -168,7 +168,7 @@ export const makeClip = Effect.fn("whatsNewClip.makeClip")(function* (input: {
   if (!(yield* fs.exists(recording))) {
     return yield* new ClipInputMissingError({ path: recording });
   }
-  yield* run("ffmpeg", ["-version"]);
+  const { stdout: encoders } = yield* run("ffmpeg", ["-hide_banner", "-encoders"]);
   yield* run("ffprobe", ["-version"]);
 
   const output = Option.match(input.output, {
@@ -179,7 +179,9 @@ export const makeClip = Effect.fn("whatsNewClip.makeClip")(function* (input: {
     onSome: (value) => path.resolve(value),
   });
   const base = output.replace(/\.mp4$/i, "");
-  const poster = `${base}.webp`;
+  // Some FFmpeg builds omit the WebP encoder.
+  const webp = /^\s*V\S*\s+libwebp\s/m.test(encoders);
+  const poster = `${base}.${webp ? "webp" : "png"}`;
   const gif = `${base}.gif`;
 
   for (const file of input.gif ? [output, poster, gif] : [output, poster]) {
@@ -254,9 +256,7 @@ export const makeClip = Effect.fn("whatsNewClip.makeClip")(function* (input: {
     "-frames:v",
     "1",
     "-c:v",
-    "libwebp",
-    "-quality",
-    "85",
+    ...(webp ? ["libwebp", "-quality", "85"] : ["png"]),
     poster,
   ]);
   if (input.gif) {
@@ -329,7 +329,7 @@ const command = Command.make(
   makeClip,
 ).pipe(
   Command.withDescription(
-    "Cut dead air from a preview recording and write a 30 fps H.264 clip, a WebP poster, and optionally a GIF.",
+    "Cut dead air from a preview recording and write a 30 fps H.264 clip, a WebP poster (PNG if unavailable), and optionally a GIF.",
   ),
 );
 
