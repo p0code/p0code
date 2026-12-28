@@ -335,8 +335,13 @@ export function acpMcpToolApprovalElicitationDisposition(
   ) {
     return undefined;
   }
-  // T3's authenticated MCP endpoint enforces scope; only explicit approval mode needs a user prompt.
-  return acpPolicyRequiresApproval(runtimePolicy) ? "ask" : "allow";
+  // The request does not name its server, so it may be one the user added. Auto-accept edits covers
+  // no tool calls, as for the agent's other permission requests.
+  return acpPolicyRequiresApproval(runtimePolicy) ||
+    (runtimePolicy.approvalPolicy === undefined &&
+      runtimePolicy.runtimeMode === "auto-accept-edits")
+    ? "ask"
+    : "allow";
 }
 
 export function acpClientExecuteDisposition(
