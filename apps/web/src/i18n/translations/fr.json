@@ -18244,7 +18244,7 @@
   "e8d82adfda357fd2": "Filtrer par nom",
   "636887a1984f3fcf": [["shown"], " sur ", ["count"]],
   "a8407ad2baaf4575": "Associer",
-  "97fbdbbff412a096": [["connected"], " sur ", ["total"], " connectés"],
+  "97fbdbbff412a096": [["connected"], " sur ", ["total"], ["connected", "plural", { "=1": " connecté", "other": " connectés" }]],
   "d4c276eefad167a3": "Chaque ligne partant d’ici est une route enregistrée vers un environnement.",
   "c1352e0a5ec0144f": [
     [

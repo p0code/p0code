@@ -18100,7 +18100,7 @@
   "e8d82adfda357fd2": "Filtrera efter namn",
   "636887a1984f3fcf": [["shown"], " av ", ["count"]],
   "a8407ad2baaf4575": "Länka",
-  "97fbdbbff412a096": [["connected"], " av ", ["total"], " anslutna"],
+  "97fbdbbff412a096": [["connected"], " av ", ["total"], ["connected", "plural", { "=1": " ansluten", "other": " anslutna" }]],
   "d4c276eefad167a3": "Varje linje härifrån är en sparad rutt till en miljö.",
   "c1352e0a5ec0144f": [
     [
