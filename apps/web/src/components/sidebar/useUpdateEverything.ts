@@ -44,7 +44,6 @@ import {
   serverUpdateKey,
   deployServerKey,
   deployUpdateKey,
-  pickDeployConnection,
   resolveDeployDispatch,
   providerUpdateKey,
   describeDeployServer,
@@ -435,13 +434,10 @@ export function useUpdateEverything(
       installLocal: install,
       selection,
       relayCodes = new Map(),
-      deployConnections = new Map(),
     }: {
       selection?: ReadonlySet<string>;
       /** One-time operator codes by `relayUpdateKey`. A relay without one is never updated. */
       relayCodes?: ReadonlyMap<string, string>;
-      /** The `deployUpdateKey` of the link picked for a shared deploy server, by `deployServerKey`. */
-      deployConnections?: ReadonlyMap<string, string>;
       downloadLocal?: (reportError: ReportLocalUpdateError) => Promise<boolean>;
       installLocal?: (reportError: ReportLocalUpdateError) => Promise<boolean>;
     }) => {
@@ -453,9 +449,9 @@ export function useUpdateEverything(
       const servers = allServers.filter((server) =>
         selected(serverUpdateKey(server.environmentId)),
       );
-      const deployTargets = deployServers
-        .filter((host) => host.skipped === null && selected(deployUpdateKey(host)))
-        .map((host) => pickDeployConnection(host, deployConnections.get(deployServerKey(host))));
+      const deployTargets = deployServers.filter(
+        (host) => host.skipped === null && selected(deployUpdateKey(host)),
+      );
       const relayTargets = relays.flatMap((relay) => {
         const key = relayUpdateKey(relay);
         const code = relayCodes.get(key);

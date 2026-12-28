@@ -53,11 +53,10 @@ are skipped.
 
 The desktop app and its embedded server restart together. Check the selected version and interruption warning before continuing. Machines you skip can be updated later.
 
-When several connected machines use the same public deploy hostname, it is listed once with all of
-them. Select the server separately and pick the machine that sends the update. A machine that cannot send it, such as one where you
-do not have permission, shows why. If the machine you picked is already disconnected when the update
-is about to be sent, p0code uses another listed machine that can. Once the update is sent it is never
-sent again through a different machine, even if it fails or the reply is lost.
+When several machines link to the same public deploy server, select it once under
+**Deploy servers**. p0code sends the update through a connected machine with
+permission. If the request fails or the reply is lost, p0code won't send it
+again through another machine.
 
 While it runs, the button widens to show progress. It names a machine that is
 taking longer than usual, and offers **Retry** for a p0code server that failed. Click

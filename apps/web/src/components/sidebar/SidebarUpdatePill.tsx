@@ -408,7 +408,6 @@ function SidebarUpdateControl() {
   const runEverything = async (
     selection: ReadonlySet<string>,
     relayCodes: ReadonlyMap<string, string>,
-    deployConnections: ReadonlyMap<string, string>,
   ) => {
     if (!everything.hasUpdates && localUpdateVersion === null) return;
     const bridge = window.desktopBridge;
@@ -418,7 +417,6 @@ function SidebarUpdateControl() {
       everything.run({
         selection,
         relayCodes,
-        deployConnections,
         ...(bridge && action === "download"
           ? {
               downloadLocal: (reportError) =>
@@ -465,9 +463,7 @@ function SidebarUpdateControl() {
         providerCheck === "dialog" || everything.checkingDeployServers || everything.checkingPlugins
       }
       confirmDisabled={everything.checkingDeployServers}
-      onConfirm={(selection, relayCodes, deployConnections) =>
-        void runEverything(selection, relayCodes, deployConnections)
-      }
+      onConfirm={(selection, relayCodes) => void runEverything(selection, relayCodes)}
     />
   );
 

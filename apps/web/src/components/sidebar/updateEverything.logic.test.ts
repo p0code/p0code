@@ -15,10 +15,7 @@ import {
   describeUpdateEverything,
   describeUpdateCapsule,
   describeDeployServer,
-  deployUpdateKey,
-  pickDeployConnection,
   resolveDeployDispatch,
-  type DeployServerTarget,
   deduplicateDeployServers,
   deduplicateRelays,
   describeRelay,
@@ -142,21 +139,18 @@ describe("linked deploy servers", () => {
     ]);
   });
 
-  it("sends a shared server's update through another machine only when the picked one is offline", () => {
+  it("sends a shared server's update through another machine only when the first one is offline", () => {
     const one = host("remote.example.com", "one", "0.2.7");
     const denied = { ...host("remote.example.com", "two", "0.2.7"), skipped: "no permission" };
     const three = host("remote.example.com", "three", "0.2.7");
     const [shared] = deduplicateDeployServers([one, denied, three]);
-    const via = (picked: DeployServerTarget, ...connected: string[]) =>
-      resolveDeployDispatch(picked, (id) => connected.includes(id)).environmentId;
+    const via = (...connected: string[]) =>
+      resolveDeployDispatch(shared!, (id) => connected.includes(id)).environmentId;
 
-    expect(pickDeployConnection(shared!, deployUpdateKey(three)).environmentId).toBe("three");
-    expect(pickDeployConnection(shared!, deployUpdateKey(denied)).environmentId).toBe("one");
-    expect(via(shared!, "one", "three")).toBe("one");
-    expect(via(shared!, "two", "three")).toBe("three");
-    // Nobody allowed is connected, so the picked machine reports its own failure.
-    expect(via(shared!, "two")).toBe("one");
-    expect(via(pickDeployConnection(shared!, deployUpdateKey(three)), "one", "two")).toBe("one");
+    expect(via("one", "three")).toBe("one");
+    expect(via("two", "three")).toBe("three");
+    // Nobody allowed is connected, so the first machine reports its own failure.
+    expect(via("two")).toBe("one");
   });
 });
 
