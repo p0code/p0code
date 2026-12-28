@@ -1,4 +1,12 @@
-export const FrameType = { OPEN: 1, DATA: 2, CLOSE: 3, WINDOW: 4, PING: 5, PONG: 6 } as const;
+export const FrameType = {
+  OPEN: 1,
+  DATA: 2,
+  CLOSE: 3,
+  WINDOW: 4,
+  PING: 5,
+  PONG: 6,
+  PEERS: 7,
+} as const;
 export type FrameType = (typeof FrameType)[keyof typeof FrameType];
 export interface Frame {
   type: FrameType;
@@ -22,7 +30,8 @@ export function encodeFrame(frame: Frame): Buffer {
 export function decodeFrame(bytes: Buffer): Frame {
   if (bytes.length < 5 || bytes.length > MAX_FRAME_SIZE) throw new Error("Invalid frame size");
   const type = bytes[0];
-  if (type === undefined || type < 1 || type > 6) throw new Error("Unknown frame type");
+  if (type === undefined || type < 1 || type > FrameType.PEERS)
+    throw new Error("Unknown frame type");
   return { type: type as FrameType, streamId: bytes.readUInt32BE(1), payload: bytes.subarray(5) };
 }
 

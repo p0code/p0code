@@ -203,6 +203,7 @@ export class SelfRelay extends Context.Service<
     readonly publicOrigin: Effect.Effect<string | null>;
     readonly link: (input: SelfRelayLink) => Effect.Effect<SelfRelayStatus, SelfRelayError>;
     readonly pairPeer: (input: {
+      workspace?: { accountName: string; slug: string };
       environmentId: string;
       host: string;
     }) => Effect.Effect<{ host: string; pairingCode: string }, SelfRelayError>;
@@ -668,6 +669,7 @@ const make = Effect.gen(function* () {
         : (certificates?.accountUri ?? stored?.uri ?? null);
     const publicState = currentPublicState();
     const relayHost = state ? new URL(state.relayUrl).hostname : null;
+    const peerOrigin = (slug: string) => "https://" + slug + "." + relayHost;
     const publicHostDomain = publicState.publicDomain ?? relayHost;
     const caaHosts =
       state && accountUri && relayHost
@@ -715,8 +717,13 @@ const make = Effect.gen(function* () {
             ),
       ...(connected && relayHost && client?.relayInfo
         ? {
-            peerOrigins:
-              client.relayInfo.peers?.map((slug) => "https://" + slug + "." + relayHost) ?? [],
+            peerOrigins: client.relayInfo.peers?.map(peerOrigin) ?? [],
+            ...(client.relayInfo.onlinePeers
+              ? { onlinePeerOrigins: client.relayInfo.onlinePeers.map(peerOrigin) }
+              : {}),
+            ...(client.relayInfo.pairablePeers && !tlsModeChanged()
+              ? { pairablePeerOrigins: client.relayInfo.pairablePeers.map(peerOrigin) }
+              : {}),
             deployOrigins: client.relayInfo.deployOrigins ?? [],
           }
         : {}),
@@ -898,6 +905,13 @@ const make = Effect.gen(function* () {
       const domain = new URL(state.relayUrl).hostname;
       const slug = info.peers?.find((peer) => input.host === "https://" + peer + "." + domain);
       if (!slug || slug === state.slug) return yield* refuse();
+      if (
+        input.workspace &&
+        (input.workspace.slug !== state.slug ||
+          input.workspace.accountName !== info.accountName ||
+          !info.pairablePeers?.includes(slug))
+      )
+        return yield* refuse();
       const pairingCode = yield* Effect.tryPromise({
         try: () => tunnel.requestAccountPair(slug, input.environmentId),
         catch: refuse,

@@ -53,6 +53,9 @@ export interface RelayInfo {
   /** Domain that `<name>-<slug>` hostnames live under, when not the relay host. */
   publicDomain?: string;
   peers?: readonly string[];
+  /** Live subsets of peers. Absent when the relay only supports a handshake snapshot. */
+  onlinePeers?: readonly string[];
+  pairablePeers?: readonly string[];
   accountPairing?: boolean;
   accountName?: string;
   deployOrigins?: readonly string[];
@@ -143,6 +146,7 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
             JSON.stringify({
               type: "authenticate",
               accountPairing: true,
+              peerUpdates: true,
               acceptsAccountPair: Boolean(this.options.onAccountPair),
               slug: this.options.slug,
               maxStreams: this.options.maxStreams ?? 128,
@@ -170,6 +174,19 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
           const relayInfo = parseRelayInfo(value);
           const mux = new StreamMultiplexer(ws, {
             initiator: false,
+            ...(relayInfo.accountPairing && relayInfo.onlinePeers
+              ? {
+                  onPeers: (payload: Buffer) => {
+                    if (this.stopped || this.ws !== ws) return;
+                    const update: unknown = JSON.parse(payload.toString());
+                    if (!update || typeof update !== "object")
+                      throw new Error("Invalid peer update");
+                    const peers = parsePeerInfo(update);
+                    if (!peers.onlinePeers) throw new Error("Incomplete peer update");
+                    Object.assign(relayInfo, peers);
+                  },
+                }
+              : {}),
             ...(relayInfo.accountPairing
               ? {
                   onAccountPair: async (slug: string, expectedEnvironmentId: string | null) => {
@@ -303,6 +320,34 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
   }
 }
 
+function parsePeerInfo(value: object): Pick<RelayInfo, "peers" | "onlinePeers" | "pairablePeers"> {
+  const peers =
+    "peers" in value && Array.isArray(value.peers)
+      ? value.peers
+          .slice(0, 64)
+          .filter(
+            (slug: unknown): slug is string =>
+              typeof slug === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/.test(slug),
+          )
+      : [];
+  if (!("onlinePeers" in value) || !("pairablePeers" in value))
+    return peers.length ? { peers } : {};
+  const { onlinePeers, pairablePeers } = value;
+  if (
+    !Array.isArray(onlinePeers) ||
+    !Array.isArray(pairablePeers) ||
+    onlinePeers.length > 64 ||
+    pairablePeers.length > 64
+  )
+    throw new Error("Invalid relay peer list");
+  const online = peers.filter((slug) => onlinePeers.includes(slug));
+  return {
+    peers,
+    onlinePeers: online,
+    pairablePeers: online.filter((slug) => pairablePeers.includes(slug)),
+  };
+}
+
 function parseRelayInfo(value: object): RelayInfo {
   const features = "features" in value ? value.features : [];
   if (!Array.isArray(features) || !features.every((entry) => typeof entry === "string"))
@@ -313,15 +358,6 @@ function parseRelayInfo(value: object): RelayInfo {
     (typeof publicDomain !== "string" || !/^[a-z0-9][a-z0-9.-]*[a-z0-9]$/.test(publicDomain))
   )
     throw new Error("Invalid relay public domain");
-  const peers =
-    "peers" in value && Array.isArray(value.peers)
-      ? value.peers
-          .slice(0, 64)
-          .filter(
-            (slug: unknown): slug is string =>
-              typeof slug === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/.test(slug),
-          )
-      : [];
   const deployOrigins =
     "deployOrigins" in value && Array.isArray(value.deployOrigins)
       ? value.deployOrigins
@@ -354,7 +390,7 @@ function parseRelayInfo(value: object): RelayInfo {
     ...(version ? { version } : {}),
     ...(version && "canUpdate" in value && value.canUpdate === true ? { canUpdate: true } : {}),
     ...(publicDomain ? { publicDomain } : {}),
-    ...(peers.length ? { peers } : {}),
+    ...parsePeerInfo(value),
     ...(deployOrigins.length ? { deployOrigins } : {}),
   };
 }

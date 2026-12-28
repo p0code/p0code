@@ -3,6 +3,9 @@
 Connect this app to p0code running on another machine. Open **Settings → Environments → Add
 environment** on web or desktop.
 
+To keep approved relay machines together in one sidebar, open **Devices** and
+[connect all relay machines](./relay-portal.md#use-one-workspace).
+
 ## Pick one of your machines
 
 **Your machines** lists the machines on your connected accounts that are reachable and not added

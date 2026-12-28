@@ -1055,6 +1055,44 @@ async function accountTunnel(
   return client;
 }
 
+it("refreshes the account directory without reconnecting or exposing another account's peers", async () => {
+  await using fixture = await startRelay();
+  const { state, relay } = fixture;
+  await state.addUser("alice", ACCOUNT_PASSWORD);
+  await state.addUser("bob", ACCOUNT_PASSWORD);
+  const source = await accountTunnel(fixture, "alice", "source");
+  const disconnected = vi.fn();
+  source.on("disconnected", disconnected);
+  expect(source.relayInfo).toMatchObject({ peers: [], onlinePeers: [], pairablePeers: [] });
+  await accountTunnel(fixture, "bob", "others", { onAccountPair: async () => "OTHER" });
+  const keys = generateEnvironmentKeyPair();
+  state.enroll(state.issueToken(60_000, "alice"), keys.publicKey, "target");
+  const check = async (peers: string[], onlinePeers: string[], pairablePeers: string[]) => {
+    relay.refreshRevocations();
+    await expect.poll(() => source.relayInfo).toMatchObject({ peers, onlinePeers, pairablePeers });
+  };
+  await check(["target"], [], []);
+  const target = fixture.tunnel(keys.privateKey, {
+    slug: "target",
+    onAccountPair: async () => "OK",
+  });
+  const connected = NodeEvents.EventEmitter.once(target, "connected");
+  target.start();
+  await connected;
+  await check(["target"], ["target"], ["target"]);
+  expect(target.relayInfo).toMatchObject({
+    peers: ["source"],
+    onlinePeers: ["source"],
+    pairablePeers: [],
+  });
+  target.stop();
+  await expect.poll(() => relay.canPairMachine("target")).toBe(false);
+  await check(["target"], [], []);
+  state.revoke("target");
+  await check([], [], []);
+  expect(disconnected).not.toHaveBeenCalled();
+});
+
 it("pairs only through active tunnels on the same account and distinguishes portal and peer requests", async () => {
   await using fixture = await startRelay();
   const { state, relay } = fixture;
@@ -1612,6 +1650,28 @@ it("keeps portal sessions scoped to the account, even for a user named admin", a
   expect(home.headers.vary).toBe("Accept");
   expect(home.body).toBe(signedIn.body);
   expect((await root("")).body).toBe(landing.body);
+
+  // A browser can resume its choice across portal sessions, but never across accounts.
+  await accountTunnel(fixture, "admin", "zzdesk");
+  const choice = await portal(account, "/open", { slug: "zzdesk" });
+  const preference = choice.headers["set-cookie"]![0]!;
+  expect(preference).toMatch(
+    /^__Host-p0relay-machine=zzdesk; Path=\/; Secure; HttpOnly; SameSite=Strict;/,
+  );
+  const hint = preference.split(";")[0]!;
+  const returning = await portal(hint, "/login", { username: "admin", password: ACCOUNT_PASSWORD });
+  expect(returning.body).toContain('href="https://zzdesk.relay.test/?relayWorkspace=1"');
+  expect((await root(`${account}; ${hint}`)).body).toBe(choice.body);
+  const other = await state.signInAccount("otherperson", ACCOUNT_PASSWORD);
+  expect((await root(`__Host-p0relay=${other}; ${hint}`)).body).not.toContain("zzdesk");
+  expect(fixture.relay.revoke("zzdesk")).toBe(true);
+  expect((await root(`${account}; ${hint}`)).body).toBe(home.body);
+  const returningSession = returning.headers["set-cookie"]![0]!.split(";")[0]!;
+  const logout = await portal(`${returningSession}; ${hint}`, "/logout");
+  expect(logout.headers["set-cookie"]).toContainEqual(
+    expect.stringMatching(/^__Host-p0relay-machine=; .*Max-Age=0$/),
+  );
+
   const operatorGate = await httpsRequest({
     hostname: "relay.test",
     port: tlsPort,

@@ -16,6 +16,22 @@ An online tunnel doesn't guarantee that the app can respond. If a machine drops 
 a reverse proxy, try **Retry** or **Choose another machine**. If the proxy itself can't
 reach the relay, check its upstream address and the relay's `/healthz` endpoint.
 
+## Use one workspace
+
+In the web or desktop app, open **Devices** and turn on **Connect all relay machines**.
+Machines on the same account that [allow account pairing](#connect-without-typing-codes)
+join the sidebar as they come online. You can close Devices and keep working. Update the
+relay and p0code if you don't see the switch.
+
+This choice applies to the current app session and relay account. Existing connections
+keep their settings, including disabled machines. Removing a machine keeps it out until
+you connect it manually or turn the switch off and back on. Turning off the switch
+leaves saved connections in place.
+
+When you choose a workspace host through **Relay account**, the relay remembers it for
+30 days in this browser. If the host is offline, the relay picks another online machine.
+Signing out clears the preference.
+
 ## Connect without typing codes
 
 On each machine you want to connect to, open **Settings → Sharing & access → Self-hosted
