@@ -59,7 +59,9 @@ Windows builds use Azure Trusted Signing for both channels. Configure `AZURE_TEN
 
 Before promoting a nightly, check both Windows verification jobs and confirm that `nightly.yml` lists both `p0code-<version>-{x64,arm64}.exe` files. Prod uses `latest.yml`. Check the downloaded installer against `SHA256SUMS` and verify the expected publisher with `Get-AuthenticodeSignature` for signed builds.
 
-Without Apple secrets, macOS CLI archives are signed ad hoc and the macOS app updates itself through the GitHub-release updater, which checks the DMG against `SHA256SUMS`. To sign and notarize, set the secrets `CSC_LINK` (base64 `.p12`), `CSC_KEY_PASSWORD`, `APPLE_API_KEY` (raw `.p8`), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `MACOS_PROVISIONING_PROFILE`, and the variable `APPLE_TEAM_ID`. `OPENAI_API_KEY` is optional and only summarizes release notes.
+Without Apple secrets, macOS CLI archives are signed ad hoc. For desktop releases, keep the same self-signed app identity in `P0CODE_MAC_SELF_SIGNED_P12` (base64 `.p12`) and `P0CODE_MAC_SELF_SIGNED_PASSWORD`. The GitHub-release updater checks the DMG against `SHA256SUMS` and requires matching signing certificates. An ad hoc app has no certificate, so it cannot receive an automatic update. Changing the certificate also requires a one-time manual install.
+
+To sign and notarize, set the secrets `CSC_LINK` (base64 `.p12`), `CSC_KEY_PASSWORD`, `APPLE_API_KEY` (raw `.p8`), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `MACOS_PROVISIONING_PROFILE`, and the variable `APPLE_TEAM_ID`. `OPENAI_API_KEY` is optional and only summarizes release notes.
 
 ## Put a Linux server on the updatable service
 

@@ -86,6 +86,9 @@ export class MacGitHubUpdater extends NodeEvents.EventEmitter {
     const downloadDir = await NodeFSP.mkdtemp(NodePath.join(directory, "download-"));
     const file = NodePath.join(downloadDir, "update.dmg");
     try {
+      // An ad-hoc build has no certificate to pin. Find out before downloading
+      // the DMG or interrupting the user's backends for an impossible install.
+      await this.verify({ file, checksum }, "preflight");
       const response = await this.response(release.asset.browser_download_url, 30 * 60 * 1000);
       if (!response.body) throw new Error("The update download is empty.");
       const hash = NodeCrypto.createHash("sha256");
@@ -114,9 +117,10 @@ export class MacGitHubUpdater extends NodeEvents.EventEmitter {
     }
   }
 
-  async quitAndInstall() {
-    const downloaded = this.downloaded;
-    if (!downloaded) throw new Error("Download and verify an update before installing.");
+  private async verify(
+    downloaded: { readonly file: string; readonly checksum: string },
+    phase: "preflight" | "prepare",
+  ) {
     const bundle = app.getAppPath().match(/^(.+\.app)\/Contents\//)?.[1];
     if (!bundle || bundle.startsWith("/Volumes/") || bundle.includes("/AppTranslocation/")) {
       throw new Error("Move p0code to a writable Applications folder before installing updates.");
@@ -144,15 +148,26 @@ export class MacGitHubUpdater extends NodeEvents.EventEmitter {
     );
     await NodeFSP.chmod(script, 0o700);
     try {
-      await execute("/bin/bash", [script, "prepare"]);
+      await execute("/bin/bash", [script, phase]);
     } catch {
       const log = await NodeFSP.readFile(NodePath.join(directory, "install.log"), "utf8").catch(
         () => "",
       );
-      throw new Error(
-        `Update verification failed. The current app has been kept. ${log.trim().split(/\r?\n/).slice(-1).join("")}`,
-      );
+      const lastLine = log.trim().split(/\r?\n/).at(-1);
+      const detail =
+        lastLine && !lastLine.startsWith("Executable=")
+          ? lastLine
+          : "Could not verify the app. Try again from Settings → About.";
+      throw new Error(`Update verification failed. The current app has been kept. ${detail}`);
     }
+    return script;
+  }
+
+  async quitAndInstall() {
+    const downloaded = this.downloaded;
+    if (!downloaded) throw new Error("Download and verify an update before installing.");
+    const script = await this.verify(downloaded, "prepare");
+    const directory = NodePath.dirname(downloaded.file);
     const log = await NodeFSP.open(NodePath.join(directory, "install.log"), "a", 0o600);
     try {
       const child = NodeChildProcess.spawn("/bin/bash", [script, "install"], {

@@ -232,6 +232,8 @@ exit 1`,
           .replaceAll("/usr/libexec/PlistBuddy", "PlistBuddy");
         await NodeFSP.writeFile(scriptPath, testScript, { mode: 0o700 });
 
+        const preflight = NodeChildProcess.spawnSync("/bin/bash", [scriptPath, "preflight"]);
+        expect(preflight.status).toBe(0);
         const prepare = NodeChildProcess.spawnSync("/bin/bash", [scriptPath, "prepare"], {
           encoding: "utf8",
         });
@@ -267,6 +269,15 @@ exit 1`,
           .replaceAll("/usr/libexec/PlistBuddy", "PlistBuddy");
         await NodeFSP.writeFile(adhocScriptPath, adhocScript, { mode: 0o700 });
 
+        const adhocPreflight = NodeChildProcess.spawnSync("/bin/bash", [
+          adhocScriptPath,
+          "preflight",
+        ]);
+        expect(adhocPreflight.status).not.toBe(0);
+        const log = await NodeFSP.readFile(NodePath.join(adhocWorkDir, "install.log"), "utf8");
+        expect(log.trim().split("\n").at(-1)).toContain(
+          "The installed app has no signing certificate",
+        );
         const adhocInstall = NodeChildProcess.spawnSync("/bin/bash", [adhocScriptPath, "install"], {
           encoding: "utf8",
         });
@@ -274,6 +285,15 @@ exit 1`,
         expect(await NodeFSP.readFile(NodePath.join(adhocApp, "version.txt"), "utf8")).toBe(
           "0.2.3",
         );
+        await NodeFSP.writeFile(NodePath.join(adhocApp, "cert0"), "leaf-cert-A");
+        const missingIncoming = NodeChildProcess.spawnSync("/bin/bash", [
+          adhocScriptPath,
+          "install",
+        ]);
+        expect(missingIncoming.status).not.toBe(0);
+        expect(
+          await NodeFSP.readFile(NodePath.join(adhocWorkDir, "install.log"), "utf8"),
+        ).toContain("The downloaded app has no signing certificate");
       } finally {
         await NodeFSP.rm(root, { recursive: true, force: true });
       }

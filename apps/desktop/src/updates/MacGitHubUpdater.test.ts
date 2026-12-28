@@ -80,6 +80,20 @@ it("checks, downloads with progress, refuses corrupt bytes and permits a verifie
       .on("download-progress", progress);
     await updater.checkForUpdates();
     expect(available).toHaveBeenCalledWith(expect.objectContaining({ version: "0.2.4" }));
+    await expect(updater.downloadUpdate()).rejects.toThrow("writable Applications folder");
+    fixture.appPath = NodePath.join(directory, "p0code.app/Contents/Resources/app.asar");
+    await expect(updater.downloadUpdate()).rejects.toThrow("not writable");
+    await NodeFSP.mkdir(NodePath.join(directory, "p0code.app"));
+    fixture.failPrepare = true;
+    await expect(updater.downloadUpdate()).rejects.toThrow("current app has been kept");
+    expect(NodeChildProcess.execFile).toHaveBeenLastCalledWith(
+      "/bin/bash",
+      [expect.stringContaining("install.sh"), "preflight"],
+      expect.any(Function),
+    );
+    expect(request.mock.calls.some(([url]) => String(url).endsWith(".dmg"))).toBe(false);
+    expect(await NodeFSP.readdir(NodePath.join(directory, "updates"))).toEqual([]);
+    fixture.failPrepare = false;
     await expect(updater.downloadUpdate()).rejects.toThrow("checksum mismatch");
     expect(downloaded).not.toHaveBeenCalled();
     await expect(updater.quitAndInstall()).rejects.toThrow("Download and verify");
@@ -87,10 +101,6 @@ it("checks, downloads with progress, refuses corrupt bytes and permits a verifie
     await updater.downloadUpdate();
     expect(progress).toHaveBeenCalled();
     expect(downloaded).toHaveBeenCalledWith(expect.objectContaining({ version: "0.2.4" }));
-    await expect(updater.quitAndInstall()).rejects.toThrow("writable Applications folder");
-    fixture.appPath = NodePath.join(directory, "p0code.app/Contents/Resources/app.asar");
-    await expect(updater.quitAndInstall()).rejects.toThrow("not writable");
-    await NodeFSP.mkdir(NodePath.join(directory, "p0code.app"));
     fixture.failPrepare = true;
     await expect(updater.quitAndInstall()).rejects.toThrow("current app has been kept");
     expect(app.quit).not.toHaveBeenCalled();
