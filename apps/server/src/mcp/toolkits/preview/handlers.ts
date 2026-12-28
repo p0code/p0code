@@ -34,6 +34,7 @@ import * as ServerConfig from "../../../config.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+import { loadCaller } from "../../threadAccess.ts";
 import { PreviewSnapshotToolkit, PreviewStandardToolkit, PreviewToolkit } from "./tools.ts";
 
 /** Whether a preview the agent
@@ -49,6 +50,22 @@ function normalizePreviewOpenInput(input: PreviewAutomationOpenInput): PreviewAu
     reuseExistingTab: input.reuseExistingTab ?? true,
   };
 }
+
+// p0code reads the files itself, so as in the HTML tools only a thread that reads files without
+// asking may name them. An empty list cancels the picker.
+const requireFileAccess = Effect.fn("PreviewToolkit.requireFileAccess")(function* (
+  action: string,
+  paths: ReadonlyArray<string> | undefined,
+) {
+  if (action !== "upload" || paths === undefined || paths.length === 0) return;
+  const { limits } = yield* loadCaller();
+  if (limits.runtimeMode === "full-access") return;
+  return yield* new OrchestratorMcpFailure({
+    code: "capability_denied",
+    message:
+      "Only full-access threads may upload files. Pass paths: [] to cancel the file picker, or ask the user to choose the file.",
+  });
+});
 
 const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
   operation: PreviewAutomationOperation,
@@ -234,26 +251,31 @@ const handlers = {
     );
   }),
   preview_act: McpToolAccess.actsAsCaller(({ action, ...input }) =>
-    // The flat schema offers modifiers to every action; decoding would silently drop them.
-    (input.modifiers !== undefined && !("modifiers" in PreviewAutomationActInputs[action].fields)
-      ? Effect.fail(
-          new OrchestratorMcpFailure({
-            code: "invalid_request",
-            message: `${action} does not take modifiers; only press does.`,
-          }),
-        )
-      : decodeActInput[action](input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new OrchestratorMcpFailure({ code: "invalid_request", message: cause.message }),
+    requireFileAccess(action, input.paths).pipe(
+      Effect.andThen(
+        // The flat schema offers modifiers to every action; decoding would silently drop them.
+        (input.modifiers !== undefined &&
+        !("modifiers" in PreviewAutomationActInputs[action].fields)
+          ? Effect.fail(
+              new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message: `${action} does not take modifiers; only press does.`,
+              }),
+            )
+          : decodeActInput[action](input).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestratorMcpFailure({ code: "invalid_request", message: cause.message }),
+              ),
+            )
+        ).pipe(
+          Effect.flatMap((decoded) =>
+            invokeTargeted<object>(
+              action,
+              decoded,
+              "timeoutMs" in decoded ? decoded.timeoutMs : undefined,
+            ),
           ),
-        )
-    ).pipe(
-      Effect.flatMap((decoded) =>
-        invokeTargeted<object>(
-          action,
-          decoded,
-          "timeoutMs" in decoded ? decoded.timeoutMs : undefined,
         ),
       ),
     ),
