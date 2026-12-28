@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- spawns the standalone mock agent script to check how it exits.
+// @effect-diagnostics nodeBuiltinImport:off -- spawns the standalone mock agent script to check how it exits.
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
