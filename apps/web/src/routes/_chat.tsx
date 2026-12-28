@@ -4,6 +4,7 @@ import { ThreadRouteView } from "../components/ThreadRouteView";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { SidebarInset } from "../components/ui/sidebar";
+import { rememberRelayWorkspaceEntry } from "../relayWorkspaceEntry";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
 import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
@@ -36,6 +37,7 @@ export const Route = createFileRoute("/_chat")({
       context.authGateState.status !== "authenticated" &&
       context.authGateState.status !== "hosted-static"
     ) {
+      rememberRelayWorkspaceEntry(location.searchStr);
       throw redirect({ to: "/pair", replace: true });
     }
     return { appModalPage: isAppModalPage(location.pathname) };

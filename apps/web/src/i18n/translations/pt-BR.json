@@ -20332,6 +20332,22 @@
   "4aa5596283bdbc42": "Não foi possível vincular o relay. Verifique as configurações do relay e tente novamente.",
   "ee3602909137c1f8": "O túnel do relay está funcionando",
   "49cb90cb8506f0e3": "O relay ainda não está pronto",
+  "4954bdbab3ec8dd9": "Abrir dispositivos",
+  "a41805151a6b0023": "Não foi possível conectar",
+  "bc4aa3f6492ad5d9": ["Abrir ", ["environment"]],
+  "ad569bdb79b9655a": ["Conectar a ", ["environment"]],
+  "3e3d719317a53f07": "Algumas máquinas das suas contas não responderam. Verifique se estão em execução.",
+  "fca8a7e8c6329130": "Dispositivos",
+  "8e851d5a22cfebad": "Conta do relay",
+  "747b7eabda6143e4": "Permitir pareamento pela conta",
+  "bd3a1a8185242d29": [
+    "Ative esta opção apenas em um relay confiável. O operador do relay e qualquer pessoa com acesso à conta ",
+    ["_gt_1"],
+    " ou aos dispositivos dela podem se conectar e executar comandos sem código. Alterar esta configuração restabelece a conexão com o relay. As sessões existentes continuam conectadas."
+  ],
+  "cd35ed1659519684": "Permitir pareamento pela conta",
+  "4fd933eb9c4337b6": "Não foi possível alterar a configuração de pareamento pela conta. Atualize a página e tente novamente.",
+  "b87ae98502dd0829": "Na outra máquina, ative “Permitir pareamento pela conta” nas configurações de “Relay auto-hospedado”. Você também pode inserir um código de pareamento aqui.",
   "9fc778a80f86bacb": "Relay auto-hospedado",
   "0f00992e42c33a80": [
     "Link de configuração de ",

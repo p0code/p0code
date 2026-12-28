@@ -162,6 +162,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.guestShareCreate]: "guest-share",
   [WS_METHODS.guestShareList]: "guest-share",
   [WS_METHODS.serverRelayStatus]: "relay",
+  [WS_METHODS.serverRelayPairPeer]: "relay",
+  [WS_METHODS.serverRelaySetAccountPairing]: "relay",
   [WS_METHODS.serverRelayLink]: "relay",
   [WS_METHODS.serverRelayUnlink]: "relay",
   [WS_METHODS.serverRelayUpdate]: "relay",

@@ -39,6 +39,8 @@ export const SelfRelayStatus = Schema.Struct({
   publicDomain: Schema.NullOr(Schema.String).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
   ),
+  accountName: Schema.optionalKey(Schema.String),
+  accountPairingEnabled: Schema.optionalKey(Schema.Boolean),
   peerOrigins: Schema.optionalKey(Schema.Array(Schema.String)),
   deployOrigins: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The connected relay's release; absent for older relays and builds that are not a release. */

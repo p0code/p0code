@@ -2,7 +2,7 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { deadlineAfter } from "@t3tools/client-runtime/clock";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -16,6 +16,7 @@ import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { takeRelayWorkspaceEntry } from "../relayWorkspaceEntry";
 import {
   readProject,
   useAllEnvironmentShellsBootstrapped,
@@ -156,5 +157,10 @@ function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {
 }
 
 export const Route = createFileRoute("/_chat/")({
+  beforeLoad: ({ location, preload }) => {
+    if (!preload && takeRelayWorkspaceEntry(location.searchStr)) {
+      throw redirect({ to: "/devices", replace: true });
+    }
+  },
   component: ChatIndexRouteView,
 });

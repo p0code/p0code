@@ -6,6 +6,7 @@ import {
 
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
+import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -119,6 +120,20 @@ export function usePullRequestsSupported() {
 
 export function useIssuesSupported() {
   return useAtomValue(environmentSummaries.issuesSupportedAtom);
+}
+
+const devicesSupportedAtom = Atom.make((get) => {
+  const primaryId = get(primaryEnvironmentIdAtom);
+  return (
+    primaryId !== null &&
+    get(environmentPresentations.presentationAtom(primaryId))?.serverConfig?.environment
+      .capabilities.selfRelay === true
+  );
+}).pipe(Atom.withLabel("devices-supported"));
+
+/** Whether this app's own environment can list the machines on a relay account. */
+export function useDevicesSupported() {
+  return useAtomValue(devicesSupportedAtom);
 }
 
 export function useEnvironmentMachines() {

@@ -262,6 +262,7 @@ import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as ManagedProviders from "./policy/managedProviders.ts";
+import { ENVIRONMENT_NOT_IN_PROFILE, environmentAllowedInActiveProfile } from "./activeProfile.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
@@ -3959,6 +3960,16 @@ export const layerWsRpc = (
           backgroundPolicy.reportClientActivity(currentSessionId, activityClientId, input),
         [WS_METHODS.serverRelayStatus]: (input) =>
           relay.statusFor(input.relayUrl).pipe(Effect.mapError(relayError)),
+        [WS_METHODS.serverRelayPairPeer]: (input) =>
+          environmentAllowedInActiveProfile(serverSettings, input.environmentId).pipe(
+            Effect.flatMap((allowed) =>
+              allowed
+                ? relay.pairPeer(input).pipe(Effect.mapError(relayError))
+                : Effect.fail(new SelfRelayOperationError({ message: ENVIRONMENT_NOT_IN_PROFILE })),
+            ),
+          ),
+        [WS_METHODS.serverRelaySetAccountPairing]: (input) =>
+          relay.setAccountPairing(input).pipe(Effect.mapError(relayError)),
         [WS_METHODS.serverRelayLink]: (input) =>
           relay.link(input).pipe(Effect.mapError(relayError)),
         [WS_METHODS.serverRelayUnlink]: () => relay.unlink().pipe(Effect.mapError(relayError)),

@@ -898,6 +898,8 @@ export const WS_METHODS = {
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
   serverRelayStatus: "relay.status",
+  serverRelayPairPeer: "relay.pairPeer",
+  serverRelaySetAccountPairing: "relay.setAccountPairing",
   serverRelayLink: "relay.link",
   serverRelayUnlink: "relay.unlink",
   serverRelayUpdate: "relay.update",
@@ -1750,6 +1752,21 @@ const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess, {
 
 const WsserverRelayStatusRpc = Rpc.make(WS_METHODS.serverRelayStatus, {
   payload: SelfRelayStatusInput,
+  success: SelfRelayStatus,
+  error: Schema.Union([SelfRelayOperationError, EnvironmentAuthorizationError]),
+});
+const WsserverRelayPairPeerRpc = Rpc.make(WS_METHODS.serverRelayPairPeer, {
+  payload: Schema.Struct({ environmentId: EnvironmentId, host: Schema.String }),
+  success: BridgePairResult,
+  error: Schema.Union([SelfRelayOperationError, EnvironmentAuthorizationError]),
+});
+const WsserverRelaySetAccountPairingRpc = Rpc.make(WS_METHODS.serverRelaySetAccountPairing, {
+  payload: Schema.Struct({
+    relayUrl: Schema.String,
+    slug: Schema.String,
+    accountName: Schema.String,
+    enabled: Schema.Boolean,
+  }),
   success: SelfRelayStatus,
   error: Schema.Union([SelfRelayOperationError, EnvironmentAuthorizationError]),
 });
@@ -3633,6 +3650,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksGetWebhookDeliveryRpc,
   WsServerReportClientActivityRpc,
   WsserverRelayStatusRpc,
+  WsserverRelayPairPeerRpc,
+  WsserverRelaySetAccountPairingRpc,
   WsserverRelayLinkRpc,
   WsserverRelayUnlinkRpc,
   WsserverRelayUpdateRpc,

@@ -1,16 +1,19 @@
 import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
 
+import { hasRelayWorkspaceMarker } from "../../relayWorkspaceEntry";
 import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
 
-/** Settings and Usage open as modals over the last main-app view. */
+/** Settings, Usage, and Devices open as modals over the last main-app view. */
 export function isAppModalPage(pathname: string) {
   return (
     pathname === "/settings" ||
     pathname.startsWith("/settings/") ||
     pathname === "/usage" ||
-    pathname === "/usage/"
+    pathname === "/usage/" ||
+    pathname === "/devices" ||
+    pathname === "/devices/"
   );
 }
 
@@ -87,6 +90,8 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
       if (key) appModalEntryKeys.push(key);
       return;
     }
+    // The portal entry is consumed on arrival. Never replay its redirect or pairing fragment.
+    if (pathname === "/" && hasRelayWorkspaceMarker(router.state.location.searchStr)) return;
     if (SHELL_LESS_PATHS.has(pathname)) return;
     appModalEntryKeys = [];
     const href = withoutAssistantCitationHash(router.state.location.href);

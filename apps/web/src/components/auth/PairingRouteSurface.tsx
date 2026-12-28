@@ -1,6 +1,7 @@
 import { Alert, AlertDescription } from "../ui/alert";
 import type { AuthSessionState } from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { pendingRelayWorkspaceEntry } from "../../relayWorkspaceEntry";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import React, { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -92,7 +93,11 @@ export function PairingRouteSurface({
     <StandalonePage>
       <StandalonePageHeader
         title={gt`Pair with this environment`}
-        description={describeAuthGate(auth.bootstrapMethods, messages)}
+        description={
+          pendingRelayWorkspaceEntry()
+            ? gt`On the other machine, turn on Allow account pairing in Self-hosted relay settings. You can also enter a pairing code here.`
+            : describeAuthGate(auth.bootstrapMethods, messages)
+        }
       />
 
       <form className="mt-6 space-y-4" onSubmit={(event) => void handleSubmit(event)}>

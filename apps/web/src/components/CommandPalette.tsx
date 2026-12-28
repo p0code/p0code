@@ -89,6 +89,7 @@ import {
   MessageSquareDashedIcon,
   MessageSquareIcon,
   MonitorIcon,
+  MonitorSmartphoneIcon,
   PaletteIcon,
   PinIcon,
   PinOffIcon,
@@ -165,6 +166,7 @@ import { useSetEnvironmentPinned } from "../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { reportProjectFailure, useProjectPin } from "../hooks/useProjectGroupUpdate";
 import {
+  useDevicesSupported,
   useEnvironmentProviders,
   useEnvironments,
   usePrimaryEnvironmentId,
@@ -599,6 +601,7 @@ function OpenCommandPaletteDialog(props: {
         ? scopeThreadRef(activeThread.environmentId, activeThread.id)
         : null;
   const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(referenceThreadRef);
+  const devicesSupported = useDevicesSupported();
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
   const activeThreadServerConfig = useServerConfigs().get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
@@ -2125,6 +2128,19 @@ function OpenCommandPaletteDialog(props: {
       icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/workflows" });
+      },
+    });
+  }
+
+  if (devicesSupported) {
+    actionItems.push({
+      kind: "action",
+      value: "action:devices",
+      searchTerms: ["devices", "machines", "computers", "relay", "connect", "environments"],
+      title: gt`Open devices`,
+      icon: <MonitorSmartphoneIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/devices" });
       },
     });
   }

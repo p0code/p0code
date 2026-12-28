@@ -98,6 +98,17 @@ export function addableMachines(input: {
   };
 }
 
+/** The relay's account page, from the relay this environment reports and never from the page URL. */
+export function relayPortalUrl(relayUrl: string | null | undefined): string | null {
+  if (!relayUrl) return null;
+  try {
+    const url = new URL("/portal", relayUrl);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Reads the accounts this app's own environment is signed in to, and only while `enabled`. */
 export function useAddableMachines(relayEnvironmentId: EnvironmentId | null, enabled: boolean) {
   const resolve = useMessages();
@@ -116,15 +127,42 @@ export function useAddableMachines(relayEnvironmentId: EnvironmentId | null, ena
     enabled && origins.length > 0 ? relayPeersAtom(JSON.stringify(origins)) : null,
     resolve,
   );
+  const discovered = addableMachines({
+    savedIds: new Set(saved.map((environment) => environment.environmentId)),
+    devices: connect.devices,
+    peers: peers.data ?? [],
+  });
+  const offline = connect.devices
+    .filter(
+      (device) =>
+        !device.online &&
+        !device.current &&
+        !saved.some((env) => env.environmentId === device.environmentId) &&
+        !discovered.machines.some((other) => other.environmentId === device.environmentId),
+    )
+    .map((device) => ({
+      host: device.httpBaseUrl,
+      label: device.label || hostOf(device.httpBaseUrl),
+    }));
+  // A relay only knows the address. Do not invent an identity when the descriptor is unavailable.
+  origins.forEach((origin, index) => {
+    if (peers.data?.[index] === null) offline.push({ host: origin, label: hostOf(origin) });
+  });
   return {
-    ...addableMachines({
-      savedIds: new Set(saved.map((environment) => environment.environmentId)),
-      devices: connect.devices,
-      peers: peers.data ?? [],
-    }),
+    ...discovered,
+    offline: offline.filter(
+      ({ host }, index) =>
+        offline.findIndex((other) => hostOf(other.host) === hostOf(host)) === index &&
+        !discovered.machines.some((machine) => hostOf(machine.host) === hostOf(host)),
+    ),
+
     bridgeEnvironmentId: connect.bridgeEnvironmentId,
     /** Whether any account could list machines at all. */
     hasAccount: connect.signedIn || relayConnected,
+    /** Null until this environment is linked to a relay. */
+    portalUrl: relay.data?.linked ? relayPortalUrl(relay.data.relayUrl) : null,
+    /** The linked relay cannot list machines while its tunnel is down. */
+    relayDown: relay.data?.linked === true && !relayConnected,
     // The relay status refetches every few seconds, so only its first read counts as pending.
     isPending: connect.isPending || peers.isPending || (relay.isPending && relay.data === null),
     error: connect.error ?? relay.error ?? peers.error,

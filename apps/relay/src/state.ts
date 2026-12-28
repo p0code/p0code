@@ -455,6 +455,15 @@ export class RelayState {
       | EnrolledEnvironment
       | undefined;
   }
+  /** Check the exact enrollment from the handshake, including revocation followed by re-linking. */
+  isActiveAccountEnvironment(environment: EnrolledEnvironment): boolean {
+    return Boolean(
+      this.db
+        .prepare(`SELECT 1 FROM environments e JOIN users u ON u.username = e.userId
+      WHERE e.slug = ? AND e.publicKey = ? AND e.createdAt = ? AND e.userId = ? AND u.disabled = 0`)
+        .get(environment.slug, environment.publicKey, environment.createdAt, environment.userId),
+    );
+  }
   peersFor(environment: EnrolledEnvironment): string[] {
     if (environment.userId === null) return [];
     const rows = this.db

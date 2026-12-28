@@ -1,0 +1,162 @@
+import {
+  BearerConnectionTarget,
+  PrimaryConnectionTarget,
+} from "@t3tools/client-runtime/connection";
+import { EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import "~/index.css";
+import { render } from "../../../test/render";
+import { environmentCatalog } from "~/connection/catalog";
+import { connectPairing } from "~/connection/onboarding";
+import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import type { EnvironmentPresentation } from "~/state/environments";
+import { peerLinkEnvironment } from "~/state/peerLinks";
+import { serverEnvironment } from "~/state/server";
+import { DevicesPage } from "./DevicesPage";
+
+const primary = new PrimaryConnectionTarget({
+  environmentId: EnvironmentId.make("workstation"),
+  label: "Workstation",
+  httpBaseUrl: "http://localhost:3773",
+  wsBaseUrl: "ws://localhost:3773/ws",
+});
+const saved = new BearerConnectionTarget({
+  environmentId: EnvironmentId.make("build"),
+  label: "Build server",
+  connectionId: "build",
+});
+const studio = {
+  environmentId: EnvironmentId.make("studio"),
+  label: "Studio",
+  host: "https://studio.example",
+  source: "t3-connect" as const,
+};
+
+const lab = {
+  environmentId: EnvironmentId.make("lab"),
+  label: "Home lab",
+  host: "https://lab.example",
+  source: "self-relay" as const,
+};
+
+function presentation(target: typeof primary | typeof saved): EnvironmentPresentation {
+  const enabled = target === primary;
+  return {
+    environmentId: target.environmentId,
+    label: target.label,
+    displayUrl: null,
+    relayManaged: false,
+    pinned: false,
+    entry: { target, enabled, profile: Option.none() },
+    connection: { phase: enabled ? "connected" : "available", error: null, traceId: null },
+    refusedRouteIds: [],
+    serverConfig: null,
+  };
+}
+
+vi.mock(import("~/state/server"), async (original) => ({
+  ...(await original()),
+  primaryServerKeybindingsAtom: Atom.make((): ServerConfig["keybindings"] => []),
+}));
+vi.mock("../chat/GlobalVoiceInputIndicator", () => ({ GlobalVoiceInputIndicator: () => null }));
+vi.mock("~/hooks/useHandleNewThread", () => ({ useNewThreadHandler: () => vi.fn() }));
+vi.mock("~/hooks/useScratchProject", () => ({ useScratchProject: () => ({}) }));
+vi.mock("~/state/entities", () => ({
+  useProfileProjects: () => [],
+  useProfileThreads: () => [],
+  useProjects: () => [],
+  useVisibleThreadShells: () => [],
+}));
+vi.mock(import("~/state/environments"), async (original) => ({
+  ...(await original()),
+  usePrimaryEnvironmentId: () => primary.environmentId,
+  useDevicesSupported: () => true,
+  useEnvironments: () => ({
+    environments: [presentation(saved), presentation(primary)],
+    isReady: true,
+    catalogError: null,
+    networkStatus: "online" as const,
+    presentationById: new Map(),
+  }),
+}));
+vi.mock(import("~/state/addableMachines"), async (original) => ({
+  ...(await original()),
+  useAddableMachines: () => ({
+    machines: [studio, lab],
+    offline: [{ host: "https://travel.example", label: "Travel laptop" }],
+    someUnreachable: true,
+    bridgeEnvironmentId: primary.environmentId,
+    hasAccount: true,
+    portalUrl: "https://relay.example/portal",
+    relayDown: false,
+    isPending: false,
+    error: null,
+    refresh: vi.fn(),
+  }),
+}));
+const useAtomCommand = vi.hoisted(() => vi.fn());
+vi.mock("~/state/use-atom-command", () => ({ useAtomCommand }));
+
+it("checks the selected device identity for automatic pairing and manual fallback", async () => {
+  const enable = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+  const linked = vi
+    .fn()
+    .mockResolvedValue(AsyncResult.success({ type: "credential", credential: "LINKED" }));
+  const request = vi.fn().mockResolvedValue(AsyncResult.fail(new Error("Enter a pairing code.")));
+  const pair = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+  useAtomCommand.mockImplementation((atom: unknown) => {
+    if (atom === environmentCatalog.setEnabled) return enable;
+    if (atom === peerLinkEnvironment.pairClient) return linked;
+    if (atom === serverEnvironment.t3ConnectPair) return request;
+    if (atom === connectPairing) return pair;
+    return vi.fn();
+  });
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <DevicesPage />
+    </AppAtomRegistryProvider>,
+    { router: "/devices" },
+  );
+
+  const devices = page.getByRole("dialog", { name: "Devices" });
+  await expect.element(devices.getByText("Connected · Current")).toBeVisible();
+  await expect.element(devices.getByRole("button", { name: "Open Workstation" })).toBeEnabled();
+  await expect.element(devices.getByText("Travel laptop")).toBeVisible();
+  await expect
+    .element(devices.getByRole("button", { name: "Connect Travel laptop" }))
+    .not.toBeInTheDocument();
+
+  await devices.getByRole("button", { name: "Connect Build server" }).click();
+  expect(enable).toHaveBeenCalledExactlyOnceWith({
+    environmentId: saved.environmentId,
+    enabled: true,
+  });
+
+  await devices.getByRole("button", { name: "Connect Home lab" }).click();
+  expect(pair).toHaveBeenCalledExactlyOnceWith({
+    host: lab.host,
+    pairingCode: "LINKED",
+    expectedEnvironmentId: lab.environmentId,
+  });
+
+  await devices.getByRole("button", { name: "Connect Studio" }).click();
+  const manual = page.getByRole("dialog", { name: "Connect to Studio" });
+  await expect.element(manual.getByText("Enter a pairing code.")).toBeVisible();
+  expect(request).toHaveBeenCalledExactlyOnceWith({
+    environmentId: primary.environmentId,
+    input: { environmentId: studio.environmentId },
+  });
+  await manual.getByPlaceholder("PAIRCODE").fill("MANUAL");
+  await manual.getByRole("button", { name: "Add environment" }).click();
+  await expect.element(manual).not.toBeInTheDocument();
+  await expect.element(devices).toBeVisible();
+  expect(pair).toHaveBeenNthCalledWith(2, {
+    host: studio.host,
+    pairingCode: "MANUAL",
+    expectedEnvironmentId: studio.environmentId,
+  });
+});

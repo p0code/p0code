@@ -19,7 +19,11 @@ import {
   useCanNavigateHistory,
   type HistoryDirection,
 } from "../../navigationHistory";
-import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+import {
+  useDevicesSupported,
+  useIssuesSupported,
+  usePullRequestsSupported,
+} from "../../state/environments";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useWrappedUnopened } from "../../state/wrappedNotice";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
@@ -304,6 +308,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   const isWrappedUnopened = useWrappedUnopened();
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
+  const devicesSupported = useDevicesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
   const links = useSidebarLinks();
   const profileCount = usePrimarySettings((settings) => settings.accountProfiles.length);
@@ -328,6 +333,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
     void navigate({ to: "/settings" });
   };
 
+  const handleDevicesClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/devices" });
+  };
+
   const handleUsageClick = () => {
     closeMobileSidebar();
     void navigate({ to: "/usage" });
@@ -345,6 +355,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
 
   const actions = {
     settings: handleSettingsClick,
+    devices: devicesSupported ? handleDevicesClick : null,
     pullRequests: pullRequestsSupported ? handlePullRequestsClick : null,
     issues: issuesSupported ? handleIssuesClick : null,
     usage: handleUsageClick,

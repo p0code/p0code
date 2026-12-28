@@ -32,6 +32,7 @@ vi.mock(import("~/state/server"), async (original) => {
     serverEnvironment: {
       ...actual.serverEnvironment,
       relayLink: command("link"),
+      relaySetAccountPairing: command("pairing"),
       relayUnlink: command("unlink"),
       relayUnexposePort: command("unexpose"),
       relayPortLink: command("portLink"),
@@ -76,6 +77,27 @@ it("shows the machine and its encryption, with no sharing forms and pinning fold
   await expect.element(screen.getByText(/^End to end/)).toBeVisible();
   await expect.element(screen.getByText(/CAA 0 issue/)).not.toBeVisible();
   expect(screen.container.querySelectorAll("input, [role=combobox]")).toHaveLength(0);
+});
+
+it("binds account pairing consent to the displayed machine, relay and account", async () => {
+  await using screen = await open({
+    ...linked,
+    accountName: "studio-owner",
+    accountPairingEnabled: false,
+  });
+  const toggle = screen.getByRole("switch", { name: "Allow account pairing" });
+  await expect.element(toggle).not.toBeChecked();
+  await toggle.click();
+  expect(mocks.command).toHaveBeenCalledWith("pairing", {
+    environmentId,
+    input: {
+      slug: linked.slug,
+      relayUrl: linked.relayUrl,
+      accountName: "studio-owner",
+      enabled: true,
+    },
+  });
+  expect(mocks.refresh).toHaveBeenCalled();
 });
 
 it("never shows certificate records for a relay behind a reverse proxy", async () => {

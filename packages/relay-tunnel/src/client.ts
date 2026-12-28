@@ -32,6 +32,8 @@ export interface RelayTunnelClientOptions {
    * Must be opted into at link time so a relay linked for E2E TLS cannot downgrade streams.
    */
   allowBehindProxy?: boolean;
+  /** Only for a trusted relay. The host must check opt-in and the target identity before issuing. */
+  onAccountPair?: (expectedEnvironmentId: string | null) => Promise<string | null>;
   /**
    * Authorizes forwarded port (`<port>-<slug>`) and public tunnel (`<name>-<slug>`) labels.
    * Called before any certificate is requested, so a refused label never triggers ACME.
@@ -51,6 +53,8 @@ export interface RelayInfo {
   /** Domain that `<name>-<slug>` hostnames live under, when not the relay host. */
   publicDomain?: string;
   peers?: readonly string[];
+  accountPairing?: boolean;
+  accountName?: string;
   deployOrigins?: readonly string[];
   /** The relay's release. Missing for older relays and builds that are not a release. */
   version?: string;
@@ -94,6 +98,14 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
     this.ws?.terminate();
     this.challengeServer.closeAllConnections();
   }
+  async requestAccountPair(slug: string, expectedEnvironmentId: string): Promise<string | null> {
+    const mux = this.mux;
+    if (this.stopped || !mux?.accountPairing || slug === this.options.slug) return null;
+    const code = await mux.accountPairing.request(slug, expectedEnvironmentId);
+    return !this.stopped && this.mux === mux && this.ws?.readyState === WebSocket.OPEN
+      ? code
+      : null;
+  }
   private report(error: unknown): void {
     this.emit("connectionError", error instanceof Error ? error : new Error(String(error)));
   }
@@ -130,6 +142,8 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
           ws.send(
             JSON.stringify({
               type: "authenticate",
+              accountPairing: true,
+              acceptsAccountPair: Boolean(this.options.onAccountPair),
               slug: this.options.slug,
               maxStreams: this.options.maxStreams ?? 128,
               maxWindow: MAX_WINDOW,
@@ -156,6 +170,23 @@ export class RelayTunnelClient extends NodeEvents.EventEmitter {
           const relayInfo = parseRelayInfo(value);
           const mux = new StreamMultiplexer(ws, {
             initiator: false,
+            ...(relayInfo.accountPairing
+              ? {
+                  onAccountPair: async (slug: string, expectedEnvironmentId: string | null) => {
+                    if (
+                      this.stopped ||
+                      this.ws !== ws ||
+                      slug !== this.options.slug ||
+                      !this.options.onAccountPair ||
+                      (relayInfo.features.includes("behind-proxy") &&
+                        !this.options.allowBehindProxy)
+                    ) {
+                      return null;
+                    }
+                    return this.options.onAccountPair(expectedEnvironmentId);
+                  },
+                }
+              : {}),
             maxStreams,
             maxWindow: negotiateWindow("maxWindow" in value ? value.maxWindow : undefined),
           });
@@ -313,6 +344,13 @@ function parseRelayInfo(value: object): RelayInfo {
       : undefined;
   return {
     features,
+    ...("accountPairing" in value &&
+    value.accountPairing === true &&
+    "accountName" in value &&
+    typeof value.accountName === "string" &&
+    /^[a-z0-9][a-z0-9_.-]{2,31}$/.test(value.accountName)
+      ? { accountPairing: true, accountName: value.accountName }
+      : {}),
     ...(version ? { version } : {}),
     ...(version && "canUpdate" in value && value.canUpdate === true ? { canUpdate: true } : {}),
     ...(publicDomain ? { publicDomain } : {}),

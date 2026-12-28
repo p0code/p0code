@@ -34,9 +34,18 @@ const certificateMocks = vi.hoisted(() => ({
   }>,
 }));
 type MockTunnel = {
-  relayInfo: { features: string[]; publicDomain?: string; version?: string; canUpdate?: boolean };
+  relayInfo: {
+    features: string[];
+    accountPairing?: boolean;
+    accountName?: string;
+    peers?: string[];
+    publicDomain?: string;
+    version?: string;
+    canUpdate?: boolean;
+  };
   readonly options: {
     allowLabel: (label: { port: number } | { name: string }) => boolean;
+    onAccountPair?: (expectedId: string | null) => Promise<string | null>;
     allowBehindProxy: boolean;
     getSecureContext: (hostname: string) => Promise<unknown>;
   };
@@ -56,6 +65,9 @@ vi.mock("@t3tools/relay-tunnel/client", async () => {
         super();
         this.options = options;
         tunnelMocks.tunnels.push(this);
+      }
+      async requestAccountPair(slug: string, id: string) {
+        return slug === "another" && id === "test-env" ? "ONEUSE" : null;
       }
       start(): void {
         this.emit("connected");
@@ -619,6 +631,55 @@ it.live(
         tunnelMocks.relayInfo = { features: [] };
       }
     }).pipe(Effect.provide(makeLayer())),
+);
+
+it.effect("pins account pairing to the reviewed link and stops issuing codes after opt-out", () =>
+  Effect.gen(function* () {
+    const relay = yield* SelfRelay.SelfRelay;
+    const input = {
+      slug: "abcdef",
+      relayUrl: "https://relay.example.com",
+      accountName: "owner",
+      enabled: true,
+    };
+    const issue = vi.fn(async () => "SECRET");
+    tunnelMocks.relayInfo = {
+      features: [],
+      accountName: "owner",
+      accountPairing: true,
+      peers: ["another"],
+    };
+    try {
+      yield* relay.attach(NodeHttp.createServer(), () => {}, issue);
+      expect(tunnelMocks.tunnels.at(-1)?.options.onAccountPair).toBeUndefined();
+      expect((yield* relay.status).accountPairingEnabled).toBe(false);
+      expect(
+        yield* relay.setAccountPairing({ ...input, accountName: "someone" }).pipe(Effect.result),
+      ).toMatchObject({ _tag: "Failure" });
+      const host = "https://another.relay.example.com";
+      expect(
+        yield* relay
+          .pairPeer({ environmentId: "test-env", host: host + ".invalid" })
+          .pipe(Effect.result),
+      ).toMatchObject({ _tag: "Failure" });
+      expect(yield* relay.pairPeer({ environmentId: "test-env", host })).toEqual({
+        host,
+        pairingCode: "ONEUSE",
+      });
+      yield* relay.setAccountPairing(input);
+      const tunnel = tunnelMocks.tunnels.at(-1)!;
+      const ask = () => Effect.promise(() => tunnel.options.onAccountPair!(null));
+      expect(yield* ask()).toBe("SECRET");
+      tunnel.relayInfo = { features: [], accountPairing: true, accountName: "someone" };
+      expect(yield* ask()).toBeNull();
+      tunnel.relayInfo = tunnelMocks.relayInfo;
+      yield* relay.setAccountPairing({ ...input, enabled: false });
+      expect(yield* ask()).toBeNull();
+      expect(issue).toHaveBeenCalledTimes(1);
+    } finally {
+      tunnelMocks.relayInfo = { features: [] };
+    }
+  }).pipe(Effect.provide(makeLayer())),
 );
 
 it.effect("clears the certificate error when a background retry succeeds", () =>

@@ -1,6 +1,7 @@
 import * as NodeStream from "node:stream";
 import * as NodeEvents from "node:events";
 import WebSocket, { type RawData } from "ws";
+import { AccountPairing, type AccountPairHandler } from "./accountPairing.ts";
 import { decodeFrame, encodeFrame, FrameType, type Frame } from "./codec.ts";
 
 export interface StreamLabel {
@@ -232,6 +233,7 @@ export class MuxStream extends NodeStream.Duplex {
 }
 
 export interface MultiplexerOptions {
+  onAccountPair?: AccountPairHandler;
   initiator: boolean;
   maxStreams?: number;
   /** Per-stream window agreed in the handshake. Streams stay at BASE_WINDOW without it. */
@@ -243,6 +245,7 @@ export interface MultiplexerOptions {
   idleTimeoutMs?: number | ((metadata: StreamLabel, replied: boolean) => number);
 }
 export class StreamMultiplexer extends NodeEvents.EventEmitter {
+  readonly accountPairing?: AccountPairing;
   private readonly streams = new Map<number, MuxStream>();
   private nextId = 1;
   private lastPeerId = 0;
@@ -262,6 +265,9 @@ export class StreamMultiplexer extends NodeEvents.EventEmitter {
     super();
     this.ws = ws;
     this.options = options;
+    if (options.onAccountPair) {
+      this.accountPairing = new AccountPairing(ws, options.initiator, options.onAccountPair);
+    }
     ws.on("message", this.onMessage);
     ws.once("close", this.onClose);
     ws.on("error", this.onClose);
@@ -369,7 +375,10 @@ export class StreamMultiplexer extends NodeEvents.EventEmitter {
   }
   private readonly onMessage = (data: RawData, binary: boolean): void => {
     try {
-      if (!binary) throw new Error("Expected binary mux frame");
+      if (!binary) {
+        if (!this.accountPairing) throw new Error("Expected binary mux frame");
+        return this.accountPairing.receive(websocketBytes(data));
+      }
       const frame = decodeFrame(websocketBytes(data));
       if (frame.type === FrameType.PING || frame.type === FrameType.PONG) {
         if (frame.streamId || frame.payload.length) throw new Error("Invalid ping/pong");
@@ -444,6 +453,7 @@ export class StreamMultiplexer extends NodeEvents.EventEmitter {
     if (this.closed) return;
     this.closed = true;
     clearInterval(this.heartbeat);
+    this.accountPairing?.close();
     for (const stream of this.streams.values()) stream.destroy(new Error("Tunnel disconnected"));
     this.ws.off("message", this.onMessage);
     this.emit("close");

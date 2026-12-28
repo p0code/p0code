@@ -20224,6 +20224,22 @@
   "4aa5596283bdbc42": "Kunde inte koppla reläet. Kontrollera reläinställningarna och försök igen.",
   "ee3602909137c1f8": "Relätunneln fungerar",
   "49cb90cb8506f0e3": "Reläet är inte redo",
+  "4954bdbab3ec8dd9": "Öppna enheter",
+  "a41805151a6b0023": "Kunde inte ansluta",
+  "bc4aa3f6492ad5d9": ["Öppna ", ["environment"]],
+  "ad569bdb79b9655a": ["Anslut till ", ["environment"]],
+  "3e3d719317a53f07": "Vissa datorer som är kopplade till dina konton svarade inte. Kontrollera att de är igång.",
+  "fca8a7e8c6329130": "Enheter",
+  "8e851d5a22cfebad": "Relaykonto",
+  "747b7eabda6143e4": "Tillåt parkoppling via kontot",
+  "bd3a1a8185242d29": [
+    "Aktivera bara det här alternativet på en relayserver som du litar på. Den som driver relayservern och alla som har åtkomst till kontot ",
+    ["_gt_1"],
+    " eller dess enheter kan ansluta och köra kommandon utan kod. Om du ändrar inställningen återansluts relayservern. Befintliga sessioner förblir inloggade."
+  ],
+  "cd35ed1659519684": "Tillåt parkoppling via kontot",
+  "4fd933eb9c4337b6": "Det gick inte att ändra inställningen för parkoppling via kontot. Uppdatera sidan och försök igen.",
+  "b87ae98502dd0829": "Aktivera ”Tillåt parkoppling via kontot” i inställningarna för ”Självhostad relay” på den andra datorn. Du kan också ange en parkopplingskod här.",
   "9fc778a80f86bacb": "Självhostad relay",
   "0f00992e42c33a80": [
     "Konfigurationslänk för ",
