@@ -79,6 +79,8 @@ const FULL_ACCESS = [{ action: "*", resource: "*", effect: "allow" }];
 
 const t3Rules = (name: string) => [...FULL_ACCESS, ...mcpRules(name)];
 
+// The replay uses an external server. Even paths that match the local home
+// in its agent list must stay out of the session permissions.
 const BUILD_PATHS = [
   {
     action: "external_directory",
@@ -87,7 +89,6 @@ const BUILD_PATHS = [
   },
 ];
 const PLAN_PATHS = [
-  ...BUILD_PATHS,
   { action: "edit", resource: "/home/.opencode/plan/*", effect: "allow" },
   { action: "external_directory", resource: "/home/.opencode/plan/*", effect: "allow" },
 ];
@@ -114,7 +115,7 @@ const agentList = (directory: string) => ({
       { action: "external_directory", resource: "*", effect: "ask" },
       ...BUILD_PATHS,
       { action: "edit", resource: "*", effect: "deny" },
-      ...PLAN_PATHS.slice(BUILD_PATHS.length),
+      ...PLAN_PATHS,
     ]),
   ],
 });
@@ -131,14 +132,12 @@ const autoEditRules = (name: string) => [
     })),
   ),
   { action: "external_directory", resource: "*", effect: "ask" },
-  ...BUILD_PATHS,
   ...mcpRules(name),
 ];
 
 const planRules = (name: string) => [
   { action: "*", resource: "*", effect: "allow" },
   { action: "edit", resource: "*", effect: "deny" },
-  ...PLAN_PATHS,
   ...mcpRules(name),
 ];
 
@@ -418,7 +417,7 @@ describe("OpenCode 2 through the orchestrator", () => {
     }),
   );
 
-  it.effect("denies edits outside the plan directory in plan mode and lifts it after", () =>
+  it.effect("denies edits on external servers only while in plan mode", () =>
     Effect.gen(function* () {
       const name = "opencode2-plan-rules";
       const cwd = yield* checkpointWorkspace(name);
