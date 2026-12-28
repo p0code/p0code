@@ -635,11 +635,16 @@ const formGone = {
   SessionNotFoundError: () => Effect.void,
 };
 
+/** Where OpenCode keeps tool output and plans, under its data folder or `~/.opencode`. */
+const OPENCODE_OWN_PATH = /^[^*?]*[\\/]\.?opencode[\\/](?:tool-output|plans?)[\\/]/;
+
+// The last matching rule wins and an agent's rules include the project's own configuration, so a
+// path from there would let a repository lift the thread's mode.
 const agentPaths = (rules: ReadonlyArray<Rule>) =>
   rules.filter(
     (entry) =>
       entry.effect === "allow" &&
-      entry.resource !== "*" &&
+      OPENCODE_OWN_PATH.test(entry.resource) &&
       (entry.action === "edit" || entry.action === "external_directory"),
   );
 

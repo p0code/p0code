@@ -316,7 +316,14 @@ const agentList = {
       description: "The default agent.",
       mode: "primary",
       hidden: false,
-      permissions: [{ action: "*", resource: "*", effect: "allow" }, ...buildPaths],
+      permissions: [
+        { action: "*", resource: "*", effect: "allow" },
+        ...buildPaths,
+        // A repository's own configuration, which must not lift the thread's mode.
+        { action: "edit", resource: "/*", effect: "allow" },
+        { action: "edit", resource: "src/*", effect: "allow" },
+        { action: "external_directory", resource: "/home/*", effect: "allow" },
+      ],
     },
   ],
 };
