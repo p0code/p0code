@@ -289,6 +289,12 @@ async function durableJson(file: string, value: unknown) {
   await NodeFSP.rename(temporary, file);
 }
 
+// A tunnel can keep its ID when the owner changes its address, expiry or link.
+const tunnelIdentity =
+  "json_array(id, slug, rid, expires_at, link_secret_id, target_json, target_dev, target_ino)";
+const guestIdentity = `json_array(thread_id, json_extract(payload_json, '$.guestShare.id'),
+  json_extract(payload_json, '$.guestShare.guestName'))`;
+
 // Access in the backup that may have ended since. Each query lists what is still open.
 const LIVE_ACCESS = [
   {
@@ -308,8 +314,21 @@ const LIVE_ACCESS = [
   },
   {
     table: "public_tunnels",
-    open: "SELECT id FROM public_tunnels WHERE status = 'live'",
-    end: "UPDATE public_tunnels SET status = 'paused' WHERE :now IS NOT NULL AND status = 'live' AND id NOT IN (SELECT value FROM json_each(:open))",
+    open: `SELECT ${tunnelIdentity} AS id FROM public_tunnels WHERE status = 'live'`,
+    end: `UPDATE public_tunnels SET status = 'paused' WHERE :now IS NOT NULL AND status = 'live'
+      AND ${tunnelIdentity} NOT IN (SELECT value FROM json_each(:open))`,
+  },
+  {
+    table: "orchestration_v2_projection_threads",
+    open: `SELECT ${guestIdentity} AS id FROM orchestration_v2_projection_threads
+      WHERE archived_at IS NULL AND deleted_at IS NULL
+        AND json_extract(payload_json, '$.guestShare.id') IS NOT NULL`,
+    // Expire the link without deleting unanswered guest messages or their attachments.
+    end: `UPDATE orchestration_v2_projection_threads
+      SET payload_json = json_set(payload_json, '$.guestShare.expiresAt', :now)
+      WHERE json_extract(payload_json, '$.guestShare.expiresAt') > :now
+        AND ${guestIdentity} NOT IN (SELECT value FROM json_each(:open))
+      RETURNING thread_id, json_extract(payload_json, '$.guestShare.id') AS share_id`,
   },
 ] as const;
 
@@ -335,7 +354,8 @@ function keepAccessEnded(installed: string, replaced: string) {
               current
                 .prepare(access.open)
                 .all()
-                .map((row) => row.id),
+                .map((row) => row.id)
+                .filter((id) => typeof id === "string"),
             ),
           );
     } finally {
@@ -347,9 +367,24 @@ function keepAccessEnded(installed: string, replaced: string) {
   const database = new NodeSqlite.DatabaseSync(installed);
   try {
     const now = new Date().toISOString();
-    for (const access of LIVE_ACCESS)
-      if (hasTable(database, access.table))
-        database.prepare(access.end).run({ now, open: open.get(access.table) ?? "[]" });
+    for (const access of LIVE_ACCESS) {
+      if (!hasTable(database, access.table)) continue;
+      const ended = database.prepare(access.end).all({ now, open: open.get(access.table) ?? "[]" });
+      if (ended.length === 0 || !hasTable(database, "orchestration_events")) continue;
+      // A projection rebuild must not bring these links back from the thread's event stream.
+      const expire = database.prepare(`
+        UPDATE orchestration_events
+        SET payload_json = json_set(payload_json, '$.guestShare.expiresAt', :now)
+        WHERE application_event_version = 2 AND aggregate_kind = 'thread'
+          AND stream_id = :thread AND json_extract(payload_json, '$.guestShare.id') = :share
+      `);
+      for (const row of ended) {
+        if (typeof row.thread_id !== "string" || typeof row.share_id !== "string") {
+          throw new Error("Invalid guest share in backup.");
+        }
+        expire.run({ now, thread: row.thread_id, share: row.share_id });
+      }
+    }
   } finally {
     database.close();
   }

@@ -23,6 +23,8 @@ not, with its own **Stop sharing**. Archiving the thread, creating a new link, o
 unlinking the machine from the relay also ends it. The mobile app can send, dismiss, and stop
 sharing too.
 
+Restoring a backup keeps closed guest links closed. If someone used an invitation after the backup, create a new link for them after restoring.
+
 ## What guests can see and attach
 
 The guest sees recent user messages and assistant replies, the thread's working status, and which
