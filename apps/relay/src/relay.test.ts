@@ -1265,6 +1265,7 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
     maxStreams: 2, // One owner stream per source. The open WebSocket below fills it.
     trustedProxies,
   });
+  const closed = Promise.withResolvers<void>();
   const seen: Array<{
     encrypted: boolean;
     remoteAddress: string | undefined;
@@ -1285,6 +1286,7 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
       return;
     }
     if (req.url === "/ignores-close") {
+      req.socket.once("close", () => closed.resolve());
       // An environment that keeps its side open whatever the relay asked for.
       req.socket.write(
         "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nKeep-Alive: timeout=60\r\nContent-Length: 2\r\n\r\nok",
@@ -1505,6 +1507,8 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
       status: 502,
     });
     expect(seen).toHaveLength(answered + 1);
+    // Wait until the relay releases the only owner slot before testing the next reply.
+    await closed.promise;
     await expect(fromProxy("abcdef.relay.test", "/too-many-hints")).rejects.toThrow();
     reusing.destroy();
 
