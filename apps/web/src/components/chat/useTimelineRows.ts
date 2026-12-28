@@ -7,7 +7,6 @@ import {
   type MessagesTimelineRowsInput,
   sameRowsInput,
   deriveMessagesTimelineRowsWithState,
-  type StableMessagesTimelineRowsState,
   type MessagesTimelineRow,
 } from "./MessagesTimeline.logic";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
@@ -94,14 +93,14 @@ export function useIncrementalTimelineRows(
 function createStableRowsProjector() {
   let currentIdentity = "";
   let currentSource: MessagesTimelineRow[] | null = null;
-  let currentStable: StableMessagesTimelineRowsState = { byId: new Map(), result: [] };
+  let currentStable: MessagesTimelineRow[] = [];
   const cachedBySource = new WeakMap<
     MessagesTimelineRow[],
-    { readonly identity: string; readonly stable: StableMessagesTimelineRowsState }
+    { readonly identity: string; readonly stable: MessagesTimelineRow[] }
   >();
   return (rows: MessagesTimelineRow[], identity: string): MessagesTimelineRow[] => {
     if (currentIdentity === identity && currentSource === rows) {
-      return currentStable.result;
+      return currentStable;
     }
     if (currentIdentity !== identity) {
       if (currentSource && currentSource.length > 0) {
@@ -112,17 +111,17 @@ function createStableRowsProjector() {
         currentIdentity = identity;
         currentSource = rows;
         currentStable = restored.stable;
-        return currentStable.result;
+        return currentStable;
       }
     }
     const stable = computeStableMessagesTimelineRows(
       rows,
-      currentIdentity === identity ? currentStable : { byId: new Map(), result: [] },
+      currentIdentity === identity ? currentStable : [],
     );
     currentIdentity = identity;
     currentSource = rows;
     currentStable = stable;
-    return stable.result;
+    return stable;
   };
 }
 

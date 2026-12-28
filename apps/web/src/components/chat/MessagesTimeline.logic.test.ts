@@ -319,11 +319,8 @@ describe("deriveMessagesTimelineRows", () => {
       expect(settledRows.find((row) => row.kind === "context-compaction")).toMatchObject({
         active: false,
       });
-      const stable = computeStableMessagesTimelineRows(runningRows, {
-        result: [],
-        byId: new Map(),
-      });
-      expect(computeStableMessagesTimelineRows(settledRows, stable).result).toEqual(settledRows);
+      const stable = computeStableMessagesTimelineRows(runningRows, []);
+      expect(computeStableMessagesTimelineRows(settledRows, stable)).toEqual(settledRows);
     },
   );
 
@@ -2058,10 +2055,10 @@ it.each([
     expanded: true,
     ...(before === undefined ? {} : { deferredWorkItemIds: before }),
   };
-  const previous = computeStableMessagesTimelineRows([row], { result: [], byId: new Map() });
+  const previous = computeStableMessagesTimelineRows([row], []);
   const nextRow = { ...row, deferredWorkItemIds: after };
   const next = computeStableMessagesTimelineRows([nextRow], previous);
-  const fold = next.result[0];
+  const fold = next[0];
   expect(fold?.kind === "turn-fold" ? (fold.deferredWorkItemIds ?? []) : null).toEqual(after);
   expect(
     computeStableMessagesTimelineRows([{ ...nextRow, deferredWorkItemIds: [...after] }], next),

@@ -734,11 +734,6 @@ type MessagesTimelineRowContent =
       mcpApp: McpAppReference;
     };
 
-export interface StableMessagesTimelineRowsState {
-  byId: Map<string, MessagesTimelineRow>;
-  result: MessagesTimelineRow[];
-}
-
 function workGroupId(timelineEntryId: string): string {
   return `work-group:${timelineEntryId}`;
 }
@@ -3126,22 +3121,33 @@ export function deriveMessagesTimelineRowsWithState(
 
 export function computeStableMessagesTimelineRows(
   rows: MessagesTimelineRow[],
-  previous: StableMessagesTimelineRowsState,
-): StableMessagesTimelineRowsState {
-  const next = new Map<string, MessagesTimelineRow>();
-  let anyChanged = rows.length !== previous.byId.size;
-
-  const result = rows.map((row, index) => {
-    const prevRow = previous.byId.get(row.id);
-    const nextRow = prevRow && isRowUnchanged(prevRow, row) ? prevRow : row;
-    next.set(row.id, nextRow);
-    if (!anyChanged && previous.result[index] !== nextRow) {
-      anyChanged = true;
+  previous: MessagesTimelineRow[],
+): MessagesTimelineRow[] {
+  let byId: Map<string, MessagesTimelineRow> | undefined;
+  let result: MessagesTimelineRow[] | undefined;
+  let changed = rows.length !== previous.length;
+  for (let index = 0; index < rows.length; index++) {
+    const row = rows[index]!;
+    const before = previous[index];
+    if (row === before) continue;
+    // Streaming keeps row positions. Index only the suffix shifted by a fold or history load.
+    if (!byId && before && before.id !== row.id) {
+      byId = new Map();
+      for (let i = index; i < previous.length; i++) {
+        const oldRow = previous[i]!;
+        byId.set(oldRow.id, oldRow);
+      }
     }
-    return nextRow;
-  });
-
-  return anyChanged ? { byId: next, result } : previous;
+    const match = byId ? byId.get(row.id) : before;
+    if (match && isRowUnchanged(match, row)) {
+      result ??= rows.slice();
+      result[index] = match;
+      if (match !== before) changed = true;
+    } else {
+      changed = true;
+    }
+  }
+  return changed ? (result ?? rows) : previous;
 }
 
 function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean {
