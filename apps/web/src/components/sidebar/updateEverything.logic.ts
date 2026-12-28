@@ -776,17 +776,6 @@ export function deduplicateDeployServers(
   });
 }
 
-/** The link the user picked, while it can still update the server; otherwise the default one. */
-export function pickDeployConnection(
-  host: DeployServerTarget,
-  pickedKey: string | undefined,
-): DeployServerTarget {
-  const picked = host.connections?.find(
-    (connection) => connection.skipped === null && deployUpdateKey(connection) === pickedKey,
-  );
-  return picked ? { ...picked, connections: host.connections! } : host;
-}
-
 /** Call right before sending the update, and never after: only a machine that is already
  * disconnected is known not to have passed it on. A refusal or a lost reply is not a reason to
  * try another machine. */

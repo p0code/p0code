@@ -10,7 +10,6 @@ import {
   describeDeployServer,
   deduplicateDeployServers,
   deployUpdateKey,
-  deployServerKey,
 } from "./updateEverything.logic";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 
@@ -146,7 +145,7 @@ describe("SidebarUpdatePill update everything", () => {
       expect(box.getAttribute("aria-checked")).toBe("false");
     }
     await userEvent.click(page.getByRole("button", { name: "Update", exact: true }));
-    expect(confirm).toHaveBeenCalledWith(new Set(["Local-provider"]), new Map(), new Map());
+    expect(confirm).toHaveBeenCalledWith(new Set(["Local-provider"]), new Map());
   });
 
   it("keeps a shared deploy server separate from either machine's plugin selection", async () => {
@@ -208,7 +207,7 @@ describe("SidebarUpdatePill update everything", () => {
       />,
     );
     const box = (name: string) => page.getByRole("checkbox", { name, exact: true });
-    await userEvent.click(page.getByRole("radio", { name: "Mac", exact: true }));
+    expect(page.getByRole("radio").elements()).toHaveLength(0);
     await userEvent.click(box("Acer"));
     await expect.element(box(server.host)).toBeChecked();
     await expect.element(box("Acer plugin")).not.toBeChecked();
@@ -222,7 +221,6 @@ describe("SidebarUpdatePill update everything", () => {
     expect(confirm).toHaveBeenCalledWith(
       new Set(["Mac-plugin", deployUpdateKey(server)]),
       new Map(),
-      new Map([[deployServerKey(server), deployUpdateKey(connections[1]!)]]),
     );
   });
 

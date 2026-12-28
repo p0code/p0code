@@ -285,7 +285,7 @@ describe("useUpdateEverything from a browser client", () => {
     await expect.element(screen.getByTestId("run")).toMatchTextContent(/"result":"done"/);
   });
 
-  it("updates a shared deploy server once, through the picked machine unless it is already offline", async () => {
+  it("updates a shared deploy server once, using a connected machine with permission", async () => {
     setup();
     const link = (id: string, canUpdate = true) => ({
       environmentId: EnvironmentId.make(id),
@@ -301,7 +301,7 @@ describe("useUpdateEverything from a browser client", () => {
       ]),
     });
     mocks.environments = ["one", "two", "three"].map((id) => environment(id, mocks.newest));
-    mocks.atoms.deployHosts = Atom.make([link("one"), link("two"), link("three", false)]);
+    mocks.atoms.deployHosts = Atom.make([link("two"), link("three", false), link("one")]);
     // The reply is lost: the server may or may not have started the update.
     mocks.updateDeploy = vi.fn(async () => ({
       _tag: "Failure",
@@ -320,9 +320,7 @@ describe("useUpdateEverything from a browser client", () => {
             rows={updates.rows}
             version={updates.version}
             restarts={updates.restarts}
-            onConfirm={(selection, relayCodes, deployConnections) =>
-              runs.push(updates.run({ selection, relayCodes, deployConnections }))
-            }
+            onConfirm={(selection, relayCodes) => runs.push(updates.run({ selection, relayCodes }))}
           />
         </>
       );
@@ -333,12 +331,7 @@ describe("useUpdateEverything from a browser client", () => {
       </AppAtomRegistryProvider>,
     );
     const update = page.getByRole("button", { name: "Update", exact: true });
-    await expect.element(page.getByRole("radio", { name: "one" })).toBeChecked();
-    await expect
-      .element(page.getByRole("radio", { name: "three · no permission" }))
-      .toHaveAttribute("aria-disabled", "true");
-
-    await userEvent.click(page.getByRole("radio", { name: "two" }));
+    await expect.element(page.getByRole("checkbox", { name: "deploy.example.com" })).toBeChecked();
     await userEvent.click(update);
     await Promise.all(runs);
     expect(mocks.updateDeploy).toHaveBeenCalledOnce();
