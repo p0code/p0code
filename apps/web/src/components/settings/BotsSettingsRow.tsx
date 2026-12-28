@@ -1,14 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
 import {
-  scopedProjectKey,
-  scopeProjectRef,
-  scopedThreadKey,
-  scopeThreadRef,
-} from "@t3tools/client-runtime/environment";
-import {
+  type AccountProfileId,
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
   DEFAULT_SERVER_SETTINGS,
+  type EnvironmentId,
   type ModelSelection,
   type ScopedThreadRef,
   resolveActiveAccountProfile,
@@ -26,7 +24,7 @@ import { useMergedSettings } from "~/hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "~/modelSelection";
 import { providerInstanceEntriesFor } from "~/providerInstances";
 import { useProfileProjects, useProjects, waitForThreadShell } from "~/state/entities";
-import { primarySeparatingAccountProfileSettingsAtom } from "~/state/projects";
+import { primaryAccountProfileSettingsAtom, projectEnvironment } from "~/state/projects";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useEnvironmentsWithScope } from "~/state/session";
@@ -39,10 +37,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
-import {
-  matchesScheduledTaskScope,
-  scheduledTaskDefaultModel,
-} from "./scheduledTasksSettings.logic";
+import { scheduledTaskDefaultModel } from "./scheduledTasksSettings.logic";
 import { SettingsRow, SETTINGS_PICKER_TRIGGER_CLASSNAME } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
@@ -54,64 +49,101 @@ export function BotsSettingsRow() {
   const gt = useGT();
   const searchable = useSearchableSetting();
   const router = useRouter();
-  const { scope, connectedEnvironments, environments } = useSettingsScope();
-  const writable = useEnvironmentsWithScope(connectedEnvironments, AuthOrchestrationOperateScope);
-  const configurable = useEnvironmentsWithScope(connectedEnvironments, AuthSettingsWriteScope);
-  const primaryProfiles = useAtomValue(primarySeparatingAccountProfileSettingsAtom);
+  const { visibleEnvironments: environments } = useSettingsScope();
+  const writable = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
+  const configurable = useEnvironmentsWithScope(environments, AuthSettingsWriteScope);
+  const primaryProfiles = useAtomValue(primaryAccountProfileSettingsAtom);
   const projects = useProfileProjects(useProjects()).filter(
-    (project) =>
-      project.archivedAt == null &&
-      !project.isScratch &&
-      matchesScheduledTaskScope(scope, project.environmentId, project.id),
+    (project) => project.archivedAt == null && !project.isScratch,
   );
-  const destinations = projects.flatMap((project) => {
-    const host = connectedEnvironments.find((env) => env.environmentId === project.environmentId);
-    if (
-      !host?.serverConfig?.environment.capabilities.threadAutoSettleOptOut ||
-      !writable.has(project.environmentId) ||
-      !configurable.has(project.environmentId)
-    )
-      return [];
-    return [
-      {
-        key: scopedProjectKey(scopeProjectRef(project.environmentId, project.id)),
-        label: `${project.title} · ${host.label}`,
-        project,
-        config: host.serverConfig,
-        profiles: primaryProfiles ?? host.serverConfig.settings,
-      },
-    ];
-  });
+  const destinations = environments.flatMap(
+    ({ environmentId, label, connection, serverConfig }) => {
+      if (
+        !serverConfig?.environment.capabilities.threadAutoSettleOptOut ||
+        !availableScratchWorkspaceRoot(connection.phase, serverConfig) ||
+        !writable.has(environmentId) ||
+        !configurable.has(environmentId)
+      )
+        return [];
+      return [
+        {
+          environmentId,
+          label,
+          config: serverConfig,
+          profiles: primaryProfiles ?? serverConfig.settings,
+        },
+      ];
+    },
+  );
   const hosts = new Map(environments.map((env) => [env.environmentId, env]));
   const bots = useProfileBots();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState("🤖");
   const [instructions, setInstructions] = useState("");
-  const [destination, setDestination] = useState("");
+  const [destination, setDestination] = useState<EnvironmentId | null>(null);
+  const [profileId, setProfileId] = useState<AccountProfileId | null>(null);
+  const openScratch = useAtomCommand(projectEnvironment.openScratch, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const create = useOrchestrationCommand(threadEnvironment.create);
   const { pinThread, setThreadAutoSettle } = useThreadActions();
   const update = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
-  const selected = destinations.find((item) => item.key === destination);
+  const selected = destinations.find((item) => item.environmentId === destination);
 
   const [choice, setChoice] = useState<ModelSelection | null>(null);
   const providers =
     useAtomValue(
-      selected ? serverEnvironment.providersValueAtom(selected.project.environmentId) : noProviders,
+      selected ? serverEnvironment.providersValueAtom(selected.environmentId) : noProviders,
     ) ?? [];
-  const settings = useMergedSettings(selected?.config.settings ?? DEFAULT_SERVER_SETTINGS);
-  const entries = providerInstanceEntriesFor(providers, settings, selected?.project.id ?? null);
+  const profiles =
+    selected?.profiles.accountProfiles.filter(
+      (profile) =>
+        profile.linkedEnvironmentIds.length === 0 ||
+        profile.linkedEnvironmentIds.includes(selected.environmentId),
+    ) ?? [];
+  const defaultProfile =
+    selected && (resolveActiveAccountProfile(selected.profiles) ?? profiles[0]);
+  const activeProfile = profiles.find(
+    (profile) => profile.id === (profileId ?? defaultProfile?.id),
+  );
+  const merged = useMergedSettings(selected?.config.settings ?? DEFAULT_SERVER_SETTINGS);
+  const settings =
+    selected && activeProfile
+      ? {
+          ...merged,
+          accountProfiles: selected.profiles.accountProfiles,
+          activeAccountProfileId: activeProfile.id,
+          defaultModelSelection:
+            activeProfile.defaultModelSelection ?? merged.defaultModelSelection,
+        }
+      : merged;
+  const entries = providerInstanceEntriesFor(providers, settings, null).filter(
+    (entry) => entry.enabled,
+  );
   const first = entries[0];
   const modelSelection = choice
-    ? entries.some((entry) => entry.instanceId === choice.instanceId && entry.enabled)
+    ? entries.some((entry) => entry.instanceId === choice.instanceId)
       ? choice
       : null
-    : scheduledTaskDefaultModel(settings, selected?.project ?? null, entries);
-  const activeProfile =
-    selected &&
-    (resolveActiveAccountProfile(selected.profiles) ?? selected.profiles.accountProfiles[0]);
+    : scheduledTaskDefaultModel(settings, null, entries);
+  const canCreate =
+    selected !== undefined &&
+    (selected.profiles.accountProfiles.length === 0 || activeProfile !== undefined) &&
+    name.trim().length > 0 &&
+    modelSelection !== null &&
+    !pending;
+
+  function resetForm() {
+    setEditing(false);
+    setAvatar("🤖");
+    setName("");
+    setInstructions("");
+    setDestination(null);
+    setProfileId(null);
+    setChoice(null);
+    setError(null);
+  }
 
   async function pinBot(ref: ScopedThreadRef) {
     const result = await pinThread(ref);
@@ -123,20 +155,24 @@ export function BotsSettingsRow() {
   }
 
   async function createBot() {
-    if (pending || !selected || !name.trim() || !modelSelection) return;
-    const { project } = selected;
-    const { environmentId } = project;
+    if (!canCreate) return;
+    const { environmentId } = selected;
     const threadId = newThreadId();
     const ref = scopeThreadRef(environmentId, threadId);
     const here = router.state.location.href;
     setError(null);
     setPending(true);
     try {
+      const scratch = await openScratch({ environmentId, input: {} });
+      if (scratch._tag !== "Success") {
+        setError(gt`Could not start without a project`);
+        return;
+      }
       const created = await create({
         environmentId,
         input: {
           threadId,
-          projectId: project.id,
+          projectId: scratch.value.id,
           title: botTitlePrefix(avatar) + name.trim(),
           modelSelection,
           interactionMode: "default",
@@ -150,11 +186,7 @@ export function BotsSettingsRow() {
         return;
       }
       if (instructions.trim()) useComposerDraftStore.getState().setPrompt(ref, instructions.trim());
-      setEditing(false);
-      setName("");
-      setInstructions("");
-      setDestination("");
-      setChoice(null);
+      resetForm();
       const result = await setThreadAutoSettle(ref, false);
       const registered = await update({
         environmentId,
@@ -194,8 +226,13 @@ export function BotsSettingsRow() {
 
   return (
     <SettingsRow
-      {...searchable("bots")}
-      description={gt`Keep an agent in a long-running thread. Work continues when you close the client if the host stays online.`}
+      {...searchable("manage-bots")}
+      className={editing ? "pb-4" : undefined}
+      title={editing ? gt`New bot` : gt`Bots`}
+      description={
+        !editing &&
+        gt`Keep an agent in a long-running thread. Work continues when you close the client if the host stays online.`
+      }
       control={
         !editing && (
           <Button
@@ -204,6 +241,7 @@ export function BotsSettingsRow() {
             disabled={pending}
             onClick={() => {
               setError(null);
+              setDestination(destinations.length === 1 ? destinations[0]!.environmentId : null);
               setEditing(true);
             }}
           >
@@ -214,69 +252,119 @@ export function BotsSettingsRow() {
     >
       {editing && (
         <form
-          className="mt-3 space-y-3"
+          className="@container mt-4"
           onSubmit={(event) => {
             event.preventDefault();
             if (!pending) void createBot().finally(() => setPending(false));
           }}
         >
-          <fieldset disabled={pending} className="space-y-3">
-            <div className="flex items-center gap-2">
-              <Select
-                value={avatar}
-                onValueChange={(value) => {
-                  if (value) setAvatar(value);
-                }}
-              >
-                <SelectTrigger aria-label={gt`Bot avatar`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectPopup>
+          <fieldset disabled={pending} className="min-w-0 space-y-4 text-sm">
+            <div className="grid gap-3 @min-[26rem]:grid-cols-[minmax(0,1fr)_auto]">
+              <label className="grid min-w-0 gap-1.5">
+                <span className="font-medium">
+                  <T>Bot name</T>
+                </span>
+                <Input
+                  value={name}
+                  maxLength={60}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </label>
+              <fieldset>
+                <legend className="mb-1.5 font-medium">
+                  <T>Bot avatar</T>
+                </legend>
+                <div className="flex gap-1">
                   {BOT_AVATARS.map((icon) => (
-                    <SelectItem key={icon} value={icon}>
-                      {icon}
-                    </SelectItem>
+                    <label key={icon} className="cursor-pointer">
+                      <input
+                        className="peer sr-only"
+                        type="radio"
+                        name="avatar"
+                        value={icon}
+                        checked={avatar === icon}
+                        onChange={() => setAvatar(icon)}
+                      />
+                      <span className="flex size-9 items-center justify-center rounded-lg border border-transparent text-lg hover:bg-muted peer-checked:border-primary peer-checked:bg-primary/10 peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-ring">
+                        {icon}
+                      </span>
+                    </label>
                   ))}
-                </SelectPopup>
-              </Select>
-              <Input
-                aria-label={gt`Bot name`}
-                placeholder={gt`Bot name`}
-                value={name}
-                maxLength={60}
-                onChange={(event) => setName(event.target.value)}
-              />
+                </div>
+              </fieldset>
             </div>
             {destinations.length > 0 ? (
-              <Select
-                value={selected?.key ?? null}
-                onValueChange={(value) => {
-                  setDestination(value ?? "");
-                  setChoice(null);
-                }}
+              <div
+                className={profiles.length > 0 ? "grid gap-3 @min-[26rem]:grid-cols-2" : undefined}
               >
-                <SelectTrigger aria-label={gt`Project and machine`} className="w-full">
-                  <SelectValue>{selected?.label ?? gt`Choose project and machine`}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  {destinations.map((item) => (
-                    <SelectItem key={item.key} value={item.key}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
+                <div className="grid min-w-0 gap-1.5">
+                  <span className="font-medium">
+                    <T>Machine</T>
+                  </span>
+                  <Select
+                    value={selected?.environmentId ?? null}
+                    onValueChange={(value) => {
+                      setDestination(value);
+                      setProfileId(null);
+                      setChoice(null);
+                      setError(null);
+                    }}
+                  >
+                    <SelectTrigger aria-label={gt`Machine`} className="w-full min-w-0">
+                      <SelectValue>{selected?.label ?? gt`Choose a machine`}</SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup alignItemWithTrigger={false} className="max-h-60">
+                      {destinations.map((item) => (
+                        <SelectItem key={item.environmentId} value={item.environmentId}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+                </div>
+                {profiles.length > 0 && (
+                  <div className="grid min-w-0 gap-1.5">
+                    <span className="font-medium">
+                      <T>Profile</T>
+                    </span>
+                    <Select
+                      value={activeProfile?.id ?? null}
+                      disabled={profiles.length === 1 && !!activeProfile}
+                      onValueChange={(value) => {
+                        setProfileId(value);
+                        setChoice(null);
+                      }}
+                    >
+                      <SelectTrigger aria-label={gt`Profile`} className="w-full min-w-0">
+                        <SelectValue>{activeProfile?.name ?? gt`Choose a profile`}</SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup alignItemWithTrigger={false} className="max-h-60">
+                        {profiles.map((profile) => (
+                          <SelectItem key={profile.id} value={profile.id}>
+                            {profile.name}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                  </div>
+                )}
+              </div>
             ) : (
               <p className="text-sm text-muted-foreground">
-                <T>Connect a machine with a writable project and long-running thread support.</T>
+                <T>
+                  Connect a machine that supports No project and long-running threads. You need
+                  access to create threads and change settings.
+                </T>
               </p>
             )}
             {selected && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span>{activeProfile?.name ?? gt`Model`}</span>
+                <span className="font-medium">
+                  <T>Model</T>
+                </span>
                 {first && (
                   <ProviderModelPicker
-                    environmentId={selected.project.environmentId}
+                    environmentId={selected.environmentId}
                     activeInstanceId={modelSelection?.instanceId ?? first.instanceId}
                     model={modelSelection?.model ?? ""}
                     lockedProvider={null}
@@ -302,41 +390,33 @@ export function BotsSettingsRow() {
                 )}
               </div>
             )}
-            <Textarea
-              aria-label={gt`Starting instructions`}
-              placeholder={gt`What should this bot help with?`}
-              value={instructions}
-              onChange={(event) => setInstructions(event.target.value)}
-            />
-            <p className="text-sm text-muted-foreground">
-              <T>
-                Uses the project folder directly. Review the instructions, model and permissions in
-                chat before sending.
-              </T>
-            </p>
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setEditing(false);
-                  setName("");
-                  setDestination("");
-                  setChoice(null);
-                  setInstructions("");
-                  setError(null);
-                }}
-              >
-                <T>Cancel</T>
-              </Button>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={!selected || !name.trim() || !modelSelection || pending}
-              >
-                <T>Create and open</T>
-              </Button>
+            <label className="grid gap-1.5">
+              <span className="flex items-baseline gap-2 font-medium">
+                <T>Starting instructions</T>
+                <span className="text-xs font-normal text-muted-foreground">
+                  <T>Optional</T>
+                </span>
+              </span>
+              <Textarea
+                aria-label={gt`Starting instructions`}
+                placeholder={gt`What should this bot help with?`}
+                rows={3}
+                value={instructions}
+                onChange={(event) => setInstructions(event.target.value)}
+              />
+            </label>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+              <p className="min-w-40 flex-1 text-xs text-muted-foreground">
+                <T>Opens a draft in No project. Nothing runs until you send it.</T>
+              </p>
+              <div className="ml-auto flex gap-2">
+                <Button type="button" size="sm" variant="ghost" onClick={resetForm}>
+                  <T>Cancel</T>
+                </Button>
+                <Button type="submit" size="sm" disabled={!canCreate}>
+                  <T>Create and open</T>
+                </Button>
+              </div>
             </div>
           </fieldset>
         </form>

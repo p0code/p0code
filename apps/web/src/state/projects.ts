@@ -82,7 +82,7 @@ const environmentServerSettingsAtom = Atom.make((get) => {
   Atom.withLabel("web-environment-server-settings"),
 );
 
-const primaryAccountProfileSettingsAtom = Atom.make((get) => {
+export const primaryAccountProfileSettingsAtom = Atom.make((get) => {
   const primaryId = get(primaryEnvironmentIdAtom);
   if (primaryId === null) return null;
   const settings = get(serverEnvironment.settingsValueAtom(primaryId));

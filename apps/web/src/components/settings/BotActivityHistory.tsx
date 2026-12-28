@@ -39,7 +39,7 @@ const FILE_LIMIT = 8;
 export function BotActivityHistory() {
   const gt = useGT();
   const bots = useProfileBots();
-  const { environments } = useSettingsScope();
+  const { visibleEnvironments: environments } = useSettingsScope();
   if (bots.length === 0) return null;
   const newestFirst = bots.toSorted((left, right) =>
     (right.latestRun?.requestedAt ?? "").localeCompare(left.latestRun?.requestedAt ?? ""),

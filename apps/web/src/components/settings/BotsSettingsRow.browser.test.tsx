@@ -10,6 +10,8 @@ import { BotsSettingsRow } from "./BotsSettingsRow";
 const state = vi.hoisted(() => ({
   share: vi.fn(),
   keys: vi.fn(),
+  scratch: vi.fn(),
+  showEmptyHost: false,
   create: vi.fn(),
   settle: vi.fn(),
   draft: vi.fn(),
@@ -20,11 +22,12 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("./SettingsScopeContext", () => ({
   useSettingsScope() {
-    const hosts = ["local", "remote"].map((environmentId) => ({
+    const hosts = ["local", "remote", "empty"].map((environmentId) => ({
       environmentId,
       label: environmentId,
       connection: { phase: "connected" },
       serverConfig: {
+        scratchWorkspaceRoot: "/scratch",
         environment: { capabilities: { threadAutoSettleOptOut: true } },
         settings: {
           ...DEFAULT_SERVER_SETTINGS,
@@ -32,6 +35,7 @@ vi.mock("./SettingsScopeContext", () => ({
             {
               id: "home",
               name: "Personal",
+              defaultModelSelection: { instanceId: "hermes", model: "personal-default" },
               instanceOrder: [],
               excludedInstanceIds: [],
               linkedEnvironmentIds: [],
@@ -51,6 +55,11 @@ vi.mock("./SettingsScopeContext", () => ({
     }));
     return {
       scope: { kind: "machine", environmentIds: ["remote"] },
+      visibleEnvironments: hosts.filter(
+        (host) =>
+          host.environmentId === "remote" ||
+          (host.environmentId === "empty" && state.showEmptyHost),
+      ),
       connectedEnvironments: hosts,
       environments: hosts,
     };
@@ -91,7 +100,7 @@ vi.mock("../../state/entities", () => ({
 }));
 vi.mock("../../state/session", () => ({
   useEnvironmentScope: (_id: string, scope: string) => scope === "providers:manage",
-  useEnvironmentsWithScope: () => new Set(["local", "remote"]),
+  useEnvironmentsWithScope: () => new Set(["local", "remote", "empty"]),
 }));
 vi.mock("../../hooks/useThreadActions", () => ({
   useThreadActions: () => ({ pinThread: state.pin, setThreadAutoSettle: state.settle }),
@@ -138,7 +147,8 @@ vi.mock("../chat/ProviderModelPicker", () => ({
 vi.mock("../../hooks/useSettings", () => ({ useMergedSettings: (settings: unknown) => settings }));
 vi.mock("../../modelSelection", () => ({ getCustomModelOptionsByInstance: () => new Map() }));
 vi.mock("../../state/projects", () => ({
-  primarySeparatingAccountProfileSettingsAtom: Atom.make(null),
+  primaryAccountProfileSettingsAtom: Atom.make(null),
+  projectEnvironment: { openScratch: state.scratch },
 }));
 vi.mock("../../state/server", () => ({
   serverEnvironment: {
@@ -151,7 +161,8 @@ vi.mock("../chat/guestShareAvailability", () => ({ canShareWithGuestAtom: () => 
 vi.mock("../chat/threadKeysDialogState", () => ({ openThreadKeysDialog: state.keys }));
 vi.mock("../chat/guestShareDialogState", () => ({ openGuestShareDialog: state.share }));
 
-async function setup() {
+async function setup(personal = false) {
+  state.scratch.mockResolvedValue(AsyncResult.success({ id: "scratch", environmentId: "remote" }));
   vi.clearAllMocks();
   state.pin.mockResolvedValue(AsyncResult.success({}));
   const screen = await render(<BotsSettingsRow />);
@@ -160,10 +171,17 @@ async function setup() {
   await screen
     .getByRole("textbox", { name: "Starting instructions" })
     .fill("Review incoming changes.");
-  await screen.getByRole("combobox", { name: "Project and machine" }).click();
-  await expect.element(page.getByRole("option", { name: "App · local" })).not.toBeInTheDocument();
-  await page.getByRole("option", { name: "App · remote" }).click();
-  await screen.getByRole("button", { name: "Choose Hermes" }).click();
+  await expect
+    .element(screen.getByRole("combobox", { name: "Machine" }))
+    .toHaveTextContent("remote");
+  const profile = screen.getByRole("combobox", { name: "Profile" });
+  await expect.element(profile).toHaveTextContent("School");
+  if (personal) {
+    await profile.click();
+    await page.getByRole("option", { name: "Personal" }).click();
+  } else {
+    await screen.getByRole("button", { name: "Choose Hermes" }).click();
+  }
   await screen.getByRole("button", { name: "Create and open" }).click();
   return screen;
 }
@@ -173,11 +191,12 @@ it("creates a long-running thread only on the chosen host, with instructions lef
   state.settle.mockResolvedValue(AsyncResult.success({}));
   state.update.mockResolvedValue(AsyncResult.success({}));
   await using screen = await setup();
+  expect(state.scratch).toHaveBeenCalledExactlyOnceWith({ environmentId: "remote", input: {} });
   expect(state.create).toHaveBeenCalledExactlyOnceWith({
     environmentId: "remote",
     input: expect.objectContaining({
       title: "🤖 Bot · Scout",
-      projectId: "project",
+      projectId: "scratch",
       runtimeMode: "approval-required",
       modelSelection: expect.objectContaining({ instanceId: "hermes", model: "example" }),
     }),
@@ -198,6 +217,64 @@ it("creates a long-running thread only on the chosen host, with instructions lef
   );
   expect(screen.router?.state.location.href).toContain(threadId);
 });
+it("offers a machine with no projects and creates with just a name and machine", async ({
+  onTestFinished,
+}) => {
+  vi.clearAllMocks();
+  state.showEmptyHost = true;
+  onTestFinished(() => {
+    state.showEmptyHost = false;
+  });
+  state.scratch.mockResolvedValue(
+    AsyncResult.success({ id: "scratch-empty", environmentId: "empty" }),
+  );
+  state.create.mockResolvedValue(AsyncResult.success({}));
+  state.settle.mockResolvedValue(AsyncResult.success({}));
+  state.update.mockResolvedValue(AsyncResult.success({}));
+  state.pin.mockResolvedValue(AsyncResult.success({}));
+  await using screen = await render(<BotsSettingsRow />);
+  await screen.getByRole("button", { name: "New bot" }).click();
+  await screen.getByRole("textbox", { name: "Bot name" }).fill("Daily notes");
+  await screen.getByRole("combobox", { name: "Machine" }).click();
+  await expect.element(page.getByRole("option", { name: "local" })).not.toBeInTheDocument();
+  await page.getByRole("option", { name: "empty" }).click();
+  expect(state.scratch).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Create and open" }).click();
+  expect(state.scratch).toHaveBeenCalledExactlyOnceWith({ environmentId: "empty", input: {} });
+  expect(state.create).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "empty",
+    input: expect.objectContaining({ projectId: "scratch-empty" }),
+  });
+  expect(state.draft).not.toHaveBeenCalled();
+});
+
+it("files a new bot in the chosen profile without switching the workspace profile", async () => {
+  state.create.mockResolvedValue(AsyncResult.success({}));
+  state.settle.mockResolvedValue(AsyncResult.success({}));
+  state.update.mockResolvedValue(AsyncResult.success({}));
+  await using screen = await setup(true);
+  expect(state.create.mock.calls[0]![0].input.modelSelection).toMatchObject({
+    instanceId: "hermes",
+    model: "personal-default",
+  });
+  const threadId: string = state.create.mock.calls[0]![0].input.threadId;
+  expect(state.update).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "remote",
+    input: { patch: { botThreads: { [threadId]: { profileId: "home", allowMessages: false } } } },
+  });
+  expect(screen.router?.state.location.href).toContain(threadId);
+});
+
+it("keeps the draft and never falls back to a repository if No project fails", async () => {
+  state.scratch.mockResolvedValueOnce({ _tag: "Failure" });
+  await using screen = await setup();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Could not start without a project");
+  expect(state.create).not.toHaveBeenCalled();
+  await expect.element(screen.getByRole("textbox", { name: "Bot name" })).toHaveValue("Scout");
+});
+
 it("keeps the form and avoids side effects on a rejected create", async () => {
   state.create.mockResolvedValue({ _tag: "Failure" });
   await using screen = await setup();

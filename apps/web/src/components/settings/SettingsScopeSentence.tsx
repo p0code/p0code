@@ -71,7 +71,8 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/diffs",
   "/settings/snap-shot",
   "/settings/connections",
-  // Access picks its environment on the page itself.
+  // Access and Bots pick their own machines.
+  "/settings/bots",
   "/settings/access",
   "/settings/about",
   "/settings/open-source-licenses",
