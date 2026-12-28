@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 import * as NodeWorkerThreads from "node:worker_threads";
 import { DataRestoreError, DataSnapshotManifest, PendingRestore } from "@t3tools/contracts";
 import {
@@ -288,6 +289,72 @@ async function durableJson(file: string, value: unknown) {
   await NodeFSP.rename(temporary, file);
 }
 
+// Access in the backup that may have ended since. Each query lists what is still open.
+const LIVE_ACCESS = [
+  {
+    table: "auth_sessions",
+    open: "SELECT session_id AS id FROM auth_sessions WHERE revoked_at IS NULL",
+    end: "UPDATE auth_sessions SET revoked_at = :now WHERE revoked_at IS NULL AND session_id NOT IN (SELECT value FROM json_each(:open))",
+  },
+  {
+    table: "auth_pairing_links",
+    open: "SELECT id FROM auth_pairing_links WHERE revoked_at IS NULL AND consumed_at IS NULL",
+    end: "UPDATE auth_pairing_links SET revoked_at = :now WHERE revoked_at IS NULL AND id NOT IN (SELECT value FROM json_each(:open))",
+  },
+  {
+    table: "auth_connect_devices",
+    open: "SELECT proof_key_thumbprint AS id FROM auth_connect_devices",
+    end: "DELETE FROM auth_connect_devices WHERE :now IS NOT NULL AND proof_key_thumbprint NOT IN (SELECT value FROM json_each(:open))",
+  },
+  {
+    table: "public_tunnels",
+    open: "SELECT id FROM public_tunnels WHERE status = 'live'",
+    end: "UPDATE public_tunnels SET status = 'paused' WHERE :now IS NOT NULL AND status = 'live' AND id NOT IN (SELECT value FROM json_each(:open))",
+  },
+] as const;
+
+const hasTable = (database: NodeSqlite.DatabaseSync, name: string) =>
+  database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !==
+  undefined;
+
+/**
+ * The signing key is not part of a backup, so a token revoked since then would work again once its
+ * old row is back. Only what the database being replaced still has open stays open; when that one
+ * cannot be read, nothing does.
+ */
+function keepAccessEnded(installed: string, replaced: string) {
+  const open = new Map<string, string>();
+  try {
+    const current = new NodeSqlite.DatabaseSync(replaced, { readOnly: true });
+    try {
+      for (const access of LIVE_ACCESS)
+        if (hasTable(current, access.table))
+          open.set(
+            access.table,
+            JSON.stringify(
+              current
+                .prepare(access.open)
+                .all()
+                .map((row) => row.id),
+            ),
+          );
+    } finally {
+      current.close();
+    }
+  } catch {
+    open.clear();
+  }
+  const database = new NodeSqlite.DatabaseSync(installed);
+  try {
+    const now = new Date().toISOString();
+    for (const access of LIVE_ACCESS)
+      if (hasTable(database, access.table))
+        database.prepare(access.end).run({ now, open: open.get(access.table) ?? "[]" });
+  } finally {
+    database.close();
+  }
+}
+
 /** Called only under the server-owner lock, before any connection opens the state database. */
 export async function applyApprovedRestore(config: Config) {
   const journalPath = NodePath.join(config.stateDir, "restore-transaction.json");
@@ -358,6 +425,7 @@ export async function applyApprovedRestore(config: Config) {
       makePathRewriter(manifest.sourceBaseDir, config.baseDir)(settings).text,
     );
   }
+  keepAccessEnded(NodePath.join(install, "statev2.sqlite"), config.dbPath);
   const replaced = await NodeFSP.mkdtemp(
     NodePath.join(config.stateDir, "restore-replaced-" + Date.now() + "-"),
   );

@@ -131,6 +131,54 @@ it("stages without changing live data, requires approval, and preserves replaced
   );
 });
 
+it.each([false, true])(
+  "keeps access that ended after the backup ended (current database unreadable: %s)",
+  async (unreadable) => {
+    const f = await fixture();
+    f.db.exec(`
+      CREATE TABLE auth_sessions (session_id TEXT PRIMARY KEY, revoked_at TEXT);
+      CREATE TABLE auth_pairing_links (id TEXT PRIMARY KEY, revoked_at TEXT, consumed_at TEXT);
+      CREATE TABLE auth_connect_devices (proof_key_thumbprint TEXT PRIMARY KEY);
+      CREATE TABLE public_tunnels (id TEXT PRIMARY KEY, status TEXT);
+      INSERT INTO auth_sessions VALUES ('kept', NULL), ('revoked-later', NULL), ('pruned-later', NULL);
+      INSERT INTO auth_pairing_links VALUES ('used-later', NULL, NULL);
+      INSERT INTO auth_connect_devices VALUES ('kept'), ('removed-later');
+      INSERT INTO public_tunnels VALUES ('kept', 'live'), ('closed-later', 'live');
+    `);
+    const { directory } = await f.snapshot();
+    f.db.exec(`
+      UPDATE auth_sessions SET revoked_at = '2026-01-01' WHERE session_id = 'revoked-later';
+      DELETE FROM auth_sessions WHERE session_id = 'pruned-later';
+      UPDATE auth_pairing_links SET consumed_at = '2026-01-01';
+      DELETE FROM auth_connect_devices WHERE proof_key_thumbprint = 'removed-later';
+      UPDATE public_tunnels SET status = 'closed' WHERE id = 'closed-later';
+    `);
+    f.db.close();
+    if (unreadable) await NodeFSP.writeFile(f.config.dbPath, "not a database");
+    const pending = await stageRestore(f.config, directory, f.plugin);
+    await approveRestore(f.config, pending.id);
+    await applyApprovedRestore(f.config);
+    const live = new NodeSqlite.DatabaseSync(f.config.dbPath, { readOnly: true });
+    const ids = (query: string) =>
+      live
+        .prepare(query)
+        .all()
+        .map((row) => row.id);
+    const kept = unreadable ? [] : ["kept"];
+    try {
+      expect(ids("SELECT session_id AS id FROM auth_sessions WHERE revoked_at IS NULL")).toEqual(
+        kept,
+      );
+      expect(ids("SELECT id FROM auth_pairing_links WHERE revoked_at IS NULL")).toEqual([]);
+      expect(ids("SELECT proof_key_thumbprint AS id FROM auth_connect_devices")).toEqual(kept);
+      expect(ids("SELECT id FROM public_tunnels WHERE status = 'live'")).toEqual(kept);
+      expect(live.prepare("SELECT COUNT(*) AS n FROM chats").get()?.n).toBe(1);
+    } finally {
+      live.close();
+    }
+  },
+);
+
 it("refuses a newer migration head and preserves an earlier pending restore", async () => {
   const f = await fixture();
   try {
