@@ -29,7 +29,7 @@ const PEER_TIMEOUT_MS = 6_000;
 const NO_ORIGINS: ReadonlyArray<string> = [];
 
 /** The relay lists its account's machines by address only; each machine names itself. */
-const relayPeersAtom = Atom.family((key: string) =>
+export const relayPeersAtom = Atom.family((key: string) =>
   connectionAtomRuntime
     .atom(
       Effect.forEach(
@@ -122,7 +122,8 @@ export function useAddableMachines(relayEnvironmentId: EnvironmentId | null, ena
     resolve,
   );
   const relayConnected = relay.data?.connected === true;
-  const origins = (relayConnected ? relay.data?.peerOrigins : undefined) ?? NO_ORIGINS;
+  const allOrigins = (relayConnected ? relay.data?.peerOrigins : undefined) ?? NO_ORIGINS;
+  const origins = relayConnected ? (relay.data?.onlinePeerOrigins ?? allOrigins) : NO_ORIGINS;
   const peers = useEnvironmentQuery(
     enabled && origins.length > 0 ? relayPeersAtom(JSON.stringify(origins)) : null,
     resolve,
@@ -145,11 +146,15 @@ export function useAddableMachines(relayEnvironmentId: EnvironmentId | null, ena
       label: device.label || hostOf(device.httpBaseUrl),
     }));
   // A relay only knows the address. Do not invent an identity when the descriptor is unavailable.
+  for (const origin of allOrigins) {
+    if (!origins.includes(origin)) offline.push({ host: origin, label: hostOf(origin) });
+  }
   origins.forEach((origin, index) => {
     if (peers.data?.[index] === null) offline.push({ host: origin, label: hostOf(origin) });
   });
   return {
     ...discovered,
+    relay: relay.isSuccess ? relay.data : null,
     offline: offline.filter(
       ({ host }, index) =>
         offline.findIndex((other) => hostOf(other.host) === hostOf(host)) === index &&

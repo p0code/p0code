@@ -1756,7 +1756,14 @@ const WsserverRelayStatusRpc = Rpc.make(WS_METHODS.serverRelayStatus, {
   error: Schema.Union([SelfRelayOperationError, EnvironmentAuthorizationError]),
 });
 const WsserverRelayPairPeerRpc = Rpc.make(WS_METHODS.serverRelayPairPeer, {
-  payload: Schema.Struct({ environmentId: EnvironmentId, host: Schema.String }),
+  payload: Schema.Struct({
+    environmentId: EnvironmentId,
+    host: Schema.String,
+    /** Bind automatic pairing to the account and local enrollment the user selected. */
+    workspace: Schema.optionalKey(
+      Schema.Struct({ accountName: Schema.String, slug: Schema.String }),
+    ),
+  }),
   success: BridgePairResult,
   error: Schema.Union([SelfRelayOperationError, EnvironmentAuthorizationError]),
 });

@@ -39,6 +39,8 @@ type MockTunnel = {
     accountPairing?: boolean;
     accountName?: string;
     peers?: string[];
+    onlinePeers?: string[];
+    pairablePeers?: string[];
     publicDomain?: string;
     version?: string;
     canUpdate?: boolean;
@@ -647,7 +649,9 @@ it.effect("pins account pairing to the reviewed link and stops issuing codes aft
       features: [],
       accountName: "owner",
       accountPairing: true,
-      peers: ["another"],
+      peers: ["another", "offline"],
+      onlinePeers: ["another"],
+      pairablePeers: ["another"],
     };
     try {
       yield* relay.attach(NodeHttp.createServer(), () => {}, issue);
@@ -662,6 +666,22 @@ it.effect("pins account pairing to the reviewed link and stops issuing codes aft
           .pairPeer({ environmentId: "test-env", host: host + ".invalid" })
           .pipe(Effect.result),
       ).toMatchObject({ _tag: "Failure" });
+      expect(yield* relay.status).toMatchObject({
+        onlinePeerOrigins: [host],
+        pairablePeerOrigins: [host],
+      });
+      const workspace = { accountName: "owner", slug: "abcdef" };
+      const automatic = { environmentId: "test-env", host, workspace };
+      expect(yield* relay.pairPeer(automatic)).toEqual({ host, pairingCode: "ONEUSE" });
+      for (const changed of [
+        { workspace: { ...workspace, accountName: "other" } },
+        { workspace: { ...workspace, slug: "other" } },
+        { host: "https://offline.relay.example.com" },
+      ]) {
+        expect(
+          yield* relay.pairPeer({ ...automatic, ...changed }).pipe(Effect.result),
+        ).toMatchObject({ _tag: "Failure" });
+      }
       expect(yield* relay.pairPeer({ environmentId: "test-env", host })).toEqual({
         host,
         pairingCode: "ONEUSE",

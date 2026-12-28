@@ -19,6 +19,13 @@ the expected environment ID. It issues a short-lived single-use credential throu
 client auth. A portal account receives it in a URL fragment only after an origin-checked
 sign-in or open action. An operator login cannot request a credential.
 
+Clients that negotiate peer updates receive a directory with the account's enrolled,
+online and pairable machine slugs. The relay sends a `PEERS` control frame when this
+directory changes. Older tunnels use the original snapshot. The directory gives no
+session access. Background joins require local opt-in for the current session and relay
+account. Each join checks the source enrollment and target eligibility and uses the
+same single-use pairing flow as a manual connection.
+
 ## TLS and certificate issuance trust
 
 - **TLS passthrough (default).** The relay's `:443` listener reads only the ClientHello SNI and pipes the
