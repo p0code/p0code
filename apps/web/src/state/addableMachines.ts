@@ -133,7 +133,7 @@ export function useAddableMachines(relayEnvironmentId: EnvironmentId | null, ena
     devices: connect.devices,
     peers: peers.data ?? [],
   });
-  const offline = connect.devices
+  const offline: Array<{ host: string; label: string | null }> = connect.devices
     .filter(
       (device) =>
         !device.online &&
@@ -147,10 +147,10 @@ export function useAddableMachines(relayEnvironmentId: EnvironmentId | null, ena
     }));
   // A relay only knows the address. Do not invent an identity when the descriptor is unavailable.
   for (const origin of allOrigins) {
-    if (!origins.includes(origin)) offline.push({ host: origin, label: hostOf(origin) });
+    if (!origins.includes(origin)) offline.push({ host: origin, label: null });
   }
   origins.forEach((origin, index) => {
-    if (peers.data?.[index] === null) offline.push({ host: origin, label: hostOf(origin) });
+    if (peers.data?.[index] === null) offline.push({ host: origin, label: null });
   });
   return {
     ...discovered,

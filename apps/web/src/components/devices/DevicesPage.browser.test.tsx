@@ -143,7 +143,11 @@ vi.mock(import("~/state/addableMachines"), async (original) => ({
   useAddableMachines: () => ({
     relay,
     machines: [studio, lab],
-    offline: [{ host: "https://travel.example", label: "Travel laptop" }],
+    offline: [
+      { host: "https://travel.example", label: "Travel laptop" },
+      { host: "https://cda9b218fa.relay.example", label: null },
+      { host: "http://localhost:3773", label: null },
+    ],
     someUnreachable: true,
     bridgeEnvironmentId: primary.environmentId,
     hasAccount: true,
@@ -181,7 +185,12 @@ it("checks the selected device identity for automatic pairing and manual fallbac
   const devices = page.getByRole("dialog", { name: "Devices" });
   await expect.element(devices.getByText("Connected · Current")).toBeVisible();
   await expect.element(devices.getByRole("button", { name: "Open Workstation" })).toBeEnabled();
+  await expect.element(devices.getByText("Available to connect")).toBeVisible();
+  await expect.element(devices.getByText("Travel laptop")).not.toBeInTheDocument();
+  await devices.getByRole("button", { name: "Unavailable · 2" }).click();
   await expect.element(devices.getByText("Travel laptop")).toBeVisible();
+  await expect.element(devices.getByText("cda9b218fa.relay.example")).toBeVisible();
+  await expect.element(devices.getByText("localhost:3773")).not.toBeInTheDocument();
   await expect
     .element(devices.getByRole("button", { name: "Connect Travel laptop" }))
     .not.toBeInTheDocument();

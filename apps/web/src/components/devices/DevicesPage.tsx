@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { connectionRoutes, routeHttpBaseUrl } from "@t3tools/client-runtime/connection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
@@ -8,7 +9,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
-import { ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
+import { ChevronRightIcon, ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
@@ -44,15 +45,11 @@ import { EnvironmentRow } from "../settings/EnvironmentRow";
 import { savedBackendStatus } from "../settings/SavedEnvironmentRows";
 import { useConnectMachine } from "../settings/useConnectMachine";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { ScrollArea } from "../ui/scroll-area";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { joiningRelayOrigin, RelayWorkspaceSwitch } from "./RelayWorkspace";
-
-type DeviceRow = { readonly label: string } & (
-  | { readonly kind: "added"; readonly environment: EnvironmentPresentation }
-  | { readonly kind: "discovered"; readonly machine: AddableMachine }
-);
 
 /** Every machine this app knows, added or not, with this app's own environment first. */
 export function DevicesPage() {
@@ -75,26 +72,30 @@ export function DevicesPage() {
   const [prefill, setPrefill] = useState<AddEnvironmentPrefill | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
 
-  const rows: DeviceRow[] = [
-    ...environments.map((environment) => ({
-      kind: "added" as const,
-      label: environment.label,
-      environment,
-    })),
-    ...addable.machines.map((machine) => ({
-      kind: "discovered" as const,
-      label: machine.label ?? hostOf(machine.host),
-      machine,
-    })),
-  ].toSorted((left, right) => {
-    const isCurrent = (row: DeviceRow) =>
-      row.kind === "added" && row.environment.environmentId === primaryId;
-    return (
-      Number(isCurrent(right)) - Number(isCurrent(left)) || left.label.localeCompare(right.label)
-    );
-  });
-  const sharesLabel = (row: DeviceRow) =>
-    rows.some((other) => other !== row && other.label === row.label);
+  const saved = environments.toSorted(
+    (left, right) =>
+      Number(right.environmentId === primaryId) - Number(left.environmentId === primaryId) ||
+      left.label.localeCompare(right.label),
+  );
+  const available = addable.machines.map((machine) => ({
+    ...machine,
+    label: machine.label ?? gt`Unnamed machine`,
+  }));
+  const labels = [...saved, ...available].map(({ label }) => label);
+  const sharesLabel = (label: string) => labels.indexOf(label) !== labels.lastIndexOf(label);
+
+  // A saved machine can be connected over LAN while its relay route is offline.
+  const knownHosts = new Set<string>();
+  for (const env of saved) {
+    for (const url of [
+      env.displayUrl,
+      env.serverConfig?.environment.publicOrigin,
+      ...connectionRoutes(env.entry).map(routeHttpBaseUrl),
+    ]) {
+      if (url) knownHosts.add(hostOf(url));
+    }
+  }
+  const unavailable = addable.offline.filter(({ host }) => !knownHosts.has(hostOf(host)));
 
   const connect = async (machine: AddableMachine) => {
     setBusyId(machine.environmentId);
@@ -128,8 +129,8 @@ export function DevicesPage() {
     );
   };
 
-  const renderAdded = (row: DeviceRow, environment: EnvironmentPresentation) => {
-    const { environmentId } = environment;
+  const renderAdded = (environment: EnvironmentPresentation) => {
+    const { environmentId, label } = environment;
     const { phase } = environment.connection;
     const status = savedBackendStatus(environment, m);
     const connecting = phase === "connecting" && environment.entry.enabled;
@@ -137,7 +138,7 @@ export function DevicesPage() {
       <EnvironmentRow
         key={environmentId}
         kind={resolveEnvironmentMachineKind(environment.serverConfig)}
-        label={row.label}
+        label={label}
         subtitle={
           <span className="flex min-w-0 items-center gap-1.5">
             <ConnectionStatusDot
@@ -148,7 +149,9 @@ export function DevicesPage() {
               {[
                 status.text,
                 environmentId === primaryId ? gt`Current` : null,
-                sharesLabel(row) && environment.displayUrl ? hostOf(environment.displayUrl) : null,
+                sharesLabel(label) && environment.displayUrl
+                  ? hostOf(environment.displayUrl)
+                  : null,
               ]
                 .filter((part) => part !== null)
                 .join(" · ")}
@@ -160,7 +163,7 @@ export function DevicesPage() {
           <Button
             size="xs"
             variant="outline"
-            aria-label={gt`Open ${{ environment: row.label }}`}
+            aria-label={gt`Open ${{ environment: label }}`}
             onClick={() => void openEnvironment(environmentId)}
           >
             <T>Open</T>
@@ -169,7 +172,7 @@ export function DevicesPage() {
           <Button
             size="xs"
             variant="outline"
-            aria-label={gt`Connect ${{ environment: row.label }}`}
+            aria-label={gt`Connect ${{ environment: label }}`}
             disabled={busyId !== null || connecting}
             onClick={() => void reconnect(environment)}
           >
@@ -179,23 +182,22 @@ export function DevicesPage() {
       </EnvironmentRow>
     );
   };
-  const renderDiscovered = (row: DeviceRow, machine: AddableMachine) => (
+  const renderDiscovered = (machine: (typeof available)[number]) => (
     <EnvironmentRow
       key={machine.environmentId}
       kind={resolveEnvironmentMachineKind(null)}
-      label={row.label}
+      label={machine.label}
       subtitle={
         <span className="flex min-w-0 items-center gap-1.5">
-          <ConnectionStatusDot dotClassName={connectionPhaseDotClassName("available")} />
           <span className="min-w-0 truncate">
             {[
               machine.source === "self-relay" &&
               addable.relay?.pairablePeerOrigins &&
               !addable.relay.pairablePeerOrigins.includes(machine.host)
                 ? gt`Account pairing off`
-                : gt`Not connected`,
+                : null,
               machine.source === "t3-connect" ? gt`T3 Connect` : gt`Self-hosted relay`,
-              sharesLabel(row) ? hostOf(machine.host) : null,
+              sharesLabel(machine.label) ? hostOf(machine.host) : null,
             ]
               .filter((part) => part !== null)
               .join(" · ")}
@@ -204,8 +206,9 @@ export function DevicesPage() {
       }
     >
       <Button
+        variant="outline"
         size="xs"
-        aria-label={gt`Connect ${{ environment: row.label }}`}
+        aria-label={gt`Connect ${{ environment: machine.label }}`}
         disabled={busyId !== null || joining !== null}
         onClick={() => void connect(machine)}
       >
@@ -222,11 +225,9 @@ export function DevicesPage() {
     ? gt`Relay not ready`
     : addable.isPending
       ? null
-      : addable.someUnreachable
-        ? gt`Some machines on your accounts did not answer. Check that they are running.`
-        : !addable.hasAccount && addable.error === null
-          ? gt`Connect T3 Connect or a self-hosted relay in Settings → Environments to see your machines here.`
-          : null;
+      : !addable.hasAccount && addable.error === null
+        ? gt`Connect T3 Connect or a self-hosted relay in Settings → Environments to see your machines here.`
+        : null;
 
   return (
     <AppRouteModal
@@ -270,26 +271,35 @@ export function DevicesPage() {
         {relayEnvironmentId && addable.relay ? (
           <RelayWorkspaceSwitch environmentId={relayEnvironmentId} relay={addable.relay} />
         ) : null}
-        <div className="divide-y divide-border/60">
-          {rows.map((row) =>
-            row.kind === "added"
-              ? renderAdded(row, row.environment)
-              : renderDiscovered(row, row.machine),
-          )}
-          {addable.offline.map(({ host, label }) =>
-            environments.some(
-              (env) => env.displayUrl && hostOf(env.displayUrl) === hostOf(host),
-            ) ? null : (
-              <EnvironmentRow
-                key={host}
-                kind={resolveEnvironmentMachineKind(null)}
-                label={label}
-                subtitle={gt`Unavailable`}
-                dimmed
-              />
-            ),
-          )}
-        </div>
+        <div className="divide-y divide-border/60">{saved.map(renderAdded)}</div>
+        {available.length > 0 ? (
+          <section className="border-t">
+            <h2 className="px-5 pt-3 text-xs font-medium text-muted-foreground">
+              <T>Available to connect</T>
+            </h2>
+            <div className="divide-y divide-border/60">{available.map(renderDiscovered)}</div>
+          </section>
+        ) : null}
+        {unavailable.length > 0 ? (
+          <div className="border-t">
+            <Collapsible>
+              <CollapsibleTrigger className="flex w-full items-center gap-2 px-5 py-3 text-xs text-muted-foreground hover:text-foreground data-open:[&>svg]:rotate-90">
+                <ChevronRightIcon aria-hidden className="size-3.5" />
+                {gt`Unavailable`} · {unavailable.length}
+              </CollapsibleTrigger>
+              <CollapsiblePanel>
+                <ul className="space-y-2 px-5 pb-3 text-xs text-muted-foreground">
+                  {unavailable.map(({ host, label }) => (
+                    <li key={host} className="flex flex-wrap justify-between gap-x-3">
+                      <span className="wrap-anywhere">{label ?? hostOf(host)}</span>
+                      <span>{label === null ? gt`Relay address` : gt`T3 Connect`}</span>
+                    </li>
+                  ))}
+                </ul>
+              </CollapsiblePanel>
+            </Collapsible>
+          </div>
+        ) : null}
         {addable.error !== null ? (
           <p role="alert" className="px-5 py-3 text-xs text-destructive">
             {addable.error}
