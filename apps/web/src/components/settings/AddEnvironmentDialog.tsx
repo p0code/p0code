@@ -32,9 +32,8 @@ import { type AddableMachine, useAddableMachines } from "~/state/addableMachines
 import { desktopSshHostsStateAtom, filterDiscoveredSshHosts } from "~/state/desktopSshHosts";
 import { type EnvironmentPresentation } from "~/state/environments";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
-import { peerLinkEnvironment } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
-import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { hostOf } from "~/state/t3Connect";
 import {
   resolveShortcutCommand,
@@ -77,6 +76,7 @@ import {
   parseRemotePairingFields,
 } from "./ConnectionsSettings.logic";
 import { formatDesktopSshTarget } from "./EnvironmentRow";
+import { useConnectMachine } from "./useConnectMachine";
 
 const SSH_PROTOCOL_NAME = "SSH";
 type ConnectionMode = "link" | "remote" | "tunnel" | "ssh";
@@ -114,18 +114,16 @@ export function AddEnvironmentDialog({
   const connectSshEnvironment = useAtomCommand(connectSshEnvironmentAtom, {
     reportFailure: false,
   });
-  const requestConnectCode = useAtomCommand(serverEnvironment.t3ConnectPair, {
-    reportFailure: false,
-  });
-  const requestLinkedCode = useAtomCommand(peerLinkEnvironment.pairClient, {
-    reportFailure: false,
-  });
   // A listed machine that needs a pairing code from the user.
   const [chosenMachine, setChosenMachine] = useState<AddEnvironmentPrefill | null>(null);
   const [connectingMachineId, setConnectingMachineId] = useState<EnvironmentId | null>(null);
   const prefill = requestedPrefill ?? chosenMachine;
   const listsMachines = prefill === null && routeTarget === null;
   const addable = useAddableMachines(relayEnvironmentId ?? null, open && listsMachines);
+  const connectToMachine = useConnectMachine({
+    relayEnvironmentId: relayEnvironmentId ?? null,
+    bridgeEnvironmentId: addable.bridgeEnvironmentId,
+  });
   const savedDesktopSshEnvironmentKeys = (() => {
     const keys = new Set<string>();
     for (const environment of savedEnvironments) {
@@ -218,58 +216,22 @@ export function AddEnvironmentDialog({
     setSavedBackendPairingCode("");
     onErrorChange(null);
   };
-  /** T3 Connect, or a full-access link, fetches the one-time code. Otherwise the user enters one. */
   const connectMachine = async (machine: AddableMachine) => {
-    const viaConnect = machine.source === "t3-connect";
-    const via = viaConnect ? addable.bridgeEnvironmentId : (relayEnvironmentId ?? null);
-    if (via === null) {
-      pairWithCode(machine, null);
-      return;
-    }
     const session = savedBackendSessionRef.current;
-    const request = { environmentId: via, input: { environmentId: machine.environmentId } };
+    const isCurrent = () => session === savedBackendSessionRef.current;
     setIsAddingSavedBackend(true);
     setConnectingMachineId(machine.environmentId);
     onErrorChange(null);
-    let code: { readonly host: string; readonly pairingCode: string } | null = null;
-    let failure: unknown = null;
-    if (viaConnect) {
-      const issued = await requestConnectCode(request);
-      if (issued._tag === "Success") code = issued.value;
-      else if (!isAtomCommandInterrupted(issued)) failure = squashAtomCommandFailure(issued);
-    } else {
-      // Fails when this environment holds no link to that machine, which is not an error here.
-      const issued = await requestLinkedCode(request);
-      if (issued._tag === "Success" && issued.value.type === "credential") {
-        code = { host: machine.host, pairingCode: issued.value.credential };
-      }
-    }
-    const isCurrent = session === savedBackendSessionRef.current;
-    if (code !== null && isCurrent) {
-      const result = await connectPairing({
-        ...code,
-        expectedEnvironmentId: machine.environmentId,
-      });
-      if (result._tag === "Success") {
-        setIsAddingSavedBackend(false);
-        if (session !== savedBackendSessionRef.current) return;
-        handleOpenChange(false);
-        toastManager.add({ type: "success", title: gt`Environment connected` });
-        return;
-      }
-      if (!isAtomCommandInterrupted(result)) failure = squashAtomCommandFailure(result);
-    }
+    const result = await connectToMachine(machine, isCurrent);
     setIsAddingSavedBackend(false);
-    if (session !== savedBackendSessionRef.current) return;
+    if (!isCurrent()) return;
     setConnectingMachineId(null);
-    pairWithCode(
-      machine,
-      failure === null
-        ? null
-        : failure instanceof Error
-          ? (thrownErrorMessage(failure, m) ?? failure.message)
-          : gt`Automatic pairing failed. Retry or use a pairing code from the other machine.`,
-    );
+    if (result.type === "connected") {
+      handleOpenChange(false);
+      toastManager.add({ type: "success", title: gt`Environment connected` });
+    } else if (result.type === "needs-code") {
+      pairWithCode(machine, result.message);
+    }
   };
   const connectSavedBackendSshTarget = async (target: DesktopSshEnvironmentTarget) => {
     const session = savedBackendSessionRef.current;

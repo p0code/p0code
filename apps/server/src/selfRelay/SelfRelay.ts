@@ -65,6 +65,7 @@ const LinkState = Schema.Struct({
   privateKey: Schema.String,
   publicKey: Schema.String,
   ports: Schema.Array(PortRecord),
+  pairingAccount: Schema.optionalKey(Schema.String),
   /** Domain public tunnel names live under, kept from the first connection after linking. */
   publicDomain: Schema.optionalKey(Schema.String),
   /** True when the linked relay terminates TLS at an external reverse proxy. */
@@ -201,6 +202,16 @@ export class SelfRelay extends Context.Service<
     readonly whenReady: Effect.Effect<void>;
     readonly publicOrigin: Effect.Effect<string | null>;
     readonly link: (input: SelfRelayLink) => Effect.Effect<SelfRelayStatus, SelfRelayError>;
+    readonly pairPeer: (input: {
+      environmentId: string;
+      host: string;
+    }) => Effect.Effect<{ host: string; pairingCode: string }, SelfRelayError>;
+    readonly setAccountPairing: (input: {
+      relayUrl: string;
+      slug: string;
+      accountName: string;
+      enabled: boolean;
+    }) => Effect.Effect<SelfRelayStatus, SelfRelayError>;
     readonly unlink: () => Effect.Effect<void, SelfRelayError>;
     /** Asks the linked relay to install a release. Only its operator's one-time code allows it. */
     readonly updateRelay: (
@@ -219,6 +230,7 @@ export class SelfRelay extends Context.Service<
     readonly attach: (
       server: NodeHttp.Server,
       forwarded: (socket: RelayConnectionSocket, metadata: StreamLabel) => void,
+      issuePairing?: (expectedEnvironmentId: string | null) => Promise<string | null>,
     ) => Effect.Effect<void>;
     readonly attachPublicTunnels: (hooks: SelfRelayPublicTunnelsHooks) => Effect.Effect<void>;
   }
@@ -296,6 +308,9 @@ const make = Effect.gen(function* () {
   let target:
     | {
         server: NodeHttp.Server;
+        issuePairing:
+          | ((expectedEnvironmentId: string | null) => Promise<string | null>)
+          | undefined;
         forwarded: (socket: RelayConnectionSocket, metadata: StreamLabel) => void;
       }
     | undefined;
@@ -322,6 +337,7 @@ const make = Effect.gen(function* () {
       linked: state !== null,
       connected,
       slug: state?.slug ?? null,
+
       relayUrl: state?.relayUrl ?? null,
       publicHosts: !refused && advertisedDomain() !== null,
       publicDomain: refused ? null : (client?.relayInfo?.publicDomain ?? null),
@@ -413,6 +429,23 @@ const make = Effect.gen(function* () {
       privateKey: current.privateKey,
       challenges,
       allowBehindProxy: behindProxy,
+      ...(current.pairingAccount && currentTarget.issuePairing
+        ? {
+            onAccountPair: async (expectedEnvironmentId: string | null): Promise<string | null> => {
+              const allowed = (): boolean =>
+                client === tunnel &&
+                connected &&
+                !tlsModeChanged() &&
+                ManagedLimits.allowsConnect(policy) &&
+                tunnel.relayInfo?.accountPairing === true &&
+                state?.pairingAccount !== undefined &&
+                state.pairingAccount === tunnel.relayInfo.accountName;
+              if (!allowed() || !currentTarget.issuePairing) return null;
+              const code = await currentTarget.issuePairing(expectedEnvironmentId);
+              return allowed() ? code : null;
+            },
+          }
+        : {}),
       ...(relayCa
         ? {
             webSocketOptions: {
@@ -605,6 +638,7 @@ const make = Effect.gen(function* () {
         Effect.sync(() => {
           const restart =
             state?.slug !== next.slug ||
+            state?.pairingAccount !== next.pairingAccount ||
             state?.relayUrl !== next.relayUrl ||
             Boolean(state?.behindProxy) !== Boolean(next.behindProxy);
           state = next;
@@ -653,6 +687,14 @@ const make = Effect.gen(function* () {
         : [];
     return {
       slug: state?.slug ?? null,
+      ...(state?.pairingAccount
+        ? { accountName: state.pairingAccount, accountPairingEnabled: true }
+        : connected &&
+            client?.relayInfo?.accountPairing &&
+            client.relayInfo.accountName &&
+            !tlsModeChanged()
+          ? { accountName: client.relayInfo.accountName, accountPairingEnabled: false }
+          : {}),
       linked: state !== null,
       connected,
       relayUrl: state?.relayUrl ?? null,
@@ -793,9 +835,9 @@ const make = Effect.gen(function* () {
     }),
     publicOrigin,
     whenReady: Deferred.await(ready),
-    attach: Effect.fn("SelfRelay.attach")((server, forwarded) =>
+    attach: Effect.fn("SelfRelay.attach")((server, forwarded, issuePairing) =>
       Effect.sync(() => {
-        target = { server, forwarded };
+        target = { server, forwarded, issuePairing };
         start();
       }),
     ),
@@ -805,6 +847,71 @@ const make = Effect.gen(function* () {
         hooks.onStateChange?.(currentPublicState());
       }),
     ),
+    setAccountPairing: Effect.fn("SelfRelay.setAccountPairing")(function* (input) {
+      const info = client?.relayInfo;
+      if (
+        !state ||
+        input.slug !== state.slug ||
+        input.relayUrl !== state.relayUrl ||
+        (input.enabled
+          ? !target?.issuePairing ||
+            !connected ||
+            !ManagedLimits.allowsConnect(policy) ||
+            tlsModeChanged() ||
+            !info?.accountPairing ||
+            !input.accountName ||
+            input.accountName !== info.accountName
+          : input.accountName !== state.pairingAccount)
+      ) {
+        return yield* new SelfRelayError({
+          operation: "authorize",
+          cause: null,
+          detail: "Refresh the relay connection and try again.",
+        });
+      }
+      const { pairingAccount: _previous, ...link } = state;
+      yield* persist(
+        input.enabled ? { ...link, pairingAccount: input.accountName } : link,
+        "authorize",
+      );
+      return yield* status;
+    }, lock.withPermits(1)),
+    pairPeer: Effect.fn("SelfRelay.pairPeer")(function* (input) {
+      const tunnel = client;
+      const info = tunnel?.relayInfo;
+      const refuse = () =>
+        new SelfRelayError({
+          operation: "authorize",
+          cause: null,
+          detail: "Relay account pairing is unavailable for this machine.",
+        });
+      if (
+        !state ||
+        !connected ||
+        !ManagedLimits.allowsConnect(policy) ||
+        tlsModeChanged() ||
+        !tunnel ||
+        !info?.accountPairing ||
+        !info.accountName
+      )
+        return yield* refuse();
+      const domain = new URL(state.relayUrl).hostname;
+      const slug = info.peers?.find((peer) => input.host === "https://" + peer + "." + domain);
+      if (!slug || slug === state.slug) return yield* refuse();
+      const pairingCode = yield* Effect.tryPromise({
+        try: () => tunnel.requestAccountPair(slug, input.environmentId),
+        catch: refuse,
+      });
+      if (
+        !pairingCode ||
+        client !== tunnel ||
+        !connected ||
+        tlsModeChanged() ||
+        tunnel.relayInfo?.accountName !== info.accountName
+      )
+        return yield* refuse();
+      return { host: input.host, pairingCode };
+    }),
     link: Effect.fn("SelfRelay.link")(function* (input) {
       return yield* Effect.gen(function* () {
         if (!ManagedLimits.allowsConnect(policy))

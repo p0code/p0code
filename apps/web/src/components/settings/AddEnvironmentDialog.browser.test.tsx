@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   ),
   requestCode: vi.fn<(input: unknown) => Promise<unknown>>(),
   requestLinkedCode: vi.fn<(input: unknown) => Promise<unknown>>(),
+  requestRelayCode: vi.fn<(input: unknown) => Promise<unknown>>(),
   useAddableMachines: vi.fn(),
   refresh: () => {},
 }));
@@ -46,7 +47,10 @@ vi.mock(import("~/state/peerLinks"), () => ({
 }));
 vi.mock(import("~/state/server"), () => ({
   primaryServerKeybindingsAtom: Atom.make([]) as never,
-  serverEnvironment: { t3ConnectPair: mocks.requestCode } as never,
+  serverEnvironment: {
+    t3ConnectPair: mocks.requestCode,
+    relayPairPeer: mocks.requestRelayCode,
+  } as never,
 }));
 
 import { EnvironmentId } from "@t3tools/contracts";
@@ -84,6 +88,7 @@ function Owner({ prefill = null }: { readonly prefill?: AddEnvironmentPrefill | 
 function setup(machines: ReadonlyArray<AddableMachine> = []) {
   mocks.requestCode.mockReset();
   mocks.requestLinkedCode.mockReset();
+  mocks.requestRelayCode.mockReset();
   mocks.useAddableMachines.mockReturnValue({
     machines,
     someUnreachable: false,
@@ -192,15 +197,43 @@ describe("AddEnvironmentDialog", () => {
     });
   });
 
-  it("asks for a code when a relay machine cannot supply one, then pairs only with that machine", async () => {
+  it("pairs an unlinked relay machine through the account and checks who answers", async () => {
     using _bridge = setup([machine("self-relay")]);
     mocks.requestLinkedCode.mockResolvedValue(AsyncResult.fail(new Error("Not linked")));
+    mocks.requestRelayCode.mockResolvedValue(
+      AsyncResult.success({ host: "https://k2j9.example", pairingCode: "ACCOUNT" }),
+    );
+    await using _screen = await render(<Owner />);
+
+    await openDialog();
+    await userEvent.click(studio());
+
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(mocks.requestRelayCode).toHaveBeenCalledExactlyOnceWith({
+      environmentId: bridge,
+      input: { environmentId: "7f3a-opaque", host: "https://k2j9.example" },
+    });
+    expect(mocks.connectPairing).toHaveBeenCalledExactlyOnceWith({
+      host: "https://k2j9.example",
+      pairingCode: "ACCOUNT",
+      expectedEnvironmentId: "7f3a-opaque",
+    });
+  });
+
+  it("says how to allow account pairing when a relay machine refuses, then pairs only with that machine", async () => {
+    using _bridge = setup([machine("self-relay")]);
+    mocks.requestLinkedCode.mockResolvedValue(AsyncResult.fail(new Error("Not linked")));
+    mocks.requestRelayCode.mockResolvedValue(AsyncResult.fail(new Error("Refused")));
     await using _screen = await render(<Owner />);
 
     await openDialog();
     await userEvent.click(studio());
     await expect.element(page.getByRole("heading", { name: "Connect to Studio" })).toBeVisible();
-    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        "On the other machine, turn on Allow account pairing in Self-hosted relay settings. You can also enter a pairing code here.",
+      );
     expect(mocks.connectPairing).not.toHaveBeenCalled();
     await userEvent.fill(page.getByPlaceholder("PAIRCODE"), "TYPED");
     await submit();

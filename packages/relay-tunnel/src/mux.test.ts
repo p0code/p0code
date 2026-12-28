@@ -1,6 +1,6 @@
 import * as NodeEvents from "node:events";
 import WebSocket, { WebSocketServer } from "ws";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import {
   BASE_WINDOW,
   isTunnelName,
@@ -199,6 +199,96 @@ it("resets an excess stream and malformed stream credit without dropping its pee
     expect(((await next)[0] as MuxStream).id).toBe(100);
   } finally {
     await connection.close();
+  }
+});
+
+it("isolates account pairing from visitor data and rejects peer requests without a target identity", async () => {
+  const ws = Object.assign(new NodeEvents.EventEmitter(), {
+    readyState: WebSocket.OPEN,
+    send: () => {},
+    terminate: vi.fn(),
+  });
+  const onAccountPair = vi.fn(async () => "CODE");
+  const mux = new StreamMultiplexer(ws as unknown as WebSocket, {
+    initiator: false,
+    onAccountPair,
+  });
+  const message = Buffer.from(
+    JSON.stringify({
+      type: "account-pair",
+      id: 1,
+      slug: "target",
+      expectedEnvironmentId: null,
+    }),
+  );
+  try {
+    const incoming = NodeEvents.EventEmitter.once(mux, "stream");
+    ws.emit(
+      "message",
+      encodeFrame({
+        type: FrameType.OPEN,
+        streamId: 1,
+        payload: Buffer.from(JSON.stringify({ label: "target", kind: "http-proxy" })),
+      }),
+      true,
+    );
+    const [stream] = (await incoming) as [MuxStream];
+    const data = NodeEvents.EventEmitter.once(stream, "data");
+    ws.emit("message", encodeFrame({ type: FrameType.DATA, streamId: 1, payload: message }), true);
+    expect((await data)[0]).toEqual(message);
+    expect(onAccountPair).not.toHaveBeenCalled();
+    ws.emit("message", message, false);
+    expect(onAccountPair).toHaveBeenCalledExactlyOnceWith("target", null);
+  } finally {
+    mux.close();
+  }
+
+  const relay = new StreamMultiplexer(ws as unknown as WebSocket, {
+    initiator: true,
+    onAccountPair,
+  });
+  try {
+    ws.terminate.mockClear();
+    ws.emit("message", message, false);
+    expect(ws.terminate).toHaveBeenCalledOnce();
+    expect(onAccountPair).toHaveBeenCalledTimes(1);
+  } finally {
+    relay.close();
+  }
+});
+
+it("drops late pairing results rather than returning them to another caller", async () => {
+  const ws = Object.assign(new NodeEvents.EventEmitter(), {
+    readyState: WebSocket.OPEN,
+    send: () => {},
+    terminate: () => {},
+  });
+  const mux = new StreamMultiplexer(ws as unknown as WebSocket, {
+    initiator: true,
+    onAccountPair: async () => null,
+  });
+  vi.useFakeTimers();
+  try {
+    const pairing = mux.accountPairing!;
+    const first = pairing.request("target", null);
+    vi.advanceTimersByTime(5000);
+    expect(await first).toBeNull();
+    const second = pairing.request("target", "env-1");
+    const reply = (id: number, code: string) =>
+      ws.emit(
+        "message",
+        Buffer.from(JSON.stringify({ type: "account-pair-result", id, code })),
+        false,
+      );
+    reply(1, "STALE");
+    reply(2, "FRESH");
+    expect(await second).toBe("FRESH");
+    const lost = pairing.request("target", null);
+    mux.close();
+    expect(await lost).toBeNull();
+  } finally {
+    vi.useRealTimers();
+    mux.close();
   }
 });
 

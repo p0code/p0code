@@ -20395,6 +20395,22 @@
   "4aa5596283bdbc42": "Impossible de lier le relais. Vérifiez sa configuration et réessayez.",
   "ee3602909137c1f8": "Le tunnel du relais fonctionne",
   "49cb90cb8506f0e3": "Le relais n’est pas encore prêt",
+  "4954bdbab3ec8dd9": "Ouvrir les appareils",
+  "a41805151a6b0023": "Connexion impossible",
+  "bc4aa3f6492ad5d9": ["Ouvrir ", ["environment"]],
+  "ad569bdb79b9655a": ["Se connecter à ", ["environment"]],
+  "3e3d719317a53f07": "Certaines machines associées à vos comptes n’ont pas répondu. Vérifiez qu’elles sont en marche.",
+  "fca8a7e8c6329130": "Appareils",
+  "8e851d5a22cfebad": "Compte du relais",
+  "747b7eabda6143e4": "Autoriser l’appairage via le compte",
+  "bd3a1a8185242d29": [
+    "N’activez cette option que sur un relais de confiance. L’opérateur du relais et toute personne ayant accès au compte ",
+    ["_gt_1"],
+    " ou à ses appareils peuvent se connecter et exécuter des commandes sans code. Toute modification de cette option rétablit la connexion au relais. Les sessions existantes restent connectées."
+  ],
+  "cd35ed1659519684": "Autoriser l’appairage via le compte",
+  "4fd933eb9c4337b6": "Impossible de modifier l’option d’appairage via le compte. Actualisez la page et réessayez.",
+  "b87ae98502dd0829": "Sur l’autre machine, activez « Autoriser l’appairage via le compte » dans les paramètres de « Relais auto-hébergé ». Vous pouvez également saisir un code d’appairage ici.",
   "9fc778a80f86bacb": "Relais auto-hébergé",
   "0f00992e42c33a80": [
     "Lien de configuration pour ",

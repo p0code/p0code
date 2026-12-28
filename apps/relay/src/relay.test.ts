@@ -722,6 +722,8 @@ it("reads client addresses only from a configured router's PROXY protocol header
   relay["tunnels"].set("abcdef", {
     ws: undefined as never,
     mux,
+    environment: state.get("abcdef")!,
+    acceptsAccountPair: false,
     publicKey: keys.publicKey,
   });
   await expect(
@@ -1038,6 +1040,91 @@ it("registers accounts only with signup on, enforces a 12 character password, an
   }
 });
 
+async function accountTunnel(
+  fixture: Awaited<ReturnType<typeof startRelay>>,
+  owner: string | undefined,
+  slug: string,
+  options: Partial<RelayTunnelClientOptions> = {},
+) {
+  const keys = generateEnvironmentKeyPair();
+  fixture.state.enroll(fixture.state.issueToken(60_000, owner), keys.publicKey, slug);
+  const client = fixture.tunnel(keys.privateKey, { slug, ...options });
+  const connected = NodeEvents.EventEmitter.once(client, "connected");
+  client.start();
+  await connected;
+  return client;
+}
+
+it("pairs only through active tunnels on the same account and distinguishes portal and peer requests", async () => {
+  await using fixture = await startRelay();
+  const { state, relay } = fixture;
+  await state.addUser("alice", ACCOUNT_PASSWORD);
+  await state.addUser("bob", ACCOUNT_PASSWORD);
+  const account = (await state.signInAccount("alice", ACCOUNT_PASSWORD))!;
+  const other = (await state.signInAccount("bob", ACCOUNT_PASSWORD))!;
+  const operator = state.signInOperator(state.issueOperatorCode())!;
+  const onAccountPair = vi.fn(async (expected: string | null) =>
+    expected === null ? "PORTAL" : expected === "env-1" ? "PEER" : null,
+  );
+  const target = await accountTunnel(fixture, "alice", "target", { onAccountPair });
+  const client = await accountTunnel(fixture, "alice", "source");
+  const outsider = await accountTunnel(fixture, "bob", "others");
+  const unowned = await accountTunnel(fixture, undefined, "nokeys", { onAccountPair });
+  expect(client.relayInfo).toMatchObject({ accountPairing: true, accountName: "alice" });
+  expect(unowned.relayInfo?.accountPairing).toBeUndefined();
+  expect(unowned.relayInfo?.accountName).toBeUndefined();
+  expect(relay.canPairMachine("target")).toBe(true);
+  expect(relay.canPairMachine("source")).toBe(false);
+  expect(relay.canPairMachine("nokeys")).toBe(false);
+  expect(await relay.pairPortalMachine(operator, "target")).toBeNull();
+  expect(await relay.pairPortalMachine(other, "target")).toBeNull();
+  expect(await outsider.requestAccountPair("target", "env-1")).toBeNull();
+  expect(await unowned.requestAccountPair("target", "env-1")).toBeNull();
+  expect(await client.requestAccountPair("nokeys", "env-1")).toBeNull();
+  expect(await target.requestAccountPair("source", "env-2")).toBeNull();
+  expect(await target.requestAccountPair("target", "env-1")).toBeNull();
+  expect(onAccountPair).not.toHaveBeenCalled();
+  expect(await client.requestAccountPair("target", "env-2")).toBeNull();
+  expect(await client.requestAccountPair("target", "env-1")).toBe("PEER");
+  expect(await relay.pairPortalMachine(account, "target")).toBe("PORTAL");
+  expect(onAccountPair.mock.calls).toEqual([["env-2"], ["env-1"], [null]]);
+  state.revoke("target");
+  expect(relay.canPairMachine("target")).toBe(false);
+  expect(await client.requestAccountPair("target", "env-1")).toBeNull();
+  expect(onAccountPair).toHaveBeenCalledTimes(3);
+});
+
+it("discards a pairing result after the requesting session or peer is revoked", async () => {
+  await using fixture = await startRelay();
+  const { state, relay } = fixture;
+  await state.addUser("alice", ACCOUNT_PASSWORD);
+  const account = (await state.signInAccount("alice", ACCOUNT_PASSWORD))!;
+  await accountTunnel(fixture, "alice", "target", {
+    onAccountPair: async (expected) => {
+      if (expected === null) state.signOut(account);
+      else state.revoke("source");
+      return "STALE";
+    },
+  });
+  const client = await accountTunnel(fixture, "alice", "source");
+  expect(await relay.pairPortalMachine(account, "target")).toBeNull();
+  expect(await client.requestAccountPair("target", "env-1")).toBeNull();
+});
+
+it("bounds pairing attempts on a target across portal requests", async () => {
+  await using fixture = await startRelay();
+  const { state, relay } = fixture;
+  await state.addUser("alice", ACCOUNT_PASSWORD);
+  const account = (await state.signInAccount("alice", ACCOUNT_PASSWORD))!;
+  const onAccountPair = vi.fn(async () => "PAIRED");
+  await accountTunnel(fixture, "alice", "target", { onAccountPair });
+  for (let index = 0; index < 6; index++) {
+    expect(await relay.pairPortalMachine(account, "target")).toBe("PAIRED");
+  }
+  expect(await relay.pairPortalMachine(account, "target")).toBeNull();
+  expect(onAccountPair).toHaveBeenCalledTimes(6);
+});
+
 it("removes an account's environments so their live tunnels close", async () => {
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hhh-relay-remove-"));
   const fixture = testCertificate(directory, "relay.test");
@@ -1137,6 +1224,7 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
     bindHost: "127.0.0.1",
     httpPort: 0,
     behindProxy: true,
+    maxStreams: 2, // One owner stream per source. The open WebSocket below fills it.
     trustedProxies,
   });
   const seen: Array<{
@@ -1257,6 +1345,35 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
       path: "/",
     });
     expect(offline.status).toBe(502);
+    const navigation = {
+      hostname: "abcdef.relay.test",
+      port: proxyPort,
+      path: "/?relayWorkspace=1&token=private-query",
+      headers: {
+        accept: "text/html,application/xhtml+xml",
+        "sec-fetch-dest": "document",
+        "sec-fetch-mode": "navigate",
+        "x-forwarded-host": "untrusted.example",
+      },
+    };
+    const recovery = await httpsRequest(navigation);
+    expect(recovery.status).toBe(200);
+    expect(recovery.headers["cache-control"]).toBe("no-store");
+    expect(recovery.headers["referrer-policy"]).toBe("no-referrer");
+    expect(recovery.headers["content-security-policy"]).toContain("default-src 'none'");
+    expect(recovery.body).toContain('href="https://relay.test/portal"');
+    expect(recovery.body).not.toMatch(/private-query|untrusted\.example|<script/);
+    for (const overrides of [
+      { hostname: "3000-abcdef.relay.test" },
+      { path: "/api/auth/session" },
+      { method: "POST" },
+      { headers: { ...navigation.headers, "sec-fetch-dest": "iframe" } },
+    ]) {
+      await expect(httpsRequest({ ...navigation, ...overrides })).resolves.toMatchObject({
+        status: 502,
+        body: "",
+      });
+    }
 
     const keys = generateEnvironmentKeyPair();
     const enrolled = await httpsRequest(
@@ -1308,6 +1425,10 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
     expect(reply.status).toBe(200);
     expect(reply.body).toBe("proxied:/hello?ok=1");
     expect(seen).toEqual([{ encrypted: true, remoteAddress: expectedAddress, proto: "https" }]);
+    await expect(httpsRequest(navigation)).resolves.toMatchObject({
+      status: 200,
+      body: `proxied:${navigation.path}`,
+    });
 
     // WebSocket upgrade over behind-proxy stream works end-to-end.
     const ws = new WebSocket(`wss://abcdef.relay.test:${proxyPort}/ws`, {
@@ -1319,6 +1440,15 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
     ws.send("ping");
     const [message] = (await echo) as [Buffer];
     expect(message.toString()).toBe("echo:ping");
+    await expect(httpsRequest({ ...navigation, path: "/api/auth/session" })).resolves.toMatchObject(
+      {
+        status: 503,
+        body: "",
+      },
+    );
+    const busy = await httpsRequest({ ...navigation, path: "/?relayWorkspace=1" });
+    expect(busy.status).toBe(200);
+    expect(busy.body).toContain('name="relayWorkspace" value="1"');
     ws.close();
 
     // Downgrade guard: an environment without allowBehindProxy refuses http-proxy streams.
@@ -1342,6 +1472,11 @@ async function exerciseReverseProxy(trustedProxies: string[], expectedAddress: s
     await expect(
       httpsRequest({ hostname: "abcdef.relay.test", port: proxyPort, path: "/blocked" }),
     ).resolves.toMatchObject({ status: 502 });
+    // An already-open stream can still fail before returning any HTTP bytes.
+    await expect(httpsRequest(navigation)).resolves.toMatchObject({
+      status: 200,
+      body: recovery.body,
+    });
   } finally {
     client?.stop();
     e2eClient?.stop();
@@ -1406,6 +1541,30 @@ const operatorRequest =
       body === undefined ? undefined : JSON.stringify(body),
     );
 
+it("opens a trusted account machine after sign-in without sending its code in headers or on refresh", async () => {
+  await using fixture = await startRelay();
+  await fixture.state.addUser("alice", ACCOUNT_PASSWORD);
+  await accountTunnel(fixture, "alice", "abcdef");
+  const issue = vi.fn(async () => "ONCE");
+  await accountTunnel(fixture, "alice", "target", { onAccountPair: issue });
+  const portal = portalRequest(fixture.tlsPort);
+  const login = await portal("", "/login", { username: "alice", password: ACCOUNT_PASSWORD });
+  expect(login.body).toContain('href="https://target.relay.test/?relayWorkspace=1#token=ONCE"');
+  expect(JSON.stringify(login.headers)).not.toContain("ONCE");
+  expect(login.headers["cache-control"]).toBe("no-store");
+  const cookie = login.headers["set-cookie"]![0]!.split(";")[0]!;
+  const home = await httpsRequest({
+    hostname: "relay.test",
+    port: fixture.tlsPort,
+    path: "/",
+    headers: { accept: "text/html", cookie },
+  });
+  expect(home.body).toContain('href="https://target.relay.test/?relayWorkspace=1"');
+  expect(
+    (await portal(cookie, "/open", { slug: "target" }, "https://abcdef.relay.test")).status,
+  ).toBe(403);
+  expect(issue).toHaveBeenCalledTimes(1);
+});
 it("keeps portal sessions scoped to the account, even for a user named admin", async () => {
   await using fixture = await startRelay();
   const { state, tlsPort } = fixture;
@@ -1429,13 +1588,17 @@ it("keeps portal sessions scoped to the account, even for a user named admin", a
   expect(landing.body).not.toMatch(/abcdef|private1|otherperson|unowned1/);
   expect((await portal("", "/revoke", { slug: "abcdef" })).status).toBe(403);
   const signedIn = await portal("", "/login", { username: "Admin", password: ACCOUNT_PASSWORD });
-  expect(signedIn.status).toBe(303);
+  expect(signedIn.status).toBe(200);
   const cookie = signedIn.headers["set-cookie"]![0]!;
   expect(cookie).toMatch(/^__Host-p0relay=[\w-]+; Path=\/; Secure; HttpOnly; SameSite=Strict;/);
   const account = cookie.split(";")[0]!;
   const view = await portal(account);
   expect(view.headers["cache-control"]).toBe("no-store");
-  expect(view.body).toContain('href="https://abcdef.relay.test/"');
+  expect(view.body).toContain('action="/portal/open"');
+  expect((await portal(account, "/open", { slug: "private1" })).headers.location).toBe("/portal");
+  expect((await portal(account, "/open", { slug: "abcdef" })).body).toContain(
+    'href="https://abcdef.relay.test/?relayWorkspace=1"',
+  );
   expect(view.body).not.toMatch(/private1|otherperson|unowned1|\/portal\/revoke/);
   const root = (sessionCookie: string) =>
     httpsRequest({
@@ -1444,10 +1607,10 @@ it("keeps portal sessions scoped to the account, even for a user named admin", a
       path: "/",
       headers: { accept: "text/html", cookie: sessionCookie },
     });
-  expect(signedIn.headers.location).toBe("/");
+  expect(signedIn.body).toContain('href="https://abcdef.relay.test/?relayWorkspace=1"');
   const home = await root(account);
   expect(home.headers.vary).toBe("Accept");
-  expect(home.body).toBe(view.body);
+  expect(home.body).toBe(signedIn.body);
   expect((await root("")).body).toBe(landing.body);
   const operatorGate = await httpsRequest({
     hostname: "relay.test",

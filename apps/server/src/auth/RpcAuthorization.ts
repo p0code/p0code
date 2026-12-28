@@ -6,6 +6,7 @@ import {
   authScopeRequiredResponse,
   AssetCreateUrlInput,
   AuthAccessReadScope,
+  AuthAccessWriteScope,
   AuthDeployOperateScope,
   ServerSettingsPatch,
   ProviderInstanceMutation,
@@ -185,6 +186,8 @@ export const RPC_REQUIRED_SCOPES = {
   // Lists the account's machines and their addresses, which only managing the bridge shows.
   [WS_METHODS.t3ConnectListDevices]: AuthRelayConfigureScope,
   [WS_METHODS.t3ConnectPair]: AuthRelayConfigureScope,
+  [WS_METHODS.serverRelayPairPeer]: AuthAccessWriteScope,
+  [WS_METHODS.serverRelaySetAccountPairing]: AuthRelayWriteScope,
   [WS_METHODS.serverRelayLink]: AuthRelayWriteScope,
   [WS_METHODS.serverRelayUnlink]: AuthRelayWriteScope,
   [WS_METHODS.serverRelayUpdate]: AuthRelayWriteScope,

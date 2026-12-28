@@ -29,7 +29,7 @@ Set `RELAY_DEPLOY_SERVERS=https://deploy.example.org,https://build.example.org` 
 
 In **Settings → Deploy → Add → Your server**, select the panel and paste its full `p0s connect` link. **Bring your own** accepts an independent server.
 
-In **Settings → Environments → Add → Remote link**, the relay offers up to 64 other machines enrolled under the same relay account. Choose a machine and enter its pairing code. Accountless enrollment has no directory. Reconnect the tunnel to refresh this list after enrolling another machine. Manual pairing works with older relays too.
+In **Settings → Environments → Add → Remote link**, the relay offers up to 64 other machines enrolled under the same relay account. Select the machine to connect. On a trusted relay, the machine owner can [allow account pairing](../../docs/user/relay-portal.md#connect-without-typing-codes) to skip manual codes. Accountless enrollment has no directory. Reconnect the tunnel to refresh this list after enrolling another machine. Manual pairing works with older relays too.
 
 ## Run
 

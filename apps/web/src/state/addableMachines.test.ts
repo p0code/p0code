@@ -1,7 +1,7 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
 
-import { addableMachines } from "./addableMachines";
+import { addableMachines, relayPortalUrl } from "./addableMachines";
 
 const id = EnvironmentId.make;
 const device = (name: string, online = true, current = false) => ({
@@ -47,4 +47,10 @@ it("never uses an environment ID as a name", () => {
     peers: [peer("7f3a", "7f3a"), null],
   });
   expect(machines).toMatchObject([{ label: null }]);
+});
+
+it("opens the portal only on the relay's own web address", () => {
+  expect(relayPortalUrl("https://relay.example/x?y")).toBe("https://relay.example/portal");
+  expect(relayPortalUrl("javascript:alert(1)")).toBeNull();
+  expect(relayPortalUrl(null)).toBeNull();
 });

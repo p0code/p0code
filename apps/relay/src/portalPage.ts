@@ -24,7 +24,9 @@ copy.addEventListener("click", async () => {
   }
 });
 addEventListener("hashchange", show);
-show();`;
+show();
+const workspace = document.getElementById("workspace");
+if (workspace && banner.hidden) location.replace(workspace.href);`;
 
 export const portalHeaders = {
   "content-type": "text/html; charset=utf-8",
@@ -185,13 +187,25 @@ interface PortalMachine {
   owner: string | null;
 }
 
+// Never put the credential in a request URL or redirect header. The machine's app
+// consumes and clears the fragment during auth bootstrap.
+export function workspacePage(host: string, slug: string, code: string | null) {
+  const url = new URL("https://" + slug + "." + host + "/?relayWorkspace=1");
+  if (code) url.hash = new URLSearchParams({ token: code }).toString();
+  return page(
+    "Opening p0code",
+    `<p>Opening your workspace…</p><a class="button" id="workspace" rel="noreferrer" href="${escape(url.href)}">Open p0code</a> <a class="quiet" href="/portal">All machines</a>`,
+    { signedIn: true, narrow: true },
+  );
+}
+
 function machineRow(host: string, { slug, online, owner }: PortalMachine, operator: boolean) {
   const name = escape(slug);
   const address = escape(`${slug}.${host}`);
   return `<li><div class="machine ${online ? "online" : "offline"}">
 <div><strong>${name}</strong><small>${address}${operator ? " · " + (owner ? escape(owner) : "No account") : ""}</small></div>
 <span class="status${online ? " online" : ""}">${online ? "Online" : "Offline"}</span>
-${online ? `<a class="button" href="https://${address}/" rel="noreferrer" aria-label="Open p0code on ${name}">Open</a>` : ""}
+${online && !operator ? `<form method="post" action="/portal/open"><button name="slug" value="${name}" aria-label="Open p0code on ${name}">Open</button></form>` : online ? `<a class="button" href="https://${address}/" rel="noreferrer" aria-label="Open p0code on ${name}">Open</a>` : ""}
 </div>${
     operator
       ? `<details><summary>Revoke access…</summary>
@@ -230,7 +244,7 @@ export function machinesPage(
 ): string {
   return page(
     "Machines",
-    `${title("Machines", escape(viewer.username) + onlineCount(machines), "/")}
+    `${title("Machines", escape(viewer.username) + onlineCount(machines), "/portal")}
 ${machineList(host, machines, false)}
 ${
   viewer.canUpdate && updatesEnabled

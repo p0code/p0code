@@ -22,6 +22,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { RelayPortsSettings } from "./RelayPortsSettings";
 import { Button } from "../ui/button";
+import { Switch } from "../ui/switch";
 import { Input } from "../ui/input";
 
 const RELAY_URL_PLACEHOLDER = "https://relay.yourdomain.com";
@@ -52,6 +53,14 @@ export function SelfRelaySettings({
   const m = useMessages();
   const machine = useEnvironment(environmentId)?.label;
   const query = useEnvironmentQuery(serverEnvironment.relayStatus({ environmentId, input: {} }));
+  const setPairing = useAtomCommand(serverEnvironment.relaySetAccountPairing, {
+    reportFailure: false,
+  });
+  const canSetPairing = useAtomValue(
+    serverEnvironment.relaySetAccountPairing.permissionAtom(environmentId),
+  );
+  const [changingPairing, setChangingPairing] = useState(false);
+  const [pairingFailed, setPairingFailed] = useState(false);
   const canLink = useAtomValue(serverEnvironment.relayLink.permissionAtom(environmentId));
   const canUnlink = useAtomValue(serverEnvironment.relayUnlink.permissionAtom(environmentId));
   const unlink = useAtomCommand(serverEnvironment.relayUnlink);
@@ -105,6 +114,39 @@ export function SelfRelaySettings({
                   </li>
                 ))}
               </ul>
+              {status.accountName && (canSetPairing || status.accountPairingEnabled) ? (
+                <div className="space-y-1 border-t pt-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-medium">
+                      <T>Allow account pairing</T>
+                    </span>
+                    <Switch
+                      aria-label={gt`Allow account pairing`}
+                      checked={status.accountPairingEnabled === true}
+                      disabled={!canSetPairing || changingPairing}
+                      onCheckedChange={async (enabled) => {
+                        const { relayUrl, slug, accountName } = status;
+                        if (!relayUrl || !slug || !accountName) return;
+                        setChangingPairing(true);
+                        setPairingFailed(false);
+                        const result = await setPairing({
+                          environmentId,
+                          input: { relayUrl, slug, accountName, enabled },
+                        });
+                        setPairingFailed(result._tag === "Failure");
+                        setChangingPairing(false);
+                        query.refresh();
+                      }}
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground break-words">{gt`Only enable this on a trusted relay. The relay operator and anyone with access to ${status.accountName} or its devices can connect and run commands without a code. Changing this reconnects the relay. Existing sessions stay signed in.`}</p>
+                  {pairingFailed ? (
+                    <p role="alert" className="text-destructive">
+                      <T>Could not change account pairing. Refresh and try again.</T>
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
               {failed ? (
                 <div role="alert" className="space-y-1">
                   <p className="break-words text-destructive">

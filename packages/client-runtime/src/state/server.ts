@@ -2007,6 +2007,14 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:relay:update",
       tag: WS_METHODS.serverRelayUpdate,
     }),
+    relayPairPeer: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:relay:pairPeer",
+      tag: WS_METHODS.serverRelayPairPeer,
+    }),
+    relaySetAccountPairing: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:relay:setAccountPairing",
+      tag: WS_METHODS.serverRelaySetAccountPairing,
+    }),
     relayLink: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:relay:link",
       tag: WS_METHODS.serverRelayLink,

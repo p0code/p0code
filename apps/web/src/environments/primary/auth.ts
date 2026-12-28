@@ -1,3 +1,4 @@
+import { hasRelayWorkspaceMarker } from "../../relayWorkspaceEntry";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type {
   AuthBrowserSessionResult,
@@ -355,7 +356,11 @@ function isTransportError(error: unknown): boolean {
 
 async function bootstrapServerAuth(urlCredential: string | null): Promise<ServerAuthGateState> {
   const currentSession = await fetchSessionState();
-  if (currentSession.authenticated && !urlCredential) {
+  // A portal visit must not replace an existing browser session with a fresh account grant.
+  if (
+    currentSession.authenticated &&
+    (!urlCredential || hasRelayWorkspaceMarker(window.location.search))
+  ) {
     return { status: "authenticated" };
   }
 

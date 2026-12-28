@@ -5,6 +5,20 @@ HTTPS origin with TLS terminating on the environment. There are no cloud account
 that routes raw TCP by TLS SNI, and the environment's own auth (pairing, scoped sessions, guest
 links) is the only authority. Setup lives in the [relay runbook](../operations/02_relay-setup.md).
 
+## Account pairing
+
+By default, enrollment only provides discovery and routing. **Allow account pairing** lets
+a machine trust its relay as a pairing authority, including in TLS passthrough mode.
+A malicious relay can request access on its own, so this requires local administrative
+consent. Changing accounts or relinking requires new consent.
+
+Pairing uses negotiated control messages on authenticated tunnels. Visitor traffic stays
+inside binary streams. The relay checks the active account, keys and tunnel ownership
+before and after forwarding a request. The target checks its saved grant and, for a peer,
+the expected environment ID. It issues a short-lived single-use credential through normal
+client auth. A portal account receives it in a URL fragment only after an origin-checked
+sign-in or open action. An operator login cannot request a credential.
+
 ## TLS and certificate issuance trust
 
 - **TLS passthrough (default).** The relay's `:443` listener reads only the ClientHello SNI and pipes the

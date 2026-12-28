@@ -1,11 +1,15 @@
 import { NAVIGATION_ENTRY_LABELS } from "@t3tools/client-runtime/navigation-entries";
 import { T, useGT, useMessages } from "gt-react";
-import { ChartNoAxesColumnIcon, GiftIcon, SettingsIcon } from "lucide-react";
+import { ChartNoAxesColumnIcon, GiftIcon, MonitorSmartphoneIcon, SettingsIcon } from "lucide-react";
 import {
   SIDEBAR_NAVIGATION_ENTRIES,
   useHiddenNavigationEntries,
 } from "../../hooks/useHiddenNavigationEntries";
-import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+import {
+  useDevicesSupported,
+  useIssuesSupported,
+  usePullRequestsSupported,
+} from "../../state/environments";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { MenuCheckboxItem, MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator } from "../ui/menu";
@@ -15,6 +19,7 @@ export function useSidebarLinks() {
   const m = useMessages();
   return {
     settings: { label: gt`Settings`, Icon: SettingsIcon },
+    devices: { label: gt`Devices`, Icon: MonitorSmartphoneIcon },
     pullRequests: {
       label: m(NAVIGATION_ENTRY_LABELS.pullRequests),
       Icon: PullRequestGlyph.pullRequest,
@@ -26,11 +31,15 @@ export function useSidebarLinks() {
 }
 
 export function useAvailableSidebarEntries() {
-  const pullRequests = usePullRequestsSupported();
-  const issues = useIssuesSupported();
-  return SIDEBAR_NAVIGATION_ENTRIES.filter((entry) =>
-    entry === "pullRequests" ? pullRequests : entry === "issues" ? issues : true,
-  );
+  const supported = {
+    settings: true,
+    devices: useDevicesSupported(),
+    pullRequests: usePullRequestsSupported(),
+    issues: useIssuesSupported(),
+    usage: true,
+    wrapped: true,
+  };
+  return SIDEBAR_NAVIGATION_ENTRIES.filter((entry) => supported[entry]);
 }
 
 export function SidebarNavigationItems() {

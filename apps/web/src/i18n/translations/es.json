@@ -20313,6 +20313,22 @@
   "4aa5596283bdbc42": "No se pudo vincular el relay. Comprueba su configuración e inténtalo de nuevo.",
   "ee3602909137c1f8": "El túnel del relay funciona",
   "49cb90cb8506f0e3": "El relay aún no está listo",
+  "4954bdbab3ec8dd9": "Abrir dispositivos",
+  "a41805151a6b0023": "No se pudo establecer la conexión",
+  "bc4aa3f6492ad5d9": ["Abrir ", ["environment"]],
+  "ad569bdb79b9655a": ["Conectar a ", ["environment"]],
+  "3e3d719317a53f07": "Algunas máquinas de tus cuentas no respondieron. Comprueba que estén en funcionamiento.",
+  "fca8a7e8c6329130": "Dispositivos",
+  "8e851d5a22cfebad": "Cuenta del relay",
+  "747b7eabda6143e4": "Permitir el emparejamiento mediante la cuenta",
+  "bd3a1a8185242d29": [
+    "Activa esta opción solo en un relay de confianza. El operador del relay y cualquier persona con acceso a la cuenta ",
+    ["_gt_1"],
+    " o a sus dispositivos pueden conectarse y ejecutar comandos sin código. Al cambiar esta opción, se restablece la conexión con el relay. Las sesiones abiertas siguen activas."
+  ],
+  "cd35ed1659519684": "Permitir el emparejamiento mediante la cuenta",
+  "4fd933eb9c4337b6": "No se pudo cambiar el ajuste de emparejamiento mediante la cuenta. Actualiza la página y vuelve a intentarlo.",
+  "b87ae98502dd0829": "En la otra máquina, activa «Permitir el emparejamiento mediante la cuenta» en los ajustes de «Relay autohospedado». También puedes introducir aquí un código de emparejamiento.",
   "9fc778a80f86bacb": "Relay autohospedado",
   "0f00992e42c33a80": [
     "Enlace de configuración para ",

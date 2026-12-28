@@ -32,6 +32,8 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.serverRelayPairPeer]: AuthAccessWriteScope,
+  [WS_METHODS.serverRelaySetAccountPairing]: AuthRelayWriteScope,
   [WS_METHODS.serverRelayLink]: AuthRelayWriteScope,
   [WS_METHODS.serverRelayUnlink]: AuthRelayWriteScope,
   [WS_METHODS.serverRelayUpdate]: AuthRelayWriteScope,
@@ -210,10 +212,12 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === WS_METHODS.serverRelayPairPeer) return AuthStandardClientScopes;
   if (method === WS_METHODS.serverReadAgentScreen) return AuthStandardClientScopes;
   if (method === WS_METHODS.cloudAgentsLaunch || method === WS_METHODS.cloudAgentsFollowUp)
     return [AuthProvidersManageScope, AuthOrchestrationOperateScope];
   if (
+    method === WS_METHODS.serverRelaySetAccountPairing ||
     method === WS_METHODS.serverRelayLink ||
     method === WS_METHODS.serverRelayUnlink ||
     method === WS_METHODS.serverRelayUpdate

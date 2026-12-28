@@ -5,6 +5,7 @@ import * as NodeHttp from "node:http";
 import * as NodeTls from "node:tls";
 import {
   machinesPage,
+  workspacePage,
   operatorPage,
   operatorSignInPage,
   portalHeaders,
@@ -24,8 +25,10 @@ import {
 } from "@t3tools/relay-tunnel/mux";
 import { readClientHello } from "@t3tools/relay-tunnel/sni";
 import { HttpChallengeStore } from "@t3tools/relay-tunnel/certificates";
+import { isAppNavigation, offlineResponse } from "./offlinePage.ts";
 import { isRouter, readProxyHeader, routerAddresses } from "./proxyProtocol.ts";
 import {
+  type EnrolledEnvironment,
   InvalidCredentialsError,
   LinkConflictError,
   PORTAL_SESSION_SECONDS,
@@ -245,6 +248,8 @@ function rewriteProxiedHttpHead(bytes: Buffer, headerEnd: number): Buffer {
   return headerEnd + 4 < bytes.length ? Buffer.concat([head, bytes.subarray(headerEnd + 4)]) : head;
 }
 interface Tunnel {
+  environment: EnrolledEnvironment;
+  acceptsAccountPair: boolean;
   ws: WebSocket;
   mux: StreamMultiplexer;
   publicKey: string;
@@ -689,7 +694,7 @@ export class RelayServer {
           operator ? operatorSignInPage(relayHost, error) : signInPage(relayHost, accounts, error),
         );
     };
-    const redirect = (location: string, session?: string) => {
+    const setSession = (session?: string) => {
       if (session !== undefined) {
         if (token) state.signOut(token);
         response.setHeader(
@@ -697,7 +702,30 @@ export class RelayServer {
           `__Host-p0relay=${session}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${session ? PORTAL_SESSION_SECONDS : 0}`,
         );
       }
+    };
+    const redirect = (location: string, session?: string) => {
+      setSession(session);
       response.writeHead(303, { location, "cache-control": "no-store" }).end();
+    };
+    const openWorkspace = async (session: string, selected?: string) => {
+      const viewer = state.portalSession(session);
+      if (viewer?.role !== "account") return false;
+      const online = viewer.environments.filter(
+        (env) => this.tunnels.get(env.slug)?.publicKey === env.publicKey,
+      );
+      const machine =
+        selected !== undefined
+          ? online.find((env) => env.slug === selected)
+          : (online.find((env) => this.canPairMachine(env.slug)) ?? online[0]);
+      if (!machine) return false;
+      // Mint only for an exact-origin form submission. GET may reuse the machine's session.
+      const code =
+        request.method === "POST" && this.canPairMachine(machine.slug)
+          ? await this.pairPortalMachine(session, machine.slug)
+          : null;
+      if (this.tunnels.get(machine.slug)?.publicKey !== machine.publicKey) return false;
+      response.writeHead(200, portalHeaders).end(workspacePage(relayHost, machine.slug, code));
+      return true;
     };
     if (
       request.method === "GET" &&
@@ -706,6 +734,7 @@ export class RelayServer {
       if (path === "/") response.setHeader("vary", "Accept");
       const viewer = token && state.portalSession(token);
       if (!viewer || (operator && viewer.role !== "operator")) return signIn(200);
+      if (path === "/" && token && (await openWorkspace(token))) return;
       const admin = viewer.role === "operator";
       const environments = admin ? state.list() : viewer.environments;
       const machines = environments.map((env) => ({
@@ -732,6 +761,7 @@ export class RelayServer {
       request.method !== "POST" ||
       ![
         "/portal/login",
+        "/portal/open",
         "/portal/operator",
         "/portal/logout",
         "/portal/revoke",
@@ -773,11 +803,22 @@ export class RelayServer {
             401,
             operator ? "Invalid or expired operator code." : "Invalid username or password.",
           );
-        return redirect(operator ? "/portal/operator" : "/", session);
+        if (operator) return redirect("/portal/operator", session);
+        setSession(session);
+        if (await openWorkspace(session)) return;
+        return redirect("/portal");
       } catch (error) {
         if (error instanceof RelayBusyError) return signIn(429, "Relay busy. Try again shortly.");
         throw error;
       }
+    }
+    if (path === "/portal/open") {
+      if (!token || state.portalSession(token)?.role !== "account") {
+        response.writeHead(403).end();
+        return;
+      }
+      if (!(await openWorkspace(token, form.get("slug") ?? ""))) redirect("/portal");
+      return;
     }
     if (path === "/portal/update-code") {
       const code = token && updatesEnabled && state.issueUpdateCode(token);
@@ -960,6 +1001,62 @@ export class RelayServer {
     }
     this.json(response, 201, { username: body.username.trim().toLowerCase() });
   }
+  private currentPairingTunnel(tunnel: Tunnel): boolean {
+    return (
+      tunnel.ws.readyState === tunnel.ws.OPEN &&
+      this.tunnels.get(tunnel.environment.slug) === tunnel &&
+      this.options.state.isActiveAccountEnvironment(tunnel.environment)
+    );
+  }
+
+  canPairMachine(slug: string): boolean {
+    const target = this.tunnels.get(slug);
+    return Boolean(target?.acceptsAccountPair && this.currentPairingTunnel(target));
+  }
+
+  async pairPortalMachine(token: string, slug: string): Promise<string | null> {
+    const target = this.tunnels.get(slug);
+    if (!target?.acceptsAccountPair) return null;
+    const allowed = () => {
+      const session = this.options.state.portalSession(token);
+      return (
+        session?.role === "account" &&
+        session.username === target.environment.userId &&
+        session.environments.some((env) => env.slug === slug && env.publicKey === target.publicKey)
+      );
+    };
+    return this.pairMachine(target, null, allowed);
+  }
+
+  private async pairPeerMachine(
+    source: Tunnel,
+    slug: string,
+    expectedEnvironmentId: string | null,
+  ): Promise<string | null> {
+    const target = this.tunnels.get(slug);
+    if (
+      !expectedEnvironmentId ||
+      !target?.acceptsAccountPair ||
+      target === source ||
+      !source.environment.userId ||
+      source.environment.userId !== target.environment.userId
+    )
+      return null;
+    return this.pairMachine(target, expectedEnvironmentId, () => this.currentPairingTunnel(source));
+  }
+
+  private async pairMachine(
+    target: Tunnel,
+    expectedEnvironmentId: string | null,
+    allowed: () => boolean,
+  ): Promise<string | null> {
+    const pairing = target.mux.accountPairing;
+    if (!pairing || !allowed() || !this.currentPairingTunnel(target)) return null;
+    const code = await pairing.request(target.environment.slug, expectedEnvironmentId);
+    // A sign-out, revocation or tunnel replacement while the request was pending invalidates it.
+    return code && allowed() && this.currentPairingTunnel(target) ? code : null;
+  }
+
   private authenticate(ws: WebSocket, address: string | undefined): void {
     const challenge = new HandshakeChallenge(this.options.relayHost);
     const timeout = setTimeout(() => ws.terminate(), 10_000);
@@ -1009,9 +1106,15 @@ export class RelayServer {
           throw new Error("Invalid stream limit");
         const maxStreams = Math.min(this.options.maxStreams ?? 128, peerLimit);
         const maxWindow = negotiateWindow("maxWindow" in body ? body.maxWindow : undefined);
+        const accountPairing =
+          "accountPairing" in body &&
+          body.accountPairing === true &&
+          env.userId !== null &&
+          this.options.state.isActiveAccountEnvironment(env);
         ws.send(
           JSON.stringify({
             type: "authenticated",
+            ...(accountPairing ? { accountPairing: true, accountName: env.userId } : {}),
             maxStreams,
             maxWindow,
             peers: this.options.state.peersFor(env),
@@ -1027,6 +1130,12 @@ export class RelayServer {
         );
         const mux = new StreamMultiplexer(ws, {
           initiator: true,
+          ...(accountPairing
+            ? {
+                onAccountPair: (slug: string, expectedEnvironmentId: string | null) =>
+                  this.pairPeerMachine(tunnel, slug, expectedEnvironmentId),
+              }
+            : {}),
           maxStreams,
           maxWindow,
           idleTimeoutMs: (metadata, replied) =>
@@ -1035,7 +1144,14 @@ export class RelayServer {
               : (this.options.idleTimeoutMs ?? 120_000),
         });
         this.tunnels.get(body.slug)?.mux.close();
-        const tunnel = { ws, mux, publicKey: env.publicKey };
+        const tunnel: Tunnel = {
+          ws,
+          mux,
+          publicKey: env.publicKey,
+          environment: env,
+          acceptsAccountPair:
+            accountPairing && "acceptsAccountPair" in body && body.acceptsAccountPair === true,
+        };
         this.tunnels.set(body.slug, tunnel);
         mux.once("close", () => {
           if (this.tunnels.get(env.slug) === tunnel) this.tunnels.delete(env.slug);
@@ -1114,16 +1230,33 @@ export class RelayServer {
     socket.once("close", () => this.bridged.delete(socket));
     return stream;
   }
-  private bridge(socket: NodeNet.Socket, stream: MuxStream, initial: Buffer): void {
+  private bridge(
+    socket: NodeNet.Socket,
+    stream: MuxStream,
+    initial: Buffer,
+    offline?: string,
+  ): void {
+    // A tunnel can reset or end before the machine answers. Never append HTML to a reply.
+    const close = () => {
+      if (offline && !stream.replied) {
+        if (socket.writable) socket.end(offline);
+      } else socket.destroy();
+    };
     socket.once("error", () => stream.destroy());
-    stream.once("error", () => socket.destroy());
+    stream.once("error", close);
     socket.once("close", () => stream.destroy());
-    stream.once("close", () => socket.destroy());
+    stream.once("close", close);
     stream.write(initial, (error) => {
-      if (error) socket.destroy();
+      if (error) close();
       else socket.pipe(stream);
     });
-    stream.pipe(socket);
+    if (offline) {
+      stream.once("end", () => {
+        if (stream.replied) socket.end();
+        else close();
+      });
+    }
+    stream.pipe(socket, { end: !offline });
   }
   private async routeTls(socket: NodeNet.Socket): Promise<void> {
     const hello = await readClientHello(socket);
@@ -1195,20 +1328,25 @@ export class RelayServer {
           return;
         }
         const destination = this.destination(hostname, "http-proxy", this.clientAddress(socket));
-        if (!destination) {
-          socket.end(
-            "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nX-P0code-Relay: proxy\r\nContent-Length: 0\r\n\r\n",
-          );
-          return;
-        }
-        const stream = this.openStream(socket, destination);
+        const host = destination?.metadata ?? this.hostLabel(hostname);
+        const target = request[2] ?? "";
+        const offline =
+          host &&
+          host.name === undefined &&
+          host.port === undefined &&
+          isAppNavigation(request[1] ?? "", target, lines)
+            ? offlineResponse(this.options.relayHost, target)
+            : undefined;
+        const stream = destination && this.openStream(socket, destination);
         if (!stream) {
+          const status = destination ? "503 Service Unavailable" : "502 Bad Gateway";
           socket.end(
-            "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nX-P0code-Relay: proxy\r\nContent-Length: 0\r\n\r\n",
+            offline ??
+              `HTTP/1.1 ${status}\r\nConnection: close\r\nX-P0code-Relay: proxy\r\nContent-Length: 0\r\n\r\n`,
           );
           return;
         }
-        this.bridge(socket, stream, rewriteProxiedHttpHead(bytes, end));
+        this.bridge(socket, stream, rewriteProxiedHttpHead(bytes, end), offline);
         return;
       }
       const ownDomain = (domain: string | undefined): boolean =>

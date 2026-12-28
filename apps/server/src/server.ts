@@ -3,7 +3,8 @@ import * as T3ConnectHttp from "./t3Connect/http.ts";
 import * as PluginInstaller from "./plugins/installer.ts";
 import * as PluginShop from "./plugins/shop.ts";
 import * as DataBackup from "./persistence/DataBackup.ts";
-import { DataRestoreError } from "@t3tools/contracts";
+import * as Duration from "effect/Duration";
+import { AuthStandardClientScopes, DataRestoreError } from "@t3tools/contracts";
 import { applyApprovedRestore } from "./persistence/dataBackupFiles.ts";
 import * as SelfRelay from "./selfRelay/SelfRelay.ts";
 import * as SelfRelayHttp from "./selfRelay/http.ts";
@@ -431,6 +432,7 @@ const layerHttpServer = Layer.unwrap(
     const relay = yield* SelfRelay.SelfRelay;
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+    const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
     const proxy = createPortProxy({
       publicOrigin: () => runPromise(relay.publicOrigin),
       authorize: (port, token) =>
@@ -460,7 +462,23 @@ const layerHttpServer = Layer.unwrap(
         if (config.privateNetworkOnly) {
           runSync(closeNonPrivateNetworkConnections(server));
         }
-        runSync(relay.attach(server, proxy.accept));
+        runSync(
+          relay.attach(server, proxy.accept, async (expectedId) => {
+            if (expectedId !== null && expectedId !== environmentId) return null;
+            return runPromise(
+              auth
+                .createPairingLink({
+                  label: "Relay account",
+                  ttl: Duration.seconds(60),
+                  scopes: AuthStandardClientScopes,
+                })
+                .pipe(
+                  Effect.map((link) => link.credential),
+                  Effect.orElseSucceed(() => null),
+                ),
+            );
+          }),
+        );
         return server;
       },
       {
@@ -1307,7 +1325,7 @@ const layerMakeServer = Layer.unwrap(
         Layer.provide(layerActivation),
       )
       .pipe(
-        Layer.provideMerge(layerHttpServer),
+        Layer.provideMerge(layerHttpServer.pipe(Layer.provide(layerServerEnvironment))),
         Layer.provideMerge(layerAuth),
         Layer.provideMerge(layerPublicOrigin),
         Layer.provideMerge(layerSelfRelay),

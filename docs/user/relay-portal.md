@@ -4,16 +4,32 @@ Open your relay’s HTTPS address and sign in with the relay account you used to
 You’ll see only the machines linked to that account. A machine linked without an account
 still works through its own address and pairing link.
 
-## Open a machine
+## Open your devices
 
-Choose **Open** on an online machine. Its usual web app opens at
-`https://<slug>.<relay-host>/`. If this browser hasn’t paired with the machine, use a
-[pairing link from that machine](./remote-access.md#pair-through-the-relay).
-Signing in to the relay doesn’t grant access to projects or threads.
+Signing in opens the regular p0code app on an online machine, preferring one that allows
+account pairing. **Devices** shows the current machine, saved environments and other machines
+on the account. Select **Connect** to add one or **Open** to start working there.
 
-**Online** means the machine has a connected relay tunnel. Choose **Refresh** to check again.
-If the machine is offline, check that p0code is running and look under **Settings → Sharing & access → Self-hosted relay**.
-If it’s online but won’t open, check DNS and certificates with `p0relay doctor` on the relay host.
+**Relay account** takes you back to `/portal` to switch the machine hosting the workspace
+or sign out. If all machines are offline, the relay shows that list until one comes online.
+An online tunnel doesn't guarantee that the app can respond. If a machine drops behind
+a reverse proxy, try **Retry** or **Choose another machine**. If the proxy itself can't
+reach the relay, check its upstream address and the relay's `/healthz` endpoint.
+
+## Connect without typing codes
+
+On each machine you want to connect to, open **Settings → Sharing & access → Self-hosted
+relay** as its owner and turn on **Allow account pairing**. Update both the relay and p0code
+if the option is missing. This reconnects the tunnel. The setting starts off and resets when
+you link the relay again.
+
+Only enable this if you trust the relay operator, its proxy and every machine on your account.
+Anyone who controls them can get a regular paired session, including access to files and
+commands. Turning this off stops new pairing requests. Revoke existing sessions separately
+in **Sharing & access**.
+
+Without permission, new clients need a [pairing link](./remote-access.md#pair-through-the-relay)
+or a code unless a full-access environment link can pair them. A saved session still works.
 
 ## Manage the relay
 

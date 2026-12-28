@@ -5,6 +5,7 @@ import { useLocalStorage } from "./useLocalStorage";
 
 export const SIDEBAR_NAVIGATION_ENTRIES = [
   "settings",
+  "devices",
   ...OPTIONAL_NAVIGATION_ENTRIES,
   "wrapped",
 ] as const;
