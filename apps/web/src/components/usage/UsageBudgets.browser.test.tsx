@@ -81,8 +81,12 @@ it("isolates budget reminders, filters private records and fetches only with acc
   const key = 'p0code:usage-budgets:v1:["host","host"]';
   using _cleanup = { [Symbol.dispose]: () => localStorage.removeItem(key) };
   localStorage.removeItem(key);
-  await using view = await render(<UsageBudgets environments={[host]} />);
+  const other = { ...host, environmentId: EnvironmentId.make("other"), label: "Build server" };
+  await using view = await render(<UsageBudgets environments={[other, host]} />);
+  await expect.element(page.getByText("Build server")).not.toBeInTheDocument();
   await page.getByRole("button", { name: "Add budget" }).click();
+  await page.getByRole("menuitem", { name: "Primary" }).click();
+  await expect.element(page.getByRole("heading", { name: "Primary" })).toBeVisible();
   expect(fixture.reads).toBe(0);
   await expect.element(page.getByRole("option", { name: "Bot · Helper" })).toBeInTheDocument();
   await expect
@@ -99,6 +103,7 @@ it("isolates budget reminders, filters private records and fetches only with acc
   await page.getByRole("spinbutton").fill("0.05");
   await page.getByRole("button", { name: "Update budget" }).click();
   await expect.element(page.getByText("Weekly · $2.00 / $0.05")).toBeVisible();
+  await expect.element(page.getByText("Build server")).not.toBeInTheDocument();
   const reads = fixture.reads;
   await view.rerender(<UsageBudgets environments={[{ ...host, canReadDiagnostics: false }]} />);
   await expect.element(page.getByText("Limit reached")).not.toBeInTheDocument();
@@ -114,4 +119,7 @@ it("isolates budget reminders, filters private records and fetches only with acc
   await view.rerender(<UsageBudgets environments={[host]} />);
   await page.getByRole("button", { name: "Remove" }).click();
   expect(localStorage.getItem(key)).toBe("[]");
+  await page.getByRole("button", { name: "Add budget" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(page.getByRole("heading", { name: "Primary" })).not.toBeInTheDocument();
 });
