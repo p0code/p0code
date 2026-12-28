@@ -47,7 +47,7 @@ import {
 
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarNavigationItems, useSidebarLinks } from "./SidebarNavigationItems";
-import { SidebarAccountProfileToggle } from "./SidebarAccountProfileMenu";
+import { expandedProfileWidth, SidebarAccountProfileToggle } from "./SidebarAccountProfileMenu";
 import { SidebarComputerPreview } from "./SidebarComputerPreview";
 import { DesktopUpdateBanner } from "./DesktopUpdateBanner";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
@@ -200,7 +200,8 @@ function SidebarUtilities({
   const gt = useGT();
   const group = useRef<HTMLLIElement>(null);
   const [customizing, setCustomizing] = useState(false);
-  const visible = items.length <= slots && !hiddenSettings ? items : items.slice(0, slots - 1);
+  // The last slot always opens Customize, directly or through More.
+  const visible = items.slice(0, slots - 1);
   const more = items.slice(visible.length);
   if (hiddenSettings) more.push(hiddenSettings);
   const dot = (
@@ -212,7 +213,7 @@ function SidebarUtilities({
   return (
     <li
       ref={group}
-      className="flex shrink-0 items-center gap-1"
+      className="flex w-fit shrink-0 items-center gap-1"
       onContextMenu={(event) => {
         if (!event.currentTarget.contains(event.target as Node)) return;
         event.preventDefault();
@@ -269,6 +270,20 @@ function SidebarUtilities({
         </Menu>
       )}
       <Menu open={customizing} onOpenChange={setCustomizing}>
+        {more.length === 0 && (
+          <SharedTooltipTrigger
+            label={gt`Customize`}
+            render={
+              <MenuTrigger
+                render={
+                  <SidebarMenuButton size="icon" className="w-7" aria-label={gt`Customize`} />
+                }
+              />
+            }
+          >
+            <SlidersHorizontalIcon />
+          </SharedTooltipTrigger>
+        )}
         <MenuPopup anchor={group} side="top" align="start">
           <SidebarNavigationItems />
         </MenuPopup>
@@ -282,7 +297,6 @@ function SidebarUtilities({
 const GROUP_GAP = 0.75;
 const TOOL_GAP = 0.25;
 const TOOL_PITCH = 1.75 + TOOL_GAP;
-const BACK_WIDTH = 5;
 const UPDATE_WIDTH = 2;
 const UNDO_WIDTH = 1.5;
 
@@ -378,23 +392,34 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
     else if (entry === "settings") hiddenSettings = tool;
   }
 
-  const available = rowWidth - UPDATE_WIDTH - GROUP_GAP - (hasUndo ? UNDO_WIDTH + GROUP_GAP : 0);
-  // Keep both profiles one click away when four tools (including More) still fit.
-  const toolWidth = (count: number) => count * TOOL_PITCH - TOOL_GAP;
-  const reservePair = profileCount === 2 && available >= toolWidth(4) + GROUP_GAP + 3.5;
-  const reservedProfiles = profileCount === 0 ? 0 : GROUP_GAP + (reservePair ? 3.5 : 2);
-  const slots = Math.max(1, Math.floor((available - reservedProfiles + TOOL_GAP) / TOOL_PITCH));
+  // Size profiles from the row alone. Hiding shortcuts or showing Undo must not
+  // move the switcher or replace it with a menu while the user is clicking.
+  const available = rowWidth - UPDATE_WIDTH - GROUP_GAP;
+  const expanded = expandedProfileWidth(profileCount);
   const profileWidth =
+    profileCount <= 1 || available >= 4 * TOOL_PITCH - TOOL_GAP + GROUP_GAP + expanded
+      ? expanded
+      : 2;
+  const toolsWidth =
     available -
-    GROUP_GAP -
-    (isOnUtilityPage
-      ? BACK_WIDTH
-      : toolWidth(Math.min(slots, tools.length + (hiddenSettings ? 1 : 0))));
+    (profileCount ? GROUP_GAP + profileWidth : 0) -
+    (hasUndo ? UNDO_WIDTH + GROUP_GAP : 0);
+  const slots = Math.max(1, Math.floor((toolsWidth + TOOL_GAP) / TOOL_PITCH));
 
   return (
     <ul
       ref={observeRow}
-      className="flex w-full min-w-0 items-center gap-3 [&>.flex-1.min-w-0:not([inert])]:min-w-6 [&>[inert]]:-ml-3"
+      className={cn(
+        "w-full min-w-0 items-center gap-3",
+        profileCount === 0
+          ? "flex [&>.flex-1.min-w-0:not([inert])]:min-w-6 [&>[inert]]:-ml-3"
+          : "grid grid-cols-[minmax(0,1fr)_auto_2rem] [&>[inert]]:hidden",
+        profileCount > 0 &&
+          hasUndo &&
+          (isOnUtilityPage
+            ? "grid-cols-[minmax(0,1fr)_1.5rem_auto_2rem]"
+            : "grid-cols-[auto_minmax(1.5rem,1fr)_auto_2rem]"),
+      )}
     >
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
@@ -408,8 +433,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
       ) : (
         <SidebarUtilities items={tools} slots={slots} hiddenSettings={hiddenSettings} />
       )}
-      <SidebarAccountProfileToggle contentRef={contentRef} availableWidth={profileWidth} />
       <SidebarThreadUndoNotice />
+      <SidebarAccountProfileToggle contentRef={contentRef} availableWidth={profileWidth} />
       <SidebarUpdatePill />
     </ul>
   );

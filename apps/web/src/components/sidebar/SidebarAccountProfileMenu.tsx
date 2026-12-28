@@ -51,6 +51,10 @@ function ProfileGlyph({ name }: { name: string }) {
 const SHORTCUT_WIDTH = 1.75;
 const MENU_WIDTH = 1.875;
 
+export function expandedProfileWidth(count: number) {
+  return Math.min(count, 3) * SHORTCUT_WIDTH + (count > 2 ? MENU_WIDTH : 0);
+}
+
 /** A list item for the sidebar's utility row. */
 export function SidebarAccountProfileToggle({
   contentRef,
@@ -107,9 +111,7 @@ function ProfileSwitches({
   });
   const selected = accountProfiles[current] ?? accountProfiles[0];
   if (!environmentId || !selected) return null;
-  const compact =
-    count > 1 &&
-    availableWidth < Math.min(count, 3) * SHORTCUT_WIDTH + (count > 2 ? MENU_WIDTH : 0);
+  const compact = count > 1 && availableWidth < expandedProfileWidth(count);
   // Keep the first two shortcuts stable and the active profile in view.
   const visible = compact
     ? accountProfiles.filter((p) => p.id === activeAccountProfileId)
