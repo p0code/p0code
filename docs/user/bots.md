@@ -6,9 +6,9 @@ Turning the switch off only hides the Bots section. Your bots, pinned threads, r
 
 Each bot belongs to a profile. For example, keep a release reviewer in Personal and a study partner in School. Switch profiles to see that profile’s bots.
 
-1. Choose **New bot**, an avatar, a name and a project on a connected machine. Pick a host that stays online. It needs long-running thread support and permission to update settings.
-2. Choose a provider and model. The picker includes configured accounts available to the project and profile, including Hermes Agent after you add it in Providers.
-3. Write starting instructions and choose **Create and open**. The bot uses the project folder directly. New bots request approval for actions by default.
+1. Choose **New bot**, give it a name and pick a connected machine. If only one machine is available, it’s already selected. The machine needs **No project** and long-running thread support, and you need permission to create threads and change settings.
+2. The bot uses the active profile by default. You can choose another profile that includes the machine, change the model or pick an avatar. Changing the bot’s profile leaves your workspace profile alone.
+3. Optionally write starting instructions, then choose **Create and open**. New bots use the machine’s **No project** workspace and request approval for actions by default. Existing bots keep their project folders.
 4. Check the model, access and draft before sending. Until you send it, the draft stays on this client. Sent instructions become part of the conversation and follow the model’s usual context limits.
 
 Return to a bot in **Settings → Bots** or open its thread in the sidebar or on a paired phone. Drop text, links or files onto a bot there to open its draft. You can also choose **Attach files**. Text appends to the existing draft. Files follow the same size and format rules as other attachments. Review the draft and choose Send when ready.
@@ -17,7 +17,7 @@ Return to a bot in **Settings → Bots** or open its thread in the sidebar or on
 
 Creating a bot or saving an earlier bot pins it as a regular long-running thread so compatible clients can find it under Pinned. Unpinning later keeps the bot in **Settings → Bots**. Renaming it keeps its profile and history. For a bot from an earlier version with a title like **🤖 Bot · Scout**, choose **Save bot to profile** before renaming it.
 
-- **Manage bot → Profile** moves just this bot to another profile that includes its machine. The project folder and history stay the same, so check the destination account before continuing. Moving turns off bot messages.
+- **Manage bot → Profile** moves just this bot to another profile that includes its machine. The workspace and history stay the same, so check the destination account before continuing. Moving turns off bot messages.
 - **Allow messages with other bots** lets two bots use thread messaging when both opt in and share a machine and profile. This starts off disabled. Profiles organize work and do not isolate files or credentials.
 - **Remove bot and keep thread** removes the registration. The pin stays in place until you unpin it. The thread follows its project’s profile again. Choose **Resume auto-settle** in the thread menu to restore normal settlement. Manage any schedules separately.
 
