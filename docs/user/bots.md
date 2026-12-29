@@ -15,7 +15,9 @@ To jump to a bot on web or desktop, open the command palette, choose **Bots** wi
 
 ## Manage a bot
 
-Creating a bot or saving an earlier bot pins it as a regular long-running thread so compatible clients can find it under Pinned. Unpinning later keeps the bot in **Settings → Bots**. Renaming it keeps its profile and history. For a bot from an earlier version with a title like **🤖 Bot · Scout**, choose **Save bot to profile** before renaming it.
+New bots appear as round avatars above your pinned conversations on web and desktop. Select an avatar to open the bot. Three dots mean it’s working. Hover to see its machine and model. In the chat header, select the avatar to manage the bot.
+
+Bots you group stay with their group. Unpinning a bot keeps it in **Settings → Bots**. Renaming it keeps its avatar, profile and history.
 
 - **Manage bot → Profile** moves just this bot to another profile that includes its machine. The workspace and history stay the same, so check the destination account before continuing. Moving turns off bot messages.
 - **Allow messages with other bots** lets two bots use thread messaging when both opt in and share a machine and profile. This starts off disabled. Profiles organize work and do not isolate files or credentials.

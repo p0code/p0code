@@ -242,7 +242,8 @@ import {
   openMoveThreadToProjectDialog,
   openMoveThreadsToProjectDialog,
 } from "./MoveThreadToProjectDialog";
-import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
+import { legacyBotPrefix } from "./botTitles";
+import { botCardLayout, resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
 import { ProjectRowActions } from "./ProjectComboboxRow";
 import { ProjectFavicon } from "./ProjectFavicon";
@@ -512,6 +513,16 @@ function scrollSidebarToTop(content: HTMLElement | null) {
   content?.closest("[data-slot=scroll-area-viewport]")?.scrollTo({ top: 0 });
 }
 
+function isBotThread(
+  thread: EnvironmentThreadShell,
+  configs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>,
+) {
+  return Boolean(
+    configs.get(thread.environmentId)?.settings?.botThreads?.[thread.id] ||
+    legacyBotPrefix(thread.title),
+  );
+}
+
 function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id">): string {
   return scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 }
@@ -639,13 +650,20 @@ function useSidebarThreads(input: {
   });
 
   const {
-    pinnedThreads,
+    pinnedThreads: pins,
     activeThreads,
     workingThreads,
     snoozedThreads,
     hiddenThreads,
     settledThreads,
   } = partition;
+  // Keep groups intact and number keyboard shortcuts in the order shown.
+  const pinnedBots = pins.filter((thread) => !thread.group && isBotThread(thread, serverConfigs));
+  const pinnedBotKeys = new Set(pinnedBots.map(threadShellKey));
+  const pinnedThreads =
+    pinnedBots.length === 0
+      ? pins
+      : [...pinnedBots, ...pins.filter((thread) => !pinnedBotKeys.has(threadShellKey(thread)))];
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderScopes = olderSettledScopesForProfile({
     environmentIds: [...serverConfigs.keys()].filter(
@@ -749,6 +767,8 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
+    pinnedThreads,
+    pinnedBotKeys,
     threads,
     searchableThreads: [
       ...pinnedThreads,
@@ -799,7 +819,7 @@ function useSidebarThreads(input: {
     settledThreadKeys: new Set(settledThreads.map(threadShellKey)),
     snoozedThreadKeys: new Set([...snoozedThreads, ...hiddenThreads].map(threadShellKey)),
     sectionByThreadKey,
-    pinnedKeys: pinnedThreads.map(threadShellKey),
+    pinnedKeys: pins.map(threadShellKey),
     activeKeys: activeThreads.map(threadShellKey),
     pinnedKeysById: new Map(
       threads.map((thread) => [threadShellKey(thread), thread.pinOrderKey ?? null] as const),
@@ -1461,6 +1481,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setDepartingThreadKey((current) => (current === threadKey ? null : current));
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
+  const botLayout = botCardLayout(rowLayout);
   // Pinning from a row keeps rows in place while the menu is open.
   const projectScopeItems = useOrderWhileOpen(
     lookupProjectScopeItems,
@@ -1619,6 +1640,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const {
     pinnedThreads,
+    pinnedBotKeys,
     draggableThreadKeys,
     activeThreads,
     workingThreads,
@@ -1946,7 +1968,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const startThreadRename = useStableCallback((threadRef: ScopedThreadRef, title: string) => {
     if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
     setRenamingThreadRef(threadRef);
-    setRenamingTitle(title);
+    setRenamingTitle(title.slice(legacyBotPrefix(title)?.length ?? 0));
     renamingOriginalTitleRef.current = title;
   });
   const cancelThreadRename = () => setRenamingThreadRef(null);
@@ -1960,10 +1982,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         toastManager.add({ type: "warning", title: gt`Thread title cannot be empty` });
         return;
       }
-      if (trimmed === originalTitle) return;
+      const nextTitle = (legacyBotPrefix(originalTitle) ?? "") + trimmed;
+      if (nextTitle === originalTitle) return;
       const result = await updateThreadMetadata({
         environmentId: threadRef.environmentId,
-        input: { threadId: threadRef.threadId, title: trimmed },
+        input: { threadId: threadRef.threadId, title: nextTitle },
       });
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
@@ -2300,6 +2323,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const thread = threadByKeyRef.current.get(key);
         return (
           thread !== undefined &&
+          !pinnedBotKeys.has(key) &&
           sectionByThreadKeyRef.current.get(key) === originSection &&
           serverConfigs.has(thread.environmentId)
         );
@@ -2632,7 +2656,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const reorderableKeys = new Set(
     [...draggableThreadKeys].filter((key) => {
       const thread = threadByKey.get(key);
-      return thread && operableEnvironments.has(thread.environmentId);
+      return thread && !pinnedBotKeys.has(key) && operableEnvironments.has(thread.environmentId);
     }),
   );
   const draggedKey = dragState?.activeKey;
@@ -4317,6 +4341,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
                       const outline = outlines.get(threadKey);
+                      const isBot = isBotThread(thread, serverConfigs);
                       const rowVariant = outline
                         ? "outline"
                         : folderRow
@@ -4333,6 +4358,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           contextDrag={isContextDrag}
                           sortableDisabled={
                             renamingThreadKey === threadKey ||
+                            pinnedBotKeys.has(threadKey) ||
                             !draggableThreadKeys.has(threadKey) ||
                             optimisticDrop !== null
                           }
@@ -4348,7 +4374,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : null
                           }
                           activeGroup={outline?.active}
-                          layout={outline?.differences.layout ?? rowLayout}
+                          botStyle={
+                            pinnedBotKeys.has(threadKey) ? "tile" : isBot ? "row" : undefined
+                          }
+                          layout={
+                            isBot && rowVariant === "card"
+                              ? botLayout
+                              : (outline?.differences.layout ?? rowLayout)
+                          }
                           section={section}
                           environmentNamedInHeader={
                             folderDisplayName !== undefined &&
@@ -4548,7 +4581,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       if (item.kind === "thread") {
                         // Folders draw active rows in their own place below.
                         if (projectFolders !== null && item.section === "active") continue;
-                        if (!item.hidden)
+                        if (!item.hidden && !pinnedBotKeys.has(item.key))
                           items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
                         continue;
                       }
@@ -4623,6 +4656,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               isDropTarget={dragTargetSection === "pinned"}
                             />,
                           );
+                          if (pinnedBotKeys.size > 0) {
+                            items.push(
+                              <li key="pinned-bots" className="list-none py-2">
+                                <ul
+                                  role="presentation"
+                                  className="grid grid-cols-[repeat(auto-fill,minmax(min(4.5rem,100%),1fr))] gap-y-2"
+                                >
+                                  {Array.from(pinnedBotKeys, (key) =>
+                                    renderThreadRow(threadByKey.get(key)!, "pinned"),
+                                  )}
+                                </ul>
+                              </li>,
+                            );
+                          }
                           break;
                         case "pinned-divider":
                           items.push(

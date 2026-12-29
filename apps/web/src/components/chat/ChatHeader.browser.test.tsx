@@ -85,3 +85,14 @@ it.each(["blur", "Enter"] as const)(
     expect(persisted.title).toBe("My edited title");
   },
 );
+
+it("keeps the avatar and bot identity when renaming a pinned bot", async () => {
+  persisted.title = "🦉 Bot · Scout";
+  await using screen = await render(header(persisted.title));
+  await screen.getByRole("button", { name: "Thread actions for Scout" }).dblClick();
+  const input = screen.getByRole("textbox", { name: "Thread title" });
+  await expect.element(input).toHaveValue("Scout");
+  await input.fill("Night watch");
+  await userEvent.keyboard("{Enter}");
+  expect(persisted.title).toBe("🦉 Bot · Night watch");
+});
