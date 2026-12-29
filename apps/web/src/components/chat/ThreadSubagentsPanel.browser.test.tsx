@@ -148,6 +148,11 @@ it("finds one agent among hundreds by day, keyboard, search and status", async (
   await screen.getByRole("searchbox").fill("agent 42");
   await expect.element(row(420)).toBeVisible();
   await expect.element(row(5)).not.toBeInTheDocument();
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(row(42)).toHaveFocus();
+  await userEvent.keyboard("{ArrowUp}");
+  await expect.element(screen.getByRole("searchbox")).toHaveFocus();
+  await expect.element(screen.getByRole("searchbox")).toHaveValue("agent 42");
   await screen.getByRole("button", { name: "Clear search" }).click();
 
   await screen.getByRole("combobox", { name: "Filter by status" }).click();
