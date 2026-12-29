@@ -26290,5 +26290,12 @@
   "3495107619daf128": "Connectez une machine qui prend en charge le mode « Sans projet » et les fils de longue durée. Vous devez pouvoir créer des fils et modifier les paramètres.",
   "76bc916082a58920": "Instructions initiales",
   "da68ae5e6fe316bf": "Facultatif",
-  "1ea2270a653fc731": "Ouvre un brouillon dans « Sans projet ». Le bot attend votre envoi pour démarrer."
+  "1ea2270a653fc731": "Ouvre un brouillon dans « Sans projet ». Le bot attend votre envoi pour démarrer.",
+  "a511fb9e82de7a23": "Impossible d’ouvrir les réglages d’accessibilité.",
+  "aed365f5bb5d8ff1": "Configurer l’accessibilité",
+  "f948a19c5ed8ab10": "Le contrôle de l’ordinateur nécessite l’accès aux fonctions d’accessibilité",
+  "265e6161942dfa42": "Autorisez les agents à contrôler une app sur ce Mac. Vous devrez toujours approuver chaque session.",
+  "dac5505b207112f7": "Accès aux fonctions d’accessibilité autorisé",
+  "eec2441e146fb9c8": "Activez p0code dans Accessibilité. Si l’app est absente, faites-la glisser dans la liste ou cliquez sur son icône pour l’afficher dans le Finder.",
+  "b63a6703c6903f56": "computer_use"
 }

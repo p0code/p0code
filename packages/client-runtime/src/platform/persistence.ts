@@ -55,6 +55,7 @@ export class ConnectionPersistenceError extends Schema.TaggedError<ConnectionPer
 export class ConnectionTargetStore extends Context.Service<
   ConnectionTargetStore,
   {
+    readonly restoreAfterUnlock?: Effect.Effect<void, ConnectionPersistenceError>;
     readonly catalogError?: Effect.Effect<ConnectionCatalogError | null>;
     readonly list: Effect.Effect<ReadonlyArray<ConnectionTarget>, ConnectionPersistenceError>;
     readonly listDisabled: Effect.Effect<ReadonlyArray<EnvironmentId>, ConnectionPersistenceError>;

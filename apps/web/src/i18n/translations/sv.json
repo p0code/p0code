@@ -26074,5 +26074,12 @@
   "3495107619daf128": "Anslut en maskin som stöder ”Inget projekt” och långvariga trådar. Du behöver behörighet att skapa trådar och ändra inställningar.",
   "76bc916082a58920": "Startinstruktioner",
   "da68ae5e6fe316bf": "Valfritt",
-  "1ea2270a653fc731": "Öppnar ett utkast i ”Inget projekt”. Inget körs förrän du skickar det."
+  "1ea2270a653fc731": "Öppnar ett utkast i ”Inget projekt”. Inget körs förrän du skickar det.",
+  "a511fb9e82de7a23": "Det gick inte att öppna inställningarna för Hjälpmedel.",
+  "aed365f5bb5d8ff1": "Konfigurera Hjälpmedel",
+  "f948a19c5ed8ab10": "Datorstyrning kräver åtkomst till Hjälpmedel",
+  "265e6161942dfa42": "Tillåt agenter att styra en app på den här datorn. Du måste fortfarande godkänna varje session.",
+  "dac5505b207112f7": "Åtkomst till Hjälpmedel tillåten",
+  "eec2441e146fb9c8": "Aktivera p0code under Hjälpmedel. Om appen saknas drar du den till listan eller klickar på dess symbol för att visa den i Finder.",
+  "b63a6703c6903f56": "computer_use"
 }

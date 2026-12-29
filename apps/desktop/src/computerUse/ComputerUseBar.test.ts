@@ -3,12 +3,17 @@ import { desktopComputerUse } from "./ComputerUseBar.ts";
 
 const mocks = vi.hoisted(() => ({
   trusted: vi.fn(() => false),
+  setupNeeded: vi.fn(),
   list: vi.fn(),
   approve: vi.fn(async () => true),
   cursor: vi.fn(),
   show: vi.fn(),
 }));
 vi.mock("@crowecawcaw/xa11y", () => ({ App: { list: mocks.list } }));
+vi.mock("./ComputerActivity.ts", () => ({
+  publishComputerSetupNeeded: mocks.setupNeeded,
+  offerComputerPreview: () => () => {},
+}));
 vi.mock("./ComputerApproval.ts", () => ({ confirmComputerAction: mocks.approve }));
 vi.mock("./AgentCursor.ts", () => ({ createAgentCursor: mocks.cursor }));
 vi.mock("electron", () => ({
@@ -49,7 +54,8 @@ it("explains missing macOS Accessibility access without prompting or enumerating
     ok: false,
     message: expect.stringContaining("System Settings → Privacy & Security → Accessibility"),
   });
-  expect(mocks.trusted).toHaveBeenCalledWith(false);
+  expect(mocks.trusted).toHaveBeenCalledExactlyOnceWith(false);
+  expect(mocks.setupNeeded).toHaveBeenCalledExactlyOnceWith("t");
   expect(mocks.list).not.toHaveBeenCalled();
   expect(mocks.approve).not.toHaveBeenCalled();
 });

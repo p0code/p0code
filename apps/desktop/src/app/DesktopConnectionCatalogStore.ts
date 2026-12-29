@@ -189,6 +189,7 @@ export class DesktopConnectionCatalogStore extends Context.Service<
       | DesktopConnectionCatalogStoreProtectionError
       | DesktopConnectionCatalogStoreWriteError
     >;
+    readonly waitForKeychain?: Effect.Effect<void>;
     readonly read: Effect.Effect<
       DesktopConnectionCatalogReadResult,
       | DesktopConnectionCatalogEncryptionUnavailableError
@@ -665,6 +666,7 @@ export const make = Effect.gen(function* () {
 
   return DesktopConnectionCatalogStore.of({
     get,
+    waitForKeychain: safeStorage.waitForKeychain ?? Effect.void,
     read: Effect.gen(function* () {
       const catalog = Option.getOrNull(yield* get);
       const recovery = yield* Ref.get(recoveryRef);

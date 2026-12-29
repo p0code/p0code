@@ -60,3 +60,41 @@ it("shows only the active thread's computer use, stops it, and unsubscribes", as
   await screen.unmount();
   expect(bridge.unsubscribe).toHaveBeenCalledTimes(1);
 });
+
+it("offers Accessibility only in the blocked thread and waits for a click before setup", async () => {
+  let request: (threadId: string) => void = () => {};
+  let allowed = false;
+  const setupSnapShot = vi.fn(async () => {});
+  const unsubscribe = vi.fn();
+  using _bridge = stubGlobal("desktopBridge", {
+    onComputerUseSetupNeeded(listener: typeof request) {
+      request = listener;
+      return unsubscribe;
+    },
+    setupSnapShot,
+    onSnapShotEvent: () => () => {},
+    getSnapShotState: async () => ({
+      macPermissions: { accessibility: allowed, screenRecording: false },
+    }),
+  });
+  await using screen = await render(<ComputerUseActivityStrip activeThreadId="thread-a" />);
+  const button = screen.getByRole("button", { name: "Set up Accessibility" });
+  await act(() => request("thread-b"));
+  await expect.element(button).not.toBeInTheDocument();
+  await act(() => request("thread-a"));
+  await expect.element(button).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  await expect.element(button).not.toBeInTheDocument();
+  expect(setupSnapShot).not.toHaveBeenCalled();
+  await act(() => request("thread-a"));
+  await userEvent.click(button);
+  expect(setupSnapShot).toHaveBeenCalledExactlyOnceWith("allow-accessibility");
+  await expect.element(button).toBeVisible();
+  allowed = true;
+  await act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect.element(button).not.toBeInTheDocument();
+  await screen.unmount();
+  expect(unsubscribe).toHaveBeenCalledOnce();
+});

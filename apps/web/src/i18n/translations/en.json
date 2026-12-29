@@ -25984,5 +25984,12 @@
   "3495107619daf128": "Connect a machine that supports No project and long-running threads. You need access to create threads and change settings.",
   "76bc916082a58920": "Starting instructions",
   "da68ae5e6fe316bf": "Optional",
-  "1ea2270a653fc731": "Opens a draft in No project. Nothing runs until you send it."
+  "1ea2270a653fc731": "Opens a draft in No project. Nothing runs until you send it.",
+  "a511fb9e82de7a23": "Could not open Accessibility settings.",
+  "aed365f5bb5d8ff1": "Set up Accessibility",
+  "f948a19c5ed8ab10": "Computer use needs Accessibility",
+  "265e6161942dfa42": "Allow agents to control an app on this Mac. You still approve each session.",
+  "dac5505b207112f7": "Accessibility allowed",
+  "eec2441e146fb9c8": "Turn on p0code in Accessibility. If it’s missing, drag the app into the list or click its icon to show it in Finder.",
+  "b63a6703c6903f56": "computer_use"
 }

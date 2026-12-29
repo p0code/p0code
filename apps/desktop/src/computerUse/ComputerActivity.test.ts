@@ -5,12 +5,14 @@ import { expect, it, vi } from "vite-plus/test";
 import {
   COMPUTER_ACTIVITY_CHANNEL,
   COMPUTER_PREVIEW_CHANNEL,
+  COMPUTER_SETUP_CHANNEL,
   COMPUTER_STOP_CHANNEL,
 } from "../ipc/channels.ts";
 import {
   attachComputerActivity,
   offerComputerPreview,
   publishComputerActivity,
+  publishComputerSetupNeeded,
 } from "./ComputerActivity.ts";
 
 it("replays to the trusted main frame, limits Stop to the active thread and detaches on close", () => {
@@ -35,6 +37,7 @@ it("replays to the trusted main frame, limits Stop to the active thread and deta
   const main = { senderFrame: mainFrame };
   const child = { senderFrame: {} };
   try {
+    publishComputerSetupNeeded("thread");
     publishComputerActivity(activity, stop);
     ipc.emit(COMPUTER_ACTIVITY_CHANNEL, main);
     url = "app";
@@ -49,9 +52,12 @@ it("replays to the trusted main frame, limits Stop to the active thread and deta
     expect(stop).toHaveBeenCalledTimes(1);
     publishComputerActivity(null);
     expect(send).toHaveBeenLastCalledWith(COMPUTER_ACTIVITY_CHANNEL, null);
+    publishComputerSetupNeeded("thread");
+    expect(send).toHaveBeenLastCalledWith(COMPUTER_SETUP_CHANNEL, "thread");
     contents.emit("destroyed");
+    publishComputerSetupNeeded("thread");
     publishComputerActivity(activity, stop);
-    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledTimes(3);
   } finally {
     contents.emit("destroyed");
     publishComputerActivity(null);

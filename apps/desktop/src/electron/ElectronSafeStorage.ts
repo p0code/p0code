@@ -56,6 +56,7 @@ export type ElectronSafeStorageError = typeof ElectronSafeStorageError.Type;
 export class ElectronSafeStorage extends Context.Service<
   ElectronSafeStorage,
   {
+    readonly waitForKeychain?: Effect.Effect<void>;
     readonly isEncryptionAvailable: Effect.Effect<boolean, ElectronSafeStorageAvailabilityError>;
     readonly encryptString: (
       value: string,
@@ -94,6 +95,10 @@ function askKeychain(askedAt: number): KeychainLookup {
 const makeMacOperations = () => {
   let lookup: KeychainLookup | undefined;
   return {
+    // Join only the original prompt. The initial read must stay bounded even while unattended.
+    waitForKeychain: Effect.promise(async () => {
+      await lookup?.answer;
+    }),
     // Check this before encrypting or decrypting: those two wait without limit.
     isEncryptionAvailable: Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;

@@ -1,6 +1,6 @@
 import { isWaylandSession } from "../snapShot/snapShot.ts";
 import { createAgentCursor } from "./AgentCursor.ts";
-import { offerComputerPreview } from "./ComputerActivity.ts";
+import { offerComputerPreview, publishComputerSetupNeeded } from "./ComputerActivity.ts";
 import { confirmComputerAction } from "./ComputerApproval.ts";
 import { runComputerPreview } from "./ComputerPreview.ts";
 import { makeComputerUse } from "./ComputerUse.ts";
@@ -29,6 +29,7 @@ export function desktopComputerUse(
   const wayland = isWaylandSession(platform, process.env);
   const previews = previewHost(platform);
   return makeComputerUse({
+    setupNeeded: publishComputerSetupNeeded,
     accessibilityGranted: () =>
       platform !== "darwin" || Electron.systemPreferences.isTrustedAccessibilityClient(false),
     async find(name) {

@@ -10,10 +10,11 @@ import * as SshOnboardingClaims from "../SshOnboardingClaims.ts";
 
 export const getConnectionCatalog = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.GET_CONNECTION_CATALOG_CHANNEL,
-  payload: Schema.Void,
+  payload: Schema.Union([Schema.Void, Schema.Literal("wait-for-keychain")]),
   result: DesktopConnectionCatalogReadResult,
-  handler: Effect.fn("desktop.ipc.connectionCatalog.get")(function* () {
+  handler: Effect.fn("desktop.ipc.connectionCatalog.get")(function* (mode) {
     const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+    if (mode === "wait-for-keychain" && store.waitForKeychain) yield* store.waitForKeychain;
     return yield* store.read;
   }),
 });
