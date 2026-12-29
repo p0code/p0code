@@ -10225,6 +10225,7 @@
   "01df4954e6f6ed98": "Chaque clé de déduplication doit contenir un espace réservé de requête valide. La fenêtre de regroupement doit être un nombre entier de secondes entre 10 et 3600, ou vide.",
   "cc96c451cbd93a5f": "Tâche incomplète",
   "6b02d0bb48326582": "Ajoutez un nom, un prompt, un projet, un modèle, une planification valide et un chemin de checkout si nécessaire.",
+  "beb5e887d05e6b3a": "Rétablir",
   "8291edd601f8134e": "Projet indisponible",
   "064fe3bf831fc9ef": "Choisissez un projet dans cet environnement.",
   "aed7d9326b2354d5": "Impossible d’enregistrer la tâche",

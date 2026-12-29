@@ -49,7 +49,9 @@ export function ComposerDrawing(props: {
   const [paper, setPaper] = useState<Size | null>(null);
   const [area, setArea] = useState<Size | null>(null);
   const [color, setColor] = useState("#000000");
-  const [strokes, setStrokes] = useState<ReadonlyArray<Stroke>>([]);
+  const [allStrokes, setAllStrokes] = useState<ReadonlyArray<Stroke>>([]);
+  const [undone, setUndone] = useState(0);
+  const strokes = undone ? allStrokes.slice(0, -undone) : allStrokes;
   const [saving, setSaving] = useState(false);
   const nextStrokeId = useRef(0);
   const pointer = useRef<number | null>(null);
@@ -97,7 +99,7 @@ export function ComposerDrawing(props: {
   const draw = (event: GestureResponderEvent) => {
     if (pointer.current !== event.nativeEvent.identifier) return;
     const next = point(event);
-    setStrokes((current) => {
+    setAllStrokes((current) => {
       const last = current.at(-1);
       if (!last || last.path.endsWith("L" + next)) return current;
       return [...current.slice(0, -1), { ...last, path: last.path + "L" + next }];
@@ -141,7 +143,11 @@ export function ComposerDrawing(props: {
                     pointer.current = event.nativeEvent.identifier;
                     const start = point(event);
                     const id = ++nextStrokeId.current;
-                    setStrokes((current) => [...current, { id, color, path: `M${start}l0.01 0` }]);
+                    setUndone(0);
+                    setAllStrokes((current) => [
+                      ...(undone ? current.slice(0, -undone) : current),
+                      { id, color, path: `M${start}l0.01 0` },
+                    ]);
                   }}
                   onResponderMove={draw}
                   onResponderRelease={(event) => {
@@ -200,7 +206,17 @@ export function ComposerDrawing(props: {
                 icon="arrow.uturn.backward"
                 accessibilityLabel={gt`Undo`}
                 disabled={saving || !strokes.length}
-                onPress={() => setStrokes((current) => current.slice(0, -1))}
+                onPress={() => {
+                  if (pointer.current === null) setUndone(undone + 1);
+                }}
+              />
+              <IconButton
+                icon="arrow.uturn.forward"
+                accessibilityLabel={gt`Redo`}
+                disabled={saving || undone === 0}
+                onPress={() => {
+                  if (pointer.current === null) setUndone(undone - 1);
+                }}
               />
             </View>
           </SafeAreaView>

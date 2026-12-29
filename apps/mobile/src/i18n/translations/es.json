@@ -10190,6 +10190,7 @@
   "01df4954e6f6ed98": "Cada clave de deduplicación debe contener un marcador de solicitud válido. La ventana de agrupación debe ser de segundos enteros entre 10 y 3600, o quedar en blanco.",
   "cc96c451cbd93a5f": "Tarea incompleta",
   "6b02d0bb48326582": "Añade un nombre, un prompt, un proyecto, un modelo, una programación válida y la ruta del checkout si hace falta.",
+  "beb5e887d05e6b3a": "Rehacer",
   "8291edd601f8134e": "Proyecto no disponible",
   "064fe3bf831fc9ef": "Elige un proyecto de este entorno.",
   "aed7d9326b2354d5": "No se pudo guardar la tarea",
