@@ -184,6 +184,7 @@ const deployLayer = Layer.mock(DeployService.DeployService)({
   logs: () => Stream.make("line one", "line two"),
   addStorage: (input) =>
     Effect.sync(() => {
+      if (input.requireApproval) return { approvalId: "ask" };
       storageChanges.push(input);
       return ["/uploads", input.path];
     }),
@@ -428,16 +429,17 @@ const resetScratch = Effect.sync(() => {
   rolledBack.length = 0;
 });
 
-const callTool = (name: string, arguments_: Record<string, unknown>) =>
+const callTool = (
+  name: string,
+  arguments_: Record<string, unknown>,
+  scope: McpInvocationContext.McpInvocationScope = invocation(["orchestration", "background-wait"]),
+) =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     return yield* server
       .callTool({ name, arguments: arguments_ })
       .pipe(
-        Effect.provideService(
-          McpInvocationContext.McpInvocationContext,
-          invocation(["orchestration", "background-wait"]),
-        ),
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
         Effect.provideService(McpSchema.McpServerClient, client),
       );
   });
@@ -698,7 +700,7 @@ it.effect("any thread checks its project's domains, and only Full access changes
   ).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("only Full access can add a folder to the current app without deploying", () =>
+it.effect("only Full access can add a folder without waiting for approval", () =>
   Effect.scoped(
     Effect.gen(function* () {
       yield* resetScratch;
@@ -719,15 +721,28 @@ it.effect("only Full access can add a folder to the current app without deployin
       };
       const args = { app: "my-shop", path: "/data" };
       runtimeMode = "auto-accept-edits";
-      expect((yield* callTool("deploy_add_storage", args)).isError).toBe(true);
-      expect(storageChanges).toEqual([]);
+      expect((yield* callTool("deploy_add_storage", args)).structuredContent).toMatchObject({
+        ...args,
+        status: "pending",
+        approvalId: "ask",
+      });
       runtimeMode = "full-access";
+      expect(
+        (yield* callTool("deploy_add_storage", args, {
+          ...invocation(["orchestration"]),
+          runtimeModeCeiling: "auto",
+        })).structuredContent,
+      ).toMatchObject({ status: "pending" });
+      expect((yield* callTool("deploy_add_storage", args, invocation([]))).isError).toBe(true);
+      expect(storageChanges).toEqual([]);
       expect((yield* callTool("deploy_status", {})).structuredContent).toMatchObject({
         target: { targetName: args.app },
       });
       const result = yield* callTool("deploy_add_storage", args);
       expect(result.structuredContent).toEqual({ app: args.app, storage: ["/uploads", "/data"] });
-      expect(storageChanges).toEqual([{ projectId: PROJECT, threadId, ...args }]);
+      expect(storageChanges).toEqual([
+        { projectId: PROJECT, threadId, ...args, requireApproval: false },
+      ]);
       expect(started).toHaveLength(0);
     }).pipe(Effect.ensuring(resetScratch)),
   ).pipe(Effect.provide(layerTest)),

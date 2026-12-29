@@ -1,4 +1,19 @@
 {
+  "a6126873cf4d5e6a": ["Speicher für ", ["target"], " hinzufügen"],
+  "90d12ebd5c45513c": [
+    "Den folgenden Ordner in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " über ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " dauerhaft speichern. Die App startet neu. Andere Dateien außerhalb der eingebundenen Ordner können verloren gehen."
+  ],
+  "09a77eec6cf7514e": "Genehmigen und neu starten",
   "77f78f66018de43b": "Gib einen Kopplungscode ein oder prüfe auf dem anderen Gerät Einstellungen → Freigabe & Zugriff → Selbst gehostetes Relay → Kontokopplung erlauben.",
   "9f95b609ef3341cf": "Nur Sitzungen mit der Berechtigung zur Relay-Konfiguration können diese Einstellung ändern.",
   "55164220969829bc": "Verbinde das Relay erneut, um die Kontokopplung zu prüfen.",

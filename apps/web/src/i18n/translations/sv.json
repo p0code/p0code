@@ -1,4 +1,19 @@
 {
+  "a6126873cf4d5e6a": ["Lägg till lagring för ", ["target"]],
+  "90d12ebd5c45513c": [
+    "Bevara mappen nedan i ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Appen startas om. Andra filer utanför monterade mappar kan gå förlorade."
+  ],
+  "09a77eec6cf7514e": "Godkänn och starta om",
   "77f78f66018de43b": "Ange en parkopplingskod eller kontrollera Inställningar → Delning och åtkomst → Eget relä → Tillåt parkoppling via konto på den andra datorn.",
   "9f95b609ef3341cf": "Endast sessioner med behörighet att konfigurera reläet kan ändra inställningen.",
   "55164220969829bc": "Anslut reläet igen för att kontrollera parkoppling via konto.",

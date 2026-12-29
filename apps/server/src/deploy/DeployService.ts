@@ -157,7 +157,8 @@ export class DeployService extends Context.Service<
       readonly threadId: ThreadId;
       readonly app: string;
       readonly path: string;
-    }) => Effect.Effect<ReadonlyArray<string>, DeployError>;
+      readonly requireApproval: boolean;
+    }) => Effect.Effect<ReadonlyArray<string> | { readonly approvalId: string }, DeployError>;
     readonly ports: (input: {
       readonly projectId: ProjectId;
       readonly threadId: ThreadId;
@@ -244,6 +245,7 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const accountLinks = yield* Semaphore.make(1);
+  const storageRequests = yield* Semaphore.make(1);
 
   const isContained = (baseDir: string, candidate: string): boolean => {
     const relative = path.relative(baseDir, candidate);
@@ -1072,7 +1074,7 @@ const make = Effect.gen(function* () {
       ? yield* store.getThreadTarget(mapping.accountId, threadId)
       : mapping.targetId;
     if (!app) return yield* fail("not-mapped", "This thread has no deploy target yet.");
-    return { builtin: builtinFor(account.pluginId), ref, app, thread };
+    return { builtin: builtinFor(account.pluginId), ref, app, thread, mapping, account };
   });
 
   const domainTarget = Effect.fn("DeployService.domainTarget")(function* (
@@ -1452,6 +1454,25 @@ const make = Effect.gen(function* () {
         return yield* fail("unknown-approval", "This deploy request was already answered.");
       }
       if (!input.approve) return null;
+      if ("storagePath" in held || held.approval.operation === "add-storage") {
+        const { approval } = held;
+        const { builtin, ref, app } = yield* p0serverApp(approval.projectId, approval.threadId);
+        if (
+          !("storagePath" in held) ||
+          approval.operation !== "add-storage" ||
+          approval.pluginId !== P0SERVER_PROVIDER_ID ||
+          approval.directory !== held.storagePath ||
+          approval.accountId !== ref.accountId ||
+          approval.targetName !== app ||
+          !builtin?.addStorage
+        ) {
+          return yield* fail("not-mapped", "The storage target changed. Request storage again.");
+        }
+        yield* builtin
+          .addStorage(ref, app, held.storagePath)
+          .pipe(Effect.mapError(providerFailed()));
+        return null;
+      }
       if ("rollback" in held) {
         const { configHash, pluginId } = held.approval;
         if (pluginId === P0DEPLOY_PROVIDER_ID && configHash === undefined) {
@@ -1590,19 +1611,48 @@ const make = Effect.gen(function* () {
       );
     }),
     addStorage: Effect.fn("DeployService.addStorage")(function* (input) {
-      const { builtin, ref, app, thread } = yield* p0serverApp(input.projectId, input.threadId);
+      const { builtin, ref, app, thread, mapping, account } = yield* p0serverApp(
+        input.projectId,
+        input.threadId,
+      );
       if (!builtin?.addStorage)
         return yield* fail("unknown-provider", "Persistent folders require a p0server app.");
-      if (threadNeedsApproval(thread))
-        return yield* fail(
-          "approval-required",
-          "Adding persistent storage requires Full access in Default mode.",
-        );
       if (input.app !== app)
         return yield* fail(
           "not-mapped",
           "This app does not match the thread’s deploy target. Check deploy_status.",
         );
+      if (input.requireApproval || threadNeedsApproval(thread)) {
+        return yield* storageRequests.withPermit(
+          Effect.gen(function* () {
+            const existing = (yield* store.listApprovals).find(
+              (request) =>
+                request.operation === "add-storage" &&
+                request.projectId === input.projectId &&
+                request.threadId === input.threadId &&
+                request.accountId === account.id &&
+                request.targetName === app &&
+                request.directory === input.path,
+            );
+            if (existing) return { approvalId: existing.id };
+            const approval: DeployPendingApproval = {
+              id: yield* random.uuidV4(),
+              operation: "add-storage",
+              projectId: input.projectId,
+              threadId: input.threadId,
+              pluginId: account.pluginId,
+              accountId: account.id,
+              targetName: app,
+              environment: mapping.defaultEnvironment,
+              directory: input.path,
+              branch: null,
+              requestedAt: DateTime.formatIso(yield* DateTime.now),
+            };
+            yield* store.insertApproval({ approval, storagePath: input.path });
+            return { approvalId: approval.id };
+          }),
+        );
+      }
       return yield* builtin
         .addStorage(ref, app, input.path)
         .pipe(Effect.mapError(providerFailed()));

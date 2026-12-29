@@ -1,4 +1,19 @@
 {
+  "a6126873cf4d5e6a": ["Ajouter du stockage à ", ["target"]],
+  "90d12ebd5c45513c": [
+    "Conserver le dossier ci-dessous sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". L’application redémarrera. Les autres fichiers hors des dossiers montés risquent d’être perdus."
+  ],
+  "09a77eec6cf7514e": "Approuver et redémarrer",
   "77f78f66018de43b": "Saisissez un code de jumelage ou vérifiez Réglages → Partage et accès → Relais auto-hébergé → Autoriser le jumelage par compte sur l’autre appareil.",
   "9f95b609ef3341cf": "Seules les sessions autorisées à configurer le relais peuvent modifier ce réglage.",
   "55164220969829bc": "Reconnectez le relais pour vérifier le jumelage par compte.",

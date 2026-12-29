@@ -21,6 +21,9 @@ import { DeployToolkit } from "./tools.ts";
 const notMapped = (message: string): Effect.Effect<never, DeployError> =>
   Effect.fail(new DeployError({ reason: "not-mapped", message }));
 
+const storageApprovalHint =
+  "Wait for approval in p0code Settings → Deploy. Do not redeploy. Confirm the folder in deploy_status live.storage after approval.";
+
 /** These tools act on the calling thread's own project, never another one's. */
 const callerProject = Effect.fn("DeployToolkit.callerProject")(function* (
   projectId: ProjectId | undefined,
@@ -274,12 +277,14 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
           : account?.pluginId === "p0server"
             ? mapping?.targetId
             : mapping?.targetName;
-      const pending = overview.approvals.some(
+      const pending = overview.approvals.filter(
         (approval) =>
           approval.projectId === caller.projectId && approval.threadId === caller.threadId,
       );
       const next = () => {
-        if (pending)
+        if (pending.some((approval) => approval.operation === "add-storage"))
+          return storageApprovalHint;
+        if (pending.length > 0)
           return `Waiting for approval in ${isScratch ? "Settings → Deploy" : "Project settings → Deploy"}. Do not submit again.`;
         if (mapping === undefined) return unmappedHint(overview, isScratch);
         if (account?.enabled === false || account?.status.state !== "linked") {
@@ -351,13 +356,33 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
       };
     }),
   ),
-  deploy_add_storage: McpToolAccess.reachesHost("add persistent storage", ({ app, path }) =>
-    Effect.gen(function* () {
-      const { projectId, threadId } = yield* callerProject(undefined);
-      const deploy = yield* DeployService;
-      const storage = yield* deploy.addStorage({ projectId, threadId, app, path });
-      return { app, storage };
-    }),
+  deploy_add_storage: McpToolAccess.writes(
+    ({ app, path }) =>
+      Effect.gen(function* () {
+        const { projectId, threadId, shell } = yield* callerProject(undefined);
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const deploy = yield* DeployService;
+        const result = yield* deploy.addStorage({
+          projectId,
+          threadId,
+          app,
+          path,
+          requireApproval:
+            shell.runtimeMode !== "full-access" ||
+            shell.interactionMode !== "default" ||
+            (scope.runtimeModeCeiling ?? "full-access") !== "full-access",
+        });
+        if ("approvalId" in result)
+          return {
+            app,
+            path,
+            status: "pending" as const,
+            approvalId: result.approvalId,
+            next: storageApprovalHint,
+          };
+        return { app, storage: result };
+      }),
+    { operation: "add persistent storage" },
   ),
   deploy_ports: McpToolAccess.actsAsCaller(({ change }) =>
     Effect.gen(function* () {

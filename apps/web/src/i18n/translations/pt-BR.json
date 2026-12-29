@@ -1,4 +1,19 @@
 {
+  "a6126873cf4d5e6a": ["Adicionar armazenamento a ", ["target"]],
+  "90d12ebd5c45513c": [
+    "Preservar a pasta abaixo em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". O aplicativo será reiniciado. Outros arquivos fora das pastas montadas podem ser perdidos."
+  ],
+  "09a77eec6cf7514e": "Aprovar e reiniciar",
   "77f78f66018de43b": "Insira um código de pareamento ou confira Configurações → Compartilhamento e acesso → Relay auto-hospedado → Permitir pareamento pela conta na outra máquina.",
   "9f95b609ef3341cf": "Somente sessões com permissão para configurar o relay podem alterar esta opção.",
   "55164220969829bc": "Reconecte o relay para verificar o pareamento pela conta.",
