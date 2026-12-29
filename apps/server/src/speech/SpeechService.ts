@@ -39,6 +39,8 @@ import {
 import { listNativeSpeechGpuDevices, loadNativeSpeechModel } from "./native.ts";
 import { nativeSpeechLanguage } from "./nativeLanguage.ts";
 import { SILERO_VAD } from "./silero.ts";
+import { TINY_ASR_RUNTIME, TINY_ASR_VAD } from "./tinyAsr.ts";
+import type { TinyAsrPaths } from "./tinyAsrWorker.ts";
 import { isSpeechPlatformSupported } from "./platform.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
 
@@ -306,6 +308,22 @@ const make = Effect.gen(function* () {
     yield* Effect.logWarning("Silero unavailable; using raw audio with bounded ASR processing.");
   });
 
+  const tinyFiles = [TINY_ASR_RUNTIME, TINY_ASR_VAD];
+  const installTinyRuntime = Effect.forEach(tinyFiles, (file) => store.download(file), {
+    concurrency: 2,
+    discard: true,
+  });
+  const tinyReady = Effect.gen(function* () {
+    for (const file of tinyFiles) if (!(yield* store.isReady(file))) return false;
+    return true;
+  });
+  const isReady = (definition: SpeechModel) =>
+    definition.engine === "tinyasr"
+      ? Effect.flatMap(tinyReady, (ready) =>
+          ready ? store.isReady(definition) : Effect.succeed(false),
+        )
+      : store.isReady(definition);
+
   // Publish the reservation before forking: a cached transfer can finish before forkIn returns.
   const downloadFiber = Effect.fn("SpeechService.downloadFiber")(function* (modelId: string) {
     const definition = getSpeechModel(modelId);
@@ -332,7 +350,15 @@ const make = Effect.gen(function* () {
       })
       .pipe(
         (modelDownload) =>
-          Effect.all([modelDownload, acquireSilenceModel("installation")], { concurrency: 2 }),
+          Effect.all(
+            [
+              modelDownload,
+              definition.engine === "tinyasr"
+                ? installTinyRuntime
+                : acquireSilenceModel("installation"),
+            ],
+            { concurrency: 2 },
+          ),
         Effect.map(([modelPath]) => modelPath),
         Effect.mapError((cause) => speechError("model download", cause)),
         Effect.forkIn(scope),
@@ -354,16 +380,25 @@ const make = Effect.gen(function* () {
       : Effect.failCause(exit.cause);
   });
 
-  const installedModelPath = (definition: SpeechModel) =>
-    store.installedPath(definition).pipe(
-      Effect.filterOrFail(
-        (modelPath) => modelPath !== undefined,
-        () => new SpeechModelNotFoundError({ modelId: definition.id }),
-      ),
-    );
+  const installedModelPath = (
+    definition: SpeechModel,
+  ): Effect.Effect<string | TinyAsrPaths, SpeechModelNotFoundError> => {
+    const required = (file: SpeechModelStore.ModelFile) =>
+      store.installedPath(file).pipe(
+        Effect.filterOrFail(
+          (modelPath) => modelPath !== undefined,
+          () => new SpeechModelNotFoundError({ modelId: definition.id }),
+        ),
+      );
+
+    const pack = required(definition);
+    return definition.engine === "tinyasr"
+      ? Effect.all({ pack, runtime: required(TINY_ASR_RUNTIME), vad: required(TINY_ASR_VAD) })
+      : pack;
+  };
 
   const loadModel = async (
-    modelPath: string,
+    modelPath: string | TinyAsrPaths,
     definition: SpeechModel,
     signal = lifetime.signal,
     requestedAcceleration = "auto",
@@ -467,7 +502,7 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<EnvironmentSpeechStatus> {
     if (unsupportedReason) return { supported: false, reason: unsupportedReason };
     const definition = selectedModel(settings);
-    const ready = yield* store.isReady(definition);
+    const ready = yield* isReady(definition);
     const gpuDevices = yield* discoverGpuDevices.pipe(Effect.orElseSucceed(() => []));
     const autoUsesCpu =
       gpuDevices.length === 0 ||
@@ -489,6 +524,7 @@ const make = Effect.gen(function* () {
       supportsLanguageDetection: definition.supportsLanguageDetection,
       acceleration: settings.speechAcceleration,
       benchmarkTier:
+        definition.engine === "tinyasr" ||
         settings.speechAcceleration === "cpu" ||
         (settings.speechAcceleration === "auto" && autoUsesCpu)
           ? "cpu"
@@ -504,10 +540,18 @@ const make = Effect.gen(function* () {
     includeBenchmarks: boolean,
   ): Effect.fn.Return<SpeechModels> {
     const selected = selectedModel(settings);
+    const hasTinyRuntime = yield* tinyReady;
     const models = yield* Effect.forEach(
       SPEECH_MODELS,
       (definition) =>
-        Effect.all([store.isReady(definition), store.linkedFrom(definition)]).pipe(
+        Effect.all([
+          definition.engine === "tinyasr" && !hasTinyRuntime
+            ? Effect.succeed(false)
+            : store.isReady(definition),
+          definition.engine === "tinyasr" && !hasTinyRuntime
+            ? Effect.undefined
+            : store.linkedFrom(definition),
+        ]).pipe(
           Effect.map(([ready, linkedFrom]): EnvironmentSpeechModel => {
             const operation = downloading?.modelId === definition.id ? downloading : undefined;
             return {
@@ -518,7 +562,9 @@ const make = Effect.gen(function* () {
               languages: definition.languages,
               accuracy: definition.accuracy,
               speed: definition.speed,
-              ...(includeBenchmarks ? { benchmark: definition.benchmark } : {}),
+              ...(includeBenchmarks && definition.benchmark
+                ? { benchmark: definition.benchmark }
+                : {}),
               recommended: definition.recommended,
               supportsStreaming: definition.supportsStreaming,
               supportsLanguageDetection: definition.supportsLanguageDetection,
@@ -600,6 +646,7 @@ const make = Effect.gen(function* () {
     options: SpeechTranscriptionOptions,
     nativeStreaming: boolean,
   ) {
+    if (loaded.builtInVad) return undefined;
     if (!options.speechSilenceFiltering && (nativeStreaming || loaded.supportsLongForm))
       return undefined;
     return yield* acquireSilenceModel("recording");
@@ -939,7 +986,7 @@ const make = Effect.gen(function* () {
         "model selection",
         Effect.gen(function* () {
           const definition = getSpeechModel(modelId);
-          if (!definition || !(yield* store.isReady(definition)))
+          if (!definition || !(yield* isReady(definition)))
             return yield* new SpeechModelNotFoundError({ modelId });
           yield* attempt("model selection", () => disposeModel());
           yield* writeSettings("model selection", { speechModelId: modelId });
@@ -971,8 +1018,7 @@ const make = Effect.gen(function* () {
           if (selectedModel(settings).id !== modelId) return;
           const candidates = yield* Effect.forEach(
             SPEECH_MODELS.filter((candidate) => candidate.id !== modelId),
-            (candidate) =>
-              store.isReady(candidate).pipe(Effect.map((ready) => ({ candidate, ready }))),
+            (candidate) => isReady(candidate).pipe(Effect.map((ready) => ({ candidate, ready }))),
             { concurrency: "unbounded" },
           );
           const replacement = candidates.find(({ ready }) => ready)?.candidate;
@@ -985,13 +1031,18 @@ const make = Effect.gen(function* () {
       const settings = yield* readSettings("model linking");
       const linked = yield* exclusive(
         "model linking",
-        store
-          .link(SPEECH_MODELS, source)
-          .pipe(Effect.mapError((cause) => speechError("model linking", cause))),
+        store.link(SPEECH_MODELS, source).pipe(
+          Effect.tap((files) =>
+            files.some((file) => getSpeechModel(file.id)?.engine === "tinyasr")
+              ? installTinyRuntime
+              : Effect.void,
+          ),
+          Effect.mapError((cause) => speechError("model linking", cause)),
+        ),
       );
       const first = linked[0]?.id;
       if (first === undefined) return yield* new SpeechModelNotFoundError({ modelId: source });
-      if (!(yield* store.isReady(selectedModel(settings))))
+      if (!(yield* isReady(selectedModel(settings))))
         yield* writeSettings("model linking", { speechModelId: first });
       return yield* modelsEffect;
     }),

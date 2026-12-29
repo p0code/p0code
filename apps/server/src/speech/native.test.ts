@@ -43,6 +43,15 @@ it("returns transcription from an isolated process and disposes it", async () =>
   }
 });
 
+it("refuses a changed TinyASR runtime before loading any model data", async () => {
+  await expect(
+    loadNativeSpeechModel(
+      { runtime: import.meta.filename, pack: "missing.tzf.gz", vad: "missing.onnx.gz" },
+      new AbortController().signal,
+    ),
+  ).rejects.toThrow("TinyASR runtime verification failed");
+});
+
 it("decodes on half the cores instead of the library's thread per core", async () => {
   const model = await loadNativeSpeechModel(
     "unused.gguf",
