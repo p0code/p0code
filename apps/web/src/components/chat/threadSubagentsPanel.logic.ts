@@ -296,26 +296,22 @@ export type SubagentPanelLine =
       readonly day: number | null;
     };
 
-function rowMatches(
-  row: ThreadSubagentOverviewRow,
+interface SubagentMatches {
+  readonly rows: ReadonlySet<string>;
+  readonly members: ReadonlySet<string>;
+}
+
+/** The flat list and the nested workflow views must reveal the same paths to matches. */
+function matchSubagents(
+  rows: ReadonlyArray<ThreadSubagentOverviewRow>,
   descendants: ReadonlyMap<ThreadId, ReadonlyArray<ThreadSubagentOverviewRow>>,
   shellsById: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>,
   query: string,
   filter: SubagentStatusFilter,
-): boolean {
-  const { subagent, workflowGroup } = row;
-  const members =
-    workflowGroup === null
-      ? []
-      : [
-          ...workflowGroup.phases.flatMap((phase) => phase.members),
-          ...workflowGroup.unphasedMembers,
-        ];
-  const nested = members.flatMap((member) =>
-    member.childThreadId === null ? [] : (descendants.get(member.childThreadId as ThreadId) ?? []),
-  );
-  if (nested.some((child) => rowMatches(child, descendants, shellsById, query, filter)))
-    return true;
+): SubagentMatches | null {
+  if (query === "" && filter === "all") return null;
+  const keptRows = new Set<string>();
+  const keptMembers = new Set<string>();
   const includes = (...values: ReadonlyArray<string | null | undefined>) =>
     query === "" || values.some((value) => value?.toLowerCase().includes(query));
   const matchesStatus = (status: OrchestrationV2TurnItemStatus, childId: string | null) => {
@@ -323,21 +319,63 @@ function rowMatches(
     const shell = childId === null ? undefined : shellsById.get(childId as ThreadId);
     return shell !== undefined && subagentRequest(shell) !== null;
   };
-  return (
-    (matchesStatus(row.status, row.childThreadId) &&
-      includes(
-        subagentRowTitle(row),
-        subagent?.model,
-        row.childShell?.modelSelection.model,
-        row.childShell?.branch,
-        subagent?.remoteChild?.label,
-        query !== "" && subagent !== null ? subagentDetailPreview(subagent) : null,
-      )) ||
-    members.some(
-      (member) =>
-        matchesStatus(member.status, member.childThreadId) && includes(member.title, member.model),
-    )
-  );
+  // Walking backwards lets a match keep its entire launcher chain at decreasing depths.
+  function visit(branch: ReadonlyArray<ThreadSubagentOverviewRow>): boolean {
+    let launcherDepth = -1;
+    let found = false;
+    for (const row of branch.toReversed()) {
+      const { subagent, workflowGroup } = row;
+      let keep =
+        row.depth === launcherDepth ||
+        (matchesStatus(row.status, row.childThreadId) &&
+          includes(
+            subagentRowTitle(row),
+            subagent?.model,
+            row.childShell?.modelSelection.model,
+            row.childShell?.branch,
+            subagent?.remoteChild?.label,
+            query && subagent ? subagentDetailPreview(subagent) : null,
+          ));
+      if (workflowGroup) {
+        const members = [
+          ...workflowGroup.phases.flatMap((phase) => phase.members),
+          ...workflowGroup.unphasedMembers,
+        ];
+        for (const member of members) {
+          const nested =
+            member.childThreadId === null
+              ? undefined
+              : descendants.get(member.childThreadId as ThreadId);
+          if (
+            (nested && visit(nested)) ||
+            (matchesStatus(member.status, member.childThreadId) &&
+              includes(
+                member.title,
+                member.model,
+                query
+                  ? subagentDetailPreview({
+                      status: member.status,
+                      result: member.error ?? member.result,
+                      progress: member.progress,
+                    })
+                  : null,
+              ))
+          ) {
+            keptMembers.add(member.id);
+            keep = true;
+          }
+        }
+      }
+      if (keep) {
+        keptRows.add(row.key);
+        launcherDepth = row.depth - 1;
+        found = true;
+      }
+    }
+    return found;
+  }
+  visit(rows);
+  return { rows: keptRows, members: keptMembers };
 }
 
 /**
@@ -356,14 +394,21 @@ export function buildSubagentPanelLines(input: {
   readonly today: number;
   readonly query: string;
   readonly filter: SubagentStatusFilter;
-}): ReadonlyArray<SubagentPanelLine> {
-  const query = input.query.trim().toLowerCase();
+}): { readonly lines: ReadonlyArray<SubagentPanelLine>; readonly matches: SubagentMatches | null } {
+  const matches = matchSubagents(
+    input.rows,
+    input.workflowMemberDescendants,
+    input.shellsById,
+    input.query.trim().toLowerCase(),
+    input.filter,
+  );
   const families: Array<{
     readonly root: ThreadSubagentOverviewRow;
     readonly createdMs: number | null;
     readonly rows: ThreadSubagentOverviewRow[];
   }> = [];
   for (const row of input.rows) {
+    if (matches && !matches.rows.has(row.key)) continue;
     const family = families.at(-1);
     if (row.depth > 0 && family !== undefined) {
       family.rows.push(row);
@@ -388,18 +433,6 @@ export function buildSubagentPanelLines(input: {
   let headerIndex = 0;
   let count = 0;
   for (const family of families) {
-    const kept: ThreadSubagentOverviewRow[] = [];
-    let launcherDepth = -1;
-    for (const row of family.rows.toReversed()) {
-      if (
-        row.depth === launcherDepth ||
-        rowMatches(row, input.workflowMemberDescendants, input.shellsById, query, input.filter)
-      ) {
-        kept.push(row);
-        launcherDepth = row.depth - 1;
-      }
-    }
-    if (kept.length === 0) continue;
     const working = family.root.subtreeActive;
     const day = working
       ? input.today
@@ -413,8 +446,9 @@ export function buildSubagentPanelLines(input: {
       count = 0;
     }
     count += working
-      ? kept.filter((row) => row.active || (row.workflowGroup !== null && row.subtreeActive)).length
-      : kept.length;
+      ? family.rows.filter((row) => row.active || (row.workflowGroup !== null && row.subtreeActive))
+          .length
+      : family.rows.length;
     lines[headerIndex] = {
       kind: "header",
       key,
@@ -422,7 +456,7 @@ export function buildSubagentPanelLines(input: {
       day,
       count,
     };
-    for (const row of kept.toReversed()) lines.push({ kind: "row", key: row.key, row, day });
+    for (const row of family.rows) lines.push({ kind: "row", key: row.key, row, day });
   }
-  return lines;
+  return { lines, matches };
 }

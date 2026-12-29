@@ -97,12 +97,12 @@ function projectionWithHistory(count = 900): OrchestrationV2ThreadProjection {
   return { ...projection, subagents };
 }
 
-async function renderPanel(width: number, count?: number) {
-  state.projection = projectionWithHistory(count);
+async function renderPanel(width: number, projection = projectionWithHistory()) {
+  state.projection = projection;
   const container = document.createElement("div");
   container.style.cssText = `width:${width}px;height:640px`;
   document.body.append(container);
-  const { thread } = state.projection as OrchestrationV2ThreadProjection;
+  const { thread } = projection;
   return render(
     <ThreadSubagentsPanel
       threadRef={scopeThreadRef(EnvironmentId.make("environment"), thread.id)}
@@ -193,7 +193,7 @@ it("filters by a footer count and resets on a second press, keeping the search",
 
 it("filters a short list from the footer without adding the search toolbar", async () => {
   using _now = vi.spyOn(Date, "now").mockReturnValue(NOON);
-  await using screen = await renderPanel(280, 7);
+  await using screen = await renderPanel(280, projectionWithHistory(7));
   const done = screen.getByRole("button", { name: "2 done" });
   await done.click();
   await expect.element(screen.getByText("Agent 0", { exact: true })).not.toBeInTheDocument();
@@ -217,4 +217,55 @@ it("keeps dates underneath an open settings dialog", async () => {
   } finally {
     dialog.remove();
   }
+});
+
+it("reveals matching agents in closed workflow phases and restores their expansion on clear", async () => {
+  using _now = vi.spyOn(Date, "now").mockReturnValue(NOON);
+  const projection = projectionWithHistory(6);
+  const workflow = {
+    ...projection.subagents[5]!,
+    title: "Verify release",
+    workflow: {
+      name: "Verify release",
+      phases: [
+        { index: 1, title: "Acceptance tests" },
+        { index: 2, title: "Package" },
+      ],
+      agents: [
+        { index: 1, label: "Check mobile", state: "completed", phaseIndex: 1 },
+        {
+          index: 2,
+          label: "Check desktop",
+          state: "failed",
+          phaseIndex: 1,
+          result: "Missing icon",
+        },
+        { index: 3, label: "Publish", state: "completed", phaseIndex: 2 },
+      ],
+    },
+  } satisfies OrchestrationV2Subagent;
+  await using screen = await renderPanel(330, {
+    ...projection,
+    subagents: [workflow, ...projection.subagents.slice(0, 5)],
+  });
+  const search = screen.getByRole("searchbox");
+  const desktop = screen.getByText("Check desktop", { exact: true });
+  await expect.element(desktop).not.toBeInTheDocument();
+  await search.fill("desktop");
+  await expect.element(screen.getByText("Verify release", { exact: true })).toBeVisible();
+  await expect.element(desktop).toBeVisible();
+  await expect.element(screen.getByText("Check mobile", { exact: true })).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Package", { exact: true })).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Clear search" }).click();
+  await expect.element(desktop).not.toBeInTheDocument();
+
+  await screen.getByRole("combobox", { name: "Filter by status" }).click();
+  await page.getByRole("option", { name: "Failed" }).click();
+  await expect.element(desktop).toBeVisible();
+  await screen.getByRole("button", { name: /Acceptance tests/ }).click();
+  await expect.element(desktop).not.toBeInTheDocument();
+  await search.fill("missing icon");
+  await expect.element(desktop).toBeVisible();
+  await search.fill("mobile");
+  await expect.element(screen.getByText("No matching subagents")).toBeVisible();
 });
