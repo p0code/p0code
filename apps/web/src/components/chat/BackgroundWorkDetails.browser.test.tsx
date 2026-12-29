@@ -13,14 +13,14 @@ import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-vi.mock(import("./CommandOutputPanel"), () => ({
+vi.mock(import("./CommandOutputPanel"), async (original) => ({
+  ...(await original()),
   useCommandOutputStreaming: () => true,
-  CommandOutputPanel: () => <div>Command output stream</div>,
 }));
-const commandOutput = (text: string) =>
+const commandOutput = (text: string, truncated = false) =>
   Atom.make(
     AsyncResult.success<CommandOutputView, never>({
-      output: { ...EMPTY_TERMINAL_OUTPUT, text },
+      output: { ...EMPTY_TERMINAL_OUTPUT, text, truncated },
       running: true,
     }),
   );
@@ -159,6 +159,9 @@ it("offers Details for a task the line already shows only when the line is cut o
   await screen.rerender(view(160));
   await screen.getByRole("button", { name: "Details", exact: true }).click();
   await expect.element(page.getByRole("dialog").getByText("sleep 600 && echo done")).toBeVisible();
+  const dialog = page.getByRole("dialog");
+  const copy = dialog.getByRole("button", { name: "Copy to clipboard" });
+  await expect.element(copy).not.toBeInTheDocument();
   await page.getByRole("button", { name: "Close", exact: true }).click();
 
   // Once the command prints, Details shows its output even when the line fits.
@@ -166,6 +169,13 @@ it("offers Details for a task the line already shows only when the line is cut o
   await screen.rerender(view(600));
   commandOutputAtom = commandOutput("");
   await screen.rerender(view(601));
+
+  // Copy the available terminal text, excluding colors, the command and the truncation notice.
+  commandOutputAtom = commandOutput("Building…\n\x1b[32mPackaging\x1b[0m: 75%\n", true);
   await screen.getByRole("button", { name: "Details", exact: true }).click();
-  await expect.element(page.getByText("Command output stream")).toBeVisible();
+  await expect.element(dialog.getByText("Earlier output not shown")).toBeVisible();
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await copy.click();
+  expect(write).toHaveBeenCalledWith("Building…\nPackaging: 75%\n");
+  await expect.element(dialog).toBeVisible();
 });
