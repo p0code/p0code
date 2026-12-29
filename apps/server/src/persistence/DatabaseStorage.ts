@@ -160,7 +160,7 @@ const make = Effect.gen(function* () {
         // SQLite reports KiB as a negative number and pages as a positive one.
         const bytes = previous < 0 ? -previous * 1024 : previous * pageSize;
         if (bytes >= BACKLOG_CACHE_KIB * 1024) return;
-        // Added before the change: a writer that dies while applying it hands the setting to its replacement.
+        // Register cleanup first so an interrupted pass also restores the original cache budget.
         yield* Scope.addFinalizer(
           passScope,
           sql
