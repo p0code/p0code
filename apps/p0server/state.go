@@ -126,6 +126,11 @@ func (s store) access(fn func(*state) error) error {
 		if writer.unlock != nil {
 			writer.unlock()
 		}
+		// Keep the app reservation but let unrelated deployments and sign-ins proceed
+		// while Docker gives the retired app time to finish outstanding requests.
+		if writer.retire != nil {
+			writer.retire()
+		}
 		if writer.releaseApp != nil {
 			writer.releaseApp()
 		}
@@ -143,6 +148,7 @@ type stateWriter struct {
 	store      store
 	unlock     func()
 	releaseApp func()
+	retire     func()
 }
 
 // Never wait for an app while holding state.lock. The app owner needs it to commit.

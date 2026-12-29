@@ -571,3 +571,94 @@ func TestAddressChangeEndsPanelSessions(t *testing.T) {
 	set("example.test")
 	check(false)
 }
+
+func TestRollingCutoverProtectsLastImage(t *testing.T) {
+	for _, scenario := range []string{"success", "pin", "route", "reload"} {
+		t.Run(scenario, func(t *testing.T) {
+			s, f := reliabilityService(t)
+			old := s.testApp(t, "one")
+			old.Current.ImageID = "sha256:" + strings.Repeat("a", 64)
+			old.Previous = &revision{Image: "nginx", ImageID: "sha256:" + strings.Repeat("b", 64)}
+			if err := s.store.access(func(st *state) error { st.Apps["one"] = old; return s.store.save(st) }); err != nil {
+				t.Fatal(err)
+			}
+			before := s.testApply(t)
+			switched, pinned, stopped, removedPrevious := false, false, false, false
+			repo := s.rollbackRepository("one")
+			s.docker.run = func(ctx context.Context, bin string, args ...string) ([]byte, error) {
+				id := args[len(args)-1]
+				if args[0] == "image" {
+					switch args[1] {
+					case "tag":
+						if scenario == "pin" {
+							return nil, errors.New("no space")
+						}
+						if args[len(args)-2] != old.Current.ImageID || id != repo+":"+strings.Repeat("a", 64) {
+							t.Fatal("wrong pin", args)
+						}
+						pinned = true
+						if scenario == "route" {
+							for k, c := range f.containers {
+								if k != old.ID && c.app == "one" {
+									c.status = "exited"
+								}
+							}
+						}
+					case "ls":
+						if id == repo {
+							return []byte(strings.Repeat("b", 64) + " " + old.Previous.ImageID + "\n" + strings.Repeat("a", 64) + " " + old.Current.ImageID + "\n"), nil
+						}
+					case "rm":
+						if id != repo+":"+strings.Repeat("b", 64) {
+							t.Fatal("removed the wrong image", args)
+						}
+						removedPrevious = true
+					}
+				}
+				if args[0] == "stop" && id == old.ID {
+					if !switched || s.testApp(t, "one").ID == old.ID {
+						t.Fatal("retired old app before committing the route")
+					}
+					unlock, err := lockFile(filepath.Join(s.store.dir, "state.lock"), syscall.LOCK_EX|syscall.LOCK_NB)
+					if err != nil {
+						t.Fatal("draining blocked other apps", err)
+					}
+					unlock()
+					stopped = true
+				}
+				if args[0] == "rm" && id == old.ID && !stopped {
+					t.Fatal("skipped graceful shutdown")
+				}
+				return f.run(ctx, bin, args...)
+			}
+			caddy := s.run
+			reloadAttempted := false
+			s.run = func(ctx context.Context, bin string, args ...string) ([]byte, error) {
+				if args[0] == "reload" && !reloadAttempted {
+					reloadAttempted = true
+					if scenario == "reload" {
+						return nil, errors.New("reload failed")
+					}
+
+					if !pinned || f.containers[old.ID].status != "running" {
+						t.Fatal("old version must be recoverable and running during cutover")
+					}
+					switched = true
+				}
+				return caddy(ctx, bin, args...)
+			}
+			err := s.testAction("one", "redeploy")
+			live := s.testApp(t, "one")
+			if scenario != "success" {
+				routes, _ := os.ReadFile(filepath.Join(s.store.dir, "routes"))
+				if err == nil || switched || stopped || removedPrevious || live.ID != old.ID || len(f.containers) != 2 || string(routes) != before {
+					t.Fatalf("lost prior deployment: %v %v", err, f.calls)
+				}
+				return
+			}
+			if err != nil || !stopped || !removedPrevious || live.Previous.ImageID != old.Current.ImageID || f.containers[old.ID] != nil {
+				t.Fatal("did not rotate exactly one release", err, f.calls)
+			}
+		})
+	}
+}

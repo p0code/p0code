@@ -493,15 +493,23 @@ describe("ServerBrowserSurface frames", () => {
 });
 
 async function growPanel(screen: Awaited<ReturnType<typeof renderSurface>>["screen"]) {
-  // Created after the surface's observer, so it is told of the new size after the surface.
-  let observed = 0;
-  const observer = new ResizeObserver(() => observed++);
-  observer.observe(screen.container.querySelector("canvas")!.parentElement!);
-  await vi.waitFor(() => expect(observed).toBe(1));
-  screen.container.style.width = "800px";
-  screen.container.style.height = "600px";
-  await vi.waitFor(() => expect(observed).toBe(2));
-  observer.disconnect();
+  // Layout can deliver extra notifications before the frame cap settles.
+  const panel = screen.container.querySelector("canvas")!.parentElement!;
+  const initial = panel.getBoundingClientRect();
+  let grew = false;
+  const observer = new ResizeObserver(([entry]) => {
+    if (!entry) return;
+    const { width, height } = entry.contentRect;
+    grew = width > initial.width && height > initial.height;
+  });
+  observer.observe(panel);
+  try {
+    screen.container.style.width = "800px";
+    screen.container.style.height = "600px";
+    await vi.waitFor(() => expect(grew).toBe(true));
+  } finally {
+    observer.disconnect();
+  }
   await act(() => vi.advanceTimersByTime(1_000));
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -132,10 +133,17 @@ func redirect(routes *strings.Builder, c config, label string) {
 }
 
 func (s service) snippet(ctx context.Context, st *state, unavailable string) []byte {
+	routes, _ := s.renderSnippet(ctx, st, unavailable, "")
+	return routes
+}
+
+// Only a replacement must positively verify its new route. Normal reconciliation
+// can still render a 503 for an unavailable app without taking other apps down.
+func (s service) renderSnippet(ctx context.Context, st *state, unavailable, candidate string) ([]byte, error) {
 	var routes strings.Builder
 	routes.WriteString("# Managed by p0server\n")
 	if st.Config.BaseDomain == "" {
-		return []byte(routes.String())
+		return []byte(routes.String()), nil
 	}
 	crowdSec := st.Config.crowdSecHandlers()
 	if st.Config.Admin != "" {
@@ -166,7 +174,11 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
 		fmt.Fprintf(&routes, "%s {\n", address)
 		port := 0
 		if name != unavailable {
-			port = s.routePort(ctx, name, a)
+			var err error
+			port, err = s.routePort(ctx, name, a, name == candidate)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if port != 0 {
 			if !a.AnalyticsSince.IsZero() {
@@ -209,7 +221,7 @@ func (s service) snippet(ctx context.Context, st *state, unavailable string) []b
 		}
 		routes.WriteString("}\n")
 	}
-	return []byte(routes.String())
+	return []byte(routes.String()), nil
 }
 
 const routeGrace = time.Minute
@@ -221,11 +233,19 @@ type knownRoute struct {
 
 // Returns the port to route to, or 0. When Docker cannot answer, a route lasts for
 // routeGrace, and only on a port Docker will not hand to another container meanwhile.
-func (s service) routePort(ctx context.Context, name string, a app) int {
+func (s service) routePort(ctx context.Context, name string, a app, candidate bool) (int, error) {
 	c, err := s.docker.inspect(ctx, name, a.ID)
+	if candidate {
+		if err != nil {
+			return 0, fmt.Errorf("verify replacement before switching traffic: %w", err)
+		}
+		if c.State.Status != "running" || c.RestartCount != 0 || (c.State.Health != nil && c.State.Health.Status != "healthy") || (a.Current.Port != 0 && c.port(a.Current.Port) == 0) {
+			return 0, errors.New("The replacement lost readiness before cutover. Traffic was not switched.")
+		}
+	}
 	if s.routes != nil && err != nil && !errors.Is(err, errNoContainer) {
 		if last, ok := s.routes.Load(a.ID); ok && time.Since(last.(knownRoute).seen) < routeGrace {
-			return last.(knownRoute).port
+			return last.(knownRoute).port, nil
 		}
 	}
 	port := 0
@@ -239,7 +259,7 @@ func (s service) routePort(ctx context.Context, name string, a app) int {
 			s.routes.Delete(a.ID)
 		}
 	}
-	return port
+	return port, nil
 }
 
 func (s service) caddy(ctx context.Context, st *state, action string) error {
@@ -403,6 +423,43 @@ func (s service) deploy(ctx context.Context, st *state, i deployInput) error {
 	return nil
 }
 
+// A moving registry tag can leave the old image dangling after a pull. Pin
+// its immutable ID under a local, per-installation name before deleting the
+// container. Built images already have unique tags protected by pruneKept.
+func (s service) rollbackRepository(name string) string {
+	return "localhost/p0s-rollback/" + deploymentOwner(s.store.dir) + "/" + name
+}
+
+func (s service) rollbackTag(name string, a app) string {
+	r := a.Previous
+	if r == nil || r.ImageID == a.Current.ImageID || isBuiltImage(r.Image) || !imageIDPattern.MatchString(r.ImageID) {
+		return ""
+	}
+	return s.rollbackRepository(name) + ":" + strings.TrimPrefix(r.ImageID, "sha256:")
+}
+
+// A rollback can make our pin the only tag on a running image. Keep it until
+// that ID has left both slots. Never remove a user's registry tag or image by ID.
+func (s service) pruneRollbackTags(name string, keep app) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	repo := s.rollbackRepository(name)
+	out, err := s.docker.call(ctx, "image", "ls", "--no-trunc", "--format", "{{.Tag}} {{.ID}}", repo)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "p0s: could not list rollback images for", name, err)
+		return
+	}
+	for line := range strings.Lines(string(out)) {
+		tag, id, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if !ok || !imageIDPattern.MatchString(id) || id != "sha256:"+tag || id == keep.Current.ImageID || (keep.Previous != nil && id == keep.Previous.ImageID) {
+			continue
+		}
+		if _, err := s.docker.call(ctx, "image", "rm", "--", repo+":"+tag); err != nil {
+			fmt.Fprintln(os.Stderr, "p0s: could not remove rollback tag for", name, err)
+		}
+	}
+}
+
 // Drops built images no revision of the app can go back to.
 func (s service) pruneKept(ctx context.Context, st *state, name string) {
 	var keep []string
@@ -524,6 +581,13 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		// Also here, because a rollback brings back older variables.
 		if err = st.mayLink(name, next.Database, next.Current.Env); err != nil {
 			return err
+		}
+		// Re-pulling an unchanged tag must not evict the last different release.
+		if (label == "redeploy" || label == "deploy") && old.Previous != nil &&
+			old.Current.ImageID == next.Current.ImageID && old.Current.Image == next.Current.Image &&
+			old.Current.Port == next.Current.Port && old.Current.HostPort == next.Current.HostPort &&
+			old.Current.PortAutomatic == next.Current.PortAutomatic && maps.Equal(old.Current.Env, next.Current.Env) {
+			next.Previous = old.Previous
 		}
 		next.link = st.databaseLink(s.store.dir, name, next.Database)
 	}
@@ -729,18 +793,59 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		next.record(label)
 		st.Apps[name] = next
 	}
-	if err = s.apply(ctx, st); err != nil {
+	priorTag, keepTag := s.rollbackTag(name, old), s.rollbackTag(name, st.Apps[name])
+	if keepTag != "" && keepTag != priorTag && !gone {
+		if _, err = s.docker.call(ctx, "image", "tag", "--", next.Previous.ImageID, keepTag); err != nil {
+			return fmt.Errorf("keep previous image for rollback: %w", err)
+		}
+		defer func() {
+			if err != nil {
+				s.pruneRollbackTags(name, old)
+			}
+		}()
+	}
+	candidate := ""
+	if action == "replace" {
+		candidate = name
+	}
+	routes, err := s.renderSnippet(ctx, st, "", candidate)
+	if err != nil {
+		return err
+	}
+	if err = s.applySnippet(ctx, st, routes); err != nil {
 		return err
 	}
 	if marker != "" {
 		os.Remove(marker)
 	}
-	if exists && !gone && (action == "replace" || action == "remove") {
-		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		if cleanupErr := s.docker.mutate(cleanup, "rm", old.ID); cleanupErr != nil {
-			// State is already committed. Leave a diagnostic for the operator.
-			fmt.Fprintf(os.Stderr, "p0s: committed %s for %s, could not remove old container %s\n", action, name, old.ID)
+	if exists && (action == "replace" || action == "remove") {
+		keep := st.Apps[name]
+		retire := func() {
+			if old.Previous != nil || action == "remove" {
+				defer s.pruneRollbackTags(name, keep)
+			}
+			if gone {
+				return
+			}
+			if action == "replace" && wasRunning && !stopped {
+				stop, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				_, stopErr := s.docker.call(stop, "stop", "--time", "10", "--", old.ID)
+				cancel()
+				if stopErr != nil {
+					fmt.Fprintln(os.Stderr, "p0s: graceful stop failed, removing retired container", old.ID, stopErr)
+				}
+			}
+			cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			if cleanupErr := s.docker.mutate(cleanup, "rm", old.ID); cleanupErr != nil {
+				// State is already committed. Leave a diagnostic for the operator.
+				fmt.Fprintf(os.Stderr, "p0s: committed %s for %s, could not remove old container %s\n", action, name, old.ID)
+			}
+		}
+		if action == "replace" && st.writer != nil && st.writer.releaseApp != nil {
+			st.writer.retire = retire
+		} else {
+			retire()
 		}
 	}
 	return nil

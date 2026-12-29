@@ -145,6 +145,14 @@ To block visitors who connect straight to your server, choose **Require Cloudfla
 
 The app keeps its address across lifecycle actions. A stopped app returns HTTP 503. If Docker briefly stops answering, running apps keep their routes for up to a minute. If an app's container was deleted outside p0server, choose **Redeploy** to recreate it, or **Remove**. Redeploy pulls the current image reference again. Rollback restores the preceding deployment using its local image and saved settings. Remove deletes the app’s container and route. Container files and anonymous volumes are discarded on replacement or removal, so add storage for anything the app must keep. p0server accepts images, runtime environment variables, storage folders and published ports, with Docker’s published port bound to loopback.
 
+### Rolling deployments and rollback
+
+For a web app using an automatic port, p0server keeps the current container serving while the replacement starts on a second port. It waits for a Docker health check or HTTP response, verifies the new route and switches Caddy. Only after saving that change does it ask the old container to stop. The app has ten seconds to finish requests before Docker forces it to exit. Allow enough memory for both versions to run together.
+
+If startup or the switch fails, p0server keeps or restores the previous route. **Roll back** recreates the preceding version from its exact local Docker image, even if a registry tag such as `latest` has moved. Redeploying the same image and settings leaves that rollback available. Avoid pruning unused tagged images with `docker image prune -a`. Rollback does not undo database migrations or changes to files.
+
+Apps with shared writable folders or direct public ports stop first to avoid two writers or a port conflict. Expect a brief interruption. If you fixed the local host port, choose another port or stop the app first.
+
 ### Keep app files
 
 Every deploy, rollback, redeploy or variable change creates a new container and deletes the old one with its files. To keep a folder, open the app's **Settings → Storage**, add its path inside the container and choose **Save and restart**. For an app that writes a SQLite file to `/data/app.db`, add `/data`. The official Postgres images up to version 17 keep their data in `/var/lib/postgresql/data`, so that is the path to add. If an image declares a `VOLUME`, use exactly that path, because a volume declared deeper inside your folder is still discarded.
@@ -204,7 +212,7 @@ p0code uses the project's Dockerfile. Without one, it writes `.p0code/Dockerfile
 
 The upload never includes `.git`, `.env` and `.env.*` files, or `node_modules` folders, wherever they are in the project. `.env.example` and `.env.sample` are included, except in a static folder p0code serves as files. To ship one of the others on purpose, bring it back with a `!` line in `.dockerignore`, such as `!.env.production`. Everything else `.dockerignore` excludes stays behind too. A Vite or Create React App site bakes its `VITE_*` or `REACT_APP_*` values in when it builds, so variables set on the app's page never reach it; bring its env file back with a `!` line, such as `!.env.production`, if it holds only values meant to be public. p0code stops at 512 MB once packed, below the server's own 2 GiB limit, because it packs the project in memory first and a larger project almost always has build output or dependencies left in. It sends the upload's size, so the server sets aside only that much disk.
 
-The generated Dockerfile is yours once written: p0code never overwrites it. Delete `.p0code/Dockerfile` to have the next deploy write a fresh one. p0server builds one project at a time and keeps the current and previous images of each app, so **Roll back** works without a registry. It always returns to the deploy before the current one.
+The generated Dockerfile is yours once written: p0code never overwrites it. Delete `.p0code/Dockerfile` to have the next deploy write a fresh one. p0server builds one project at a time and keeps the current and previous images of each app, so **Roll back** works without a registry.
 
 Set an app's variables, such as `DATABASE_URL`, on its page in the web panel. They stay across deploys from p0code, unless a deploy passes its own variables (an agent can), which then replace the whole set. An upload never replaces an app deployed from a registry image: if the project's name is taken that way, p0server refuses the upload and you pick another app name.
 

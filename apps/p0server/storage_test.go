@@ -67,8 +67,10 @@ func TestStorageSurvivesReplacements(t *testing.T) {
 	if err := s.testAction("one", "redeploy"); err != nil {
 		t.Fatal(err)
 	}
-	if slices.ContainsFunc(f.calls, func(call string) bool { return strings.HasPrefix(call, "stop ") }) {
-		t.Fatalf("app without storage went offline: %v", f.calls)
+	start := slices.Index(f.calls, "start "+s.testApp(t, "one").ID)
+	stop := slices.IndexFunc(f.calls, func(call string) bool { return strings.HasPrefix(call, "stop ") })
+	if start < 0 || stop <= start {
+		t.Fatalf("replacement should start before the old container stops: %v", f.calls)
 	}
 	previous := s.testApp(t, "one").Previous
 	s.testStorage(t, "one", "/data", "/srv/files")
