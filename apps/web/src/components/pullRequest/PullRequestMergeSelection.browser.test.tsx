@@ -163,18 +163,26 @@ it("drafts a merge of exactly the picked pull requests at the commits first read
   const dialog = page.getByRole("dialog", { name: "Merge 3 pull requests" });
   const open = dialog.getByRole("button", { name: "Open agent draft" });
   await expect.element(open).toBeEnabled();
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  const copy = dialog.getByRole("button", { name: "Copy message" });
+  await expect.element(copy).toBeEnabled();
 
   // A push while the dialog is open stops the handoff until that row is taken out.
   await act(() => publishDetail(15, "d".repeat(40), "success"));
   await expect.element(dialog.getByText("New commits since you selected it")).toBeVisible();
   await expect.element(open).toBeDisabled();
+  await expect.element(copy).toBeDisabled();
   await userEvent.click(dialog.getByRole("button", { name: "Remove #15" }));
+  await userEvent.click(page.getByRole("button", { name: "Copy message" }));
+  await expect.element(page.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(write).toHaveBeenCalledTimes(1);
   expect(state.newThread).not.toHaveBeenCalled();
   await userEvent.click(page.getByRole("button", { name: "Open agent draft" }));
 
   expect(state.newThread).toHaveBeenCalledTimes(1);
   const [project, options] = state.newThread.mock.calls[0]!;
   expect(project).toEqual({ environmentId: "local", projectId: "app" });
+  expect(write).toHaveBeenCalledWith(options.prompt);
   expect(options.prompt.match(/https:\S+ at commit \w+/gu)).toEqual([
     `https://github.com/acme/app/pull/12 at commit ${"a".repeat(40)}`,
     `https://github.com/acme/app/pull/13 at commit ${"b".repeat(40)}`,
