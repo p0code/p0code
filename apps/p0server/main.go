@@ -29,6 +29,7 @@ const cliHelp = `Usage: p0s [--data-dir PATH] COMMAND
   connect     Print a secret connection line to paste into p0code
   token       Create, list or revoke API tokens
   config      Get configuration or set base-domain, tls, admin-subdomain, crowdsec
+  history     Show recent changes across deployed apps
   --version   Show the installed version
 
 Run p0s COMMAND --help for options. Run commands as the service user:
@@ -117,6 +118,8 @@ func cli(args []string) error {
 		return s.tokenCLI(rest[1:])
 	case "config":
 		return s.configCLI(rest[1:])
+	case "history":
+		return s.historyCLI(rest[1:], os.Stdout)
 	}
 	return fmt.Errorf("unknown command %q; run p0s --help for available commands", rest[0])
 }

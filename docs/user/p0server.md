@@ -153,6 +153,17 @@ If startup or the switch fails, p0server keeps or restores the previous route. *
 
 Apps with shared writable folders or direct public ports stop first to avoid two writers or a port conflict. Expect a brief interruption. If you fixed the local host port, choose another port or stop the app first.
 
+### Find recent app changes over SSH
+
+Run `sudo -u p0server p0s history` to see the 20 most recent changes across apps, newest first. Each row shows the UTC time, app, action and image. This works even when Docker or the panel is down.
+
+```sh
+sudo -u p0server p0s history --app shop --limit 5
+sudo -u p0server p0s history --action rollback --json
+```
+
+Filters apply before the limit. The JSON array contains `app`, `action`, `image` and `at`. Each existing app keeps up to 20 changes. Failed deployments and removed apps do not appear.
+
 ### Keep app files
 
 Every deploy, rollback, redeploy or variable change creates a new container and deletes the old one with its files. To keep a folder, open the app's **Settings → Storage**, add its path inside the container and choose **Save and restart**. For an app that writes a SQLite file to `/data/app.db`, add `/data`. The official Postgres images up to version 17 keep their data in `/var/lib/postgresql/data`, so that is the path to add. If an image declares a `VOLUME`, use exactly that path, because a volume declared deeper inside your folder is still discarded.

@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"os/user"
@@ -9,6 +12,7 @@ import (
 	"runtime"
 	"strconv"
 	"testing"
+	"time"
 )
 
 func TestDataOwnerPreventsCredentialStateReplacement(t *testing.T) {
@@ -104,5 +108,37 @@ func TestDropPrivilegesIsPermanent(t *testing.T) {
 	cmd.Env = append(os.Environ(), "P0S_TEST_DROP=1")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+func TestHistoryCLIOnlyReportsMatchingChanges(t *testing.T) {
+	s := service{store: store{dir: t.TempDir()}}
+	deploy := event{Action: "deploy", Image: "shop:v2", At: time.Unix(10, 0).UTC()}
+	st := state{Apps: map[string]app{
+		"shop": {
+			Current: revision{Env: map[string]string{"TOKEN": "private-value"}},
+			History: []event{
+				deploy,
+				{Action: "rollback", Image: "shop:v1", At: time.Unix(20, 0).UTC()},
+			},
+		},
+		"worker": {History: []event{{Action: "deploy", Image: "worker:v3", At: time.Unix(30, 0).UTC()}}},
+	}}
+	if err := s.store.save(&st); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := s.historyCLI([]string{"--app", "shop", "--action", "deploy", "--limit", "1", "--json"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	var rows []map[string]string
+	if err := json.Unmarshal(out.Bytes(), &rows); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"app": "shop", "action": deploy.Action, "image": deploy.Image, "at": deploy.At.Format(time.RFC3339),
+	}
+	if len(rows) != 1 || !maps.Equal(rows[0], want) {
+		t.Fatalf("expected only the shop deployment's public history fields, got %s", out.String())
 	}
 }
