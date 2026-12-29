@@ -19380,6 +19380,7 @@
   "8b7c490563b1d818": ["Quitar la variable de entorno ", ["name"]],
   "cf7fe486f775ae12": ["Marcar la variable de entorno ", ["name"], " como confidencial"],
   "478a8ec798376936": "Confidencial, se guarda aparte",
+  "1c18b45e2c18d161": "Dibujar en una copia y añadirla al chat",
   "f8104fd35fd5272a": "valor",
   "448ccd6e59d4ea70": ["Valor de la variable de entorno ", ["number"]],
   "b41cbbf5a30e12b5": "Los valores confidenciales se guardan aparte y nunca se devuelven a la app. Introduce un valor nuevo para renombrar uno guardado o convertirlo en texto sin formato.",
