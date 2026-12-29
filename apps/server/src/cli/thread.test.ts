@@ -40,10 +40,10 @@ vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
   return {
     ...actual,
     layerRuntime: Layer.mock(actual.EnvironmentAuth)({
-      issueMcpClientSession: () =>
+      issueMcpClientSession: ({ access }) =>
         Effect.map(DateTime.now, (expiresAt) => ({
           sessionId: AuthSessionId.make("test-session"),
-          token: "synthetic-token",
+          token: `synthetic-${access}`,
           expiresAt,
         })),
       revokeSession: () => Effect.succeed(true),
@@ -151,7 +151,7 @@ it.effect("list includes delegated threads across pages and still leaves out sub
   ),
 );
 
-it.effect("list --json lists every pull request linked to a thread, not the 5-entry preview", () =>
+it.effect("list and prs follow linked PR pages and distinguish unknown state from open", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -171,8 +171,8 @@ it.effect("list --json lists every pull request linked to a thread, not the 5-en
       number,
       url: `https://github.com/acme/app/pull/${number}`,
       source: "agent",
-      state: "open",
-      watching: false,
+      state: number === 6 ? null : "open",
+      watching: number >= 6,
       watchStartedAt: null,
     });
     // The server previews at most 5 open pull requests in thread results.
@@ -191,7 +191,7 @@ it.effect("list --json lists every pull request linked to a thread, not the 5-en
       linkedPullRequest: null,
       pullRequests: numbers.slice(0, 5).map(entry),
       pullRequestCount: numbers.length,
-      openPullRequestCount: numbers.length,
+      openPullRequestCount: numbers.length - 1,
       settled: false,
       settledAt: null,
       snoozed: false,
@@ -205,7 +205,7 @@ it.effect("list --json lists every pull request linked to a thread, not the 5-en
 
     using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
       Effect.succeed({
-        call: (tool) => {
+        call: (tool, args) => {
           if (tool === "t3_project_list")
             return Effect.succeed({
               structuredContent: {
@@ -223,15 +223,22 @@ it.effect("list --json lists every pull request linked to a thread, not the 5-en
                 total: 1,
               },
             });
-          if (tool === "list_thread_pull_requests")
+          if (tool === "list_thread_pull_requests") {
+            const first = args.cursor === undefined;
+            const page = first ? numbers.slice(0, 6) : numbers.slice(6);
             return Effect.succeed({
               structuredContent: {
-                pullRequests: numbers.map(entry),
+                pullRequests: page.map((number) => ({
+                  ...entry(number),
+                  title: number === 6 ? null : `Fix ${number}`,
+                  isDraft: number === 8,
+                })),
                 chains: [],
-                nextCursor: null,
+                nextCursor: first ? "after-six" : null,
                 total: numbers.length,
               },
             });
+          }
           return Effect.die(`unexpected ${tool} call`);
         },
       }),
@@ -250,6 +257,26 @@ it.effect("list --json lists every pull request linked to a thread, not the 5-en
     assert.deepStrictEqual(
       (listed[0]?.pullRequests ?? []).map((pr) => pr.number).toSorted((a, b) => a - b),
       numbers,
+    );
+    assert.deepStrictEqual(listed[0]?.pullRequests?.[6], entry(7));
+
+    yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+      "prs",
+      threadId,
+      "--watching",
+      "--state",
+      "open",
+      "--json",
+      "--base-dir",
+      baseDir,
+    ]);
+    assert.strictEqual(_session.mock.calls.at(-1)?.[0].authorization, "Bearer synthetic-read-only");
+    const watched = JSON.parse(String((yield* TestConsole.logLines).at(-1))) as Array<{
+      number: number;
+    }>;
+    assert.deepStrictEqual(
+      watched.map((pr) => pr.number),
+      [7, 8],
     );
   }).pipe(
     Effect.scoped,
