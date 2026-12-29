@@ -19,11 +19,14 @@ import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { extractTerminalLinks } from "../terminal-links";
+import { page, userEvent } from "vite-plus/test/browser";
+import "~/index.css";
 import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers, render } from "../../test/render";
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
 
 const fixture = vi.hoisted(() => ({
+  scrollback: "",
   statusByThreadId: new Map<string, "starting" | "running" | "exited">(),
   supportsConditionalWrites: true,
   pendingSurfaces: [] as Array<() => void>,
@@ -90,6 +93,7 @@ const fixture = vi.hoisted(() => ({
 const createFakeSurface = (): object =>
   new Proxy(
     {
+      getScrollbackText: () => fixture.scrollback,
       input: document.createElement("textarea"),
       write: (data: string) => fixture.messages.push(data),
       resetAndWrite: (data: string) => fixture.resets.push(data),
@@ -853,4 +857,40 @@ it("drops stale queued chunks on session reattach and terminal remount without s
     { data: "after-remount", expectedPid: undefined },
   ]);
   expect(fixture.messages).toEqual([]);
+});
+
+it("searches a stable snapshot of terminal output without writing to the shell", async () => {
+  const { other: threadRef } = setup();
+  fixture.scrollback =
+    "$ pnpm run build\n[web] Build started\n[web] Build completed\n[web] 12 checks passed\n[WEB] Release ready";
+  await using _screen = await render(<Drawer threadRef={threadRef} onCloseTerminal={() => {}} />);
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  const press = (shiftKey: boolean) =>
+    fixture.pressKey?.(
+      new KeyboardEvent("keydown", { key: "f", code: "KeyF", ctrlKey: true, shiftKey }),
+    );
+  expect(press(false)).toBe(true);
+  await act(async () => {
+    expect(press(true)).toBe(false);
+  });
+  const search = page.getByRole("textbox", { name: "Search" });
+  await expect.element(search).toHaveFocus();
+  await search.fill("missing");
+  await expect.element(page.getByRole("button", { name: "Next match" })).toBeDisabled();
+  await search.fill("[web]");
+  const status = page.getByRole("status");
+  await expect.element(status).toHaveTextContent("4/4");
+  expect(document.querySelector("mark")?.textContent).toBe("[WEB]");
+  fixture.scrollback += "\n[web] New output";
+  await userEvent.keyboard("{Enter}");
+  await expect.element(status).toHaveTextContent("1/4");
+  await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+  await expect.element(status).toHaveTextContent("4/4");
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect.element(status).toHaveTextContent("5/5");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(search).not.toBeInTheDocument();
+  expect(fixture.writes).toEqual([]);
 });

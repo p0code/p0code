@@ -45,6 +45,18 @@ describe("GhosttyTerminalCore snapshots", () => {
     return core;
   }
 
+  it("reads plain scrollback across soft wraps without replacing the selection", async () => {
+    const core = await createCore();
+    core.write("\x1b[31mfirst long message\x1b[0m\r\nsecond\r\nthird\r\nlast");
+    core.setSelection({ x: 0, y: 2 }, { x: 3, y: 2 });
+    expect(core.selectionText()).toBe("last");
+    const text = core.selectionText({ scrollback: true });
+    expect(text).toContain("first long message");
+    expect(text).not.toContain("\x1b");
+    expect(text).toContain("last");
+    expect(core.selectionText()).toBe("last");
+  });
+
   function createSession(history: string) {
     return applyTerminalAttachStreamEvent(nextTerminalAttachSeedState(), {
       type: "snapshot",
