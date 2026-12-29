@@ -386,6 +386,49 @@ describe("ThreadDeployButton", () => {
     await expect.element(page.getByTestId("thread-deploy-button")).toHaveFocus();
   });
 
+  it("steps through literal log matches without changing the copied lines", async () => {
+    resetDeployMocks();
+    const original = mocks.logLines;
+    const matching = [
+      "[ERR] followed by [err]",
+      ...Array.from({ length: 80 }, (_, index) => `issue ${index} [eRR]`),
+      "last [Err]",
+    ];
+    mocks.logLines = ["unrelated text", ...matching];
+    try {
+      await using _screen = await renderButton();
+      using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+      await userEvent.click(page.getByTestId("thread-deploy-button"));
+      await userEvent.click(page.getByRole("button", { name: "Logs" }));
+      const dialog = page.getByRole("dialog", { name: "Logs for Acme" });
+      const filter = dialog.getByRole("searchbox", { name: "Filter log lines" });
+      const output = dialog.getByRole("region", { name: "Logs for Acme" });
+      const active = () => output.element().querySelector("mark")?.textContent;
+      await filter.fill("[err]");
+      await expect.element(dialog.getByText("83/83")).toBeVisible();
+      expect(active()).toBe("[Err]");
+      await userEvent.keyboard("{Enter}");
+      expect(active()).toBe("[ERR]");
+      expect(
+        output.element().querySelector("mark")!.getBoundingClientRect().top,
+      ).toBeGreaterThanOrEqual(output.element().getBoundingClientRect().top);
+      await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+      expect(active()).toBe("[Err]");
+      await userEvent.click(dialog.getByRole("button", { name: "Previous match" }));
+      expect(active()).toBe("[eRR]");
+      await userEvent.click(dialog.getByRole("button", { name: "Next match" }));
+      expect(active()).toBe("[Err]");
+      await userEvent.click(dialog.getByRole("button", { name: "Copy" }));
+      expect(write).toHaveBeenCalledWith(matching.join("\n"));
+      await filter.fill("absent");
+      await expect.element(dialog.getByRole("button", { name: "Next match" })).toBeDisabled();
+      await filter.fill("");
+      expect(active()).toBeUndefined();
+    } finally {
+      mocks.logLines = original;
+    }
+  });
+
   it("shows progress while the project uploads and builds", async () => {
     mocks.status = {
       deploymentId: "p0s-build/acme:2",
