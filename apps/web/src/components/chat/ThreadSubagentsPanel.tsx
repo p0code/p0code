@@ -159,7 +159,7 @@ interface PanelCtxValue {
   >;
   readonly createdAtOf: (row: ThreadSubagentOverviewRow) => DateTime.Utc | null;
   readonly shellsById: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>;
-  readonly showingRequests: boolean;
+  readonly matches: ReturnType<typeof buildSubagentPanelLines>["matches"];
   /** Expanded workflows and phases, kept here because rows unmount as they scroll away. */
   readonly expanded: ReadonlyMap<string, boolean>;
   readonly setExpanded: (key: string, value: boolean) => void;
@@ -547,10 +547,9 @@ function SubagentRowItem(props: {
   const depth = props.depthOverride ?? row.depth;
   const panel = ctx.judges.panels.get(row.key);
   const judge = ctx.judges.members.get(row.key);
-  // Reveal requests in closed workflows without changing the view when the filter clears.
-  const workflowKey = ctx.showingRequests ? `requests:${row.key}` : row.key;
+  const workflowKey = row.key;
   const workflowExpanded =
-    panel?.expanded ?? ctx.expanded.get(workflowKey) ?? (ctx.showingRequests || row.subtreeActive);
+    panel?.expanded ?? ctx.expanded.get(workflowKey) ?? (ctx.matches !== null || row.subtreeActive);
 
   if (subagent?.remoteChild !== undefined) {
     return (
@@ -723,21 +722,31 @@ function SubagentRowItem(props: {
                 }
               />
             </li>
-            {descendants.map((descendant) => (
-              <SubagentRowItem
-                key={descendant.key}
-                row={descendant}
-                day={props.day}
-                depthOverride={depth + 1 + descendant.depth}
-              />
-            ))}
+            {descendants
+              .filter((descendant) => !ctx.matches || ctx.matches.rows.has(descendant.key))
+              .map((descendant) => (
+                <SubagentRowItem
+                  key={descendant.key}
+                  row={descendant}
+                  day={props.day}
+                  depthOverride={depth + 1 + descendant.depth}
+                />
+              ))}
           </Fragment>
         );
       })}
     </ul>
   );
 
-  const phases = workflowGroup?.phases.filter((phase) => phase.members.length > 0) ?? [];
+  const matchingMembers = ctx.matches?.members;
+  const visibleMembers = (members: ReadonlyArray<RuntimeSubagent>) =>
+    matchingMembers ? members.filter((member) => matchingMembers.has(member.id)) : members;
+  const phases =
+    workflowGroup?.phases
+      .map((phase) => ({ phase, members: visibleMembers(phase.members) }))
+      .filter(({ members }) => members.length > 0) ?? [];
+  const unphased = visibleMembers(workflowGroup?.unphasedMembers ?? []);
+  const hasMembers = phases.length > 0 || unphased.length > 0;
 
   return (
     <>
@@ -850,7 +859,7 @@ function SubagentRowItem(props: {
           )
         }
         endAccessory={
-          workflowGroup !== null || panel ? (
+          hasMembers || panel ? (
             <Button
               variant="ghost"
               size="icon-micro"
@@ -910,12 +919,12 @@ function SubagentRowItem(props: {
         }
       />
 
-      {workflowGroup !== null && workflowExpanded && providerInstanceId ? (
+      {hasMembers && workflowExpanded && providerInstanceId ? (
         <div className="flex flex-col">
-          {phases.map((phase) => {
+          {phases.map(({ phase, members }) => {
             const phaseKey = `${workflowKey}:phase:${phase.index}`;
             const isOpen =
-              ctx.expanded.get(phaseKey) ?? (ctx.showingRequests || phase.state === "running");
+              ctx.expanded.get(phaseKey) ?? (ctx.matches !== null || phase.state === "running");
             return (
               <div key={phase.index} className="flex flex-col">
                 <button
@@ -939,13 +948,11 @@ function SubagentRowItem(props: {
                     <AgentElapsed agent={phaseElapsed(phase)} compact />
                   </span>
                 </button>
-                {isOpen ? renderWorkflowMembers(phase.members) : null}
+                {isOpen ? renderWorkflowMembers(members) : null}
               </div>
             );
           })}
-          {workflowGroup.unphasedMembers.length > 0
-            ? renderWorkflowMembers(workflowGroup.unphasedMembers)
-            : null}
+          {unphased.length > 0 ? renderWorkflowMembers(unphased) : null}
         </div>
       ) : null}
     </>
@@ -1284,6 +1291,10 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   );
   const [stoppingId, setStoppingId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  // Searches reveal even collapsed phases. Preserve the normal layout when filtering ends.
+  const [filteredExpanded, setFilteredExpanded] = useState<ReadonlyMap<string, boolean>>(
+    () => new Map(),
+  );
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<SubagentStatusFilter>("all");
   const today = localDayIndex(Date.parse(`${useNowMinute()}:00.000Z`));
@@ -1298,11 +1309,16 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     resolve: m,
   });
 
+  const showToolbar =
+    query !== "" ||
+    filter === "attention" ||
+    overview.totalCount >= TOOLBAR_MIN_ROWS ||
+    overview.rows.some((row) => row.workflowGroup !== null);
   const createdAtOf = createSubagentCreationLookup(projection?.subagents ?? []);
   const filtering = query.trim() !== "" || filter !== "all";
   const judges = arrangeJudges(overview.rows, expanded, filtering);
   const shellsById = new Map(descendantShells.map((shell) => [shell.id, shell]));
-  const lines = buildSubagentPanelLines({
+  const { lines, matches } = buildSubagentPanelLines({
     shellsById,
     rows: judges.visible,
     workflowMemberDescendants: overview.workflowMemberDescendants,
@@ -1312,6 +1328,14 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     filter,
   });
 
+  const changeFilter = (next: SubagentStatusFilter) => {
+    setFilter(next);
+    setFilteredExpanded(new Map());
+  };
+  const changeQuery = (next: string) => {
+    setQuery(next);
+    setFilteredExpanded(new Map());
+  };
   const clearFilters = () => {
     setQuery("");
     setFilter("all");
@@ -1399,10 +1423,13 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
           workflowMemberDescendants: overview.workflowMemberDescendants,
           createdAtOf,
           shellsById,
-          showingRequests: filter === "attention",
+          matches,
           judges,
-          expanded,
-          setExpanded: (key, value) => setExpanded((current) => new Map(current).set(key, value)),
+          expanded: filtering ? filteredExpanded : expanded,
+          setExpanded: (key, value) => {
+            const update = filtering ? setFilteredExpanded : setExpanded;
+            update((current) => new Map(current).set(key, value));
+          },
           stoppingId,
           canOperate,
           canOperateWorkflow,
@@ -1424,12 +1451,12 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         }}
       >
         <div data-testid="thread-subagents-panel" className="flex h-full min-h-0 flex-col">
-          {query !== "" || filter === "attention" || overview.rows.length >= TOOLBAR_MIN_ROWS ? (
+          {showToolbar ? (
             <SubagentPanelToolbar
               query={query}
               filter={filter}
-              onQueryChange={setQuery}
-              onFilterChange={setFilter}
+              onQueryChange={changeQuery}
+              onFilterChange={changeFilter}
             />
           ) : null}
           {lines.length > 0 ? (
@@ -1464,7 +1491,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
             <SubagentStatusCounts
               statuses={overview.statuses}
               filter={filter}
-              onFilterChange={setFilter}
+              onFilterChange={changeFilter}
             />
             <span className="flex h-7 shrink-0 items-center gap-0.5 whitespace-nowrap">
               <span aria-hidden>·</span>
