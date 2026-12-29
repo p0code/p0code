@@ -162,16 +162,21 @@ export function ProjectDomains({
       </summary>
       <div className="mt-2 flex flex-wrap gap-2">
         {domains.map((domain) => (
-          <a
+          <div
             key={JSON.stringify([domain.name, domain.url])}
-            href={domain.url ?? `https://${domain.name}`}
-            target="_blank"
-            rel="noreferrer"
-            className="break-all rounded-md bg-muted px-2 py-1 font-mono text-xs hover:underline"
+            className="flex min-w-0 items-center gap-1 rounded-md bg-muted ps-2 pe-1"
           >
-            {domain.name}
-            {domain.verified === false ? " ⚠" : ""}
-          </a>
+            <a
+              href={domain.url ?? `https://${domain.name}`}
+              target="_blank"
+              rel="noreferrer"
+              className="break-all py-1 font-mono text-xs hover:underline"
+            >
+              {domain.name}
+              {domain.verified === false ? " ⚠" : ""}
+            </a>
+            <CopyDnsValue value={domain.name} />
+          </div>
         ))}
       </div>
     </details>
