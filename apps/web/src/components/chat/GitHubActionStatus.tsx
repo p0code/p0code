@@ -21,6 +21,7 @@ import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { ComposerBanner } from "./ComposerBanner";
+import { MessageCopyButton } from "./MessageCopyButton";
 import { isComposerWatch } from "./composerWatches";
 
 const FAILED = {
@@ -147,6 +148,33 @@ function runLabels(run: GitHubActionWatch, runs: ReadonlyArray<GitHubActionWatch
   return { tooltip, name: tooltip, suffix: shorten ? `#…${tail}` : `#${id}` };
 }
 
+function CopyWatchStatus({
+  name,
+  accessibleName,
+  status,
+  sha,
+  url,
+}: {
+  readonly name: string;
+  readonly accessibleName: string;
+  readonly status: string;
+  readonly sha: string | null | undefined;
+  readonly url: string;
+}) {
+  const gt = useGT();
+  // Titles come from the repository. Keep them on one line, separate from the link.
+  const title = name.replace(/\s+/g, " ").trim();
+  const summary = [title, status, sha?.slice(0, 7)].filter(Boolean).join(" · ");
+  return (
+    <MessageCopyButton
+      size="icon-xs"
+      variant="ghost"
+      label={gt`Copy status for ${{ name: accessibleName }}`}
+      text={`${summary}\n${url}`}
+    />
+  );
+}
+
 /** Keep PRs and workflow runs together. Dismiss only the selected watch. */
 export function GitHubActionStatus({
   threadRef,
@@ -227,7 +255,7 @@ export function GitHubActionStatus({
         className={cn(
           headline || expanded ? "w-72" : "w-60",
           headline && watched.length > 0 && "@min-[380px]/watches:w-[26rem]",
-          "group-not-only/github-actions:w-full",
+          "group-not-only/github-actions:w-full @max-[240px]/watches:[--composer-banner-icon-column:--spacing(4)]",
         )}
       >
         <div
@@ -249,7 +277,7 @@ export function GitHubActionStatus({
                 className={cn(
                   !expanded &&
                     headline &&
-                    "@min-[380px]/watches:w-36 @min-[380px]/watches:shrink-0 @min-[380px]/watches:me-1 @min-[380px]/watches:pe-1 @min-[380px]/watches:border-e @min-[380px]/watches:border-border",
+                    "@min-[380px]/watches:w-44 @min-[380px]/watches:shrink-0 @min-[380px]/watches:me-1 @min-[380px]/watches:pe-1 @min-[380px]/watches:border-e @min-[380px]/watches:border-border",
                 )}
               >
                 <ComposerBanner.Icon>
@@ -265,7 +293,10 @@ export function GitHubActionStatus({
                         rel="noopener noreferrer"
                         aria-label={title}
                         aria-description={label}
-                        className={cn("truncate hover:underline", !expanded && "shrink-0")}
+                        className={cn(
+                          "truncate hover:underline",
+                          !expanded && "max-w-full shrink-0",
+                        )}
                       />
                     }
                   >
@@ -277,8 +308,15 @@ export function GitHubActionStatus({
                     </span>
                   ) : null}
                 </ComposerBanner.Content>
-                <ComposerBanner.Actions className="flex-nowrap">
+                <ComposerBanner.Actions className="flex-nowrap @max-[240px]/watches:gap-0">
                   {index === 0 ? toggle : null}
+                  <CopyWatchStatus
+                    name={snapshot?.title ? `${title} · ${snapshot.title}` : title}
+                    accessibleName={title}
+                    status={label}
+                    sha={link.watch?.headSha}
+                    url={url}
+                  />
                   {canOperate ? (
                     <ComposerBanner.Dismiss
                       aria-label={gt`Stop watching #${{ number }}`}
@@ -292,6 +330,7 @@ export function GitHubActionStatus({
           })}
           {(expanded ? runs : headline ? [headline] : []).map((run, index) => {
             const { Icon, className, label } = presentation(run);
+            const status = m(label);
             const { tooltip, name: accessibleName, suffix } = runLabels(run, runs);
             return (
               <ComposerBanner.Row key={run.id}>
@@ -300,11 +339,12 @@ export function GitHubActionStatus({
                 </ComposerBanner.Icon>
                 <ComposerBanner.Content role="status" className="whitespace-nowrap">
                   <SharedTooltipTrigger
-                    label={tooltip}
+                    label={`${tooltip} · ${status}`}
                     render={
                       <a
                         href={run.url}
                         aria-label={accessibleName}
+                        aria-description={status}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="flex min-w-0 items-center gap-1 rounded-sm hover:underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
@@ -319,17 +359,19 @@ export function GitHubActionStatus({
                     ) : null}
                   </SharedTooltipTrigger>
                   {suffix ? null : <ComposerBanner.Separator />}
-                  <span
-                    className={cn(
-                      "flex-none text-muted-foreground",
-                      suffix && "max-w-1/2 truncate",
-                    )}
-                  >
-                    {m(label)}
+                  <span className="max-w-1/2 flex-none truncate text-muted-foreground">
+                    {status}
                   </span>
                 </ComposerBanner.Content>
-                <ComposerBanner.Actions className="flex-nowrap">
+                <ComposerBanner.Actions className="flex-nowrap @max-[240px]/watches:gap-0">
                   {watched.length === 0 && index === 0 ? toggle : null}
+                  <CopyWatchStatus
+                    name={run.name}
+                    accessibleName={accessibleName}
+                    status={status}
+                    sha={run.headSha}
+                    url={run.url}
+                  />
                   {canOperate ? (
                     <ComposerBanner.Dismiss
                       aria-label={gt`Stop tracking ${{ name: accessibleName }}`}
