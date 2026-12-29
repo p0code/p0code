@@ -1507,6 +1507,15 @@ describe("DeploySettingsPanel", () => {
       .element(page.getByRole("link", { name: "Manage in p0server" }))
       .toHaveAttribute("href", settingsUrl);
     await expect.element(page.getByText("cname.apps.example.org")).toBeVisible();
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    try {
+      for (const value of ["shop.apps.example.org", "shop.example.org", "cname.apps.example.org"]) {
+        await page.getByRole("button", { name: "Copy " + value, exact: true }).click();
+        expect(copy).toHaveBeenLastCalledWith(value);
+      }
+    } finally {
+      copy.mockRestore();
+    }
     await expect
       .element(page.getByRole("link", { name: "shop.example.org" }))
       .toHaveAttribute("href", "https://shop.example.org");

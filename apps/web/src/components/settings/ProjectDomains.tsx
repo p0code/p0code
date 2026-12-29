@@ -13,7 +13,8 @@ function CopyDnsValue({ value }: { readonly value: string }) {
   const gt = useGT();
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: namedClipboardTarget(value),
-    onError: () => toastManager.add({ type: "error", title: gt`Could not copy` }),
+    onError: (error) =>
+      toastManager.add({ type: "error", title: gt`Could not copy`, description: error.message }),
   });
   const label = gt`Copy ${{ label: value }}`;
   const Icon = isCopied ? CheckIcon : CopyIcon;
