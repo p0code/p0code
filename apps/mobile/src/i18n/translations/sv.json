@@ -3517,7 +3517,6 @@
   ],
   "bed764f3d7060bcc": "Innan cachen går ut",
   "cba52a6b34d8905d": "Tills vidare",
-  "d769ba36527a337e": "Dold",
   "2f6c81d757321d23": "nu",
   "8d962e28492f3fd6": [["minutes"], " min"],
   "410d2dafa1c24692": [["hours"], " h"],
@@ -12043,19 +12042,6 @@
   ],
   "5ddd049321f44c54": "Fäller ihop de snoozade trådarna.",
   "bae3401c359f4e86": "Fäller ut de snoozade trådarna.",
-  "484712e66df5b34e": "Dold",
-  "c3ab6b10bfd4d0de": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " hidden thread"],
-        "other": [["count"], " hidden threads"]
-      }
-    ]
-  ],
-  "bdf094b13f693010": "Fäller ihop de dolda trådarna.",
-  "c05ce0e4ca4a36fb": "Fäller ut de dolda trådarna.",
   "9a70900ce98fb00e": [
     [
       "count",

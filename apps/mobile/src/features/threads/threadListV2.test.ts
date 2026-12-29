@@ -478,7 +478,7 @@ describe("buildThreadListV2Items", () => {
     expect(layout.snoozedCount).toBe(2);
   });
 
-  it("lists hidden threads on their own shelf, apart from timed snoozes", () => {
+  it("lists open-ended and timed snoozes together under one header", () => {
     const layout = buildThreadListV2Items({
       threads: [
         makeThread({
@@ -498,14 +498,12 @@ describe("buildThreadListV2Items", () => {
       searchQuery: "",
       now: NOW,
       snoozedShelfExpanded: true,
-      hiddenShelfExpanded: true,
     });
 
     expect(layout.items.map((item) => item.thread.id)).toEqual(["timed", "hidden"]);
-    expect(layout.snoozedCount).toBe(1);
+    expect(layout.snoozedCount).toBe(2);
+    expect(layout.items.every((item) => item.snoozed)).toBe(true);
     expect(layout.snoozedShelfHeaderIndex).toBe(0);
-    expect(layout.hiddenCount).toBe(1);
-    expect(layout.hiddenShelfHeaderIndex).toBe(1);
   });
 
   it("partitions settled threads into a slim shelf", () => {

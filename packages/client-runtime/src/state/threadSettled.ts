@@ -435,10 +435,7 @@ export function snoozeWakeLabel(
   options: { readonly now: string },
   resolve: M = mFallback,
 ): string {
-  if (isOpenEndedSnooze(snoozedUntil)) {
-    return resolve(msg({ context: "a thread hidden until the user brings it back" })`Hidden`);
-  }
-  if (isIndefiniteSnooze(snoozedUntil)) return "∞";
+  if (isOpenEndedSnooze(snoozedUntil) || isIndefiniteSnooze(snoozedUntil)) return "∞";
   const wakeMs = Date.parse(snoozedUntil);
   const nowMs = Date.parse(options.now);
   const now = () => resolve(msg({ context: "a snoozed thread wakes now" })`now`);

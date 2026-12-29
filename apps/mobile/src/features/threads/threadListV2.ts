@@ -423,8 +423,6 @@ export interface ThreadListV2Layout {
   readonly workingShelfHeaderIndex: number | null;
   readonly snoozedCount: number;
   readonly snoozedShelfHeaderIndex: number | null;
-  readonly hiddenCount: number;
-  readonly hiddenShelfHeaderIndex: number | null;
   readonly settledCount: number;
   readonly settledShelfHeaderIndex: number | null;
   /** Arm a timeout here to repartition at snooze expiry rather than the next minute tick. */
@@ -473,14 +471,6 @@ export interface ThreadListV2SnoozedShelfListItem {
   readonly disabled: boolean;
 }
 
-export interface ThreadListV2HiddenShelfListItem {
-  readonly type: "v2-hidden-shelf";
-  readonly key: "v2-hidden-shelf";
-  readonly count: number;
-  readonly expanded: boolean;
-  readonly disabled: boolean;
-}
-
 export interface ThreadListV2SettledShelfListItem {
   readonly type: "v2-settled-shelf";
   readonly key: "v2-settled-shelf";
@@ -496,7 +486,6 @@ export type ThreadListV2ListItem =
   | ThreadListV2ProjectFolderMoreListItem
   | ThreadListV2WorkingShelfListItem
   | ThreadListV2SnoozedShelfListItem
-  | ThreadListV2HiddenShelfListItem
   | ThreadListV2SettledShelfListItem;
 
 export function isThreadListV2ListItem(value: {
@@ -509,7 +498,6 @@ export function isThreadListV2ListItem(value: {
     value.type === "v2-project-folder-more" ||
     value.type === "v2-working-shelf" ||
     value.type === "v2-snoozed-shelf" ||
-    value.type === "v2-hidden-shelf" ||
     value.type === "v2-settled-shelf"
   );
 }
@@ -564,13 +552,6 @@ export function threadListV2ListItemsAreEqual(
         previous.expanded === item.expanded &&
         previous.disabled === item.disabled
       );
-    case "v2-hidden-shelf":
-      return (
-        previous.type === "v2-hidden-shelf" &&
-        previous.count === item.count &&
-        previous.expanded === item.expanded &&
-        previous.disabled === item.disabled
-      );
     case "v2-settled-shelf":
       return (
         previous.type === "v2-settled-shelf" &&
@@ -614,9 +595,6 @@ export function buildThreadListV2ListItems(input: {
   readonly snoozedCount?: number;
   readonly snoozedShelfExpanded?: boolean;
   readonly snoozedShelfHeaderIndex?: number | null;
-  readonly hiddenCount?: number;
-  readonly hiddenShelfExpanded?: boolean;
-  readonly hiddenShelfHeaderIndex?: number | null;
   readonly settledCount?: number;
   readonly settledShelfExpanded?: boolean;
   readonly settledShelfHeaderIndex?: number | null;
@@ -683,10 +661,7 @@ export function buildThreadListV2ListItems(input: {
   const snoozedShelfHeaderIndex = input.snoozedShelfHeaderIndex ?? null;
   const settledCount = input.settledCount ?? 0;
   const settledShelfHeaderIndex = input.settledShelfHeaderIndex ?? null;
-  const hiddenCount = input.hiddenCount ?? 0;
-  const hiddenShelfHeaderIndex = input.hiddenShelfHeaderIndex ?? null;
-  const hiddenEnd = settledShelfHeaderIndex ?? threadItems.length;
-  const snoozedEnd = hiddenShelfHeaderIndex ?? hiddenEnd;
+  const snoozedEnd = settledShelfHeaderIndex ?? threadItems.length;
   const workingEnd = snoozedShelfHeaderIndex ?? snoozedEnd;
   const activeEnd = workingShelfHeaderIndex ?? workingEnd;
   const shelfDisabled = input.shelfPreferencesLoading === true;
@@ -715,16 +690,6 @@ export function buildThreadListV2ListItems(input: {
       disabled: shelfDisabled,
     });
     result.push(...threadItems.slice(snoozedShelfHeaderIndex, snoozedEnd));
-  }
-  if (hiddenShelfHeaderIndex !== null && hiddenCount > 0) {
-    result.push({
-      type: "v2-hidden-shelf",
-      key: "v2-hidden-shelf",
-      count: hiddenCount,
-      expanded: input.hiddenShelfExpanded === true,
-      disabled: shelfDisabled,
-    });
-    result.push(...threadItems.slice(hiddenShelfHeaderIndex, hiddenEnd));
   }
   if (settledShelfHeaderIndex !== null && settledCount > 0) {
     result.push({
@@ -772,7 +737,6 @@ export function buildThreadListV2Items(input: {
   readonly isWorking?: (thread: EnvironmentThreadShell) => boolean;
   readonly inboxReturnAt?: (thread: EnvironmentThreadShell) => number | undefined;
   readonly snoozedShelfExpanded?: boolean;
-  readonly hiddenShelfExpanded?: boolean;
   readonly settledShelfExpanded?: boolean;
   readonly selectedThreadKey?: string | null;
   readonly queuedThreadKeys?: ReadonlySet<string>;
@@ -843,12 +807,8 @@ export function buildThreadListV2Items(input: {
         threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
       ),
     );
-    const slim = new Set([
-      ...partition.snoozedThreads,
-      ...partition.hiddenThreads,
-      ...partition.settledThreads,
-    ]);
-    const snoozedThreads = new Set([...partition.snoozedThreads, ...partition.hiddenThreads]);
+    const slim = new Set([...partition.snoozedThreads, ...partition.settledThreads]);
+    const snoozedThreads = new Set(partition.snoozedThreads);
     const pinnedThreads = new Set(partition.pinnedThreads);
     const results = [...titleMatches, ...contentMatches];
     return {
@@ -866,8 +826,6 @@ export function buildThreadListV2Items(input: {
       workingShelfHeaderIndex: null,
       snoozedCount: 0,
       snoozedShelfHeaderIndex: null,
-      hiddenCount: 0,
-      hiddenShelfHeaderIndex: null,
       settledCount: 0,
       settledShelfHeaderIndex: null,
       nextSnoozeWakeAt: partition.nextSnoozeWakeAt,
@@ -884,13 +842,6 @@ export function buildThreadListV2Items(input: {
       ? partition.activeThreads
       : adjacentGroupMembers(applyPendingThreadOrder(partition.activeThreads, "active", pending));
   const selectedThreadKey = input.selectedThreadKey ?? null;
-  const orderedHidden = partition.hiddenThreads;
-  const visibleHidden =
-    input.hiddenShelfExpanded === true
-      ? orderedHidden
-      : orderedHidden.filter(
-          (thread) => `${thread.environmentId}:${thread.id}` === selectedThreadKey,
-        );
   const shelves = deriveThreadListShelves({
     workingThreads: partition.workingThreads,
     snoozedThreads: partition.snoozedThreads,
@@ -965,17 +916,6 @@ export function buildThreadListV2Items(input: {
       isLast: false,
     });
   }
-  const hiddenShelfHeaderIndex = orderedHidden.length > 0 ? items.length : null;
-  for (const thread of visibleHidden) {
-    items.push({
-      thread,
-      variant: "slim",
-      snoozed: true,
-      pinned: false,
-      wokeAt: null,
-      isLast: false,
-    });
-  }
   const settledShelfHeaderIndex = shelves.settledCount > 0 ? items.length : null;
   const renderedSettledThreadsGroups = threadGroupRows(
     shelves.renderedSettledThreads,
@@ -1005,8 +945,6 @@ export function buildThreadListV2Items(input: {
     workingShelfHeaderIndex,
     snoozedCount: shelves.snoozedCount,
     snoozedShelfHeaderIndex,
-    hiddenCount: orderedHidden.length,
-    hiddenShelfHeaderIndex,
     settledCount: shelves.settledCount,
     settledShelfHeaderIndex,
     nextSnoozeWakeAt: partition.nextSnoozeWakeAt,

@@ -119,6 +119,10 @@ func wakeLabel(snoozedUntil string, now time.Time) string {
 	if err != nil || !wake.After(now) {
 		return "now"
 	}
+	// The final two days of year 9999 represent snoozes without a wake time.
+	if !wake.Before(time.Date(9999, 12, 30, 0, 0, 0, 0, time.UTC)) {
+		return "∞"
+	}
 	minutes := max(1, int(wake.Unix()/60-now.Unix()/60))
 	switch {
 	case minutes < 60:

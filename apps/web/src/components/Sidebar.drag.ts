@@ -28,7 +28,6 @@ const isShelfHeader = (item: SidebarListItem | undefined) =>
   item?.kind === "marker" &&
   (item.marker === "working-header" ||
     item.marker === "snoozed-header" ||
-    item.marker === "hidden-header" ||
     item.marker === "settled-header");
 
 const endsSection = (item: SidebarListItem) =>
@@ -164,7 +163,6 @@ export function createSidebarSortingStrategy(input: {
   settledVisibleCount?: number;
   routeThreadKey?: string | null;
   snoozedThreadCount?: number;
-  hiddenThreadCount?: number;
   cardHeight?: number;
   slimHeight?: number;
 }): SortingStrategy {
@@ -193,7 +191,6 @@ export function createSidebarSortingStrategy(input: {
       active: [],
       working: [],
       snoozed: [],
-      hidden: [],
       settled: [],
     };
     let cardHeight = input.cardHeight;
@@ -288,14 +285,6 @@ export function createSidebarSortingStrategy(input: {
     ) {
       marker("snoozed-header");
       projected.push(...groups.snoozed);
-    }
-    if (
-      groups.hidden.length > 0 ||
-      ((active.section !== "hidden" || (input.hiddenThreadCount ?? 0) > 1) &&
-        items.some((item) => item.kind === "marker" && item.marker === "hidden-header"))
-    ) {
-      marker("hidden-header");
-      projected.push(...groups.hidden);
     }
     marker("settled-header");
     section("settled");
