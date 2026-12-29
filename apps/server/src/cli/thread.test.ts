@@ -90,12 +90,25 @@ it.effect("list includes delegated threads across pages and still leaves out sub
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
     });
-    const root = item("root");
+    const root = { ...item("root"), status: "waiting", waitingForInput: false };
     const delegated = {
       ...item("delegated"),
+      status: "running",
+      waitingForInput: true,
       delegatedFrom: { environmentId: "env-1", threadId: "remote", title: "Remote" },
     };
-    const subagent = { ...item("child"), parentThreadId: "root", relationshipToParent: "subagent" };
+    const subagent = {
+      ...item("child"),
+      parentThreadId: "root",
+      relationshipToParent: "subagent",
+      waitingForInput: true,
+    };
+    const other = {
+      ...item("other"),
+      projectId: ProjectId.make("project-2"),
+      status: "waiting",
+      waitingForInput: true,
+    };
     using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
       Effect.succeed({
         call: (tool, args) => {
@@ -108,10 +121,11 @@ it.effect("list includes delegated threads across pages and still leaves out sub
             });
           if (tool === "t3_thread_list") {
             const all = args.includeSubagents ? [root, subagent, delegated] : [root];
+            if (args.allProjects && args.projectId === undefined) all.push(other);
             const cursor = Number(args.cursor);
             return Effect.succeed({
               structuredContent: {
-                projectId,
+                projectId: args.allProjects ? null : projectId,
                 currentThreadId: null,
                 threads: all.slice(cursor, cursor + 2),
                 nextCursor: cursor + 2 < all.length ? cursor + 2 : null,
@@ -123,21 +137,21 @@ it.effect("list includes delegated threads across pages and still leaves out sub
         },
       }),
     );
-    yield* Command.runWith(threadCommand, { version: "0.0.0" })([
-      "list",
-      "--project",
-      projectId,
-      "--json",
-      "--base-dir",
-      baseDir,
-    ]);
-    const listed = JSON.parse(String((yield* TestConsole.logLines).at(-1))) as Array<{
-      threadId: string;
-    }>;
-    assert.deepStrictEqual(
-      listed.map((entry) => entry.threadId),
-      ["root", "delegated"],
-    );
+    const run = Command.runWith(threadCommand, { version: "0.0.0" });
+    for (const { flags, expected } of [
+      { flags: ["--project", projectId], expected: ["root", "delegated"] },
+      { flags: ["--project", projectId, "--needs-input"], expected: ["delegated"] },
+      { flags: ["--all-projects", "--needs-input"], expected: ["delegated", "other"] },
+    ]) {
+      yield* run(["list", ...flags, "--json", "--base-dir", baseDir]);
+      const listed = JSON.parse(String((yield* TestConsole.logLines).at(-1))) as Array<{
+        threadId: string;
+      }>;
+      assert.deepStrictEqual(
+        listed.map((entry) => entry.threadId),
+        expected,
+      );
+    }
   }).pipe(
     Effect.scoped,
     Effect.provide(

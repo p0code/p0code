@@ -31,7 +31,7 @@ import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
 import * as Struct from "effect/Struct";
-import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import { Argument, CliError, Command, Flag, GlobalFlag } from "effect/cli";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
@@ -1024,26 +1024,48 @@ const threadListCommand = Command.make("list", {
   ...projectLocationFlags,
   project: Flag.String("project").pipe(
     Flag.withDescription("Project id or a path inside the project. Defaults to this directory."),
-    Flag.withDefault("."),
+    Flag.optional,
+  ),
+  allProjects: Flag.Boolean("all-projects").pipe(
+    Flag.withDescription("List threads across all projects on this server."),
+    Flag.withDefault(false),
+  ),
+  needsInput: Flag.Boolean("needs-input").pipe(
+    Flag.withDescription("Show only threads waiting for an answer or approval."),
+    Flag.withDefault(false),
   ),
   json: jsonFlag,
 }).pipe(
-  Command.withDescription("List a project's threads, newest first."),
+  Command.withDescription("List threads, newest first."),
+  Command.validate(({ project, allProjects }) =>
+    allProjects && Option.isSome(project)
+      ? Effect.fail(
+          new CliError.ValidationError({ message: "Choose either --project or --all-projects." }),
+        )
+      : Effect.void,
+  ),
   Command.withHandler((flags) =>
     withThreadTools(
       flags,
       Effect.fn("cli.thread.list")(function* (tools) {
-        const project = yield* resolveProject(tools, flags.project);
+        const identifier = Option.getOrElse(flags.project, () => ".");
+        const scope = flags.allProjects
+          ? { allProjects: true }
+          : { projectId: (yield* resolveProject(tools, identifier)).id };
         const threads: Array<OrchestratorMcpThreadListItem> = [];
         let cursor: number | null = 0;
         while (cursor !== null) {
           const page: OrchestratorMcpThreadListResult = yield* tools.call(
             "t3_thread_list",
-            { projectId: project.id, includeSubagents: true, limit: 100, cursor },
+            { ...scope, includeSubagents: true, limit: 100, cursor },
             OrchestratorMcpThreadListResult,
           );
           threads.push(
-            ...page.threads.filter((thread) => thread.relationshipToParent !== "subagent"),
+            ...page.threads.filter(
+              (thread) =>
+                thread.relationshipToParent !== "subagent" &&
+                (!flags.needsInput || thread.waitingForInput === true),
+            ),
           );
           cursor = page.nextCursor;
         }
@@ -1052,9 +1074,16 @@ const threadListCommand = Command.make("list", {
             yield* Effect.forEach(threads, (thread) => withAllPullRequests(tools, thread)),
           );
         }
+        const projectTitles =
+          flags.allProjects && threads.length > 0
+            ? new Map((yield* listAllProjects(tools)).map((project) => [project.id, project.title]))
+            : null;
         for (const thread of threads) {
           const status = thread.waitingForInput === true ? "needs input" : thread.status;
-          yield* Console.log(`${thread.threadId}  ${status.padEnd(11)}  ${thread.title}`);
+          const project = projectTitles
+            ? `[${projectTitles.get(thread.projectId) ?? thread.projectId}] `
+            : "";
+          yield* Console.log(`${thread.threadId}  ${status.padEnd(11)}  ${project}${thread.title}`);
         }
       }),
     ).pipe(reportThreadErrors),
