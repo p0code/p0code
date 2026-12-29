@@ -12500,6 +12500,8 @@
   "8ff77c87ee6c689f": "Bugs et régressions",
   "4eaa6daa3cbe4ffe": "Tests manquants",
   "60be730d7d5032dc": "Performances",
+  "f7e917a9014ee6ed": ["Tous les résultats (", ["count"], ")"],
+  "7ef2107db6c1d6e0": "Sélectionner uniquement les résultats",
   "251cb6e75ce5e828": "Sélectionner tous les fichiers",
   "0c8875b16ec0463d": "Demander une revue à l’agent",
   "5bef3135920bef83": "Ajoutez à votre brouillon une demande de revue en lecture seule. Vous pouvez la modifier avant l’envoi.",

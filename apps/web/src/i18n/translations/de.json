@@ -12540,6 +12540,8 @@
   "8ff77c87ee6c689f": "Fehler und Regressionen",
   "4eaa6daa3cbe4ffe": "Fehlende Tests",
   "60be730d7d5032dc": "Leistung",
+  "f7e917a9014ee6ed": ["Alle Treffer (", ["count"], ")"],
+  "7ef2107db6c1d6e0": "Nur Treffer auswählen",
   "251cb6e75ce5e828": "Alle Dateien auswählen",
   "0c8875b16ec0463d": "Agenten um ein Review bitten",
   "5bef3135920bef83": "Füge deinem Entwurf eine Anfrage für ein Review ohne Codeänderungen hinzu. Du kannst die Anfrage vor dem Senden bearbeiten.",
