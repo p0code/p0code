@@ -77,9 +77,12 @@ more than one upstream provider.
 
 On web and desktop, choose **Details** in Usage to inspect recorded chat usage by UTC day,
 thread, account, and model. Filter by project, provider or account, model, and an inclusive date
-range of up to a year. Text filters match part of a name, ignoring case. Sort by a column;
-filtered totals cover every matching row, including rows on other pages. Each environment has
-its own table and totals.
+range of up to a year. Text filters match part of a name, ignoring case.
+
+Select **Cost** in any table to see each selected environment’s most expensive rows first.
+Select the same heading again to reverse the order. Sorting by any column returns all tables
+to their first page. You can then page through each environment independently. Filtered totals
+cover every matching row in that environment, including rows on other pages.
 
 Select a row or **Details** beside its title to inspect the thread across all models and accounts
 for those dates. Select the thread title to open the conversation. These are list-price estimates
