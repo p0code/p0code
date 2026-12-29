@@ -1,6 +1,6 @@
 import type { DeployRecord, DeploymentState, EnvironmentId } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
-import { CheckIcon, CopyIcon, RefreshCwIcon } from "lucide-react";
+import { ArrowDownIcon, CheckIcon, CopyIcon, RefreshCwIcon } from "lucide-react";
 import { type RefObject, useId, useRef, useState } from "react";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { deployEnvironment } from "../../state/deploy";
@@ -87,7 +87,13 @@ export function DeployLogViewer({
   const state = status.data?.state ?? deployment.state;
   const [filter, setFilter] = useState("");
   const query = filter.trim().toLowerCase();
-  const fullLog = logs.data?.join("\n") ?? "";
+  // Keep the text the user scrolled into, even as the subscription drops its oldest lines.
+  const [pausedLog, setPausedLog] = useState<string | null>(null);
+  const fullLog = pausedLog ?? logs.data?.join("\n") ?? "";
+  const jumpToLatest = () => {
+    setPausedLog(null);
+    outputRef.current?.scrollTo({ top: 0 });
+  };
   const output = query
     ? fullLog
         .split("\n")
@@ -107,7 +113,7 @@ export function DeployLogViewer({
       finalFocus={triggerRef}
     >
       <div className="flex max-h-[50dvh] shrink-0 flex-wrap items-center gap-x-4 gap-y-2 overflow-y-auto border-b px-4 py-3 sm:px-6 sm:py-4 sm:pe-14">
-        <div className="min-w-0 flex-1 max-sm:basis-full max-sm:pe-10">
+        <div className="relative min-w-0 flex-1 pe-10 max-sm:basis-full max-sm:pe-20">
           <DialogTitle id={titleId}>
             <span className="line-clamp-2">
               <T>
@@ -125,6 +131,22 @@ export function DeployLogViewer({
               <span className="truncate">{accountName}</span>
             </span>
           </DialogDescription>
+          {pausedLog !== null ? (
+            <div className="absolute end-0 top-1/2 -translate-y-1/2 max-sm:end-10">
+              <Button
+                variant="outline"
+                size="icon-sm-pill"
+                aria-label={gt`Jump to latest`}
+                title={gt`Jump to latest`}
+                onClick={() => {
+                  jumpToLatest();
+                  outputRef.current?.focus({ preventScroll: true });
+                }}
+              >
+                <ArrowDownIcon aria-hidden />
+              </Button>
+            </div>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Input
@@ -132,12 +154,16 @@ export function DeployLogViewer({
             aria-label={gt`Filter log lines`}
             placeholder={gt`Filter log lines`}
             value={filter}
-            onChange={(event) => setFilter(event.target.value)}
+            onChange={(event) => {
+              setFilter(event.target.value);
+              jumpToLatest();
+            }}
             className="min-w-0 flex-1 basis-36"
           />
           <Button
             variant="outline"
             onClick={() => {
+              jumpToLatest();
               logs.refresh();
               status.refresh();
             }}
@@ -162,6 +188,10 @@ export function DeployLogViewer({
       {/* Anchor at the newest line without changing the order of selected or copied text. */}
       <div
         ref={outputRef}
+        onScroll={(event) => {
+          // In a reverse column, the bottom is zero and scrolling up makes scrollTop negative.
+          setPausedLog(event.currentTarget.scrollTop < -1 ? fullLog : null);
+        }}
         role="region"
         aria-labelledby={titleId}
         tabIndex={0}
