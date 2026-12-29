@@ -3,6 +3,7 @@ import {
   ENVIRONMENT_NAME_MAX_LENGTH,
   EnvironmentId,
   PeerLinkError,
+  PeerLinkStatus,
   peerLinkFailureKind,
   type PeerLinkSummary,
 } from "@t3tools/contracts";
@@ -285,7 +286,14 @@ const environmentLinkCommand = Command.make("link", {
   ),
 );
 
-const environmentListCommand = Command.make("list", { ...authLocationFlags, json: jsonFlag }).pipe(
+const environmentListCommand = Command.make("list", {
+  ...authLocationFlags,
+  status: Flag.Literals("status", PeerLinkStatus.literals).pipe(
+    Flag.withDescription("Show only links with this status. Repeat to include multiple statuses."),
+    Flag.atLeast(0),
+  ),
+  json: jsonFlag,
+}).pipe(
   Command.withDescription("List linked environments and whether each answers now."),
   Command.withHandler((flags) =>
     runWithPeerLinks(
@@ -293,7 +301,16 @@ const environmentListCommand = Command.make("list", { ...authLocationFlags, json
       (links) =>
         Effect.gen(function* () {
           const listed = yield* links.list;
-          yield* Console.log(flags.json ? `${yield* encodeLinks(listed)}\n` : formatLinks(listed));
+          const matches =
+            flags.status.length === 0
+              ? listed
+              : listed.filter((link) => flags.status.includes(link.status));
+          if (flags.json) return yield* Console.log(`${yield* encodeLinks(matches)}\n`);
+          yield* Console.log(
+            listed.length > 0 && matches.length === 0
+              ? "No matching linked environments.\n"
+              : formatLinks(matches),
+          );
         }),
       { quietLogs: flags.json },
     ),
