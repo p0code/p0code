@@ -1749,6 +1749,19 @@ describe("DeploySettingsPanel", () => {
       },
       approvals: [
         {
+          id: "storage-1",
+          operation: "add-storage",
+          projectId: PROJECT,
+          pluginId: PluginId.make("p0server"),
+          accountId: "acc-biz",
+          targetName: "orders",
+          environment: "production",
+          branch: null,
+          directory: "/data",
+          threadId: THREAD,
+          requestedAt: "2026-11-27T02:00:00.000Z",
+        },
+        {
           id: "appr-queue-1",
           projectId: scratch,
           pluginId: PluginId.make("p0server"),
@@ -1767,6 +1780,13 @@ describe("DeploySettingsPanel", () => {
       router: "/settings/deploy",
     });
 
+    await expect.element(page.getByText("/data", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/Preserve the folder below on orders/)).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Approve and restart" }));
+    expect(mocks.commandCalls).toContainEqual({
+      name: "decideApproval",
+      input: { approvalId: "storage-1", approve: true },
+    });
     await userEvent.click(page.getByRole("button", { name: "Approve and deploy" }));
     expect(mocks.commandCalls).toContainEqual({
       name: "decideApproval",

@@ -1,4 +1,19 @@
 {
+  "a6126873cf4d5e6a": ["Añadir almacenamiento a ", ["target"]],
+  "90d12ebd5c45513c": [
+    "Conservar la siguiente carpeta en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " mediante ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". La aplicación se reiniciará. Se pueden perder otros archivos fuera de las carpetas montadas."
+  ],
+  "09a77eec6cf7514e": "Aprobar y reiniciar",
   "77f78f66018de43b": "Introduce un código de vinculación o revisa Ajustes → Uso compartido y acceso → Relay autoalojado → Permitir vinculación de cuenta en el otro equipo.",
   "9f95b609ef3341cf": "Solo las sesiones con permiso para configurar el relay pueden cambiar este ajuste.",
   "55164220969829bc": "Vuelve a conectar el relay para comprobar la vinculación de cuenta.",

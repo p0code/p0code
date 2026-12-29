@@ -2067,7 +2067,7 @@ const WsDeployStartRpc = Rpc.make(WS_METHODS.deployStart, {
   success: DeployStartResult,
   error: DeployRpcError,
 });
-/** Approving runs the held deploy or rollback; declining drops it. */
+/** Storage changes and declines return null. A revised request needs fresh approval. */
 const WsDeployDecideApprovalRpc = Rpc.make(WS_METHODS.deployDecideApproval, {
   payload: DeployDecideApprovalInput,
   success: Schema.Union([DeployRecord, DeployResult, DeployPendingApproval, Schema.Null]),

@@ -147,9 +147,11 @@ export function useAgentActivityInboxItem(input: {
         kind: "action",
         value: `${AGENT_ACTIVITY_GROUP_PREFIX}deploy-approval:${environmentId}:${approval.id}`,
         title:
-          approval.operation === "rollback"
-            ? gt`Roll back ${{ target }}`
-            : gt`Deploy to ${{ target }}`,
+          approval.operation === "add-storage"
+            ? gt`Add storage to ${{ target }}`
+            : approval.operation === "rollback"
+              ? gt`Roll back ${{ target }}`
+              : gt`Deploy to ${{ target }}`,
         description: context,
         descriptionBelow: true,
         searchTerms: [target, context, "deploy"],

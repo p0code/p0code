@@ -165,7 +165,9 @@ For a first source deployment from p0code, ask the agent to pass `"storage": ["/
 
 ### Preserve a folder on an existing app
 
-Before redeploying, ask a Full access agent in Default mode to check `deploy_status` and run `deploy_add_storage` with the app name and folder, for example `{"app":"orders","path":"/data"}`. Have it check that `live.storage` now includes `/data` before publishing. On p0server's own MCP connection, use `add_app_storage` with `{"name":"orders","path":"/data"}`. A deploy token can also send `POST /api/deploy/docker/apps/orders/storage` with `{"path":"/data"}`.
+Before redeploying, ask the agent to check `deploy_status` and run `deploy_add_storage` with the app name and folder, for example `{"app":"orders","path":"/data"}`. Full access in Default mode can add one folder per request to the app linked to the thread. Other modes wait for you to review the app, account and folder in **Settings → Deploy** in p0code. Choose **Approve and restart** to copy the folder without deploying a new build. Have the agent check that `live.storage` now includes `/data` before publishing. Update the p0code backend if the tool is missing.
+
+On p0server's own MCP connection, use `add_app_storage` with `{"name":"orders","path":"/data"}`. A deploy token can also send `POST /api/deploy/docker/apps/orders/storage` with `{"path":"/data"}`.
 
 **Back up anything you need outside that folder first.** The migration keeps other persistent mounts but replaces the container, discarding unrelated files. It cannot recover files deleted by an earlier deployment. The app goes offline while p0server copies the directory to a fresh volume and starts a replacement from the same image. This starts a stopped app too. Asking for an already mounted folder changes nothing.
 

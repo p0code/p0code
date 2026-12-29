@@ -1,4 +1,19 @@
 {
+  "a6126873cf4d5e6a": ["Dodaj pamięć trwałą do ", ["target"]],
+  "90d12ebd5c45513c": [
+    "Zachowaj poniższy folder w ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " za pomocą konta ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Aplikacja uruchomi się ponownie. Inne pliki poza zamontowanymi folderami mogą zostać utracone."
+  ],
+  "09a77eec6cf7514e": "Zatwierdź i uruchom ponownie",
   "77f78f66018de43b": "Wpisz kod parowania lub sprawdź na drugim urządzeniu Ustawienia → Udostępnianie i dostęp → Własny przekaźnik → Zezwól na parowanie przez konto.",
   "9f95b609ef3341cf": "Tylko sesja z uprawnieniami do konfiguracji przekaźnika może zmienić to ustawienie.",
   "55164220969829bc": "Połącz ponownie przekaźnik, aby sprawdzić parowanie przez konto.",
