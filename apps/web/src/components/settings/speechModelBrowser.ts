@@ -44,7 +44,11 @@ export function filterSpeechModels(
   return models
     .filter(
       (model) =>
-        options.languages.every((language) => model.languages.includes(language)) &&
+        // The system preference is a base language (zh), while some packs
+        // advertise only script variants (zh-Hant and zh-Hans).
+        options.languages.every((language) =>
+          model.languages.some((code) => code === language || code.startsWith(`${language}-`)),
+        ) &&
         (!options.downloadedOnly || model.state === "installed") &&
         (!query ||
           foldSearchText(

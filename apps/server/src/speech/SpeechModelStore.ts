@@ -22,6 +22,7 @@ import type { SpeechModel } from "./model.ts";
 /** `filename` is the path inside the Hugging Face repository; `url` replaces that source. */
 export type ModelFile = Pick<SpeechModel, "id" | "filename" | "revision" | "size" | "sha256"> & {
   readonly url?: string;
+  readonly repository?: string;
 };
 
 class SpeechModelDownloadError extends Schema.TaggedError<SpeechModelDownloadError>()(
@@ -74,7 +75,7 @@ export class SpeechModelStore extends Context.Service<
 
 const DOWNLOAD_ATTEMPTS = 3;
 const PARTIAL_FILENAME =
-  /\.(?:gguf|tar\.gz|zip)\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.part$/i;
+  /\.(?:gguf|tzf\.gz|wasm|onnx\.gz|tar\.gz|zip)\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.part$/i;
 
 const LINK_SEARCH_DEPTH = 5;
 const LINK_SEARCH_ENTRIES = 5_000;
@@ -108,7 +109,7 @@ const make = Effect.gen(function* () {
       ".cache",
       "huggingface",
       "hub",
-      `models--${model.id.replace("/", "--")}`,
+      `models--${(model.repository ?? model.id).replace("/", "--")}`,
       "snapshots",
       model.revision,
       model.filename,
@@ -309,7 +310,7 @@ const make = Effect.gen(function* () {
       const partialPath = `${finalPath}.part`;
       const url =
         model.url ??
-        `https://huggingface.co/${model.id}/resolve/${model.revision}/${model.filename}`;
+        `https://huggingface.co/${model.repository ?? model.id}/resolve/${model.revision}/${model.filename}`;
       return yield* Effect.gen(function* () {
         // Transport and disk failures resume from the partial file; a bad response does not.
         // Only attempts that receive nothing count against the budget.

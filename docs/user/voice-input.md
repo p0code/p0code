@@ -80,6 +80,25 @@ transcription falls behind. The preference is saved on this device and only appl
 to models that support native streaming. Other models can process long recordings in chunks at pauses
 while you record; models with built-in long-form support transcribe when you stop.
 
+### TinyASR
+
+For lightweight CPU dictation, search **TinyASR** under **Settings → Voice →
+Transcription**. Download the pack for your language and choose **Use model**.
+For English, choose **TinyASR · English, Russian, Ukrainian**. For Mandarin,
+choose **TinyASR · Chinese** and select Traditional or Simplified Chinese as the
+transcription language. Choose one language per recording. **Auto** uses the
+pack's default language.
+
+The first installation or linked pack also fetches about 3 MB for the shared
+recognizer and silence detector. After setup, recognition and live previews run
+offline on the selected environment. Choose your own machine to keep audio on
+it. TinyASR always uses its own silence detection and the CPU, even if you have
+selected a GPU for other models. It does not translate recordings.
+
+The [Telegram model packs](https://huggingface.co/TelegramMessenger/TinyASR)
+and [TinyASR runtime](https://github.com/dkaraush/tinyasr) are optional downloads
+under GPL-3.0-or-later. The included Silero VAD model uses the MIT license.
+
 ## Dictate
 
 Press the microphone in the composer, or `mod+shift+d` (`mod` is Command on

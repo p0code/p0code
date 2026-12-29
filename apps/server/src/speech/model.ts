@@ -1,7 +1,11 @@
 import type { EnvironmentSpeechModel } from "@t3tools/contracts";
 import catalog from "./catalog.json" with { type: "json" };
 
+import { TINY_ASR_MODELS } from "./tinyAsr.ts";
+
 export type SpeechModel = {
+  readonly engine?: "tinyasr";
+  readonly repository?: string;
   readonly id: string;
   readonly revision: string;
   readonly name: string;
@@ -12,7 +16,7 @@ export type SpeechModel = {
   readonly languages: readonly string[];
   readonly accuracy: number;
   readonly speed: number;
-  readonly benchmark: NonNullable<EnvironmentSpeechModel["benchmark"]>;
+  readonly benchmark?: NonNullable<EnvironmentSpeechModel["benchmark"]>;
   readonly recommended: boolean;
   readonly supportsStreaming: boolean;
   readonly supportsLanguageDetection: boolean;
@@ -20,11 +24,14 @@ export type SpeechModel = {
 };
 
 // Scores remain required by the wire schema but are not displayed.
-export const SPEECH_MODELS: readonly SpeechModel[] = catalog.models.map((model) => ({
-  ...model,
-  accuracy: 0,
-  speed: 0,
-}));
+export const SPEECH_MODELS: readonly SpeechModel[] = [
+  ...catalog.models.map((model) => ({
+    ...model,
+    accuracy: 0,
+    speed: 0,
+  })),
+  ...TINY_ASR_MODELS,
+];
 
 export const DEFAULT_SPEECH_MODEL_ID = "handy-computer/parakeet-unified-en-0.6b-gguf";
 export const getSpeechModel = (modelId: string): SpeechModel | undefined =>
