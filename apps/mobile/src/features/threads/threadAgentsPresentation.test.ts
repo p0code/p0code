@@ -4,10 +4,17 @@ import {
   projectedSubagentsToRuntime,
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { ThreadSubagentOverviewRow } from "@t3tools/client-runtime/state/thread-subagents";
-import { type OrchestrationV2SubagentWorkflow, ThreadId } from "@t3tools/contracts";
+import {
+  type OrchestrationV2SubagentWorkflow,
+  type OrchestrationV2ThreadShell,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { makeRawThreadShell } from "../../test-fixtures";
 import {
+  type ThreadAgentsFilter,
   filterThreadAgents,
   resolveSubagentRowPresentation,
   workflowRail,
@@ -107,6 +114,7 @@ describe("filterThreadAgents", () => {
   ) =>
     ({
       key: title,
+      childThreadId: ThreadId.make(title),
       depth,
       status,
       subagent: { ...base, title, status, model: null },
@@ -139,8 +147,12 @@ describe("filterThreadAgents", () => {
       [memberThread, [row("Dig", 1, "completed"), row("Probe", 2, "failed")]],
     ]),
   };
-  const shown = (query: string, tone: "working" | "completed" | "failed" | "stopped" | null) => {
-    const result = filterThreadAgents(overview, { query, tone });
+  const shown = (
+    query: string,
+    tone: ThreadAgentsFilter["tone"],
+    shells: ReadonlyArray<OrchestrationV2ThreadShell> = [],
+  ) => {
+    const result = filterThreadAgents(overview, { query, tone }, shells);
     return {
       rows: result.rows.map(({ key }) => key),
       members: result.memberIds && [...result.memberIds],
@@ -165,5 +177,55 @@ describe("filterThreadAgents", () => {
       descendants: [],
     });
     expect(shown("docs", "failed").rows).toEqual([]);
+  });
+
+  it("keeps parents of live requests and clears them after an answer without a row status change", () => {
+    const waiting = makeRawThreadShell({
+      id: ThreadId.make("Fix types"),
+      lineage: {
+        rootThreadId: ThreadId.make("root"),
+        parentThreadId: ThreadId.make("Lint"),
+        relationshipToParent: "subagent",
+      },
+      status: "waiting",
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("question"),
+        kind: "user_input",
+        createdAt: DateTime.makeUnsafe("2026-08-01T10:00:00.000Z"),
+      },
+    });
+    const find = (shell: OrchestrationV2ThreadShell) => shown("types", "attention", [shell]).rows;
+    expect(find(waiting)).toEqual(["Build", "Lint", "Fix types"]);
+    expect(find({ ...waiting, pendingRuntimeRequest: null })).toEqual([]);
+    expect(find({ ...waiting, status: "completed" })).toEqual([]);
+    expect(find({ ...waiting, creationSource: "provider" })).toEqual([]);
+    expect(shown("docs", "attention", [waiting]).rows).toEqual([]);
+  });
+
+  it("finds approvals on workflow members and their nested agents", () => {
+    const approval = makeRawThreadShell({
+      id: memberThread,
+      lineage: {
+        rootThreadId: ThreadId.make("root"),
+        parentThreadId: ThreadId.make("root"),
+        relationshipToParent: "subagent",
+      },
+      status: "waiting",
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("approve"),
+        kind: "command",
+        createdAt: DateTime.makeUnsafe("2026-08-01T10:00:00.000Z"),
+      },
+    });
+    expect(shown("", "attention", [approval])).toEqual({
+      rows: ["Review"],
+      members: ["helper"],
+      descendants: [],
+    });
+    expect(shown("", "attention", [{ ...approval, id: ThreadId.make("Probe") }])).toEqual({
+      rows: ["Review"],
+      members: ["helper"],
+      descendants: ["Dig", "Probe"],
+    });
   });
 });
