@@ -40,10 +40,10 @@ vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
   return {
     ...actual,
     layerRuntime: Layer.mock(actual.EnvironmentAuth)({
-      issueMcpClientSession: () =>
+      issueMcpClientSession: ({ access }) =>
         Effect.map(DateTime.now, (expiresAt) => ({
           sessionId: AuthSessionId.make("test-session"),
-          token: "synthetic-token",
+          token: `synthetic-${access}`,
           expiresAt,
         })),
       revokeSession: () => Effect.succeed(true),
@@ -756,6 +756,63 @@ it.effect("start sends each --option as a typed model option", () =>
       ],
     });
   }),
+);
+
+it.effect("models searches with read-only access and keeps accounts on one driver separate", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "p0-thread-models-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const work = {
+      providerInstanceId: "codex-work",
+      driverKind: "codex",
+      displayName: "Work",
+      models: [{ id: "legacy", options: [{ id: "fastMode", values: [true, false] }] }],
+      canRunChildTask: true,
+      canRunCrossProviderChildTask: true,
+      constraints: [],
+    };
+    using session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+      Effect.succeed({
+        call: (tool, args) => {
+          if (tool !== "orchestrator_capabilities") return Effect.die(`unexpected ${tool} call`);
+          const providers =
+            args.search === "legacy" ? [{ ...work, providerInstanceId: "codex" }, work] : [];
+          return Effect.succeed({ structuredContent: { providers } });
+        },
+      }),
+    );
+    const run = Command.runWith(threadCommand, { version: "0.0.0" });
+    yield* run([
+      "models",
+      "--base-dir",
+      baseDir,
+      "--provider",
+      "codex-work",
+      "--search",
+      "legacy",
+      "--json",
+    ]);
+    assert.strictEqual(session.mock.calls[0]?.[0].authorization, "Bearer synthetic-read-only");
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), [work]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
 );
 
 it.effect("config reads the saved model and options without sending a change", () =>
