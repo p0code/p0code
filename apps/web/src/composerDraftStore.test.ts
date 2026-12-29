@@ -1163,6 +1163,8 @@ describe("composerDraftStore project draft thread mapping", () => {
 
   it("clears branch and worktree but keeps env mode when remapping a draft to another environment", () => {
     const store = useComposerDraftStore.getState();
+    const local = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
+    const remote = scopeThreadRef(OTHER_TEST_ENVIRONMENT_ID, threadId);
     store.setProjectDraftThreadId(projectRef, draftId, {
       threadId,
       branch: "feature/local-only",
@@ -1170,11 +1172,15 @@ describe("composerDraftStore project draft thread mapping", () => {
       envMode: "worktree",
       startFromOrigin: true,
     });
+    expect(store.getDraftIdByRef(local)).toBe(draftId);
+    expect(store.getDraftIdByRef(remote)).toBeNull();
 
     store.setLogicalProjectDraftThreadId(scopedProjectKey(projectRef), remoteProjectRef, draftId, {
       threadId,
     });
 
+    expect(store.getDraftSessionByRef(local)).toBeNull();
+    expect(store.getDraftIdByRef(remote)).toBe(draftId);
     expect(useComposerDraftStore.getState().getDraftThread(draftId)).toMatchObject({
       environmentId: OTHER_TEST_ENVIRONMENT_ID,
       projectId,

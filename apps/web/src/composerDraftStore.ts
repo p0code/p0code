@@ -1711,6 +1711,33 @@ function normalizeComposerTarget(
   return target;
 }
 
+// Prompt edits replace draftsByThreadKey, but the same sessions are queried by every sidebar row.
+const draftIndexes = new WeakMap<
+  Record<string, DraftThreadState>,
+  Map<EnvironmentId, Map<ThreadId, DraftId>>
+>();
+
+function draftIdByRef(
+  sessions: Record<string, DraftThreadState>,
+  ref: ScopedThreadRef,
+): DraftId | null {
+  let index = draftIndexes.get(sessions);
+  if (!index) {
+    index = new Map();
+    for (const [id, session] of Object.entries(sessions)) {
+      let threads = index.get(session.environmentId);
+      if (!threads) {
+        threads = new Map();
+        index.set(session.environmentId, threads);
+      }
+      // Promotion can briefly leave multiple drafts for the same thread. Keep the first.
+      if (!threads.has(session.threadId)) threads.set(session.threadId, DraftId.make(id));
+    }
+    draftIndexes.set(sessions, index);
+  }
+  return index.get(ref.environmentId)?.get(ref.threadId) ?? null;
+}
+
 export function resolveComposerDraftKey(
   state: ComposerThreadLookupState,
   target: ComposerThreadTarget,
@@ -1724,15 +1751,7 @@ export function resolveComposerDraftKey(
     if (state.draftsByThreadKey[scopedKey]) {
       return scopedKey;
     }
-    for (const [draftId, draftSession] of Object.entries(state.draftThreadsByThreadKey)) {
-      if (
-        draftSession.environmentId === normalizedTarget.environmentId &&
-        draftSession.threadId === normalizedTarget.threadId
-      ) {
-        return draftId;
-      }
-    }
-    return scopedKey;
+    return draftIdByRef(state.draftThreadsByThreadKey, normalizedTarget) ?? scopedKey;
   }
   const threadKey = composerTargetKey(normalizedTarget);
   return threadKey.length > 0 ? threadKey : null;
@@ -3113,27 +3132,11 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
         },
         getDraftSession: (draftId) => get().draftThreadsByThreadKey[draftId] ?? null,
         getDraftSessionByRef: (threadRef) => {
-          for (const draftSession of Object.values(get().draftThreadsByThreadKey)) {
-            if (
-              draftSession.environmentId === threadRef.environmentId &&
-              draftSession.threadId === threadRef.threadId
-            ) {
-              return draftSession;
-            }
-          }
-          return null;
+          const sessions = get().draftThreadsByThreadKey;
+          const id = draftIdByRef(sessions, threadRef);
+          return id === null ? null : (sessions[id] ?? null);
         },
-        getDraftIdByRef: (threadRef) => {
-          for (const [draftId, draftSession] of Object.entries(get().draftThreadsByThreadKey)) {
-            if (
-              draftSession.environmentId === threadRef.environmentId &&
-              draftSession.threadId === threadRef.threadId
-            ) {
-              return DraftId.make(draftId);
-            }
-          }
-          return null;
-        },
+        getDraftIdByRef: (threadRef) => draftIdByRef(get().draftThreadsByThreadKey, threadRef),
         getPromotedDraftRedirect: (draftId) => get().promotedDraftRedirects[draftId] ?? null,
         getDraftThread: (threadRef) => {
           if (typeof threadRef === "string") {

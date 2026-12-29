@@ -154,7 +154,9 @@ function useThreadActionItems(input: {
       renderLeadingContent: (thread) => <ThreadRowLeadingStatus thread={thread} />,
       renderTrailingContent: (thread) => (
         <>
-          <PaletteThreadPullRequestNumber thread={thread} />
+          {thread.linkedPullRequest || thread.branchPullRequest || thread.pullRequests?.length ? (
+            <PaletteThreadPullRequestNumber thread={thread} />
+          ) : null}
           <ThreadRowTrailingStatus thread={thread} />
         </>
       ),
