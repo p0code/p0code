@@ -1,9 +1,41 @@
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
-import { T, Var } from "gt-react";
-import { ExternalLinkIcon } from "lucide-react";
+import { T, Var, useGT } from "gt-react";
+import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
+
+import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { deployEnvironment } from "../../state/deploy";
 import { useEnvironmentQuery } from "../../state/query";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { toastManager } from "../ui/toast";
+
+function CopyDnsValue({ value }: { readonly value: string }) {
+  const gt = useGT();
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    target: namedClipboardTarget(value),
+    onError: (error) =>
+      toastManager.add({ type: "error", title: gt`Could not copy`, description: error.message }),
+  });
+  const label = gt`Copy ${{ label: value }}`;
+  const Icon = isCopied ? CheckIcon : CopyIcon;
+  return (
+    <SharedTooltipTrigger
+      label={label}
+      render={
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost"
+          className="shrink-0 align-middle"
+          aria-label={label}
+          onClick={() => copyToClipboard(value, undefined)}
+        >
+          <Icon className="size-3.5" aria-hidden />
+        </Button>
+      }
+    />
+  );
+}
 
 export function ProjectDomains({
   environmentId,
@@ -51,15 +83,18 @@ export function ProjectDomains({
     return (
       <div className="min-w-0 space-y-2 text-xs">
         {generated ? (
-          <a
-            href={generated.url}
-            className="inline-flex max-w-full items-center gap-1 break-all font-mono underline"
-            target="_blank"
-            rel="noreferrer"
-          >
-            {generated.name}
-            <ExternalLinkIcon className="size-3 shrink-0" />
-          </a>
+          <div className="flex min-w-0 items-center gap-1">
+            <a
+              href={generated.url}
+              className="inline-flex max-w-full items-center gap-1 break-all font-mono underline"
+              target="_blank"
+              rel="noreferrer"
+            >
+              {generated.name}
+              <ExternalLinkIcon className="size-3 shrink-0" />
+            </a>
+            <CopyDnsValue value={generated.name} />
+          </div>
         ) : null}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="font-medium">
@@ -80,15 +115,18 @@ export function ProjectDomains({
         </div>
         {custom.map((d) => (
           <div key={d.name} className="space-y-1">
-            <div className="flex flex-wrap items-baseline gap-x-2">
-              <a
-                href={d.url ?? "https://" + d.name}
-                target="_blank"
-                rel="noreferrer"
-                className="block break-all font-mono underline"
-              >
-                {d.name}
-              </a>
+            <div className="flex flex-wrap items-center gap-x-2">
+              <div className="flex min-w-0 items-center gap-1">
+                <a
+                  href={d.url ?? "https://" + d.name}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block break-all font-mono underline"
+                >
+                  {d.name}
+                </a>
+                <CopyDnsValue value={d.name} />
+              </div>
               {d.verified === undefined ? null : d.verified ? (
                 <span className="text-success">
                   <T context="domain DNS and HTTPS status">Working</T>
@@ -110,7 +148,8 @@ export function ProjectDomains({
                 <Var>{generated.cnameTarget}</Var>
               </code>
               .
-            </T>
+            </T>{" "}
+            <CopyDnsValue value={generated.cnameTarget} />
           </p>
         ) : null}
       </div>
@@ -123,16 +162,21 @@ export function ProjectDomains({
       </summary>
       <div className="mt-2 flex flex-wrap gap-2">
         {domains.map((domain) => (
-          <a
+          <div
             key={JSON.stringify([domain.name, domain.url])}
-            href={domain.url ?? `https://${domain.name}`}
-            target="_blank"
-            rel="noreferrer"
-            className="break-all rounded-md bg-muted px-2 py-1 font-mono text-xs hover:underline"
+            className="flex min-w-0 items-center gap-1 rounded-md bg-muted ps-2 pe-1"
           >
-            {domain.name}
-            {domain.verified === false ? " ⚠" : ""}
-          </a>
+            <a
+              href={domain.url ?? `https://${domain.name}`}
+              target="_blank"
+              rel="noreferrer"
+              className="break-all py-1 font-mono text-xs hover:underline"
+            >
+              {domain.name}
+              {domain.verified === false ? " ⚠" : ""}
+            </a>
+            <CopyDnsValue value={domain.name} />
+          </div>
         ))}
       </div>
     </details>

@@ -21,6 +21,8 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, render } from "../../../test/render";
+import { toastManager } from "../ui/toast";
+import { ProjectDomains } from "./ProjectDomains";
 import { DeploySettingsPanel, ProjectDeploySettings, parseEnvLines } from "./DeploySettings";
 
 const ENV = EnvironmentId.make("local");
@@ -1507,9 +1509,47 @@ describe("DeploySettingsPanel", () => {
       .element(page.getByRole("link", { name: "Manage in p0server" }))
       .toHaveAttribute("href", settingsUrl);
     await expect.element(page.getByText("cname.apps.example.org")).toBeVisible();
+    using copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    for (const value of ["shop.apps.example.org", "shop.example.org", "cname.apps.example.org"]) {
+      await page.getByRole("button", { name: "Copy " + value, exact: true }).click();
+      expect(copy).toHaveBeenLastCalledWith(value);
+    }
     await expect
       .element(page.getByRole("link", { name: "shop.example.org" }))
       .toHaveAttribute("href", "https://shop.example.org");
+  });
+
+  it("copies bare hostnames from the compact domain list and identifies rejected writes", async () => {
+    setup();
+    mocks.domains = [
+      {
+        kind: "custom",
+        name: "shop.example.org",
+        url: "https://shop.example.org/app",
+        verified: false,
+      },
+      { name: "api.example.org" },
+    ];
+    using copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    using notify = vi.spyOn(toastManager, "add").mockReturnValue("test");
+    await using screen = await render(<ProjectDomains environmentId={ENV} projectId={PROJECT} />);
+    await screen.getByText("Domains (2)").click();
+    await expect
+      .element(screen.getByRole("link", { name: /shop.example.org/ }))
+      .toHaveAttribute("href", "https://shop.example.org/app");
+    await screen.getByRole("button", { name: "Copy shop.example.org" }).click();
+    expect(copy).toHaveBeenCalledExactlyOnceWith("shop.example.org");
+
+    copy.mockRejectedValueOnce(new Error("Permission denied"));
+    await screen.getByRole("button", { name: "Copy api.example.org" }).click();
+    expect(copy).toHaveBeenLastCalledWith("api.example.org");
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "error",
+        title: "Could not copy",
+        description: "Failed to copy api.example.org to the clipboard.",
+      }),
+    );
   });
 
   it("never promises an isolated preview for an existing container", async () => {
