@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../../test/render";
@@ -173,4 +173,50 @@ describe("ReadOnlySourcePreview", () => {
     document.getSelection()!.setBaseAndExtent(firstText, 4, pre, pre.childNodes.length);
     expect(copiedText(rows()[0]!)).toBeNull();
   });
+});
+
+it("searches an attached file from the dialog header and keeps the preview open on the first Escape", async () => {
+  const { ComposerFilePreviewDialog } = await import("../chat/ComposerAttachmentStrip");
+  const { isPreviewFocused } = await import("../../lib/previewFocus");
+  const file = new File(['export const example = "findme";\n'], "attached.ts", {
+    type: "text/plain",
+  });
+  const close = vi.fn();
+  await getSyntaxHighlighterPromise("typescript");
+  await using _screen = await render(
+    <ComposerFilePreviewDialog
+      file={{
+        type: "file",
+        id: "draft-test",
+        file,
+        name: file.name,
+        sizeBytes: file.size,
+        mimeType: file.type,
+      }}
+      onPreviewFileIdChange={close}
+      onRemove={vi.fn()}
+    />,
+  );
+  const dialog = page.getByRole("dialog").element();
+  await vi.waitFor(() =>
+    expect(
+      dialog.querySelector("diffs-container")?.shadowRoot?.querySelector("[data-line]")
+        ?.textContent,
+    ).toContain("example"),
+  );
+  dialog.querySelector("button")!.focus();
+  expect(isPreviewFocused()).toBe(true);
+  await userEvent.keyboard("{ControlOrMeta>}f{/ControlOrMeta}");
+  await vi.waitFor(() => expect(dialog.querySelector("[data-search-panel]")).not.toBeNull());
+  await userEvent.keyboard("findme");
+  await vi.waitFor(() =>
+    expect(Array.from(CSS.highlights.get("diffs-search-current") ?? [], String)).toEqual([
+      "findme",
+    ]),
+  );
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(dialog.querySelector("[data-search-panel]")).toBeNull());
+  expect(close).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Escape}");
+  expect(close).toHaveBeenCalledWith(null);
 });
