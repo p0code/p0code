@@ -11,7 +11,7 @@ Each bot belongs to a profile. For example, keep a release reviewer in Personal 
 3. Optionally write starting instructions, then choose **Create and open**. New bots use the machine’s **No project** workspace and request approval for actions by default. Existing bots keep their project folders.
 4. Check the model, access and draft before sending. Until you send it, the draft stays on this client. Sent instructions become part of the conversation and follow the model’s usual context limits.
 
-Return to a bot in **Settings → Bots** or open its thread in the sidebar or on a paired phone. Drop text, links or files onto a bot there to open its draft. You can also choose **Attach files**. Text appends to the existing draft. Files follow the same size and format rules as other attachments. Review the draft and choose Send when ready.
+To jump to a bot on web or desktop, open the command palette, choose **Bots** with the **Open thread** description and search by name. The picker includes unpinned bots in your current profile. You can also return to a bot in **Settings → Bots**, in the sidebar or on a paired phone. Drop text, links or files onto a bot there to open its draft. You can also choose **Attach files**. Text appends to the existing draft. Files follow the same size and format rules as other attachments. Review the draft and choose Send when ready.
 
 ## Manage a bot
 
