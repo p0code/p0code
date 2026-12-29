@@ -75,6 +75,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { AssistantCitationChip } from "./AssistantCitationChip";
 import { GuestMessageName } from "./guestMessageStyle";
+import { MessageCopyButton } from "./MessageCopyButton";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -483,6 +484,13 @@ export function QueuedRunsControl({
                         <span className="px-1">
                           <T>Held for editing</T>
                         </span>
+                      ) : null}
+                      {(item.message || item.pending) && previewText ? (
+                        <MessageCopyButton
+                          text={assistantCitationsToPlainText(previewText)}
+                          size="icon-xs"
+                          variant="ghost"
+                        />
                       ) : null}
                       {isEditing ? (
                         <>
