@@ -219,7 +219,17 @@ export function DiffFileTree({
     if (activeSearch) model.setSearch(activeSearch);
   }, [directoryPaths, expansionKey, gitStatus, model, modelPaths, ordering, positions, presented]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expands ancestors, selects and scrolls to the requested file in the Pierre tree model
+  const revealTreePath = useStableCallback((modelPath: string) => {
+    let ancestor = "";
+    for (const segment of modelPath.split("/").slice(0, -1)) {
+      ancestor += `${segment}/`;
+      const directory = model.getItem(ancestor);
+      if (directory !== null && "expand" in directory) directory.expand();
+    }
+    model.scrollToPath(modelPath, { offset: "nearest" });
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveals externally requested files in the Pierre tree model
   useEffect(() => {
     if (selectedPath === null) {
       handledRevealRef.current = null;
@@ -243,18 +253,23 @@ export function DiffFileTree({
     for (const path of model.getSelectedPaths()) {
       if (path !== modelPath) model.getItem(path)?.deselect();
     }
-    let ancestor = "";
-    for (const segment of modelPath.split("/").slice(0, -1)) {
-      ancestor += `${segment}/`;
-      const directory = model.getItem(ancestor);
-      if (directory !== null && "expand" in directory) directory.expand();
-    }
     item.select();
-    model.scrollToPath(modelPath, { offset: "nearest" });
+    revealTreePath(modelPath);
     queueMicrotask(() => {
       syncingSelectionRef.current = false;
     });
-  }, [model, presented, revealRequestId, selectedPath]);
+  }, [model, presented, revealRequestId, selectedPath, revealTreePath]);
+
+  const openMatch = (key: "Enter" | "ArrowDown" | "ArrowUp") => {
+    const current = matches.indexOf(model.getFocusedPath() ?? "");
+    let path = matches[current] ?? matches[0];
+    if (key === "ArrowDown") path = matches[current + 1] ?? matches[0];
+    if (key === "ArrowUp") path = current > 0 ? matches[current - 1] : matches.at(-1);
+    if (!path) return;
+    // Selecting a search hit would keep its ancestors expanded after Escape.
+    revealTreePath(path);
+    onSelectFile(presented.selectionPath(path));
+  };
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col bg-background", className)}>
@@ -269,6 +284,7 @@ export function DiffFileTree({
           <InputGroupInput
             type="text"
             role="searchbox"
+            aria-keyshortcuts="ArrowDown ArrowUp Enter Escape"
             size="sm"
             aria-label={gt`Search files`}
             placeholder={gt`Search files`}
@@ -281,10 +297,17 @@ export function DiffFileTree({
                 event.preventDefault();
                 event.stopPropagation();
                 updateQuery("");
-              } else if (event.key === "Enter" && matches[0]) {
+                return;
+              }
+              if (matches.length === 0) return;
+              const modified = event.metaKey || event.ctrlKey || event.altKey || event.shiftKey;
+              if (
+                event.key === "Enter" ||
+                (!modified && (event.key === "ArrowDown" || event.key === "ArrowUp"))
+              ) {
                 event.preventDefault();
                 event.stopPropagation();
-                onSelectFile(presented.selectionPath(matches[0]));
+                openMatch(event.key);
               }
             }}
           />

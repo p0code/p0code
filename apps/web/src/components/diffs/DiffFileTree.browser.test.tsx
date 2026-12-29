@@ -76,7 +76,7 @@ it("keeps a collapsed folder from a later page collapsed when that page loads ag
   expect(findTreeRow("late/a.ts")).toBeNull();
 });
 
-it("filters changed paths, opens the first hit and restores folder state on Escape", async () => {
+it("navigates matching files and restores folder state on Escape", async () => {
   const select = vi.fn();
   await using screen = await render(
     <div className="flex h-[400px] w-[300px]">
@@ -104,9 +104,18 @@ it("filters changed paths, opens the first hit and restores folder state on Esca
   await userEvent.keyboard("{Enter}");
   expect(select).toHaveBeenCalledExactlyOnceWith("src/web/index.ts");
 
+  select.mockClear();
+  await search.fill("src/");
+  await userEvent.keyboard("{ArrowUp}{Enter}{ArrowDown}");
+  expect(select.mock.calls).toEqual([
+    ["src/server/index.ts"],
+    ["src/server/index.ts"],
+    ["src/web/index.ts"],
+  ]);
+  await expect.element(search).toHaveFocus();
   await userEvent.keyboard("{Escape}");
-  await vi.waitFor(() => expect(findTreeRow("src/server/index.ts")).not.toBeNull());
-  expect(findTreeRow("src/web/index.ts")).toBeNull();
+  await vi.waitFor(() => expect(findTreeRow("src/web/index.ts")).toBeNull());
+  expect(findTreeRow("src/server/index.ts")).not.toBeNull();
 });
 
 it("keeps filtering as more changes load and reveals files outside the search", async () => {
