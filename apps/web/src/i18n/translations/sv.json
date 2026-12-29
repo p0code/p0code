@@ -7721,6 +7721,7 @@
   "c09ae2eda0c0bdb5": "Den här anslutningen kan inte ändra en eller flera av de valda trådarna.",
   "b80b9f86f2172c46": "Alla projekt",
   "7f1ecb85ce32596b": "Det gick inte att kopiera grenen",
+  "f5e67330f1884c88": "Det gick inte att kopiera trådlänkar",
   "373e4ba119612e4e": "Det gick inte att kopiera tråd-ID",
   "98fc8937fe327596": "Trådens titel får inte vara tom",
   "44d341907571bd4f": "Det gick inte att byta namn på tråden",
@@ -7748,6 +7749,7 @@
   "09c559484f1464e3": ["Snooza (", ["count"], ")"],
   "bc5ec5a92e253965": "Anpassat…",
   "fa42b012b8ca6b25": ["Flytta till projekt… (", ["count"], ")"],
+  "5bb7efbccefcf2b7": ["Kopiera trådlänkar (", ["count"], ")"],
   "0dd9c50df357f591": ["Markera som oläst (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Ta bort (", ["count"], ")"],
   "67b15904fced4288": [

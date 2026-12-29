@@ -253,6 +253,10 @@ you paste it and pastes into a composer as a thread chip (see
 [sharing a thread](./prompt-links.md#share-a-thread)). To copy the thread even
 when it has a PR, choose **Copy → Thread link** from its context menu, or **Copy
 thread** from its long-press menu on mobile.
+
+On web and desktop, select several threads and right-click one of them. Choose
+**Copy thread links** to copy one link per line, even across machines. Copying
+links keeps your selection and grants no new access.
 **Thread ID** copies the bare ID for scripts and the `p0` CLI. See
 [keybindings](./keybindings.md) for custom configuration.
 
