@@ -12,6 +12,7 @@ class ForwardError extends Schema.TaggedError<ForwardError>()("ForwardError", {
   message: Schema.String,
 }) {}
 
+const isForwardError = Schema.is(ForwardError);
 const encodeNetworks = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 export const zeroTierCommand = Command.make("zerotier", {
@@ -45,6 +46,7 @@ interface ForwardInput {
   readonly target: string;
   readonly remotePort: number;
   readonly localPort: number;
+  readonly also?: readonly string[];
   readonly sshPort: number | undefined;
   readonly networkId: string | undefined;
 }
@@ -70,6 +72,26 @@ export function forwardArgs(input: ForwardInput, networks: readonly ZeroTierNetw
     )
   ) {
     return new ForwardError({ message: "Ports must be between 1 and 65535." });
+  }
+  const forwards = [{ localPort, remotePort }];
+  const listeners = new Set([localPort]);
+  for (const value of input.also ?? []) {
+    const match = /^(?:(\d{1,5}):)?(\d{1,5})$/.exec(value);
+    if (!match) {
+      return new ForwardError({
+        message: "Use --also REMOTE or --also LOCAL:REMOTE with numeric ports.",
+      });
+    }
+    const remote = Number(match[2]);
+    const local = match[1] === undefined ? remote : Number(match[1]);
+    if (remote < 1 || remote > 65535 || local < 1 || local > 65535) {
+      return new ForwardError({ message: "Ports must be between 1 and 65535." });
+    }
+    if (listeners.has(local)) {
+      return new ForwardError({ message: `Local port ${local} was requested more than once.` });
+    }
+    listeners.add(local);
+    forwards.push({ localPort: local, remotePort: remote });
   }
   const args = [
     "-N",
@@ -99,8 +121,11 @@ export function forwardArgs(input: ForwardInput, networks: readonly ZeroTierNetw
     args.push("-F", "none", "-b", source);
   }
   if (sshPort !== undefined) args.push("-p", String(sshPort));
-  args.push("-L", `127.0.0.1:${localPort}:127.0.0.1:${remotePort}`, "--", target);
-  return args;
+  for (const port of forwards) {
+    args.push("-L", `127.0.0.1:${port.localPort}:127.0.0.1:${port.remotePort}`);
+  }
+  args.push("--", target);
+  return { args, forwards };
 }
 
 export const forwardCommand = Command.make("forward", {
@@ -109,6 +134,12 @@ export const forwardCommand = Command.make("forward", {
   localPort: Flag.Int("local-port").pipe(
     Flag.withDescription("Local loopback port. Defaults to the remote port."),
     Flag.optional,
+  ),
+  also: Flag.String("also").pipe(
+    Flag.withDescription(
+      "Forward another port over the same SSH connection. Repeat with REMOTE or LOCAL:REMOTE.",
+    ),
+    Flag.atLeast(0),
   ),
   sshPort: Flag.Int("ssh-port").pipe(Flag.withDescription("SSH server port."), Flag.optional),
   network: Flag.String("zerotier").pipe(
@@ -127,19 +158,29 @@ export const forwardCommand = Command.make("forward", {
       const localPort = Option.getOrElse(flags.localPort, () => remotePort);
       const networkId = Option.getOrUndefined(flags.network);
       const networks = networkId === undefined ? [] : yield* listZeroTierNetworks();
-      const args = forwardArgs(
-        { target, remotePort, localPort, sshPort: Option.getOrUndefined(flags.sshPort), networkId },
+      const plan = forwardArgs(
+        {
+          target,
+          remotePort,
+          localPort,
+          also: flags.also,
+          sshPort: Option.getOrUndefined(flags.sshPort),
+          networkId,
+        },
         networks,
       );
-      if (!Array.isArray(args)) return yield* args;
+      if (isForwardError(plan)) return yield* plan;
       const ssh = yield* resolveSshCommand;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      yield* Console.log(
-        `Opening 127.0.0.1:${localPort} → ${target} (127.0.0.1:${remotePort}). Press Ctrl+C to stop.`,
-      );
+      for (const port of plan.forwards) {
+        yield* Console.log(
+          `Opening 127.0.0.1:${port.localPort} → ${target} (127.0.0.1:${port.remotePort}).`,
+        );
+      }
+      yield* Console.log("Press Ctrl+C to stop.");
       const code = yield* spawner
         .exitCode(
-          ChildProcess.make(ssh, args, {
+          ChildProcess.make(ssh, plan.args, {
             stdin: "inherit",
             stdout: "inherit",
             stderr: "inherit",

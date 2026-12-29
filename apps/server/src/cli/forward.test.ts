@@ -18,8 +18,9 @@ const peer = { ...base, networkId: network.nwid, target: "user@10.25.1.23" };
 
 describe("SSH forwarding", () => {
   it("opens only a local loopback listener and uses the configured host", () => {
-    const args = forwardArgs(base, []);
-    if (!Array.isArray(args)) throw args;
+    const plan = forwardArgs(base, []);
+    if (plan instanceof Error) throw plan;
+    const { args } = plan;
     assert.deepEqual(args.slice(-6), [
       "-p",
       "2222",
@@ -36,6 +37,32 @@ describe("SSH forwarding", () => {
       "ForkAfterAuthentication=no",
     ]);
     assert.notInclude(args, "-F");
+  });
+  it("keeps all forwards on loopback and refuses duplicate or malformed listeners", () => {
+    const plan = forwardArgs({ ...base, also: ["5432", "8081:3001"] }, []);
+    if (plan instanceof Error) throw plan;
+    assert.deepEqual(plan.args.slice(-8), [
+      "-L",
+      "127.0.0.1:8080:127.0.0.1:3000",
+      "-L",
+      "127.0.0.1:5432:127.0.0.1:5432",
+      "-L",
+      "127.0.0.1:8081:127.0.0.1:3001",
+      "--",
+      "dev@box",
+    ]);
+    for (const also of [
+      ["8080:4000"],
+      ["3001", "03001:4000"],
+      ["0"],
+      ["1:65536"],
+      ["1:2:3"],
+      ["0.0.0.0:1:2"],
+      ["1:-v"],
+      ["22:"],
+    ]) {
+      assert.instanceOf(forwardArgs({ ...base, also }, []), Error);
+    }
   });
   it("rejects option-like destinations, extra arguments and invalid ports", () => {
     for (const target of [
@@ -60,8 +87,9 @@ describe("SSH forwarding", () => {
       ["user@10.25.1.23", "10.25.1.2"],
       ["fd00:abcd::2", "fd00:abcd::3"],
     ] as const) {
-      const args = forwardArgs({ ...peer, target }, [network]);
-      if (!Array.isArray(args)) throw args;
+      const plan = forwardArgs({ ...peer, target }, [network]);
+      if (plan instanceof Error) throw plan;
+      const { args } = plan;
       assert.deepEqual(args.slice(args.indexOf("-F"), args.indexOf("-F") + 4), [
         "-F",
         "none",

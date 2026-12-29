@@ -254,6 +254,16 @@ The new listener is local to your computer. The service must be reachable at
 host or alias. Normal SSH configuration applies, including any extra forwards
 defined for that host.
 
+To open a web app, its API and a database together, use one SSH connection.
+
+```sh
+p0 forward devbox 3000 --also 8080:8000 --also 5432
+```
+
+Each `--also` accepts a port or a `LOCAL:REMOTE` pair. Here the API on remote
+port 8000 opens on local port 8080. The other ports keep their numbers.
+Choose distinct local ports. Ctrl+C closes all three forwards.
+
 ### Use an existing ZeroTier network
 
 Run `p0 zerotier` to see network IDs, connection status and assigned addresses.
