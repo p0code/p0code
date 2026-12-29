@@ -44,6 +44,36 @@ const AWAITING_ACTION = {
   className: "text-warning",
 };
 
+function watchStatus({ snapshot, watch }: ThreadPullRequestLink) {
+  if (snapshot?.state === "open") {
+    if (snapshot.mergeability === "conflicting")
+      return { label: msg("Has conflicts"), priority: 0, tone: "text-destructive" };
+    if (snapshot.checksState === "failing")
+      return {
+        label: msg("Checks failed"),
+        compact: FAILED.label,
+        priority: 0,
+        tone: "text-destructive",
+      };
+    if (snapshot.reviewDecision === "changes-requested")
+      return { label: msg("Changes requested"), priority: 0, tone: "text-warning" };
+    if (snapshot.rebaseRequired)
+      return { label: msg("Awaiting action"), priority: 0, tone: "text-warning" };
+    if (watch?.awaitingApproval?.length)
+      return { label: msg("Awaiting approval"), priority: 0, tone: "text-warning" };
+    if (snapshot.checksState === "pending")
+      return { label: RUNNING.label, priority: 1, tone: "text-muted-foreground" };
+    if (snapshot.checksState === "passing")
+      return {
+        label: msg("All checks passed"),
+        compact: msg({ context: "check status" })`Passed`,
+        priority: 3,
+        tone: "text-success",
+      };
+  }
+  return { label: msg("Watching"), priority: 2, tone: "text-muted-foreground" };
+}
+
 function presentation(run: GitHubActionWatch) {
   switch (run.conclusion) {
     case null:
@@ -141,7 +171,13 @@ export function GitHubActionStatus({
     runs.find((run) => presentation(run).Icon === CircleXIcon) ??
     runs.find((run) => run.conclusion === null) ??
     runs[0];
-  const watched = pullRequests?.filter(isComposerWatch) ?? [];
+  const watched = (pullRequests ?? [])
+    .filter(isComposerWatch)
+    .map((link) => ({ link, status: watchStatus(link) }));
+  // Keep the expanded rows stationary as checks finish.
+  const visibleWatches = expanded
+    ? watched
+    : watched.toSorted((a, b) => a.status.priority - b.status.priority).slice(0, 1);
   if (!headline && watched.length === 0) return null;
   const otherRuns = Math.max(0, runs.length - 1);
   const extra = otherRuns + Math.max(0, watched.length - 1);
@@ -189,7 +225,7 @@ export function GitHubActionStatus({
         width="content"
         // Keep dismiss targets still while labels and the number of watches change.
         className={cn(
-          headline ? "w-72" : "w-52",
+          headline || expanded ? "w-72" : "w-60",
           headline && watched.length > 0 && "@min-[380px]/watches:w-[26rem]",
           "group-not-only/github-actions:w-full",
         )}
@@ -202,11 +238,11 @@ export function GitHubActionStatus({
               : "flex flex-col @min-[380px]/watches:flex-row @min-[380px]/watches:items-center",
           )}
         >
-          {(expanded ? watched : watched.slice(0, 1)).map((link, index) => {
+          {visibleWatches.map(({ link, status }, index) => {
             const { number, repository, url, snapshot } = link;
             const key = pullRequestWatchTaskId(link);
             const title = `${repository}#${number}`;
-            const checks = snapshot?.checksState;
+            const label = m(status.label);
             return (
               <ComposerBanner.Row
                 key={key}
@@ -217,31 +253,28 @@ export function GitHubActionStatus({
                 )}
               >
                 <ComposerBanner.Icon>
-                  <PullRequestGlyph.pullRequest
-                    aria-hidden
-                    className={cn(
-                      checks === "passing" && "text-success",
-                      checks === "failing" && "text-destructive",
-                    )}
-                  />
+                  <PullRequestGlyph.pullRequest aria-hidden className={status.tone} />
                 </ComposerBanner.Icon>
                 <ComposerBanner.Content>
                   <SharedTooltipTrigger
-                    label={snapshot?.title ? `${title} · ${snapshot.title}` : title}
+                    label={[title, label, snapshot?.title].filter(Boolean).join(" · ")}
                     render={
                       <a
                         href={url}
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label={title}
-                        className="truncate hover:underline"
+                        aria-description={label}
+                        className={cn("truncate hover:underline", !expanded && "shrink-0")}
                       />
                     }
                   >
                     {expanded ? title : `#${number}`}
                   </SharedTooltipTrigger>
                   {expanded || !headline ? (
-                    <span className="text-muted-foreground">{gt`Watching`}</span>
+                    <span className="truncate text-muted-foreground">
+                      {!expanded && status.compact ? m(status.compact) : label}
+                    </span>
                   ) : null}
                 </ComposerBanner.Content>
                 <ComposerBanner.Actions className="flex-nowrap">

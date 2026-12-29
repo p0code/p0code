@@ -142,28 +142,7 @@ it("leads with the failed run and stops tracking only the run the user dismisses
 });
 
 it("groups PR and workflow watches without hiding unrelated work or stopping the other watch", async () => {
-  const now = "2026-12-27T00:00:00.000Z";
-  const pr: ThreadPullRequestLink = {
-    host: "github.com",
-    repository: "p0code/p0code",
-    number: 296,
-    url: "https://github.com/p0code/p0code/pull/296",
-    source: "agent",
-    linkedAt: now,
-    snapshot: null,
-    stack: null,
-    watch: {
-      startedAt: now,
-      headSha: null,
-      failedChecks: [],
-      passed: false,
-      passedChecks: [],
-      remarksThrough: now,
-      remarkIds: [],
-      conflicting: false,
-      wakes: 0,
-    },
-  };
+  const pr = watchedPullRequest();
   const workflow = run("17", { name: "Publish docs", status: "queued" });
   const tasks = [
     { kind: "monitor", taskId: "pull-request-watch:github.com/p0code/p0code#296" },
@@ -213,4 +192,75 @@ it("groups PR and workflow watches without hiding unrelated work or stopping the
   );
   await screen.rerender(dock([], true, [pr]));
   await expect.element(screen.getByText("Watching")).toBeVisible();
+});
+
+function watchedPullRequest(): ThreadPullRequestLink {
+  const now = "2026-12-27T00:00:00.000Z";
+  return {
+    host: "github.com",
+    repository: "p0code/p0code",
+    number: 296,
+    url: "https://github.com/p0code/p0code/pull/296",
+    source: "agent",
+    linkedAt: now,
+    snapshot: null,
+    stack: null,
+    watch: {
+      startedAt: now,
+      headSha: null,
+      failedChecks: [],
+      passed: false,
+      passedChecks: [],
+      remarksThrough: now,
+      remarkIds: [],
+      conflicting: false,
+      wakes: 0,
+    },
+  };
+}
+
+it("surfaces a blocked PR ahead of passing checks and dismisses only that watch", async () => {
+  const pr = watchedPullRequest();
+  const snapshot = {
+    state: "open",
+    title: "Fix status",
+    headBranch: "example",
+    baseBranch: "main",
+    isDraft: false,
+    updatedAt: pr.linkedAt,
+    syncedAt: pr.linkedAt,
+  } as const;
+  const passing = { ...pr, snapshot: { ...snapshot, checksState: "passing" } } as const;
+  const failed = {
+    ...pr,
+    number: 302,
+    url: pr.url.replace("296", "302"),
+    snapshot: { ...snapshot, checksState: "failing" },
+  } as const;
+  state.remove.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  await using screen = await render(dock([], true, [passing, failed]));
+  await expect
+    .element(screen.getByRole("link", { name: "p0code/p0code#302" }))
+    .toHaveAttribute("href", failed.url);
+  await expect.element(screen.getByText("Failed")).toBeVisible();
+  await screen.getByRole("button", { name: "Stop watching #302" }).click();
+  expect(state.remove).toHaveBeenCalledExactlyOnceWith({
+    environmentId: threadRef.environmentId,
+    input: {
+      threadId: threadRef.threadId,
+      host: pr.host,
+      repository: pr.repository,
+      number: 302,
+      watching: false,
+    },
+  });
+  await screen.rerender(
+    dock([], true, [
+      passing,
+      { ...failed, snapshot: { ...passing.snapshot, mergeability: "conflicting" } },
+    ]),
+  );
+  await expect.element(screen.getByText("Has conflicts")).toBeVisible();
+  await screen.getByRole("button", { name: "More" }).click();
+  await expect.element(screen.getByText("All checks passed")).toBeVisible();
 });
