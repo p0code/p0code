@@ -9,6 +9,7 @@ import * as NodePath from "node:path";
 import * as Schema from "effect/Schema";
 
 import { previousAppHomePath } from "./appHomeMigration.ts";
+import { macKeychainAccounts } from "./macKeychainAccounts.ts";
 
 /**
  * OS keychain service `p0code`, one entry per secret, account `<namespace>:<secret name>`. The
@@ -193,7 +194,9 @@ export function keyringStore(
         await entry(account).deleteCredential();
       },
       accounts: async () =>
-        (await keyring.findCredentialsAsync(service)).map((credential) => credential.account),
+        platform === "darwin"
+          ? macKeychainAccounts(service)
+          : (await keyring.findCredentialsAsync(service)).map((credential) => credential.account),
     };
   };
   return boundedKeychainStore(

@@ -3,7 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { afterEach, assert, describe, it } from "@effect/vitest";
+import { afterEach, assert, describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 
 import {
@@ -20,6 +20,9 @@ import {
   memoryKeychainStore,
   migrateKeychainService,
 } from "./credentialKeychain.ts";
+import { macKeychainAccounts } from "./macKeychainAccounts.ts";
+
+vi.mock("./macKeychainAccounts.ts", () => ({ macKeychainAccounts: vi.fn() }));
 
 const roots: Array<string> = [];
 const makeSecretsDir = () => {
@@ -145,6 +148,21 @@ describe("keychainSecrets", () => {
 });
 
 describe("keyringStore", () => {
+  it("lists macOS names without reading passwords, even when metadata access fails", async () => {
+    const keyring = fakeKeyring();
+    const readPasswords = vi.spyOn(keyring.module, "findCredentialsAsync");
+    const secrets = keychainSecrets(keyringStore(keyring.module, "darwin"), "local-test");
+    await secrets.set("KEY", encode("secret"));
+    vi.mocked(macKeychainAccounts)
+      .mockResolvedValueOnce(["local-test:KEY", "local-test#abc.0:KEY", "other:PRIVATE"])
+      .mockRejectedValueOnce(new Error("Keychain locked"));
+
+    assert.deepEqual(await secrets.names(), ["KEY"]);
+    assert.equal(readPasswords.mock.calls.length, 0);
+    await expect(secrets.names()).rejects.toThrow("Keychain locked");
+    assert.equal(readPasswords.mock.calls.length, 0);
+  });
+
   it("reads and writes under p0code and never under the old service name", async () => {
     const keyring = fakeKeyring();
     const secrets = keychainSecrets(keyringStore(keyring.module, "darwin"), "ns");
