@@ -362,6 +362,38 @@ describe("ExpandedImageDialog", () => {
   });
 });
 
+it("erases the actual stroke, not blank paper inside its bounds, and supports undo", async () => {
+  await using screen = await render(
+    <ComposerDrawingDialog onAttach={vi.fn()} onClose={vi.fn()} />,
+    { router: false },
+  );
+  const paper = screen.getByRole("img", { name: "Drawing canvas" });
+  await expect.element(paper).toBeVisible();
+  const ink = () => paper.element().querySelectorAll(":scope > path").length;
+  const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
+  const box = paper.element().getBoundingClientRect();
+  const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", at: number) =>
+    cdp().send("Input.dispatchMouseEvent", {
+      type,
+      x: frame.left + box.left + box.width * at,
+      y: frame.top + box.top + box.height * at,
+      button: "left",
+      buttons: type === "mouseReleased" ? 0 : 1,
+      clickCount: 1,
+    });
+  await mouse("mousePressed", 0.2);
+  await mouse("mouseMoved", 0.8);
+  await mouse("mouseReleased", 0.8);
+  await vi.waitFor(() => expect(ink()).toBe(1));
+  await screen.getByRole("button", { name: "Erase a stroke (E)" }).click();
+  await paper.click({ position: { x: box.width * 0.25, y: box.height * 0.75 } });
+  expect(ink()).toBe(1);
+  await paper.click();
+  expect(ink()).toBe(0);
+  await screen.getByRole("button", { name: "Undo" }).click();
+  expect(ink()).toBe(1);
+});
+
 it("exports a tap on blank paper as ink on an opaque PNG and retains it after a failed attachment", async () => {
   const onAttach = vi
     .fn<(file: File) => Promise<boolean>>()
