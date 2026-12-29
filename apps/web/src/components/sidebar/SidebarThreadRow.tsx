@@ -77,6 +77,8 @@ import { msg, T, useGT, useMessages, Var, plural, part, n } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
 
+import { botIdentity } from "../botTitles";
+import { BotAvatar } from "../BotAvatar";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
@@ -638,9 +640,11 @@ export function SortableThreadRow(
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: sortableId,
     disabled:
-      sortableDisabled || !canOperateThread
-        ? SIDEBAR_SORTABLE_DRAG_DISABLED
-        : SIDEBAR_SORTABLE_DRAG_ENABLED,
+      rowProps.botStyle === "tile"
+        ? { draggable: true, droppable: true }
+        : sortableDisabled || !canOperateThread
+          ? SIDEBAR_SORTABLE_DRAG_DISABLED
+          : SIDEBAR_SORTABLE_DRAG_ENABLED,
     animateLayoutChanges: animateSidebarLayoutChanges,
   });
   // dnd-kit memoizes each field but not the bag, so the memoized row would
@@ -737,6 +741,7 @@ type SidebarThreadRowProps = {
   dragInGroup?: boolean | null | undefined;
   /** Outline rows: the open thread is in this group. */
   activeGroup?: boolean | undefined;
+  botStyle?: "tile" | "row" | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
   environmentNamedInHeader?: boolean;
@@ -1085,7 +1090,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       thread={checkoutThread}
       project={props.project}
       projectIconFallbacks={projectIconFallbacks}
-      projectDisplayName={props.projectDisplayName}
+      projectDisplayName={
+        props.botStyle && props.project?.isScratch ? null : props.projectDisplayName
+      }
       environmentLabel={props.environmentLabel}
       environmentMachine={props.environmentMachine}
       providerEntry={providerEntry}
@@ -1281,10 +1288,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       </span>
     ) : null;
 
+  const bot = props.botStyle ? botIdentity(thread.title) : null;
+  const displayTitle = bot?.name ?? thread.title;
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
-    projectDisplayName: props.projectDisplayName,
+    projectDisplayName: bot ? props.environmentLabel : props.projectDisplayName,
     isActive: props.isActive,
   });
 
@@ -1313,6 +1322,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className={cn(
         sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, true),
         variant !== "card" && "-mx-1",
+        props.botStyle === "tile" && "h-5 w-full flex-none text-center",
       )}
     />
   ) : (
@@ -1344,11 +1354,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       : "text-secondary-label/70",
               ),
       )}
-      dir={textDirection(thread.title)}
+      dir={textDirection(displayTitle)}
     >
-      {thread.title}
+      {displayTitle}
       {isRegeneratingTitle ? (
-        <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
+        <ActivityShimmerOverlay className="truncate">{displayTitle}</ActivityShimmerOverlay>
       ) : null}
     </span>
   );
@@ -1656,7 +1666,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               sidebarRowItemFlexClassName(token, titleStretches),
             )}
           >
-            {environmentIcon}
+            {bot && variant === "card" ? <span aria-hidden>·</span> : environmentIcon}
             <span className="min-w-0 truncate" dir={textDirection(props.environmentLabel)}>
               {props.environmentLabel}
             </span>
@@ -1714,7 +1724,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return (
           // Inline, the status shrinks last rather than spilling, and its icon matches the line's text.
           <span className="min-w-0 shrink-[0.01] truncate text-secondary-label text-xs tabular-nums [&_svg]:size-3.5">
-            {statusNode ?? activityTime}
+            {statusNode ?? (bot && variant === "card" ? gt`Idle` : activityTime)}
           </span>
         );
       case "title":
@@ -1799,7 +1809,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const statusInSlot = timeInStatusSlot || props.layout.hidden.some((token) => token.id === "time");
   const topTokens = tokensFor("top").filter((token) => token !== slotTime);
   // The pin sits after a leading project icon, where it sat before the line could be arranged.
-  const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
+  const leadingTopTokens = bot || topTokens[0]?.id === "projectIcon" ? 1 : 0;
   const metaLine = bottomFolds ? null : (
     <div
       className={cn(
@@ -1928,7 +1938,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {inFolder ? null : (
+            {bot ? (
+              <BotAvatar avatar={bot.avatar} compact />
+            ) : inFolder ? null : (
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
@@ -1945,7 +1957,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 ) : null}
               </span>
             )}
-            {outline && shows("projectIcon") ? projectFavicon : null}
+            {!bot && outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
             {title}
             {outline ? (
@@ -2120,6 +2132,106 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     );
   }
 
+  const pinnedBot = props.botStyle === "tile" ? bot : null;
+  const trigger = (
+    <div
+      ref={rowRef}
+      role="button"
+      tabIndex={0}
+      data-sidebar-row={threadKey}
+      data-sidebar-parent={props.navigationParent}
+      aria-label={accessibility.label}
+      aria-current={accessibility.current}
+      data-testid="sidebar-row-card"
+      aria-busy={isRegeneratingTitle || undefined}
+      className={
+        pinnedBot
+          ? "group/sidebar-row relative flex w-full cursor-pointer flex-col items-center gap-1 rounded-lg py-1 text-sidebar-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          : rowSurfaceClassName
+      }
+      onClick={handleClick}
+      onPointerEnter={intentPrefetch.onPointerEnter}
+      onPointerLeave={intentPrefetch.onPointerLeave}
+      onPointerDown={intentPrefetch.onPointerDown}
+      onDoubleClick={handleDoubleClick}
+      onKeyDown={handleKeyDown}
+      onContextMenu={handleContextMenu}
+    />
+  );
+  if (pinnedBot) {
+    const botStatus = pendingSync
+      ? { icon: "connection" as const, className: "text-muted-foreground" }
+      : topStatus;
+    return (
+      <li
+        data-thread-item={threadKey}
+        data-sidebar-section={props.section}
+        {...(fileDropHandlers ?? {})}
+        className="min-w-0 list-none"
+      >
+        <ThreadHoverCardTrigger
+          card={
+            <>
+              {detailsTooltip}
+              {statusNode ? <div className="mt-2 px-1 text-xs">{statusNode}</div> : null}
+            </>
+          }
+          disabled={isRenaming || snoozeMenuOpen || props.preview}
+          render={trigger}
+        >
+          <span
+            className={cn(
+              "relative grid size-14 place-items-center rounded-full bg-primary/10 text-3xl leading-none ring-1 ring-inset ring-primary/15 transition-colors group-hover/sidebar-row:bg-primary/20",
+              (props.isActive || isSelected || isFileDragOver) &&
+                "ring-2 ring-primary ring-offset-2 ring-offset-sidebar",
+            )}
+          >
+            <span aria-hidden>{pinnedBot.avatar}</span>
+            {botStatus ? (
+              <span
+                className={cn(
+                  "absolute -end-1 -bottom-0.5 grid h-5 min-w-5 px-1 place-items-center rounded-full bg-sidebar ring-1 ring-sidebar [&_svg]:size-4",
+                  botStatus.className,
+                )}
+              >
+                {botStatus.icon === "working" ? (
+                  <span aria-hidden className="flex gap-0.5 motion-safe:animate-pulse">
+                    <span className="size-1 rounded-full bg-current" />
+                    <span className="size-1 rounded-full bg-current" />
+                    <span className="size-1 rounded-full bg-current" />
+                  </span>
+                ) : (
+                  <TopStatusIcon icon={botStatus.icon} />
+                )}
+              </span>
+            ) : null}
+            <span className="absolute -start-1 bottom-0 flex">{draftIndicator}</span>
+            {jumpHintLabel ? (
+              <span className="absolute inset-0 grid place-items-center">
+                <JumpHintBadge label={jumpHintLabel} />
+              </span>
+            ) : null}
+          </span>
+          <span className="absolute end-0 top-0 grid size-5 place-items-center rounded-full bg-sidebar opacity-0 group-hover/sidebar-row:opacity-100 focus-within:opacity-100">
+            {pinIndicator}
+          </span>
+          {isRenaming ? (
+            title
+          ) : (
+            <span
+              dir={textDirection(displayTitle)}
+              className={cn(
+                "line-clamp-2 max-w-full rounded-lg px-1 text-center text-xs leading-4 wrap-anywhere",
+                props.isActive && "bg-sidebar-row-active font-medium",
+              )}
+            >
+              {displayTitle}
+            </span>
+          )}
+        </ThreadHoverCardTrigger>
+      </li>
+    );
+  }
   return (
     <li
       data-thread-item={threadKey}
@@ -2138,27 +2250,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       <ThreadHoverCardTrigger
         card={detailsTooltip}
         disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
-        render={
-          <div
-            ref={rowRef}
-            role="button"
-            tabIndex={0}
-            data-sidebar-row={threadKey}
-            data-sidebar-parent={props.navigationParent}
-            aria-label={accessibility.label}
-            aria-current={accessibility.current}
-            data-testid="sidebar-row-card"
-            aria-busy={isRegeneratingTitle || undefined}
-            className={rowSurfaceClassName}
-            onClick={handleClick}
-            onPointerEnter={intentPrefetch.onPointerEnter}
-            onPointerLeave={intentPrefetch.onPointerLeave}
-            onPointerDown={intentPrefetch.onPointerDown}
-            onDoubleClick={handleDoubleClick}
-            onKeyDown={handleKeyDown}
-            onContextMenu={handleContextMenu}
-          />
-        }
+        render={trigger}
       >
         {/* Set through a class, not an inline height: without app CSS (browser tests), the
             unstyled contents would overflow a fixed height onto the next card. */}
@@ -2166,9 +2258,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           className={cn(
             "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
             titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
+            bot && "ps-14",
           )}
           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
         >
+          {bot ? (
+            <span className="absolute start-(--sidebar-row-content-inset) top-[calc(var(--sidebar-content-inset)+0.25rem)] flex">
+              <BotAvatar avatar={bot.avatar} />
+            </span>
+          ) : null}
           <div
             className={cn(
               "flex min-w-0 gap-1.5",
@@ -2215,7 +2313,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
                   )}
                 >
-                  {statusInSlot && statusNode !== null ? (
+                  {bot ? (
+                    shows("agents") ? (
+                      providerIcon
+                    ) : null
+                  ) : statusInSlot && statusNode !== null ? (
                     statusNode
                   ) : timeInStatusSlot ? (
                     <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />

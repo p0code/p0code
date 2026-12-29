@@ -4118,6 +4118,7 @@ export default function ChatView(props: ChatViewProps) {
               activeThreadId={activeThread.id}
               isServerThread={isServerThread}
               activeThreadTitle={activeThread.title}
+              registeredBot={Boolean(serverConfig?.settings?.botThreads?.[activeThread.id])}
               activeThreadLinkOrigin={
                 activeThreadShell?.linkOrigin == null
                   ? null
