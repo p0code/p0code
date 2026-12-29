@@ -52,11 +52,13 @@ import {
   Fragment,
   use,
   useEffect,
+  useImperativeHandle,
   useRef,
   useState,
   type ComponentProps,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -138,6 +140,8 @@ const STATUS_FILTERS = [
 >;
 
 interface PanelCtxValue {
+  readonly searchRef: RefObject<HTMLInputElement | null>;
+  readonly focusFirstRef: RefObject<(() => void) | null>;
   readonly judges: ReturnType<typeof arrangeJudges>;
   readonly threadRef: ScopedThreadRef;
   readonly currentThread: Pick<
@@ -956,6 +960,7 @@ function SubagentPanelToolbar(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const { searchRef, focusFirstRef } = use(PanelCtx)!;
   const options: ReadonlyArray<readonly [SubagentStatusFilter, string]> = [
     ["all", gt`All`],
     ["attention", gt({ context: "workflow run status: it waits on a person" })`Needs you`],
@@ -971,7 +976,24 @@ function SubagentPanelToolbar(props: {
         </InputGroupAddon>
         <InputGroupInput
           size="sm"
+          ref={searchRef}
           type="search"
+          aria-keyshortcuts="ArrowDown"
+          onKeyDown={(event) => {
+            if (
+              event.key !== "ArrowDown" ||
+              event.defaultPrevented ||
+              event.nativeEvent.isComposing ||
+              event.ctrlKey ||
+              event.altKey ||
+              event.metaKey ||
+              event.shiftKey ||
+              !focusFirstRef.current
+            )
+              return;
+            event.preventDefault();
+            focusFirstRef.current();
+          }}
           aria-label={gt`Search subagents`}
           placeholder={gt`Search subagents`}
           value={props.query}
@@ -1129,6 +1151,7 @@ function SubagentLineList(props: {
 }) {
   const gt = useGT();
   const { lines, today } = props;
+  const { searchRef, focusFirstRef } = use(PanelCtx)!;
   const list = useRef<LegendListRef | null>(null);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<LineFocusRequest | null>(null);
@@ -1138,13 +1161,18 @@ function SubagentLineList(props: {
     let index = from;
     while (lines[index]?.kind === "header") index += step;
     const line = lines[index];
-    if (line === undefined) return;
+    if (line === undefined) {
+      if (index < 0) searchRef.current?.focus();
+      return;
+    }
     setFocusRequest({ key: line.key, edge: step === 1 ? "first" : "last" });
     void list.current?.scrollIndexIntoView({
       index,
       animated: false,
     });
   };
+  // The first matching row can be outside the mounted window.
+  useImperativeHandle(focusFirstRef, () => () => focusLine(0, 1));
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
       return;
@@ -1232,6 +1260,8 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const navigate = useNavigate();
   const { environmentId, threadId } = threadRef;
 
+  const searchRef = useRef<HTMLInputElement>(null);
+  const focusFirstRef = useRef<(() => void) | null>(null);
   useOpenThreadFamily(threadRef, true);
   const familyReadState = threadFamilyRead(
     useAtomValue(threadFamilies.familyAtom(environmentId, threadId)),
@@ -1357,6 +1387,8 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     <TooltipProvider>
       <PanelCtx
         value={{
+          searchRef,
+          focusFirstRef,
           threadRef,
           currentThread,
           currentProject: projects.find((project) => project.id === currentThread?.projectId),
