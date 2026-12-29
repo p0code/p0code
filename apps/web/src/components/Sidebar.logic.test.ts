@@ -9,6 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { AsyncResult } from "effect/reactivity";
 import {
   hasUnseenCompletion,
+  resolveThreadListRowStatus,
   resolveThreadListStatus,
   shouldRecedeThreadListRow,
 } from "@t3tools/client-runtime/state/thread-status";
@@ -483,14 +484,50 @@ describe("navigation after parking a thread", () => {
 });
 
 describe("unseen completion with background work", () => {
+  it("waits for a live command after the turn ends, then shows the unseen completion", () => {
+    const run = {
+      ...makeThreadFixture().source,
+      latestRunId: RunId.make("run-compress"),
+      status: "completed" as const,
+      latestRunCompletedAt: DateTime.makeUnsafe("2026-06-20T01:00:00.000Z"),
+      lastVisitedAt: DateTime.makeUnsafe("2026-06-20T00:59:00.000Z"),
+    };
+    const pending = presentThreadShell(localEnvironmentId, {
+      ...run,
+      pendingBackgroundTasks: [{ taskId: "compress", kind: "command" }],
+    });
+    expect(resolveThreadListRowStatus({ ...pending, lastVisitedAt: pending.updatedAt })).toBe(
+      "waiting",
+    );
+    expect(resolveThreadListRowStatus({ ...pending, hasPendingApprovals: true })).toBe("approval");
+    expect(resolveThreadListRowStatus({ ...pending, hasPendingUserInput: true })).toBe("input");
+    expect(
+      resolveThreadListRowStatus({
+        ...pending,
+        runtime: { ...pending.runtime!, status: "running" },
+      }),
+    ).toBe("working");
+    const finished = presentThreadShell(localEnvironmentId, { ...run, pendingBackgroundTasks: [] });
+    expect(resolveThreadListRowStatus(finished)).toBe("ready");
+    expect(resolveThreadStatusPill({ thread: finished })?.label).toBe("Completed");
+  });
+
   it.each([
     {
-      roster: "dev server",
-      task: { kind: "command" },
+      roster: "passive monitor",
+      task: { kind: "monitor" },
       status: "ready",
       receded: false,
       working: true,
       pill: "Working",
+    },
+    {
+      roster: "background command",
+      task: { kind: "command" },
+      status: "waiting",
+      receded: true,
+      working: true,
+      pill: "Waiting",
     },
     {
       roster: "awaited command",
@@ -498,7 +535,7 @@ describe("unseen completion with background work", () => {
       status: "waiting",
       receded: true,
       working: true,
-      pill: "Working",
+      pill: "Waiting",
     },
   ] as const)("presents a completed thread with a $roster roster", (expected) => {
     const thread = presentThreadShell(localEnvironmentId, {
@@ -514,6 +551,7 @@ describe("unseen completion with background work", () => {
 
     expect(isUnread).toBe(true);
     expect(status).toBe(expected.status);
+    expect(resolveThreadListRowStatus(thread)).toBe(expected.status);
     expect(
       shouldRecedeThreadListRow({
         status,

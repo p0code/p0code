@@ -43,6 +43,7 @@ import {
   type ThreadListV2Variant,
 } from "@t3tools/client-runtime/state/thread-list";
 import {
+  hasPendingBackgroundCommand,
   hasUnseenCompletion,
   resolveThreadListRowStatus,
   resolveThreadListStatus,
@@ -293,7 +294,7 @@ export function resolveThreadListV2WokeAt(
     : null;
 }
 
-// Unlike the web sidebar, mobile shows live background work as working, below requests and failures.
+// Mobile promotes other live background work to Working but keeps commands on Waiting.
 export function resolveThreadListV2Status(
   thread: Parameters<typeof resolveThreadListStatus>[0],
 ): ThreadListStatus {
@@ -305,7 +306,8 @@ function withBackgroundWork(
   thread: Parameters<typeof resolveThreadListStatus>[0],
   status: ThreadListStatus,
 ): ThreadListStatus {
-  if (thread.runtime?.pendingBackgroundWork !== true) return status;
+  if (thread.runtime?.pendingBackgroundWork !== true || hasPendingBackgroundCommand(thread))
+    return status;
   if (status === "ready") return "working";
   return status === "waiting" && thread.runtime.status !== "running" ? "working" : status;
 }

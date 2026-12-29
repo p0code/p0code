@@ -8,6 +8,7 @@ import {
   type ThreadListSection,
 } from "@t3tools/client-runtime/state/thread-list";
 import {
+  hasPendingBackgroundCommand,
   hasUnseenCompletion,
   resolveThreadListStatus,
   type ThreadListStatusInput,
@@ -1301,7 +1302,7 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  // Background work is work: the thread is not waiting for anything, it is still running.
+  if (hasPendingBackgroundCommand(thread)) return waiting;
   if ((thread.pendingBackgroundTasks ?? []).length > 0) return working;
 
   const hasPlanReadyPrompt =
