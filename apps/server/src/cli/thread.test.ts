@@ -27,6 +27,7 @@ import {
   persistServerRuntimeState,
 } from "../serverRuntimeState.ts";
 import {
+  finishRun,
   launchModelSelection,
   readLatestMessages,
   resolveProject,
@@ -592,6 +593,40 @@ const scriptedTools = (script: Record<string, Array<unknown>>) => {
   }) as ThreadTools["call"];
   return { tools: { call } satisfies ThreadTools, calls };
 };
+
+it.effect("wait keeps the selected run's reply when another client sends a message", () =>
+  Effect.gen(function* () {
+    const later = RunId.make("later");
+    const { tools, calls } = scriptedTools({
+      t3_thread_wait: [
+        { threadId, runId, status: "running", timedOut: true },
+        { threadId, runId, status: "completed", timedOut: false, output: { count: 3 } },
+      ],
+      t3_thread_read: [
+        {
+          thread: { latestRunId: later },
+          items: [
+            { type: "assistant_message", runId, text: "Three matches." },
+            { type: "assistant_message", runId: later, text: "Another reply." },
+          ],
+          hasMore: false,
+          nextPosition: null,
+        },
+      ],
+    });
+
+    yield* finishRun(tools, { threadId, runId: undefined, json: true, followWakes: false });
+    assert.deepStrictEqual(calls[1]?.args, { threadId, runId, timeoutMs: 15_000 });
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), {
+      threadId,
+      runId,
+      status: "completed",
+      reply: "Three matches.",
+      error: null,
+      output: { count: 3 },
+    });
+  }),
+);
 
 it.effect("--wait follows the sent run to its continuation's terminal status", () =>
   Effect.gen(function* () {
