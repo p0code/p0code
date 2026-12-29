@@ -75,6 +75,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { AssistantCitationChip } from "./AssistantCitationChip";
 import { GuestMessageName } from "./guestMessageStyle";
+import { MessageCopyButton } from "./MessageCopyButton";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -398,6 +399,14 @@ export function QueuedRunsControl({
                     ),
                   );
               const isEditing = item.runId !== null && item.runId === props.editingRunId;
+              const copyButton =
+                (item.message || item.pending) && previewText ? (
+                  <MessageCopyButton
+                    text={assistantCitationsToPlainText(previewText)}
+                    size="icon-xs"
+                    variant="ghost"
+                  />
+                ) : null;
               // The server decides on the agent's text, and a goal command can stop the turn.
               const sentText = {
                 text: item.message?.text ?? item.text,
@@ -489,6 +498,7 @@ export function QueuedRunsControl({
                           <span className="px-1 text-foreground">
                             <T>Editing in the composer</T>
                           </span>
+                          {copyButton}
                           <Button
                             size="xs"
                             variant="ghost"
@@ -499,8 +509,13 @@ export function QueuedRunsControl({
                           </Button>
                         </>
                       ) : (
-                        <>
-                          {handle}
+                        <div className="flex shrink-0 items-center gap-0.5 pointer-coarse:gap-x-5">
+                          {handle ? (
+                            <span className="flex items-center border-e border-border/70 pe-0.5 me-0.5 pointer-coarse:border-transparent">
+                              {handle}
+                            </span>
+                          ) : null}
+                          {copyButton}
                           {/* The span keeps the tooltip, and its reason, on a disabled button. */}
                           <SharedTooltipTrigger
                             render={<span className="flex shrink-0" />}
@@ -555,7 +570,7 @@ export function QueuedRunsControl({
                           >
                             <XIcon />
                           </SharedTooltipTrigger>
-                        </>
+                        </div>
                       )}
                     </QueuedMessage>
                   )}

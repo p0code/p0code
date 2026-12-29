@@ -1,6 +1,7 @@
 import { useGT } from "gt-react";
 import { memo, useRef } from "react";
 import { CheckIcon, CopyIcon, type LucideIcon } from "lucide-react";
+import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import {
@@ -35,6 +36,7 @@ export const MessageCopyButton = memo(function MessageCopyButton({
     ...(extraFlavors ? { extraFlavors } : {}),
   });
 
+  const Glyph = isCopied ? CheckIcon : Icon;
   return (
     <SharedTooltipTrigger
       render={
@@ -55,7 +57,7 @@ export const MessageCopyButton = memo(function MessageCopyButton({
         </>
       }
     >
-      {isCopied ? <CheckIcon className="size-3 text-primary" /> : <Icon className="size-3" />}
+      <Glyph className={cn(size !== "icon-xs" && "size-3", isCopied && "text-primary")} />
     </SharedTooltipTrigger>
   );
 });
