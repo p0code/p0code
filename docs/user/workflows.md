@@ -42,7 +42,7 @@ Start it with `p0 workflow start release --input '{"name":"v1.4"}' --key v1.4`, 
 
 ```sh
 p0 workflow start <name> --input '<json>' --key <key>
-p0 workflow list [--status paused] [--tag <tag>]
+p0 workflow list [--workflow <name>] [--status paused] [--tag <tag>]
 p0 workflow show <run>
 p0 workflow resume <run>
 p0 workflow cancel <run> [--reason '<why>']
@@ -56,6 +56,8 @@ p0 workflow store set <key> '<json>'
 ```
 
 Every start needs a `--key`: starting twice with the same key returns the same run — even after a version bump — so retries do not duplicate work. Use `signal` with `--run` and `--wait` to answer a question or wake a run, or with `--workflow` and `--channel` to wake whichever run waits on that channel. A signal for a question that is no longer open is kept for a later wait rather than refused, so check `p0 workflow questions` first. Use `withdraw` when a question no longer needs an answer: its `ask` returns `None`, as on a timeout, and the run goes on; the step records who withdrew it and why. A workflow does the same from a step with `withdraw({ run, name, reason })`. Use `store` to read or change state kept between runs.
+
+To see the five most recent paused runs of the `release` workflow, use `p0 workflow list --workflow release --status paused --limit 5`. The name must match exactly. For the next page, repeat the command with `--before <last-run-id>`.
 
 ## Questions, tags, and subjects
 

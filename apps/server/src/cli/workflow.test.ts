@@ -154,13 +154,22 @@ it.effect("list pages with --limit and --before, and says on stderr when more ru
       () =>
         Effect.succeed({ structuredContent: { runs: [makeRun("completed")], more } });
     // Stderr is kept across calls in a test, so the quiet last page goes first.
-    const last = yield* runCli(["list", "--limit", "1", "--before", "run-0"], page(false));
+    const last = yield* runCli(
+      ["list", "--workflow", "review", "--limit", "1", "--before", "run-0"],
+      page(false),
+    );
     assert.isUndefined(last.error);
-    assert.deepStrictEqual(last.calls, [{ action: "list", limit: 1, before: "run-0" }]);
+    assert.deepStrictEqual(last.calls, [
+      { action: "list", workflow: "review", limit: 1, before: "run-0" },
+    ]);
     assert.deepStrictEqual(last.errors, []);
 
     const first = yield* runCli(["list", "--limit", "1"], page(true));
     assert.deepStrictEqual(first.calls, [{ action: "list", limit: 1 }]);
     assert.include(first.errors, "More runs follow: pass --before run-1 for the next page.");
+
+    const ignored = yield* runCli(["list", "--workflow", "release", "--json"], page(false));
+    assert.isDefined(ignored.error);
+    assert.include(ignored.errors, "Update the p0code server to filter runs by workflow.");
   }),
 );

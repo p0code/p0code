@@ -245,8 +245,11 @@ it.effect("a paged list asks for one run more than its limit to say whether more
     const listed = (input: Record<string, unknown>) =>
       call({ action: "list", ...input }).pipe(Effect.provide(handlersWith(workflows)));
     expect(yield* listed({ limit: 2 })).toEqual({ runs: runs.slice(0, 2), more: true });
-    expect(yield* listed({ limit: 3, before: "r0" })).toEqual({ runs, more: false });
+    expect(yield* listed({ workflow: "review", limit: 3, before: "r0" })).toEqual({
+      runs,
+      more: false,
+    });
     expect(yield* listed({})).toEqual({ runs });
-    expect(asked).toEqual([{ limit: 3 }, { limit: 4, before: "r0" }, {}]);
+    expect(asked).toEqual([{ limit: 3 }, { workflow: "review", limit: 4, before: "r0" }, {}]);
   }),
 );
