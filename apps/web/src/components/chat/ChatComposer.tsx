@@ -3377,7 +3377,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           : prompt.length;
       return { start: cursor, end: cursor };
     }
-    const cursor = readComposerSnapshot().expandedCursor;
+    const cursor = readComposerSnapshotStable().expandedCursor;
     return { start: cursor, end: cursor };
   };
 

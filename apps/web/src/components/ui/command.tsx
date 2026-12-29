@@ -79,12 +79,15 @@ function CloseOpenPopups({ triggerRef }: { triggerRef: React.RefObject<HTMLEleme
 }
 
 function CommandDialogPopup({
+  surface = "glass",
   className,
   children,
   finalFocus,
   onBackdropPointerDown,
   ...props
 }: CommandDialogPrimitive.Popup.Props & {
+  /** Solid avoids recompositing two backdrop filters on every search keystroke. */
+  surface?: "solid" | "glass";
   onBackdropPointerDown?: React.PointerEventHandler<HTMLDivElement>;
 }) {
   const popupRef = useRef<HTMLDivElement>(null);
@@ -113,7 +116,10 @@ function CommandDialogPopup({
   return (
     <CommandDialogPortal>
       <CloseOpenPopups triggerRef={triggerRef} />
-      <CommandDialogBackdrop onPointerDown={onBackdropPointerDown} />
+      <CommandDialogBackdrop
+        className={surface === "solid" ? "bg-background/80! backdrop-filter-none!" : undefined}
+        onPointerDown={onBackdropPointerDown}
+      />
       <CommandDialogViewport>
         <CommandDialogPrimitive.Popup
           // The first tabbable can be an input addon, such as a submenu's Back button.
@@ -127,6 +133,7 @@ function CommandDialogPopup({
           ref={popupRef}
           className={cn(
             DIALOG_POPUP_CLASS,
+            surface === "solid" && "bg-background! backdrop-filter-none!",
             "pointer-events-auto max-h-105 max-w-xl text-foreground data-ending-style:pointer-events-none",
             className,
           )}
