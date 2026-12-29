@@ -269,6 +269,8 @@ import {
   buildBulkUnpinContextMenuItem,
   deleteSelectedThreadEntries,
   filterSidebarProjectScopeItems,
+  matchesSidebarFilter,
+  type SidebarSearchFilter,
   isSidebarNestedLinkClick,
   isTrailingDoubleClick,
   orderItemsByPreferredIds,
@@ -468,6 +470,7 @@ function SidebarSortableContext({
 
 const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Map();
 const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
+const SEARCH_PAGE_SIZE = 50;
 const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
 const REVEAL_ROW_CLASS_NAME =
@@ -1267,6 +1270,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
   const threadSearchInputRef = useRef<HTMLInputElement>(null);
   const [threadSearchQuery, setThreadSearchQuery] = useState("");
+  const [searchFilter, setSearchFilter] = useState<SidebarSearchFilter>("all");
+  const [filterLimit, setFilterLimit] = useState(SEARCH_PAGE_SIZE);
   const [searchHighlightKey, setSearchHighlightKey] = useState<string | null>(null);
   const [scrollActiveSearchResult, setScrollActiveSearchResult] = useState(true);
   const hiddenEnvironments = useProfileHiddenEnvironmentIds();
@@ -1378,7 +1383,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     profileProjects === projects && hiddenEnvironments.size === 0
       ? null
       : new Set(profileProjects.map((project) => `${project.environmentId}:${project.id}`));
-  const isSearchingThreads = threadSearchQuery.trim().length > 0;
+  const hasSearchText = threadSearchQuery.trim().length > 0;
+  const isSearchingThreads = searchFilter !== "all" || hasSearchText;
+  const filterOnly = isSearchingThreads && !hasSearchText;
   const allQuietThreads = useQuietThreadShells(isSearchingThreads);
   const profileThreads = useProfileThreads(allQuietThreads);
   const threads =
@@ -1734,9 +1741,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Ranked across environments as the palette ranks them, so one
   // environment's list does not sit above another's better matches; rows
   // lock in place once multi-environment responses settle or the user navigates.
-  const searchCandidates = isSearchingThreads
+  const searchable = isSearchingThreads
     ? filterSearchableThreads(searchableThreads)
     : searchableThreads;
+  const searchCandidates =
+    searchFilter === "all"
+      ? searchable
+      : searchable.filter((thread) => matchesSidebarFilter(thread, searchFilter));
   const searchProjectTitleOf = (thread: EnvironmentThreadShell) => {
     const project = projectByKey.get(`${thread.environmentId}:${thread.projectId}`);
     return project && !project.isScratch ? project.title : null;
@@ -1746,7 +1757,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? (thread: EnvironmentThreadShell) => environmentLabelById.get(thread.environmentId) ?? null
       : undefined;
   const threadByMatchKey =
-    threadSearch.matches.length === 0
+    filterOnly || threadSearch.matches.length === 0
       ? null
       : new Map(
           searchCandidates.map((thread) => [
@@ -1794,9 +1805,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ? {}
         : { environmentLabelOf: searchEnvironmentLabelOf }),
       // Keep the unvirtualized sidebar search list bounded when a query matches a large project name.
-      titleLimit: 50,
+      titleLimit: SEARCH_PAGE_SIZE,
     });
-  const threadSearchResults = [...threadTitleResults, ...threadContentResults];
+  const threadSearchResults = filterOnly
+    ? searchCandidates.slice(0, filterLimit)
+    : [...threadTitleResults, ...threadContentResults];
   // Only rows listed for their messages show one, and open find on it.
   const threadSearchMatchByKey = new Map(
     threadContentResults.flatMap((thread) => {
@@ -1922,6 +1935,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const clearThreadSearch = () => {
     useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     setThreadSearchQuery("");
+    setSearchFilter("all");
+    setFilterLimit(SEARCH_PAGE_SIZE);
     setScrollActiveSearchResult(true);
     setSearchHighlightKey(null);
   };
@@ -4148,6 +4163,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               showNewThreadInProjectHint={!canReuseCurrentProject}
               searchInputRef={threadSearchInputRef}
               searchQuery={threadSearchQuery}
+              searchFilter={searchFilter}
+              onSearchFilterChange={(filter) => {
+                setSearchFilter(filter);
+                setFilterLimit(SEARCH_PAGE_SIZE);
+                setScrollActiveSearchResult(true);
+                setSearchHighlightKey(null);
+              }}
               onSearchQueryChange={(value) => {
                 setThreadSearchQuery(value);
                 setScrollActiveSearchResult(true);
@@ -4233,6 +4255,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     );
                   })}
                 </ul>
+                {filterOnly && searchCandidates.length > filterLimit ? (
+                  <Button
+                    variant="ghost-muted"
+                    size="xs"
+                    onClick={() => setFilterLimit((limit) => limit + SEARCH_PAGE_SIZE)}
+                  >{gt`Show more`}</Button>
+                ) : null}
               </DndContext>
             ) : (
               <p
