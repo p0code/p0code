@@ -93,7 +93,7 @@ type mcpDeployInput struct {
 	HostPort      *int              `json:"hostPort,omitempty" jsonschema:"Loopback port to publish; omit to let Docker choose."`
 	Env           map[string]string `json:"env,omitempty" jsonschema:"Runtime environment variables."`
 	Subdomain     *string           `json:"subdomain,omitempty" jsonschema:"Subdomain such as web or api.shop; defaults to the app name."`
-	Storage       []string          `json:"storage,omitempty" jsonschema:"Folders inside the container, such as /data, whose files must survive deploys. Everything else is deleted on each deploy. Replaces the whole list; omit to keep the current folders."`
+	Storage       []string          `json:"storage,omitempty" jsonschema:"Persistent container folders such as /data. Replaces the whole list. Omit to keep current folders. To preserve files already in an existing app, use add_app_storage before deploying."`
 	Database      *string           `json:"database,omitempty" jsonschema:"Name of a database from list_databases whose approvedApps contains this app. Its URL is injected as DATABASE_URL. Omit to keep the current link; an empty string removes it."`
 	RequireSignIn *bool             `json:"requireSignIn,omitempty" jsonschema:"Require the server's sign-in for visitors."`
 }
@@ -115,6 +115,11 @@ type mcpActionInput struct {
 type mcpDatabaseInput struct {
 	Name     string `json:"name" jsonschema:"The app name."`
 	Database string `json:"database" jsonschema:"Database name from list_databases, or an empty string to unlink."`
+}
+
+type mcpStorageInput struct {
+	Name string `json:"name" jsonschema:"The existing app name."`
+	Path string `json:"path" jsonschema:"Absolute folder inside the container, such as /data."`
 }
 
 type mcpRemoved struct {
@@ -253,6 +258,22 @@ func (s service) mcpServer() *mcp.Server {
 	})
 
 	s.domainTools(server)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "add_app_storage",
+		Description: "Before redeploying, copy one existing folder to persistent storage. Recreates and starts the app, briefly interrupting service. Keeps other persistent folders but discards files elsewhere in the container. An already mounted path is a no-op. Returns the app and its storage paths.",
+		Annotations: &mcp.ToolAnnotations{IdempotentHint: true},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, input mcpStorageInput) (*mcp.CallToolResult, appView, error) {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		var value appView
+		err := s.mcpAccess(req, func(st *state) error {
+			var err error
+			value, err = s.addAppStorage(ctx, st, input.Name, input.Path)
+			return err
+		})
+		return nil, value, err
+	})
+
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "list_databases",
 		Description: "List databases apps can use, their state, and which apps are approved and linked. Never returns connection details. Only an administrator can add databases or approve apps, in the p0server panel.",

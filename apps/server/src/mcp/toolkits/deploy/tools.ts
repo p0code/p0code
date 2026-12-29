@@ -10,6 +10,7 @@ import {
   DeployResult,
   DeployStartResult,
   DeployStorage,
+  DeployStoragePath,
   DeploymentStatus,
   OrchestratorMcpFailure,
   ProjectId,
@@ -36,14 +37,14 @@ const shared = {
 
 const projectId = Schema.optional(
   ProjectId.annotate({
-    description: "Omit to use this thread’s project. Other projects are refused.",
+    description: "Current project only.",
   }),
 );
 
 const DeployDiscoverTool = Tool.make("deploy_discover", {
   ...shared,
   description:
-    "Full access. Find existing Vercel or Dokploy apps matching this project in the active profile without changing anything. Prefer a Vercel link or repository match. Resolve ambiguous or name-only matches with the user.",
+    "Full access. Read active profile Vercel/Dokploy matches. Prefer Vercel links or repository matches. Ask about ambiguous or name-only matches.",
   parameters: Schema.Struct({ projectId }),
   success: DeployDiscoverResult,
 })
@@ -57,7 +58,7 @@ const DeployDiscoverTool = Tool.make("deploy_discover", {
 const DeployLinkExistingTool = Tool.make("deploy_link_existing", {
   ...shared,
   description:
-    "Full access. Save the intended deploy_discover match as this project’s target. Use its accountId and project.id as targetId. Never replaces a target or deploys. Only call deploy_project if deployment was requested.",
+    "Full access. Link a deploy_discover match by accountId and project.id (targetId). No overwrite or deploy. Deploy only on request.",
   parameters: Schema.Struct({
     projectId,
     accountId: DeployAccountId,
@@ -75,37 +76,36 @@ const DeployLinkExistingTool = Tool.make("deploy_link_existing", {
 const DeployProjectTool = Tool.make("deploy_project", {
   ...shared,
   description:
-    "Deploy only when asked. Check deploy_status first for the destination and default environment. Docker may create .p0code/Dockerfile. Below Full access, report the pending approval and stop. Otherwise verify the deployment with deploy_status before sharing the URL.",
+    "Only on request. Check deploy_status for target and defaults first, and verify success there before sharing a URL. Docker may create .p0code/Dockerfile. Below Full access report pending approval and stop.",
   parameters: Schema.Struct({
     projectId,
     appName: Schema.optional(
       TrimmedNonEmptyString.annotate({
         description:
-          "First No project Docker/p0server deploy only. Omit to generate one, or pass the requested unused name (1-48 lowercase letters, digits and internal hyphens, except scratch).",
+          "First No project Docker/p0server deploy. Generated unless requested. Unused, 1-48 lowercase letters, digits, internal hyphens. No scratch.",
       }),
     ),
     environment: Schema.optional(
       DeployEnvironment.annotate({
         description:
-          "Defaults to the project setting. On Vercel, preview creates a test URL and production updates live domains. A fixed container app always updates in place.",
+          "Project default. Vercel preview creates a test URL, production updates live domains. Fixed containers update in place.",
       }),
     ),
     branch: Schema.optional(
       TrimmedNonEmptyString.annotate({
-        description: "Use a pushed Git branch. Omit to deploy the working tree when supported.",
+        description: "Pushed Git branch. Defaults to working tree if supported.",
       }),
     ),
     directory: Schema.optional(
       TrimmedNonEmptyString.annotate({
-        description:
-          "Local folder inside the checkout. Defaults to the mapped folder or project root.",
+        description: "Checkout subfolder. Defaults to mapped folder or project root.",
       }),
     ),
     envVars: Schema.optional(DeployEnvVars),
     storage: Schema.optional(
       DeployStorage.annotate({
         description:
-          "First p0server deploy only. Persist container folders across replacements, e.g. ['/data'] for SQLite and uploads. Omit to keep existing folders. Check deploy_status live.storage.",
+          "First p0server deploy only, e.g. ['/data']. For existing apps omit and use deploy_add_storage.",
       }),
     ),
   }),
@@ -121,7 +121,7 @@ const DeployProjectTool = Tool.make("deploy_project", {
 const DeployStatusTool = Tool.make("deploy_status", {
   ...shared,
   description:
-    "Check this thread’s destination, next step, recent deployments and the latest live state and URL. Read-only. A queued or building deployment is still in progress.",
+    "Read this thread's target, next step, history, live state and URL. Queued or building means unfinished.",
   parameters: Schema.Struct({ projectId }),
   success: Schema.Struct({
     target: Schema.NullOr(
@@ -158,6 +158,20 @@ const DeployDomainsTool = Tool.make("deploy_domains", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const DeployAddStorageTool = Tool.make("deploy_add_storage", {
+  ...shared,
+  description:
+    "Full access. Only on request, persist one p0server container folder (e.g. /data) on deploy_status target.targetName. Recreates and starts the app, interrupting service. Keeps mounts and copies only this folder. Back up other data first or it can be lost. Existing mount is a no-op. Stop on error.",
+  parameters: Schema.Struct({ app: TrimmedNonEmptyString, path: DeployStoragePath }),
+  success: Schema.Struct({ app: Schema.String, storage: DeployStorage }),
+})
+  .annotate(Tool.Title, "Add persistent storage")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const DeployPortsTool = Tool.make("deploy_ports", {
   ...shared,
   description:
@@ -175,7 +189,7 @@ const DeployPortsTool = Tool.make("deploy_ports", {
 const DeployLogsTool = Tool.make("deploy_logs", {
   ...shared,
   description:
-    "Full access. Diagnose a failed deployment in this project by ID or read the latest logs. Redact secrets before summarizing.",
+    "Full access. Read deployment logs by ID or latest. Redact secrets before summarizing.",
   parameters: Schema.Struct({
     projectId,
     deploymentId: Schema.optional(TrimmedNonEmptyString),
@@ -198,7 +212,7 @@ const DeployLogsTool = Tool.make("deploy_logs", {
 const DeployRollbackTool = Tool.make("deploy_rollback", {
   ...shared,
   description:
-    "Only when asked, restore an earlier deployment of this project. Omit deploymentId for the previous version. If approval is requested, report it without retrying.",
+    "Only on request. Restore a deployment (default previous). Report pending approval without retrying.",
   parameters: Schema.Struct({
     projectId,
     deploymentId: Schema.optional(TrimmedNonEmptyString),
@@ -236,6 +250,7 @@ export const DeployToolkit = Toolkit.make(
   DeployProjectTool,
   DeployStatusTool,
   DeployDomainsTool,
+  DeployAddStorageTool,
   DeployPortsTool,
   DeployLogsTool,
   DeployRollbackTool,

@@ -26,6 +26,7 @@ import { contextFiles, isIgnored, packContext, parseIgnoreLine } from "./pack.ts
 import {
   buildFailureMessage,
   buildLogLines,
+  makeP0ServerAddStorage,
   makeP0ServerDeployProvider,
   makeP0ServerDomains,
   makeP0ServerUpdates,
@@ -772,7 +773,7 @@ describe("p0server provider", () => {
   });
 });
 
-describe("custom domains", () => {
+describe("p0server app settings", () => {
   const TARGET = { kind: "docker-app" as const, id: "web" };
   const answering = (reply: (request: { path: string; body: string }) => Response) =>
     vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
@@ -839,6 +840,36 @@ describe("custom domains", () => {
             : Response.json({ app }),
         );
         assert.deepStrictEqual(yield* list(older), [generated, custom]);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "requires confirmation of the named app and folder and never falls back to a deploy",
+    () =>
+      Effect.gen(function* () {
+        const add = yield* makeP0ServerAddStorage(linked());
+        const send = (response: Response) => {
+          const upstream = answering(({ path, body }) => {
+            assert.strictEqual(path, "/api/deploy/docker/apps/web/storage");
+            assert.deepStrictEqual(JSON.parse(body), { path: "/data" });
+            return response;
+          });
+          return add(ACCOUNT, "web", "/data").pipe(
+            Effect.provideService(FetchHttpClient.Fetch, upstream),
+            Effect.ensuring(Effect.sync(() => assert.strictEqual(upstream.mock.calls.length, 1))),
+          );
+        };
+        const storage = ["/uploads", "/data"];
+        assert.deepStrictEqual(yield* send(Response.json({ ...app, storage })), storage);
+        for (const wrong of [
+          app,
+          { ...app, storage: ["/uploads"] },
+          { ...app, name: "other", storage },
+        ]) {
+          assert.match((yield* Effect.flip(send(Response.json(wrong)))).message, /did not confirm/);
+        }
+        const older = yield* Effect.flip(send(new Response("404 page not found", { status: 404 })));
+        assert.match(older.message, /update p0server/);
       }).pipe(Effect.provide(layer)),
   );
 

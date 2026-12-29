@@ -22,6 +22,7 @@ import (
 
 const cookieName = "__Host-p0s"
 const appPath = "/api/deploy/docker/apps"
+const addStorageRoute = "POST " + appPath + "/{name}/storage"
 
 //go:embed all:web/dist
 var web embed.FS
@@ -295,7 +296,11 @@ func (s service) handler() http.Handler {
 	s.registerPortal(mux)
 	s.registerDatabases(mux)
 	s.registerPorts(mux)
-	for _, route := range []string{"GET " + appPath, "POST " + appPath, "GET " + appPath + "/{name}", "GET " + appPath + "/{name}/logs", "GET " + appPath + "/{name}/domains", "POST " + appPath + "/{name}/actions"} {
+	for _, route := range []string{
+		"GET " + appPath, "POST " + appPath, "GET " + appPath + "/{name}",
+		"GET " + appPath + "/{name}/logs", "GET " + appPath + "/{name}/domains",
+		"POST " + appPath + "/{name}/actions", addStorageRoute,
+	} {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			handled := false
 			access := s.store.access
@@ -440,6 +445,15 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return nil, errMissing
 	}
+	if r.Pattern == addStorageRoute {
+		var body struct {
+			Path string `json:"path"`
+		}
+		if err := decode(w, r, &body); err != nil {
+			return nil, err
+		}
+		return s.addAppStorage(ctx, st, name, body.Path)
+	}
 	if r.Method == http.MethodPost {
 		var body struct {
 			Domain         string  `json:"domain"`
@@ -514,6 +528,15 @@ func (s service) apps(ctx context.Context, w http.ResponseWriter, r *http.Reques
 		return s.checkDomains(ctx, st, name)
 	}
 	return s.appDetail(ctx, st, name)
+}
+
+func (s service) addAppStorage(ctx context.Context, st *state, name, path string) (appView, error) {
+	if err := s.addStorage(ctx, st, name, path); err != nil {
+		return appView{}, err
+	}
+	a := st.Apps[name]
+	c, _ := s.docker.inspect(ctx, name, a.ID)
+	return view(st, name, a, c), nil
 }
 
 // appList, appDetail and appLogs are what both the HTTP API and the MCP server answer with, so

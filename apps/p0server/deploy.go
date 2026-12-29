@@ -542,6 +542,16 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		if err != nil && !gone {
 			return err
 		}
+		if m := next.migration; m != nil {
+			if gone || c.State.Status != "running" && c.State.Status != "exited" {
+				return errors.New("The app needs a running or stopped container to copy its files.")
+			}
+			for _, mount := range c.Mounts {
+				if mount.Destination != m.folder && within(mount.Destination, m.folder) {
+					return fmt.Errorf("Storage would hide the nested mount at %s. Choose that folder instead.", mount.Destination)
+				}
+			}
+		}
 		wasRunning = c.State.Status == "running" || c.State.Status == "restarting"
 	}
 	restart = restart || wasRunning
@@ -620,8 +630,14 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 		// Two containers must never write to the same volumes or publish the same port, so such an app
 		// goes offline until its new container is ready. This also proves that a closed port is closed:
 		// the old container has stopped before the change is saved.
-		exclusive := exists && !gone && len(old.Storage)+len(old.PublicPorts) > 0
+		exclusive := exists && !gone && (next.migration != nil || len(old.Storage)+len(old.PublicPorts) > 0)
 		start := func() error {
+			if m := next.migration; m != nil {
+				if err := s.docker.copyFolder(ctx, old.ID, created, m.folder); err != nil {
+					return err
+				}
+				next.migration = nil
+			}
 			if err := s.docker.mutate(ctx, "start", created); err != nil {
 				return err
 			}
@@ -651,6 +667,11 @@ func (s service) change(ctx context.Context, st *state, name, action string, nex
 			}
 			if err := atomicWrite(marker, []byte(record), 0600); err != nil {
 				return err
+			}
+			if m := next.migration; m != nil {
+				if err := m.checkVolume(ctx, s.docker); err != nil {
+					return err
+				}
 			}
 			// A second network, because an internal one can neither publish ports nor reach the internet.
 			if next.link.network != "" {

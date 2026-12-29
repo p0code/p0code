@@ -149,11 +149,19 @@ The app keeps its address across lifecycle actions. A stopped app returns HTTP 5
 
 Every deploy, rollback, redeploy or variable change creates a new container and deletes the old one with its files. To keep a folder, open the app's **Settings → Storage**, add its path inside the container and choose **Save and restart**. For an app that writes a SQLite file to `/data/app.db`, add `/data`. The official Postgres images up to version 17 keep their data in `/var/lib/postgresql/data`, so that is the path to add. If an image declares a `VOLUME`, use exactly that path, because a volume declared deeper inside your folder is still discarded.
 
-Add storage before the app has data you care about. Files already in that folder of the running container are not copied, and they are deleted with the old container. Copy them out first with `docker cp`. A new volume does start with the files the image itself ships in that folder. If your app doesn't run as root, create the folder in its Dockerfile and give it to that user; otherwise the volume belongs to root and the app can't write to it.
+**The panel does not copy existing files.** For a folder with data, use the agent migration below or back up your files with `docker cp` before saving the change in the panel. A new volume does start with the files the image itself ships in that folder. If your app doesn't run as root, create the folder in its Dockerfile and give it to that user; otherwise the volume belongs to root and the app can't write to it.
 
 An app can have up to 10 folders. You can also set them in the panel's deploy form for a new app, with `"storage": ["/data"]` in the deploy API body, or with `storage` in the MCP `deploy_app` tool. The list replaces the previous one, and leaving it out keeps the current folders.
 
-For a first source deployment from p0code, ask the agent to pass `"storage": ["/data"]` to `deploy_project`. Once the deployment is ready, `deploy_status` lists the mounted folders in `live.storage`. An empty list means no folders are mounted. Older servers may omit this field and must be updated before accepting a storage request. Leave out `storage` on later deploys. To change folders on an existing app, use **Settings → Storage** after backing up your data.
+For a first source deployment from p0code, ask the agent to pass `"storage": ["/data"]` to `deploy_project`. Once the deployment is ready, `deploy_status` lists the mounted folders in `live.storage`. An empty list means no folders are mounted. Older servers may omit this field and must be updated before accepting a storage request. Leave out `storage` on later deploys. To remove a mount, back up your data and use **Settings → Storage**.
+
+### Preserve a folder on an existing app
+
+Before redeploying, ask a Full access agent in Default mode to check `deploy_status` and run `deploy_add_storage` with the app name and folder, for example `{"app":"orders","path":"/data"}`. Have it check that `live.storage` now includes `/data` before publishing. On p0server's own MCP connection, use `add_app_storage` with `{"name":"orders","path":"/data"}`. A deploy token can also send `POST /api/deploy/docker/apps/orders/storage` with `{"path":"/data"}`.
+
+**Back up anything you need outside that folder first.** The migration keeps other persistent mounts but replaces the container, discarding unrelated files. It cannot recover files deleted by an earlier deployment. The app goes offline while p0server copies the directory to a fresh volume and starts a replacement from the same image. This starts a stopped app too. Asking for an already mounted folder changes nothing.
+
+The old container is kept until the replacement is ready. If copying or startup fails, p0server attempts to restore the original app. Check the app status before retrying. The path must be an existing directory inside the container. A saved volume for the same path blocks copying to prevent overwriting previous data. If you see that warning, back up and compare both copies before choosing which to keep. If the server lacks the migration tool, update p0server before redeploying.
 
 Two containers never run on the same storage, because that can corrupt a database. An app with storage therefore goes offline during a deploy: p0server stops the old container, starts the new one and waits until it is ready. If the new one fails, p0server removes it and starts the old one again. Apps without storage keep serving until the new version is ready.
 
@@ -323,7 +331,7 @@ p0server serves Streamable HTTP at `/mcp` independently of p0code. Use a client 
 
 Give each trusted client a separate token. It grants all tools across all apps, including removal, until revoked. It cannot sign into the panel or call the deploy REST API. Choose **Revoke** beside a client to block its next request, or use `p0s token revoke ID` over SSH. Existing general deploy tokens still work with MCP and are managed separately through the CLI.
 
-The tools are `list_apps`, `deploy_app`, `app_status`, `app_logs`, `app_action` (redeploy, rollback, start, stop, remove), `app_domains`, `configure_app_domains`, `app_traffic`, `configure_app_traffic`, [`list_databases` and `link_database`](../../apps/p0server/DATABASES.md), [`request_public_port` and `public_port_status`](public-ports.md). They call the same handlers as the HTTP API, so validation, rollbacks, Caddy routes and sign-in settings behave exactly as they do in the panel.
+The tools are `list_apps`, `deploy_app`, [`add_app_storage`](#preserve-a-folder-on-an-existing-app), `app_status`, `app_logs`, `app_action` (redeploy, rollback, start, stop, remove), `app_domains`, `configure_app_domains`, `app_traffic`, `configure_app_traffic`, [`list_databases` and `link_database`](../../apps/p0server/DATABASES.md), [`request_public_port` and `public_port_status`](public-ports.md). They call the same handlers as the HTTP API, so validation, rollbacks, Caddy routes and sign-in settings behave exactly as they do in the panel.
 
 Register it with Claude Code:
 
