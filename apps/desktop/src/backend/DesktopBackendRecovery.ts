@@ -270,7 +270,7 @@ export function make(input: {
           throw unverified(
             backendExecutable === undefined
               ? "the backend executable is unreadable"
-              : "the backend executable differs from the launcher executable",
+              : "the backend executable differs from the recovery worker executable",
           );
         }
         const reread = native.read(backendPid);
