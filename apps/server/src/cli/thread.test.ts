@@ -564,7 +564,6 @@ it.effect(
         "--base-dir",
         baseDir,
       ]).pipe(
-        withSession,
         Effect.provideService(HostProcess.HomeDirectory, home),
         Effect.provideService(HostProcess.WorkingDirectory, cwd),
         Effect.flip,
