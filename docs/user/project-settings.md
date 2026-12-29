@@ -4,9 +4,9 @@ T3 Code separates **device preferences** (saved locally per browser/device, like
 
 ## Scope and inheritance
 
-Use the **"Applying settings for …"** selector at the top of Settings (web/desktop) or the header filter (mobile) to choose which **environment(s)** and **project** you are editing:
+On web and desktop, choose **Project** and **Environment** at the top of Settings. The environment picker shows machines in your active profile. If a project has several checkouts, **Checkout path** lets you choose one. On mobile, use the header filter.
 
-- **All environments**: Bulk-edits every currently connected environment (offline environments keep their values). Controls show **Mixed** where environments disagree. A model is saved only on the environments that have it.
+- **All environments**: Applies changes to connected machines in the current scope. Offline machines keep their values. Controls show **Mixed** where environments disagree. A model is saved only on the environments that have it.
 - **Project scope**: Creates a project override for that setting without changing environment defaults. Settings that cannot be overridden appear read-only.
 - **Inheritance order**: `Project override` → `Environment setting` → `t3.json` in the repo → `Built-in default`. Leave a setting on **Inherit** to defer to the next tier.
 - Click the **layers icon** beside a server setting to inspect its inheritance chain, jump to overriding projects, or **Reset all** back to the environment default.

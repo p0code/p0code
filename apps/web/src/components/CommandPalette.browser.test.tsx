@@ -155,6 +155,19 @@ describe("CommandPalette open intents", () => {
     await userEvent.fill(page.getByPlaceholder("Search..."), "li");
     await expect.element(page.getByRole("option", { name: /server/ })).not.toBeInTheDocument();
     await expect.element(page.getByRole("option", { name: /lima/ })).toMatchTextContent("Ctrl1");
+    // Choosing an IME candidate must not open a project, even when its shortcut matches.
+    const candidate = new KeyboardEvent("keydown", {
+      key: "1",
+      code: "Digit1",
+      ctrlKey: true,
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    page.getByRole("combobox").element().dispatchEvent(candidate);
+    expect(candidate.defaultPrevented).toBe(false);
+    expect(entities.handleNewThread).not.toHaveBeenCalled();
+
     await userEvent.keyboard("{Control>}1{/Control}");
 
     await vi.waitFor(() =>

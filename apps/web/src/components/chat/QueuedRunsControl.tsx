@@ -105,17 +105,6 @@ export interface QueuedRunsControlHandle {
 
 type ThreadQueueProjection = Parameters<typeof deriveThreadQueueWorkflowState>[0];
 
-function queuedImageResources(projection: ThreadQueueProjection | undefined) {
-  if (!projection) return [];
-  return deriveThreadQueueWorkflowState(projection).queuedRuns.flatMap(({ attachments }) =>
-    attachments.flatMap((attachment) =>
-      isImageAttachment(attachment)
-        ? [{ _tag: "attachment" as const, attachmentId: attachment.id }]
-        : [],
-    ),
-  );
-}
-
 export function QueuedRunsControl({
   ref,
   ...props
@@ -168,14 +157,23 @@ export function QueuedRunsControl({
   const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
   const steerInFlightRef = useRef(false);
   // Run-only acknowledgements can resurrect pending rows after cancellation or startup.
-  const acknowledgedMessageIds = new Set((projection?.messages ?? []).map((message) => message.id));
-  const queuedImageAttachmentResources = queuedImageResources(projection);
+  const acknowledgedMessageIds =
+    props.optimisticMessages.length === 0
+      ? null
+      : new Set(projection?.messages.map((message) => message.id));
+  const workflow = projection ? deriveThreadQueueWorkflowState(projection, messages) : null;
+  const serverQueued = workflow?.queuedRuns ?? [];
+  const queuedImageAttachmentResources = serverQueued.flatMap(({ attachments }) =>
+    attachments.flatMap((attachment) =>
+      isImageAttachment(attachment)
+        ? [{ _tag: "attachment" as const, attachmentId: attachment.id }]
+        : [],
+    ),
+  );
   const queuedImageAttachmentUrls = useAssetUrls(
     props.environmentId,
     queuedImageAttachmentResources,
   );
-  const workflow = projection ? deriveThreadQueueWorkflowState(projection, messages) : null;
-  const serverQueued = workflow?.queuedRuns ?? [];
   const serverOrder = serverQueued.map(({ run }) => run.id).join();
   const queued =
     droppedOrder?.base === serverOrder
@@ -197,7 +195,7 @@ export function QueuedRunsControl({
     }),
   );
   const optimisticQueued = props.optimisticMessages.filter(
-    (message) => message.inputIntent === "queued_turn" && !acknowledgedMessageIds.has(message.id),
+    (message) => message.inputIntent === "queued_turn" && !acknowledgedMessageIds?.has(message.id),
   );
   const items = [
     ...queued.map(({ run, text, attachments, context, message }, serverIndex) => ({
@@ -633,7 +631,7 @@ function SortableQueueItem({
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
-        "group/queued flex w-full flex-col items-end gap-1",
+        "group/queued @container/queued flex w-full flex-col items-end gap-1",
         isDragging && "relative z-10 opacity-80",
       )}
     >
@@ -803,9 +801,10 @@ function QueuedMessage(props: {
           </div>
         ) : null}
       </div>
-      <div className="flex items-center gap-0.5 pe-1 text-xs text-muted-foreground">
+      {/* Keep the commands together when a long sender link or timestamp needs its own line. */}
+      <div className="flex max-w-full flex-wrap items-center justify-end gap-0.5 pe-1 text-xs text-muted-foreground">
         {props.message ? (
-          <span className="me-1 flex items-center gap-2 px-1 opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100">
+          <span className="flex max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1 px-1 opacity-0 transition-opacity duration-200 @max-lg/queued:opacity-100 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100">
             {attribution === "agent" &&
             senderRef &&
             // Only an environment this client is connected to can open the sender's thread there.
@@ -837,7 +836,9 @@ function QueuedMessage(props: {
             />
           </span>
         ) : null}
-        {props.children}
+        <div className="flex max-w-full flex-wrap items-center justify-end gap-0.5 pointer-coarse:gap-x-5 pointer-coarse:gap-y-4 pointer-coarse:py-2">
+          {props.children}
+        </div>
       </div>
     </>
   );
