@@ -86,7 +86,6 @@ import {
   ThreadListV2SettledShelfHeader,
   ThreadListV2ShowMoreRow,
   ThreadListV2SnoozedShelfHeader,
-  ThreadListV2HiddenShelfHeader,
   ThreadListV2WorkingShelfHeader,
 } from "../threads/thread-list-v2-items";
 import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider-instance";
@@ -478,7 +477,6 @@ export function HomeScreen(props: HomeScreenProps) {
   const {
     loaded: shelfPreferencesLoaded,
     settledShelfExpanded,
-    hiddenShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
     workingShelfExpanded,
@@ -486,7 +484,6 @@ export function HomeScreen(props: HomeScreenProps) {
     collapsedProjectFolderKeys,
     toggleSettledShelf,
     toggleSnoozedShelf,
-    toggleHiddenShelf,
     toggleWorkingShelf,
     toggleProjectFolder,
   } = useThreadListV2ShelfPreferences();
@@ -550,7 +547,6 @@ export function HomeScreen(props: HomeScreenProps) {
     shelfPreferencesLoaded,
     workingShelfEnabled,
     workingShelfExpanded,
-    hiddenShelfExpanded,
     projectFolders,
     snoozedShelfExpanded,
     settledShelfExpanded,
@@ -762,16 +758,6 @@ export function HomeScreen(props: HomeScreenProps) {
           expanded={item.expanded}
           onToggle={toggleSnoozedShelf}
           pane={sidebarSurface ? "sidebar" : "screen"}
-        />
-      );
-    }
-    if (item.type === "v2-hidden-shelf") {
-      return (
-        <ThreadListV2HiddenShelfHeader
-          count={item.count}
-          disabled={item.disabled}
-          expanded={item.expanded}
-          onToggle={toggleHiddenShelf}
         />
       );
     }

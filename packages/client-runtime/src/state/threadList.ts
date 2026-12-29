@@ -21,7 +21,7 @@ import {
   type ThreadSearchShell,
 } from "./threadSearch.ts";
 import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
-import { effectiveSnoozed } from "./threadSettled.ts";
+import { effectiveSnoozed, isIndefiniteSnooze } from "./threadSettled.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
 import {
   sortActiveThreadsByOrderKey,
@@ -213,8 +213,6 @@ export interface ThreadListPartition<T> {
   readonly activeThreads: readonly T[];
   readonly workingThreads: readonly T[];
   readonly snoozedThreads: readonly T[];
-  /** Snoozed with no wake time, most recently hidden first. */
-  readonly hiddenThreads: readonly T[];
   readonly settledThreads: readonly T[];
   readonly searchableThreads: readonly T[];
   readonly nextSnoozeWakeAt: string | null;
@@ -286,22 +284,16 @@ export function partitionThreadList<T extends PartitionableThread>(
         : sortActiveThreadsByOrderKey(active, undefined, visibleThreads),
   );
   const workingThreads = adjacentGroupMembers(sortWorkingThreadsBySend(working));
-  const hidden = snoozed.filter((thread) => isOpenEndedSnooze(thread.snoozedUntil));
-  const snoozedThreads = adjacentGroupMembers(
-    sortSnoozedThreads(
-      hidden.length === 0 ? snoozed : snoozed.filter((thread) => !hidden.includes(thread)),
-    ),
-  );
-  // Most recently hidden first: older ones are the next to move to the archive.
-  const hiddenThreads = [...hidden].sort(
-    (left, right) =>
-      firstValidTimestampMs(right.snoozedAt ?? null) -
-      firstValidTimestampMs(left.snoozedAt ?? null),
-  );
+  const snoozedThreads = adjacentGroupMembers(sortSnoozedThreads(snoozed));
   // Settled stays in settled order: the shelf pages by thread, then gathers each page's groups.
   const settledThreads = (input.sortSettled ?? sortSettledThreads)(settled);
   const nextSnoozeWakeAt =
-    snoozedThreads.find((thread) => thread.snoozedUntil != null)?.snoozedUntil ?? null;
+    snoozedThreads.find(
+      ({ snoozedUntil }) =>
+        snoozedUntil != null &&
+        !isOpenEndedSnooze(snoozedUntil) &&
+        !isIndefiniteSnooze(snoozedUntil),
+    )?.snoozedUntil ?? null;
 
   return {
     visibleThreads,
@@ -309,14 +301,12 @@ export function partitionThreadList<T extends PartitionableThread>(
     activeThreads,
     workingThreads,
     snoozedThreads,
-    hiddenThreads,
     settledThreads,
     searchableThreads: [
       ...pinnedThreads,
       ...activeThreads,
       ...workingThreads,
       ...snoozedThreads,
-      ...hiddenThreads,
       ...settledThreads,
     ],
     nextSnoozeWakeAt,

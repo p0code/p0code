@@ -387,13 +387,12 @@ local time zone, or a duration in minutes, hours, or days. Durations start when
 you confirm; one day means 24 hours. On web and desktop, you can also snooze
 several selected threads together. Choose **Wake thread** to bring a thread back early.
 
-Choose **Snooze → Until I bring it back** to hide a thread with no wake time. It moves
-to its own **Hidden** section, below **Snoozed**, and never wakes on the clock; bring it
-back from its menu, the command palette (**Bring thread back**), or the **Thread: Hide or
+Threads with no wake time appear together under **Snoozed** with an **∞**. This includes
+threads you hid and threads you snoozed indefinitely. Bring a thread back from its menu, the command palette (**Bring thread back**), or the **Thread: Hide or
 Bring Back** shortcut. A hidden thread with a scheduled limit continuation still resumes
 at the reset.
 
-A thread that stays hidden for 30 days moves to the archive, unless it has an open pull
+**Snooze → Indefinitely** is exempt from automatic archiving. A thread you hide for 30 days moves to the archive, unless it has an open pull
 request or is still working. Change the number of days, or turn this off, under
 **Settings → Threads → Archive hidden threads**. Archived threads can be restored from
 the archive.

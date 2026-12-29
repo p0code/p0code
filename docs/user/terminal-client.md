@@ -34,7 +34,7 @@ If no project contains the current folder, run `/add` to add it. Paths are on th
 
 ## Run many agents
 
-Start as many threads as you like: each keeps working while you move on. The sidebar sorts threads the same way the desktop app does: pinned threads, then active ones, then the **Working**, **Snoozed**, **Hidden**, and **Settled** shelves at the bottom. Shelves start folded, but the thread you have open always stays in view. A snoozed thread comes back at its wake time, or sooner if it needs an approval, asks a new question, or fails. A hidden thread stays away until you bring it back. Subagents that are still running appear under their parent thread.
+Start as many threads as you like: each keeps working while you move on. The sidebar sorts threads the same way the desktop app does: pinned threads, then active ones, then the **Working**, **Snoozed**, and **Settled** shelves at the bottom. Shelves start folded, but the thread you have open always stays in view. A snoozed thread comes back at its wake time, or sooner if it needs an approval, asks a new question, or fails. Threads with no wake time appear in **Snoozed** with an **∞**. Subagents that are still running appear under their parent thread.
 
 | Mark | Meaning                             |
 | ---- | ----------------------------------- |

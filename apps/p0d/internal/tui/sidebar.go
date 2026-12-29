@@ -27,7 +27,7 @@ const (
 
 // Shelves sit under the active list in the desktop sidebar's order and start folded.
 var shelves = []struct{ name, label string }{
-	{"working", "Working"}, {"snoozed", "Snoozed"}, {"hidden", "Hidden"}, {"settled", "Settled"},
+	{"working", "Working"}, {"snoozed", "Snoozed"}, {"settled", "Settled"},
 }
 
 const (
@@ -46,7 +46,7 @@ type sideRow struct {
 }
 
 // sideRows lays the threads out the way the desktop sidebar does: pinned, then active,
-// then the Working, Snoozed, Hidden and Settled shelves. Snoozed wins over settled, settled
+// then the Working, Snoozed and Settled shelves. Snoozed wins over settled, settled
 // over pinned; Working takes running threads out of the active list.
 func (m *model) sideRows() []sideRow {
 	now := time.Now()
@@ -76,8 +76,6 @@ func (m *model) sideRows() []sideRow {
 	for _, t := range top {
 		var g string
 		switch {
-		case t.Hidden(now):
-			g = "hidden"
 		case t.Snoozed(now):
 			g = "snoozed"
 		case t.Settled():
@@ -184,7 +182,6 @@ var shelfOrder = map[string]func(a, b *p0api.Thread) int{
 		return stamp(&t.CreatedAt, sent)
 	}),
 	"snoozed": func(a, b *p0api.Thread) int { return strings.Compare(stamp(a.SnoozedUntil), stamp(b.SnoozedUntil)) },
-	"hidden":  newestFirst(func(t *p0api.Thread) string { return stamp(t.SnoozedAt) }),
 	"settled": newestFirst(func(t *p0api.Thread) string {
 		if t.SettledAt != nil {
 			return *t.SettledAt
@@ -438,8 +435,6 @@ func (m *model) sidebarView(h int) string {
 			quiet := t.Settled() || t.Snoozed(now)
 			when := relTime(t.UpdatedAt)
 			switch {
-			case t.Hidden(now):
-				when = ""
 			case t.Snoozed(now):
 				when = wakeLabel(*t.SnoozedUntil, now)
 			case t.Settled() && t.SettledAt != nil:

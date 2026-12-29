@@ -1043,8 +1043,8 @@ describe("resolveScopedNewThreadProjectRef", () => {
   });
 });
 
-describe("hidden sidebar section", () => {
-  it("puts an open-ended snooze in Hidden and a timed one in Snoozed", () => {
+describe("snoozed sidebar section", () => {
+  it("keeps no-wake threads with timed snoozes without scheduling a wake for them", () => {
     const environmentId = EnvironmentId.make("environment-hidden");
     const thread = (id: string, snoozedUntil: string) =>
       ({
@@ -1066,17 +1066,22 @@ describe("hidden sidebar section", () => {
       }) as unknown as EnvironmentThreadShell;
     const partition = partitionThreadList({
       threads: [
-        thread("timed", "2026-01-02T00:00:00.000Z"),
         thread("open", OPEN_ENDED_SNOOZE_UNTIL),
+        thread("timed", "2026-01-02T00:00:00.000Z"),
       ],
       now: "2026-01-01T12:00:00.000Z",
     });
-    expect(partition.snoozedThreads.map((entry) => entry.id)).toEqual(["timed"]);
-    expect(partition.hiddenThreads.map((entry) => entry.id)).toEqual(["open"]);
+    expect(partition.snoozedThreads.map((entry) => entry.id)).toEqual(["timed", "open"]);
+    expect(partition.nextSnoozeWakeAt).toBe("2026-01-02T00:00:00.000Z");
+    const parked = partitionThreadList({
+      threads: [thread("open", OPEN_ENDED_SNOOZE_UNTIL)],
+      now: "2026-01-01T12:00:00.000Z",
+    });
+    expect(parked.nextSnoozeWakeAt).toBeNull();
   });
 
-  it("accepts no drops into Hidden, and dragging out of it wakes the thread", () => {
-    expect(resolveSidebarDropVerb("active", "hidden")).toBeNull();
-    expect(resolveSidebarDropVerb("hidden", "active")).toBe("wake");
+  it("accepts no drops into Snoozed, and dragging out of it wakes the thread", () => {
+    expect(resolveSidebarDropVerb("active", "snoozed")).toBeNull();
+    expect(resolveSidebarDropVerb("snoozed", "active")).toBe("wake");
   });
 });

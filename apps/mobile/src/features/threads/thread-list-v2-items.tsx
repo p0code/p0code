@@ -453,19 +453,6 @@ const SHELF_COPY = {
     collapse: msg("Collapses the snoozed threads."),
     expand: msg("Expands the snoozed threads."),
   },
-  hidden: {
-    label: msg({ context: "thread list section" })`Hidden`,
-    count: ({ count }: { count: number }) =>
-      msg`${plural(
-        { count },
-        {
-          one: part`${{ count }} hidden thread`,
-          other: part`${{ count }} hidden threads`,
-        },
-      )}`,
-    collapse: msg("Collapses the hidden threads."),
-    expand: msg("Expands the hidden threads."),
-  },
   settled: {
     label: msg({ context: "thread list section" })`Settled`,
     count: ({ count }: { count: number }) =>
@@ -532,12 +519,6 @@ export const ThreadListV2SnoozedShelfHeader = memo(function ThreadListV2SnoozedS
   props: ThreadListV2ShelfHeaderProps,
 ) {
   return <ThreadListV2ShelfHeader {...props} kind="snoozed" />;
-});
-
-export const ThreadListV2HiddenShelfHeader = memo(function ThreadListV2HiddenShelfHeader(
-  props: ThreadListV2ShelfHeaderProps,
-) {
-  return <ThreadListV2ShelfHeader {...props} kind="hidden" />;
 });
 
 export const ThreadListV2SettledShelfHeader = memo(function ThreadListV2SettledShelfHeader(

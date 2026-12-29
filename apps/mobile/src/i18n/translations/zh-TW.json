@@ -3389,7 +3389,6 @@
   ],
   "bed764f3d7060bcc": "快取過期前",
   "cba52a6b34d8905d": "Indefinitely",
-  "d769ba36527a337e": "已隱藏",
   "2f6c81d757321d23": "現在",
   "8d962e28492f3fd6": [["minutes"], " 分鐘"],
   "410d2dafa1c24692": [["hours"], " 小時"],
@@ -11779,19 +11778,6 @@
   ],
   "5ddd049321f44c54": "摺疊已暫緩的會話。",
   "bae3401c359f4e86": "展開已暫緩的會話。",
-  "484712e66df5b34e": "已隱藏",
-  "c3ab6b10bfd4d0de": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " hidden thread"],
-        "other": [["count"], " hidden threads"]
-      }
-    ]
-  ],
-  "bdf094b13f693010": "收合已隱藏的對話串。",
-  "c05ce0e4ca4a36fb": "展開已隱藏的對話串。",
   "9a70900ce98fb00e": [
     [
       "count",

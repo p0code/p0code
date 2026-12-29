@@ -281,11 +281,11 @@ describe("resolveSnoozePresets", () => {
     expect(new Date(presets[0]!.snoozedUntil)).toEqual(localDate(2026, 4, 20, 9));
   });
 
-  it("keeps Indefinitely a snooze, apart from Hide, which auto-archives", () => {
+  it("shows infinity for both kinds of snooze without a wake time", () => {
     const indefinite = resolveSnoozePresets(new Date(NOW)).at(-1)!;
     expect(isOpenEndedSnooze(indefinite.snoozedUntil)).toBe(false);
     expect(snoozeWakeLabel(indefinite.snoozedUntil, { now: NOW })).toBe("∞");
-    expect(snoozeWakeLabel(OPEN_ENDED_SNOOZE_UNTIL, { now: NOW })).toBe("Hidden");
+    expect(snoozeWakeLabel(OPEN_ENDED_SNOOZE_UNTIL, { now: NOW })).toBe("∞");
   });
 });
 

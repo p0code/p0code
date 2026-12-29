@@ -48,20 +48,20 @@ func TestSidebarSectionsFollowTheApp(t *testing.T) {
 		{"id":"woke","projectId":"p1","title":"Woke","status":"waiting","createdAt":"2026-03-08T00:00:00.000Z","snoozedUntil":"2099-01-01T00:00:00.000Z","snoozedAt":"2026-03-01T00:00:00.000Z","pendingRuntimeRequest":{"id":"r3","kind":"command"},"lineage":{}},
 		{"id":"hid","projectId":"p1","title":"Hidden","status":"completed","snoozedUntil":"9999-12-31T00:00:00.000Z","snoozedAt":"2026-03-01T00:00:00.000Z","lineage":{}},
 		{"id":"gone","projectId":"p1","title":"Archived","status":"completed","archivedAt":"2026-03-01T00:00:00.000Z","lineage":{}}]`)
-	want := "new t:pin gap t:woke t:ask t:old s:working s:snoozed s:hidden s:settled"
+	want := "new t:pin gap t:woke t:ask t:old s:working s:snoozed s:settled"
 	if got := rowKeys(m.sideRows()); got != want {
 		t.Fatalf("rows\n got %s\nwant %s", got, want)
 	}
-	for _, shelf := range []string{"working", "snoozed", "hidden", "settled"} {
+	for _, shelf := range []string{"working", "snoozed", "settled"} {
 		m.expanded["s:"+shelf] = true
 	}
-	want = "new t:pin gap t:woke t:ask t:old s:working t:run >t:kid s:snoozed t:snz t:later s:hidden t:hid s:settled t:done"
+	want = "new t:pin gap t:woke t:ask t:old s:working t:run >t:kid s:snoozed t:snz t:later t:hid s:settled t:done"
 	if got := rowKeys(m.sideRows()); got != want {
 		t.Fatalf("unfolded\n got %s\nwant %s", got, want)
 	}
 	clear(m.expanded)
 	m.threadID = "hid"
-	if got := rowKeys(m.sideRows()); !strings.Contains(got, "s:hidden t:hid s:settled") {
+	if got := rowKeys(m.sideRows()); !strings.Contains(got, "s:snoozed t:hid s:settled") {
 		t.Fatalf("a folded shelf should keep the open thread: %s", got)
 	}
 	if running, waiting := m.sideCounts(); running != 2 || waiting != 3 {
@@ -106,6 +106,11 @@ func TestSnoozeChoices(t *testing.T) {
 	for _, c := range snoozeChoices(nil, evening) {
 		if c.label == "This evening" {
 			t.Fatal("a time already passed today is left out")
+		}
+	}
+	for _, until := range []string{"9999-12-30T00:00:00.000Z", p0api.OpenEndedSnooze} {
+		if got := wakeLabel(until, time.Now()); got != "∞" {
+			t.Fatalf("wakeLabel(%s) = %s", until, got)
 		}
 	}
 	if got := wakeLabel("2026-03-04T12:30:00Z", time.Date(2026, 3, 4, 10, 0, 0, 0, time.UTC)); got != "3h" {
