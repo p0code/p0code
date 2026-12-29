@@ -273,10 +273,13 @@ export function inlineCodeFilePathCandidate(codeText: string): string | null {
       splitMarkdownLinkSearchAndHash(withoutPosition).path,
     );
     if (/[&',!#%?]/.test(decodedPath)) return null;
-    const firstSegment = withoutPosition.split("/", 1)[0] ?? withoutPosition;
+    const firstSegment = withoutPosition.split("/")[0] ?? withoutPosition;
     if (looksLikeHostname(firstSegment, hasPosition)) return null;
-    const path = withoutPosition.replace(/[/\\]+$/, "");
-    const basename = path.slice(nameStart(path, true));
+    const basename =
+      withoutPosition
+        .replace(/[/\\]+$/, "")
+        .split(/[\\/]/)
+        .at(-1) ?? "";
     if (VERSION_SUFFIX_PATTERN.test(basename)) return null;
     if (!FILE_EXTENSION_PATTERN.test(basename)) {
       if (!hasPosition) return EXTENSIONLESS_FILE_NAMES.has(basename) ? candidate : null;
