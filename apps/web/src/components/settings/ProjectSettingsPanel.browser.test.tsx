@@ -34,6 +34,7 @@ type SessionResult = AsyncResult.AsyncResult<AuthSessionState, Error>;
 const state = vi.hoisted(() => ({
   sessions: new Map<EnvironmentId, Atom.Writable<SessionResult>>(),
   projects: [] as Project[],
+  hiddenMachines: new Set<EnvironmentId>(),
   update:
     vi.fn<
       (request: {
@@ -77,6 +78,7 @@ vi.mock(import("~/state/environments"), async (original) => ({
 vi.mock(import("~/state/entities"), async (original) => ({
   ...(await original()),
   useProjects: (() => state.projects) as never,
+  useProfileHiddenEnvironmentIds: () => state.hiddenMachines,
   readThreadShells: () => [],
   useServerConfigs: (() =>
     new Map(
@@ -179,6 +181,7 @@ function deferred<T>() {
 function setup() {
   vi.clearAllMocks();
   state.sessions.clear();
+  state.hiddenMachines.clear();
   for (const id of [primaryId, remoteId])
     state.sessions.set(id, Atom.make<SessionResult>(writable()).pipe(Atom.keepAlive));
   state.projects = [primaryId, remoteId].map((environmentId) => ({
@@ -522,6 +525,17 @@ describe("project settings permissions", () => {
 });
 
 describe("project settings scope", () => {
+  it("keeps machines outside the active profile out of the environment picker", async () => {
+    setup();
+    state.hiddenMachines.add(remoteId);
+    await using screen = await mountSettings({});
+    await userEvent.click(
+      screen.getByRole("button", { name: "Environment scope: All environments" }),
+    );
+    await expect.element(page.getByRole("menuitemradio", { name: /primary/ })).toBeVisible();
+    expect(page.getByRole("menuitemradio", { name: /remote/ }).query()).toBeNull();
+  });
+
   it("lists only the selected environment's projects and keeps it when one is opened", async () => {
     setup();
     const [primaryProject, remoteProject] = state.projects;

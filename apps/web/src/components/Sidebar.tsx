@@ -4661,6 +4661,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               <li key="pinned-bots" className="list-none py-2">
                                 <ul
                                   role="presentation"
+                                  data-sidebar-grid=""
                                   className="grid grid-cols-[repeat(auto-fill,minmax(min(4.5rem,100%),1fr))] gap-y-2"
                                 >
                                   {Array.from(pinnedBotKeys, (key) =>

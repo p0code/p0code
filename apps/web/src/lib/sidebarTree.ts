@@ -1,4 +1,27 @@
 const ROW = "[data-sidebar-row]";
+const navigationKeys = new Set(["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Home", "End"]);
+
+// The bot grid uses auto-fill. Read its resolved tracks on demand so resizing or
+// changing the interface scale never leaves keyboard navigation a column off.
+function gridNeighbor(grid: HTMLElement, rows: HTMLElement[], index: number, key: string) {
+  const style = getComputedStyle(grid);
+  const columns = style.gridTemplateColumns.split(" ").length;
+  let first = index;
+  let last = index;
+  while (first > 0 && grid.contains(rows[first - 1]!)) first--;
+  while (last + 1 < rows.length && grid.contains(rows[last + 1]!)) last++;
+  const column = (index - first) % columns;
+  if (key === "ArrowUp") {
+    return rows[index - columns < first ? first - 1 : index - columns];
+  }
+  if (key === "ArrowDown") {
+    const nextLine = index - column + columns;
+    return rows[nextLine > last ? last + 1 : Math.min(index + columns, last)];
+  }
+  const forward = (key === "ArrowRight") !== (style.direction === "rtl");
+  if (forward) return column < columns - 1 && index < last ? rows[index + 1] : undefined;
+  return column > 0 ? rows[index - 1] : undefined;
+}
 
 /** Ref callback for a sidebar list; installs its keyboard navigation and returns its cleanup. */
 export function attachSidebarTree(element: HTMLElement | null) {
@@ -34,10 +57,18 @@ export function installSidebarTree(root: HTMLElement) {
       : null;
   };
 
-  const focusRow = (row: HTMLElement) => {
+  // focusin fires synchronously. Reuse the current snapshot during an arrow move
+  // instead of querying and filtering every thread again.
+  let navigatingRows: HTMLElement[] | undefined;
+  const focusRow = (row: HTMLElement, rows: HTMLElement[]) => {
     // Revealing before focusing also materializes content-visibility:auto descendants.
     row.scrollIntoView({ block: "nearest" });
-    row.focus({ preventScroll: true });
+    navigatingRows = rows;
+    try {
+      row.focus({ preventScroll: true });
+    } finally {
+      navigatingRows = undefined;
+    }
   };
 
   // A row that moves shelves remounts and drops focus to the body; follow it.
@@ -76,7 +107,7 @@ export function installSidebarTree(root: HTMLElement) {
     if (!row) return;
     focusedId = row.dataset.sidebarRow;
     focusedParent = row.dataset.sidebarParent;
-    focusedIndex = visibleRows().indexOf(row);
+    focusedIndex = (navigatingRows ?? visibleRows()).indexOf(row);
   };
   const onKeyDown = (event: KeyboardEvent) => {
     const row = event.target;
@@ -104,10 +135,19 @@ export function installSidebarTree(root: HTMLElement) {
       event.shiftKey
     )
       return;
-    if (!(row instanceof HTMLElement) || !row.matches(ROW)) return;
+    if (!navigationKeys.has(event.key) || !(row instanceof HTMLElement) || !row.matches(ROW))
+      return;
     const rows = visibleRows();
     const index = rows.indexOf(row);
     if (index < 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const grid = row.closest<HTMLElement>("[data-sidebar-grid]");
+    if (grid && event.key.startsWith("Arrow")) {
+      const neighbor = gridNeighbor(grid, rows, index, event.key);
+      if (neighbor) focusRow(neighbor, rows);
+      return;
+    }
     let target: HTMLElement | undefined;
     switch (event.key) {
       case "ArrowDown":
@@ -136,13 +176,8 @@ export function installSidebarTree(root: HTMLElement) {
             (candidate) => candidate.dataset.sidebarRow === row.dataset.sidebarParent,
           );
         break;
-      // Row handlers own Enter, Space, F2 rename, and the context menu.
-      default:
-        return;
     }
-    event.preventDefault();
-    event.stopPropagation();
-    if (target) focusRow(target);
+    if (target) focusRow(target, rows);
   };
   const onKeyUp = (event: KeyboardEvent) => {
     if (!contextMenuRow || (event.key !== "ContextMenu" && event.key !== "F10")) return;

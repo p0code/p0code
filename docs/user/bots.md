@@ -15,7 +15,7 @@ To jump to a bot on web or desktop, open the command palette, choose **Bots** wi
 
 ## Manage a bot
 
-New bots appear as round avatars above your pinned conversations on web and desktop. Select an avatar to open the bot. Three dots mean it’s working. Hover to see its machine and model. In the chat header, select the avatar to manage the bot.
+New bots appear as round avatars above your pinned conversations on web and desktop. Select an avatar to open the bot. With the keyboard, use the arrow keys to move between avatars and Enter to open one. Three dots mean it’s working. Hover to see its machine and model. In the chat header, select the avatar to manage the bot.
 
 Bots you group stay with their group. Unpinning a bot keeps it in **Settings → Bots**. Renaming it keeps its avatar, profile and history.
 

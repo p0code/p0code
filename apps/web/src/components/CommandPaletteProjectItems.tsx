@@ -19,6 +19,7 @@ import {
 } from "./CommandPalette.logic";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { ProjectFavicon } from "./ProjectFavicon";
+import { StartTruncatedPath } from "./StartTruncatedPath";
 import { COMMAND_PALETTE_META_ICON_CLASS, CommandPaletteMetaDot } from "./ThreadCommandSubtitle";
 import { textDirection } from "~/textDirection";
 
@@ -173,7 +174,7 @@ function ProjectLocationDescription(props: {
     machine: "server",
   };
   return (
-    <span className="flex min-w-0 items-center gap-1">
+    <span className="@container/location flex min-w-0 flex-wrap items-center gap-x-1">
       {props.current ? (
         <>
           <span className="shrink-0">
@@ -182,7 +183,7 @@ function ProjectLocationDescription(props: {
           <CommandPaletteMetaDot />
         </>
       ) : null}
-      <span className="inline-flex min-w-0 items-center gap-1">
+      <span className="inline-flex min-w-0 items-center gap-1 @max-2xs/location:flex-1 @2xs/location:max-w-[45%]">
         {location.kind === "remote" ? (
           <EnvironmentMachineIcon
             aria-hidden
@@ -194,8 +195,10 @@ function ProjectLocationDescription(props: {
           {location.label}
         </span>
       </span>
-      <CommandPaletteMetaDot />
-      <span className="min-w-0 flex-1 truncate">{props.workspaceRoot}</span>
+      <span className="@max-2xs/location:hidden">
+        <CommandPaletteMetaDot />
+      </span>
+      <StartTruncatedPath className="basis-full @2xs/location:flex-1" path={props.workspaceRoot} />
     </span>
   );
 }

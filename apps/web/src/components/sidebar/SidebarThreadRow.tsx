@@ -2212,7 +2212,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               </span>
             ) : null}
           </span>
-          <span className="absolute end-0 top-0 grid size-5 place-items-center rounded-full bg-sidebar opacity-0 group-hover/sidebar-row:opacity-100 focus-within:opacity-100">
+          <span className="pointer-events-none absolute end-0 top-0 grid size-5 place-items-center rounded-full bg-sidebar opacity-0 group-hover/sidebar-row:pointer-events-auto group-hover/sidebar-row:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
             {pinIndicator}
           </span>
           {isRenaming ? (
