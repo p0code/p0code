@@ -24,6 +24,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as References from "effect/References";
 import * as Stream from "effect/Stream";
+import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
 
@@ -285,6 +286,61 @@ it.effect("does not send a token to whatever took over a dead server's port", ()
     assert.equal(requests, 0);
     assert.equal((yield* readProjects(baseDir)).projects[0]?.workspaceRoot, workspaceRoot);
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "lists only project identifiers and archive state from the live snapshot, omitting scripts",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "p0-project-list-" });
+      yield* persistServerRuntimeState({
+        path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+        state: yield* makePersistedServerRuntimeState({
+          config: { host: "127.0.0.1", devUrl: undefined },
+          port: 3_773,
+        }),
+      });
+      const now = "2026-01-01T00:00:00.000Z";
+      const active = { id: "one", title: "API", workspaceRoot: "/one/api" };
+      const archived = { id: "two", title: "API", workspaceRoot: "/two/api", archivedAt: now };
+      const project = {
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+        defaultModelSelection: null,
+        scripts: [
+          {
+            id: "run",
+            name: "Run",
+            command: "private-command",
+            icon: "play",
+            runOnWorktreeCreate: false,
+          },
+        ],
+      };
+      const fetch: typeof globalThis.fetch = async () =>
+        Response.json({
+          updatedAt: now,
+          projects: [
+            { ...project, ...active },
+            { ...project, ...archived },
+            { ...project, ...active, id: "removed", deletedAt: now },
+          ],
+        });
+      const list = (...args: string[]) =>
+        runCli(["project", "list", "--base-dir", baseDir, "--json", ...args]).pipe(
+          Effect.provideService(FetchHttpClient.Fetch, fetch),
+        );
+      yield* list();
+      yield* list("--include-archived");
+      assert.deepEqual(
+        (yield* TestConsole.logLines).map((line) => JSON.parse(String(line))),
+        [[{ ...active, archivedAt: null }], [{ ...active, archivedAt: null }, archived]],
+      );
+    }).pipe(
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, TestConsole.layer)),
+    ),
 );
 
 it.effect("tells the user to pass --force when a live server refuses a nonempty project", () =>
