@@ -14449,6 +14449,9 @@
       }
     ]
   ],
+  "3fb625ee9ba104cc": "Zeichnung verwerfen?",
+  "4a4e37a41d3de9da": "Blau",
+  "fbc42fda191fad27": "Zeichenfläche",
   "2dc7537ebf8980d5": "Der Host hat es abgelehnt. Prüfe, ob du Schreibzugriff auf das Quell-Repository hast und der Branch sich seit dem Laden dieser Seite nicht bewegt hat.",
   "5562b950268e9d66": "Der Host hat es abgelehnt. Prüfe, ob du Schreibzugriff für Actions hast und diese Workflow-Läufe noch auf Genehmigung warten.",
   "372cde75448ab688": "Auto-Merge (Merge)",

@@ -278,6 +278,7 @@ import {
   ComposerCommandMenuLayer,
   DeferredComposerCommandMenuLayer,
 } from "./ComposerCommandMenuLayer";
+import { ComposerDrawingDialog } from "./ComposerDrawingDialog";
 import { AgentAudioDialog } from "./AgentAudioDialog";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
@@ -3647,6 +3648,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       insertLocalFileFallbackPaths: insertLocalFileFallbackPathsStable,
     });
 
+  const [drawingTarget, setDrawingTarget] = useState<string | null>(null);
+  if (
+    drawingTarget !== null &&
+    (drawingTarget !== attachmentTargetKey || !showComposerAttachAction)
+  ) {
+    setDrawingTarget(null);
+  }
+
   const [audioDialogTarget, setAudioDialogTarget] = useState<string | null>(null);
   const audioTarget =
     audioTargetAvailable &&
@@ -4485,6 +4494,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ) : null;
   const composerAttachButton = showComposerAttachAction ? (
     <ComposerAttachButton
+      onDraw={() => setDrawingTarget(attachmentTargetKey)}
       onOpenPicker={() => composerAttachInputRef.current?.click()}
       onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
       onAddSecret={
@@ -5147,6 +5157,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   return (
     <>
       {composerForm}
+      {drawingTarget === attachmentTargetKey && showComposerAttachAction ? (
+        <ComposerDrawingDialog
+          onClose={() => setDrawingTarget(null)}
+          onAttach={async (file) => {
+            const isCurrent = () =>
+              composerMountedRef.current && attachmentTargetKeyRef.current === drawingTarget;
+            if (!isCurrent()) return false;
+            const { staged, inserted } = await stageComposerAttachments([file]);
+            if (!isCurrent() || !staged) return false;
+            setDrawingTarget(null);
+            if (!inserted) scheduleComposerFocus();
+            return true;
+          }}
+        />
+      ) : null}
       {secretAvailable && addingSecret?.key === attachmentTargetKey ? (
         <AddSecretDialog
           key={attachmentTargetKey}

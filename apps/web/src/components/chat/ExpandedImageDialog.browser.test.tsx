@@ -8,6 +8,7 @@ import { act, render } from "../../../test/render";
 import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { isMacPlatform } from "~/lib/utils";
 import { PortalContainerContext } from "../ui/portal-container";
+import { ComposerDrawingDialog } from "./ComposerDrawingDialog";
 import { ExpandedImageDialog } from "./ExpandedImageDialog";
 import { ZoomableImage } from "./ZoomableImage";
 
@@ -359,4 +360,35 @@ describe("ExpandedImageDialog", () => {
     await press("z", modKey);
     expect(overlay.querySelector("text")).toBeNull();
   });
+});
+
+it("exports a tap on blank paper as ink on an opaque PNG and retains it after a failed attachment", async () => {
+  const onAttach = vi
+    .fn<(file: File) => Promise<boolean>>()
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(true);
+  await using screen = await render(
+    <ComposerDrawingDialog onAttach={onAttach} onClose={vi.fn()} />,
+    { router: false },
+  );
+  const attach = screen.getByRole("button", { name: "Attach to chat" });
+  await expect.element(attach).toBeDisabled();
+  await screen.getByRole("img", { name: "Drawing canvas" }).click();
+  await attach.click();
+  await vi.waitFor(() => expect(onAttach).toHaveBeenCalledTimes(1));
+  await expect.element(attach).toBeEnabled();
+  await attach.click();
+  await vi.waitFor(() => expect(onAttach).toHaveBeenCalledTimes(2));
+  const file = onAttach.mock.calls[1]![0];
+  expect(file.type).toBe("image/png");
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const context = canvas.getContext("2d")!;
+  context.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  expect([...context.getImageData(0, 0, 1, 1).data]).toEqual([255, 255, 255, 255]);
+  const center = context.getImageData(canvas.width / 2 - 5, canvas.height / 2 - 5, 10, 10);
+  expect(center.data.some((value) => value < 128)).toBe(true);
 });

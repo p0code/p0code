@@ -14361,6 +14361,9 @@
     ],
     " se fusionó en el host."
   ],
+  "3fb625ee9ba104cc": "¿Descartar el dibujo?",
+  "4a4e37a41d3de9da": "Azul",
+  "fbc42fda191fad27": "Lienzo de dibujo",
   "2dc7537ebf8980d5": "El host lo rechazó. Comprueba que tienes acceso de escritura al repositorio de origen y que la rama no se ha movido desde que se cargó esta página.",
   "5562b950268e9d66": "El host lo rechazó. Comprueba que tienes acceso de escritura a Actions y que estas ejecuciones de flujos de trabajo siguen esperando aprobación.",
   "372cde75448ab688": "Fusión automática (merge)",

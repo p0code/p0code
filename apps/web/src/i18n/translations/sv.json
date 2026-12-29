@@ -14312,6 +14312,9 @@
     ],
     " har mergats på värden."
   ],
+  "3fb625ee9ba104cc": "Vill du kasta teckningen?",
+  "4a4e37a41d3de9da": "Blå",
+  "fbc42fda191fad27": "Rityta",
   "2dc7537ebf8980d5": "Värden nekade. Kontrollera att du har skrivåtkomst till källrepot och att grenen inte har flyttats sedan sidan lästes in.",
   "5562b950268e9d66": "Värden nekade. Kontrollera att du har skrivåtkomst till Actions och att de här arbetsflödeskörningarna fortfarande väntar på godkännande.",
   "372cde75448ab688": "Automatisk merge (merge)",

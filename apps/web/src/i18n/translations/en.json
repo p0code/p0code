@@ -14192,6 +14192,9 @@
     ],
     " was merged on the host."
   ],
+  "3fb625ee9ba104cc": "Discard drawing?",
+  "4a4e37a41d3de9da": "Blue",
+  "fbc42fda191fad27": "Drawing canvas",
   "2dc7537ebf8980d5": "The host refused it. Check that you have write access to the source repository and that the branch has not moved since this page loaded.",
   "5562b950268e9d66": "The host refused it. Check that you have Actions write access and that these workflow runs are still awaiting approval.",
   "372cde75448ab688": "Auto-merge (merge)",
