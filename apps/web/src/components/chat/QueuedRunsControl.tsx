@@ -399,6 +399,14 @@ export function QueuedRunsControl({
                     ),
                   );
               const isEditing = item.runId !== null && item.runId === props.editingRunId;
+              const copyButton =
+                (item.message || item.pending) && previewText ? (
+                  <MessageCopyButton
+                    text={assistantCitationsToPlainText(previewText)}
+                    size="icon-xs"
+                    variant="ghost"
+                  />
+                ) : null;
               // The server decides on the agent's text, and a goal command can stop the turn.
               const sentText = {
                 text: item.message?.text ?? item.text,
@@ -485,18 +493,12 @@ export function QueuedRunsControl({
                           <T>Held for editing</T>
                         </span>
                       ) : null}
-                      {(item.message || item.pending) && previewText ? (
-                        <MessageCopyButton
-                          text={assistantCitationsToPlainText(previewText)}
-                          size="icon-xs"
-                          variant="ghost"
-                        />
-                      ) : null}
                       {isEditing ? (
                         <>
                           <span className="px-1 text-foreground">
                             <T>Editing in the composer</T>
                           </span>
+                          {copyButton}
                           <Button
                             size="xs"
                             variant="ghost"
@@ -507,8 +509,13 @@ export function QueuedRunsControl({
                           </Button>
                         </>
                       ) : (
-                        <>
-                          {handle}
+                        <div className="flex shrink-0 items-center gap-0.5 pointer-coarse:gap-x-5">
+                          {handle ? (
+                            <span className="flex items-center border-e border-border/70 pe-0.5 me-0.5 pointer-coarse:border-transparent">
+                              {handle}
+                            </span>
+                          ) : null}
+                          {copyButton}
                           {/* The span keeps the tooltip, and its reason, on a disabled button. */}
                           <SharedTooltipTrigger
                             render={<span className="flex shrink-0" />}
@@ -563,7 +570,7 @@ export function QueuedRunsControl({
                           >
                             <XIcon />
                           </SharedTooltipTrigger>
-                        </>
+                        </div>
                       )}
                     </QueuedMessage>
                   )}
