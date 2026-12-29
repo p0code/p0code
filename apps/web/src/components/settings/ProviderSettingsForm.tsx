@@ -13,7 +13,7 @@ import {
   type SecretReference,
 } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react";
-import { PlusIcon, XIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
@@ -26,11 +26,13 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import type { ProviderClientDefinition } from "@t3tools/provider-core/client";
+import { ArgumentRows } from "./ArgumentRows";
+import { type ArgumentRow, commandArgumentsEqual, newArgumentRow } from "./argumentRows.logic";
+import { SettingsRow } from "./settingsLayout";
 
 export type SettingsFormDefinition = Pick<ProviderClientDefinition, "settingsSchema"> & {
   readonly driverKind?: ProviderClientDefinition["driverKind"];
 };
-import { SettingsRow } from "./settingsLayout";
 
 export interface ProviderSettingsFieldModel {
   readonly key: string;
@@ -383,7 +385,6 @@ export function deriveProviderSettingsFields(
     });
 }
 
-let commandArgumentDraftId = 0;
 /**
  * Editable rows seeded from a configured value. `seen` is the value the rows
  * were last reconciled against; `lastPublished` is what the rows last sent to
@@ -414,11 +415,6 @@ export function reconcileRowsDraft<V, R>(
   return { rows: echo ? draft.rows : toRows(incoming), seen: incoming, lastPublished: undefined };
 }
 
-const makeCommandArgumentDraftRow = (value: string) => ({
-  id: `provider-argument-${commandArgumentDraftId++}`,
-  value,
-});
-
 // A reseed keeps the id of the next unclaimed row with the same value, so another tab's edit
 // does not remount a row mid-typing and drop what it holds. A value that lost copies remounts:
 // nothing says which copy went, so a deleted row's unfinished edit must not land on a survivor.
@@ -435,12 +431,8 @@ export function toCommandArgumentRows(
   return args.map((value) => {
     const match = unclaimed.findIndex((row) => row.value === value);
     const [previous] = match < 0 ? [] : unclaimed.splice(match, 1);
-    return previous === undefined ? makeCommandArgumentDraftRow(value) : { id: previous.id, value };
+    return previous === undefined ? newArgumentRow(value) : { id: previous.id, value };
   });
-}
-
-function commandArgumentsEqual(left: ReadonlyArray<string>, right: ReadonlyArray<string>) {
-  return left.length === right.length && left.every((argument, index) => argument === right[index]);
 }
 
 function configuredCommandArgs(value: ProviderSettingsFormProps["value"]) {
@@ -460,7 +452,6 @@ function ProviderCommandArguments({
 }: Pick<ProviderSettingsFormProps, "value" | "onChange"> & {
   readonly managedReason: string | undefined;
 }) {
-  const gt = useGT();
   const args = configuredCommandArgs(value);
   const [storedDraft, setDraft] = useState(() => seedRowsDraft(args, toCommandArgumentRows));
   const draft = reconcileRowsDraft(storedDraft, args, commandArgumentsEqual, (incoming) =>
@@ -469,7 +460,7 @@ function ProviderCommandArguments({
   if (draft !== storedDraft) setDraft(draft);
   const rows = draft.rows;
 
-  const updateArguments = (nextRows: typeof rows) => {
+  const updateArguments = (nextRows: ReadonlyArray<ArgumentRow>) => {
     const next = nextRows.map((row) => row.value);
     setDraft({ rows: nextRows, seen: draft.seen, lastPublished: next });
     const config =
@@ -478,62 +469,23 @@ function ProviderCommandArguments({
   };
 
   return (
-    <SettingsRow
-      title={gt`Arguments`}
-      description={gt`One literal argument per row, in launch order.`}
-      managed={managedReason}
-      control={
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => updateArguments([...rows, makeCommandArgumentDraftRow("")])}
-        >
-          <PlusIcon />
-          <T>Add argument</T>
-        </Button>
-      }
+    <ArgumentRows
+      rows={rows}
+      onChange={updateArguments}
+      commitOnBlur
+      readOnly={managedReason !== undefined}
     >
-      {rows.length > 0 ? (
-        <div className="mt-3 min-w-0 space-y-2 pb-2">
-          {rows.map((argument, index) =>
-            managedReason !== undefined ? (
-              <code key={argument.id} className="block min-w-0 truncate text-xs">
-                {argument.value}
-              </code>
-            ) : (
-              <div key={argument.id} className="flex min-w-0 items-center gap-1.5">
-                <DraftInput
-                  size="sm"
-                  font="mono"
-                  value={argument.value}
-                  onCommit={(next) =>
-                    updateArguments(
-                      rows.map((current) =>
-                        current.id === argument.id ? { ...current, value: next } : current,
-                      ),
-                    )
-                  }
-                  aria-label={gt`Argument ${{ number: index + 1 }}`}
-                  spellCheck={false}
-                />
-                <Button
-                  type="button"
-                  size="icon-micro"
-                  variant="ghost-destructive"
-                  onClick={() =>
-                    updateArguments(rows.filter((current) => current.id !== argument.id))
-                  }
-                  aria-label={gt`Remove argument ${{ number: index + 1 }}`}
-                >
-                  <XIcon />
-                </Button>
-              </div>
-            ),
-          )}
-        </div>
-      ) : null}
-    </SettingsRow>
+      {({ title, description, addButton, list }) => (
+        <SettingsRow
+          title={title}
+          description={description}
+          managed={managedReason}
+          control={addButton}
+        >
+          {list === null ? null : <div className="mt-3 pb-2">{list}</div>}
+        </SettingsRow>
+      )}
+    </ArgumentRows>
   );
 }
 
