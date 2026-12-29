@@ -124,6 +124,7 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
+import { hostedThreadLink } from "@t3tools/shared/threadLinks";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import {
@@ -1211,6 +1212,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         stackedThreadToast({
           type: "error",
           title: gt`Failed to copy branch`,
+          description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+        }),
+      );
+    },
+  });
+  const { copyToClipboard: copyThreadLinks } = useCopyToClipboard({
+    onError: (error) => {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`Failed to copy thread links`,
           description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
         }),
       );
@@ -3133,6 +3145,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   },
                 ]
               : []),
+            {
+              id: "copy-thread-links",
+              label: gt`Copy thread links (${{ count }})`,
+            },
             ...(markUnreadThreads.length > 0
               ? [
                   {
@@ -3153,6 +3169,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ),
       );
       if (clicked._tag === "Failure" || clicked.value === null) return;
+      if (clicked.value === "copy-thread-links") {
+        const origin = configuredHostedAppUrl();
+        copyThreadLinks(selectedThreadRefs.map((ref) => hostedThreadLink(ref, origin)).join("\n"));
+        return;
+      }
       const actionTargets =
         clicked.value === "unpin"
           ? pinnedSelectedThreads

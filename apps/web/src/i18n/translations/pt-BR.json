@@ -7758,6 +7758,7 @@
   "c09ae2eda0c0bdb5": "Esta conexão não pode alterar uma ou mais das threads selecionadas.",
   "b80b9f86f2172c46": "Todos os projetos",
   "7f1ecb85ce32596b": "Falha ao copiar o branch",
+  "f5e67330f1884c88": "Não foi possível copiar os links das conversas",
   "373e4ba119612e4e": "Falha ao copiar o ID da thread",
   "98fc8937fe327596": "O título da thread não pode ficar vazio",
   "44d341907571bd4f": "Falha ao renomear a thread",
@@ -7785,6 +7786,7 @@
   "09c559484f1464e3": ["Adiar (", ["count"], ")"],
   "bc5ec5a92e253965": "Personalizado…",
   "fa42b012b8ca6b25": ["Mover para projeto… (", ["count"], ")"],
+  "5bb7efbccefcf2b7": ["Copiar links das conversas (", ["count"], ")"],
   "0dd9c50df357f591": ["Marcar como não lida (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Excluir (", ["count"], ")"],
   "67b15904fced4288": [
