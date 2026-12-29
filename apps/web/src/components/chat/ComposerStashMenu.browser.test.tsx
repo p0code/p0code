@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
@@ -133,4 +133,66 @@ it("ignores Shift and Alt on Mod+Backspace while still deleting on plain Mod+Bac
 
   await press("{Meta>}{Backspace}{/Meta}");
   await expect.element(stash()).not.toBeInTheDocument();
+});
+
+it("searches full prompts and attachment names and restores the selected match", async () => {
+  const entries = ["Unrelated", "Details ".repeat(16) + "Deploy logs", "Build", "Publish"].map(
+    (prompt, i) => ({
+      id: String(i),
+      prompt,
+      createdAt: "2026-10-01T00:00:00.000Z",
+      attachments:
+        i === 3
+          ? [
+              {
+                id: "shot",
+                name: "deploy.png",
+                mimeType: "image/png",
+                sizeBytes: 0,
+                dataUrl: "data:,",
+              },
+            ]
+          : [],
+      droppedImageNames: [],
+    }),
+  );
+  const onRestore = vi.fn();
+  const onDelete = vi.fn();
+  await using screen = await render(
+    <ComposerStashMenu
+      entries={entries}
+      composerFormRef={{ current: null }}
+      stashShortcutLabel={null}
+      onRestore={onRestore}
+      onDelete={onDelete}
+      onClose={vi.fn()}
+    />,
+  );
+  const search = screen.getByRole("searchbox");
+  await search.fill("no match");
+  await expect.element(stash().getByText("No results found.")).toBeVisible();
+  await press("{Enter}");
+  await search.fill("Publish");
+  await press("{Control>}{Backspace}{/Control}");
+  expect(onRestore).not.toHaveBeenCalled();
+  expect(onDelete).not.toHaveBeenCalled();
+  await search.fill("DEPLOY");
+  await expect.element(stash().getByText(/Details/)).toBeVisible();
+  await expect.element(stash().getByText("Publish")).toBeVisible();
+  await expect.element(stash().getByText("Build")).not.toBeInTheDocument();
+  await press("{ArrowDown}");
+  await expect.element(search).toHaveFocus();
+  await press("{Enter}");
+  expect(onRestore).toHaveBeenCalledExactlyOnceWith(entries[3]);
+});
+
+it("returns focus to the unchanged draft when escaping stash search", async () => {
+  await using screen = await render(<Composer initialOpen={false} />);
+  await focus(editor().element());
+  await press("{Control>}s{/Control}");
+  await screen.getByRole("searchbox").fill("second");
+  await press("{Escape}");
+  await expect.element(stash()).not.toBeInTheDocument();
+  await expect.element(editor()).toHaveFocus();
+  await expect.element(editor()).toHaveValue("Unsent draft");
 });
