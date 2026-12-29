@@ -114,7 +114,11 @@ describe("ElectronSafeStorage", () => {
       // Later callers do not queue behind the same prompt.
       assert.isFalse(yield* safeStorage.isEncryptionAvailable);
 
+      const waiting = yield* Effect.forkChild(safeStorage.waitForKeychain!);
+      yield* TestClock.adjust("1 minute");
+      assert.isUndefined(waiting.pollUnsafe());
       yield* keychain.answer("allow");
+      yield* Fiber.join(waiting);
       assert.isTrue(yield* safeStorage.isEncryptionAvailable);
       assert.equal(electron.encryptStringAsync.mock.calls.length, 1);
       assert.equal(yield* safeStorage.decryptString(sealed("saved before")), "saved before");

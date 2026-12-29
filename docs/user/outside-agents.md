@@ -216,10 +216,13 @@ exact name of the running application. The desktop asks before sharing
 control labels and visible text from that app's windows with the agent.
 These can contain private information. Close sensitive windows first.
 
-On macOS, enable **p0code** in **System Settings → Privacy & Security →
-Accessibility** on the Mac hosting the thread. If p0code is missing from
-the list, use **+** to add the running app. Start a new computer-use session
-after granting permission. Turning permission off blocks further actions.
+On the Mac hosting the thread, open **p0code Settings → Labs → Devices →
+Computer use** and click **Set up Accessibility**. You can also click this
+button above the composer after a blocked request. In **System Settings →
+Privacy & Security → Accessibility**, turn on the running copy of p0code.
+If it is missing, drag the app from the helper into the list or click its
+icon to reveal it in Finder. Return to p0code and ask the agent to start
+a new session. Turning permission off blocks further actions.
 
 The floating bar shows the provider, app and current or last action.
 Drag it out of the way or click **Stop** to revoke access. You can also

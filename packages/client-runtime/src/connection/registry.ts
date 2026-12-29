@@ -105,6 +105,8 @@ export interface EnvironmentCatalogError {
   readonly preservedKey: string | null;
 }
 
+export type StorageCatalogError = ConnectionCatalogError & { readonly pending?: boolean };
+
 interface RegistrationOptions {
   readonly knownAddressOnly?: boolean;
   readonly sshTunnelClaim?: string;
@@ -116,7 +118,7 @@ export class EnvironmentRegistry extends Context.Service<
   EnvironmentRegistry,
   {
     /** Reported by the platform's catalog store when it could not read the saved catalog. */
-    readonly storageCatalogError?: ConnectionCatalogError | null;
+    readonly storageCatalogError?: SubscriptionRef.SubscriptionRef<StorageCatalogError | null>;
     readonly entries: SubscriptionRef.SubscriptionRef<
       ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
     >;
@@ -313,41 +315,58 @@ export const make = Effect.gen(function* () {
         : Option.none();
     return { target, profile } satisfies ConnectionRoute;
   });
-  const persistedRoutesByEnvironment = new Map<EnvironmentId, Array<ConnectionTarget>>();
-  for (const target of persistedTargets) {
-    const routes = persistedRoutesByEnvironment.get(target.environmentId) ?? [];
-    routes.push(target);
-    persistedRoutesByEnvironment.set(target.environmentId, routes);
-  }
-  const initialEntries = new Map(
-    yield* Effect.forEach(
-      persistedRoutesByEnvironment,
-      Effect.fn("EnvironmentRegistry.loadCatalogEntry")(function* ([environmentId, targets]) {
-        const loaded = yield* Effect.forEach(targets, loadRoute, { concurrency: "unbounded" });
-        const seen = new Set<string>();
-        const usable = loaded.filter((route) => {
-          const id = connectionRouteId(route.target);
-          if (seen.has(id)) return false;
-          seen.add(id);
-          return !(id.startsWith("learned:") && Option.isNone(route.profile));
-        });
-        const routes = usable.length > 0 ? usable : loaded.slice(0, 1);
-        const first = routes[0]!;
-        return [
-          environmentId,
-          entryWithRoutes(
-            {
-              target: first.target,
-              profile: first.profile,
-              enabled: !disabledEnvironmentIds.has(environmentId),
-              ...(initialPinnedEnvironmentIds.has(environmentId) ? { pinned: true } : {}),
-            },
-            routes,
-          ),
-        ] as const;
-      }),
-      { concurrency: "unbounded" },
-    ),
+  const loadEntries = Effect.fn("EnvironmentRegistry.loadEntries")(function* (
+    targetsToLoad: ReadonlyArray<ConnectionTarget>,
+    disabled: ReadonlySet<EnvironmentId>,
+    pinned: ReadonlySet<EnvironmentId>,
+  ) {
+    const persistedRoutesByEnvironment = new Map<EnvironmentId, Array<ConnectionTarget>>();
+    for (const target of targetsToLoad) {
+      const routes = persistedRoutesByEnvironment.get(target.environmentId) ?? [];
+      routes.push(target);
+      persistedRoutesByEnvironment.set(target.environmentId, routes);
+    }
+    return new Map(
+      yield* Effect.forEach(
+        persistedRoutesByEnvironment,
+        Effect.fn("EnvironmentRegistry.loadCatalogEntry")(function* ([environmentId, targets]) {
+          const loaded = yield* Effect.forEach(targets, loadRoute, { concurrency: "unbounded" });
+          const seen = new Set<string>();
+          const usable = loaded.filter((route) => {
+            const id = connectionRouteId(route.target);
+            if (seen.has(id)) return false;
+            seen.add(id);
+            return !(id.startsWith("learned:") && Option.isNone(route.profile));
+          });
+          const routes = usable.length > 0 ? usable : loaded.slice(0, 1);
+          const first = routes[0]!;
+          return [
+            environmentId,
+            entryWithRoutes(
+              {
+                target: first.target,
+                profile: first.profile,
+                enabled: !disabled.has(environmentId),
+                ...(pinned.has(environmentId) ? { pinned: true } : {}),
+              },
+              routes,
+            ),
+          ] as const;
+        }),
+        { concurrency: "unbounded" },
+      ),
+    );
+  });
+  const initialEntries = yield* loadEntries(
+    persistedTargets,
+    disabledEnvironmentIds,
+    initialPinnedEnvironmentIds,
+  );
+  const initialError = storage.catalogError === undefined ? null : yield* storage.catalogError;
+  const restore =
+    initialError?.reason === "encryption-unavailable" ? storage.restoreAfterUnlock : undefined;
+  const storageCatalogError = yield* SubscriptionRef.make<StorageCatalogError | null>(
+    initialError && restore ? { ...initialError, pending: true } : initialError,
   );
   const entries =
     yield* SubscriptionRef.make<ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>>(initialEntries);
@@ -357,7 +376,7 @@ export const make = Effect.gen(function* () {
   >(new Map());
   const platformEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(new Set());
   const persistedEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(
-    new Set(persistedRoutesByEnvironment.keys()),
+    new Set(initialEntries.keys()),
   );
   const pinnedEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(
     initialPinnedEnvironmentIds,
@@ -557,7 +576,7 @@ export const make = Effect.gen(function* () {
       return;
     }
     yield* Effect.forEach(
-      persistedRoutesByEnvironment.keys(),
+      initialEntries.keys(),
       (environmentId) =>
         acquireSupervisor(environmentId).pipe(
           Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }),
@@ -567,6 +586,13 @@ export const make = Effect.gen(function* () {
         discard: true,
       },
     );
+    if (restore) {
+      yield* restore.pipe(
+        Effect.andThen(recoverConnections),
+        Effect.catch(() => SubscriptionRef.set(storageCatalogError, initialError)),
+        Effect.forkIn(registryScope),
+      );
+    }
   }).pipe(Effect.withSpan("EnvironmentRegistry.start"));
 
   const installEntryLocked = Effect.fn("EnvironmentRegistry.installEntryLocked")(function* (
@@ -593,6 +619,32 @@ export const make = Effect.gen(function* () {
       return next;
     });
     yield* createServiceScope(entry);
+  });
+
+  // Platform environments can already be live by the time macOS answers. Only add
+  // missing saved routes, without replacing sessions or writing anything back to disk.
+  const recoverConnections = Effect.gen(function* () {
+    const problem = storage.catalogError === undefined ? null : yield* storage.catalogError;
+    if (problem === null) {
+      const recovered = yield* loadEntries(
+        yield* storage.list,
+        new Set(yield* storage.listDisabled),
+        new Set(yield* storage.listPinned),
+      );
+      for (const [id, entry] of recovered) {
+        yield* withLeaseLock(
+          id,
+          Effect.gen(function* () {
+            if ((yield* SubscriptionRef.get(entries)).has(id)) return;
+            yield* Ref.update(persistedEnvironmentIds, (ids) => new Set(ids).add(id));
+            if (entry.pinned)
+              yield* Ref.update(pinnedEnvironmentIds, (ids) => new Set(ids).add(id));
+            yield* installEntryLocked(entry);
+          }),
+        );
+      }
+    }
+    yield* SubscriptionRef.set(storageCatalogError, problem);
   });
 
   const forgetRoutingTrust = (
@@ -1413,7 +1465,7 @@ export const make = Effect.gen(function* () {
   });
 
   return EnvironmentRegistry.of({
-    storageCatalogError: storage.catalogError === undefined ? null : yield* storage.catalogError,
+    storageCatalogError,
     entries,
     catalogError,
     networkStatus,

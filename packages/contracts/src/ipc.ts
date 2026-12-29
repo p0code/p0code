@@ -1234,6 +1234,7 @@ export type DesktopComputerUsePreview =
   | { readonly status: "private" | "unavailable" };
 
 export interface DesktopBridge {
+  onComputerUseSetupNeeded?: (listener: (threadId: string) => void) => () => void;
   onComputerUseActivity?: (
     listener: (activity: DesktopComputerUseActivity | null) => void,
   ) => () => void;
@@ -1297,7 +1298,7 @@ export interface DesktopBridge {
   getLocalEnvironmentBearerToken: () => Promise<string>;
   getClientSettings: () => Promise<ClientSettings | null>;
   setClientSettings: (settings: ClientSettings) => Promise<void>;
-  getConnectionCatalog: () => Promise<DesktopConnectionCatalogReadResult>;
+  getConnectionCatalog: (mode?: "wait-for-keychain") => Promise<DesktopConnectionCatalogReadResult>;
   setConnectionCatalog: (catalog: string, sshTunnelClaim?: string) => Promise<boolean>;
   discoverSshHosts: () => Promise<readonly DesktopDiscoveredSshHost[]>;
   resolveSshHost: (alias: string) => Promise<DesktopSshEnvironmentTarget>;

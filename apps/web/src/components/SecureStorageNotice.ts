@@ -15,7 +15,15 @@ export function startSecureStorageNotice(): () => void {
   const unsubscribe = appAtomRegistry.subscribe(
     environmentCatalog.catalogValueAtom,
     (catalog) => {
-      if (toastId !== null || catalog.storageCatalogError?.reason !== "encryption-unavailable") {
+      if (
+        catalog.storageCatalogError?.reason !== "encryption-unavailable" ||
+        catalog.storageCatalogError.pending
+      ) {
+        if (toastId !== null) toastManager.close(toastId);
+        toastId = null;
+        return;
+      }
+      if (toastId !== null) {
         return;
       }
       toastId = toastManager.add({
@@ -27,6 +35,7 @@ export function startSecureStorageNotice(): () => void {
           ),
         ),
         timeout: 0,
+        data: { actionLayout: "stacked-end" },
         actionProps: {
           children: m(msg("Retry secure storage")),
           onClick: () => window.location.reload(),

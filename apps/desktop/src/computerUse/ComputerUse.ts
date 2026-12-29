@@ -25,6 +25,7 @@ type Target = {
 type Bar = { show: (action: string) => Promise<void>; close: () => void };
 interface Host {
   accessibilityGranted(): boolean;
+  setupNeeded?(threadId: string): void;
   find(name: string): Promise<Target | undefined>;
   confirm(title: string, detail: string, signal: AbortSignal): Promise<boolean>;
   bar(title: string, stop: () => void, threadId: string): Bar;
@@ -85,11 +86,13 @@ class Refused {
 }
 
 export function makeComputerUse(host: Host) {
-  function checkAccessibility() {
-    if (!host.accessibilityGranted())
+  function checkAccessibility(startThreadId?: string) {
+    if (!host.accessibilityGranted()) {
+      if (startThreadId) host.setupNeeded?.(startThreadId);
       throw new Refused(
-        "Ask the user to enable p0code in macOS System Settings → Privacy & Security → Accessibility. Wait for the user before starting a new session.",
+        "Ask the user to click Set up Accessibility in p0code Settings → Labs → Devices → Computer use on this Mac, then enable p0code in System Settings → Privacy & Security → Accessibility. Wait for the user before starting a new session.",
       );
+    }
   }
   let grant: Grant | undefined;
   let pending:
@@ -162,7 +165,7 @@ export function makeComputerUse(host: Host) {
     ready: (requestId: string) => void,
   ) {
     const { input, provider, threadId } = request;
-    checkAccessibility();
+    checkAccessibility(input.action === "start" ? threadId : undefined);
     if (input.action === "start") {
       if (grant) throw new Refused("Stop the current session before starting another.");
       if (!input.app) throw new Refused("Specify the exact name of a running app.");

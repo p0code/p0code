@@ -127,6 +127,11 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.on(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
   },
+  onComputerUseSetupNeeded: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, threadId: string) => listener(threadId);
+    ipcRenderer.on(IpcChannels.COMPUTER_SETUP_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.COMPUTER_SETUP_CHANNEL, handler);
+  },
   onComputerUseActivity: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, activity: Parameters<typeof listener>[0]) =>
       listener(activity);
@@ -229,7 +234,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   dismissSnapShotAnimation: (id) =>
     ipcRenderer.invoke(IpcChannels.DISMISS_SNAP_SHOT_ANIMATION_CHANNEL, id),
   acknowledgeSnapShot: (id) => ipcRenderer.invoke(IpcChannels.ACKNOWLEDGE_SNAP_SHOT_CHANNEL, id),
-  getConnectionCatalog: () => ipcRenderer.invoke(IpcChannels.GET_CONNECTION_CATALOG_CHANNEL),
+  getConnectionCatalog: (mode) =>
+    ipcRenderer.invoke(IpcChannels.GET_CONNECTION_CATALOG_CHANNEL, mode),
   setConnectionCatalog: (catalog, sshTunnelClaim) =>
     ipcRenderer.invoke(
       IpcChannels.SET_CONNECTION_CATALOG_CHANNEL,

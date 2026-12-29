@@ -541,6 +541,10 @@ const encodeCatalog = Effect.fn("web.connectionStorage.encodeCatalog")(function*
 });
 
 export interface CatalogBackend {
+  readonly readAfterUnlock?: Effect.Effect<
+    DesktopConnectionCatalogReadResult,
+    ConnectionTransientError
+  >;
   readonly read: Effect.Effect<
     string | null | DesktopConnectionCatalogReadResult,
     ConnectionTransientError
@@ -557,6 +561,10 @@ function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
   const bridge = window.desktopBridge;
   if (bridge !== undefined) {
     return {
+      readAfterUnlock: Effect.tryPromise({
+        try: () => bridge.getConnectionCatalog("wait-for-keychain"),
+        catch: (cause) => catalogError("load", cause),
+      }),
       read: Effect.tryPromise({
         try: () => bridge.getConnectionCatalog(),
         catch: (cause) => catalogError("load", cause),
@@ -602,6 +610,7 @@ export type CatalogStoreLoad =
     };
 
 interface CatalogStore {
+  readonly restoreAfterUnlock: Effect.Effect<void, ConnectionTransientError>;
   readonly catalogError: Effect.Effect<ConnectionCatalogError | null>;
   readonly read: Effect.Effect<CatalogStoreLoad, ConnectionTransientError>;
   /** Reads the stored document again, past this tab's cached copy. */
@@ -629,12 +638,18 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
 
   // Other tabs and windows write this document too. `stored` skips the cached copy, so a write
   // here starts from their changes and does not undo them, such as a removal record.
-  const loadUnlocked = Effect.fn("web.connectionStorage.loadCatalog")(function* (stored = false) {
+  // Once the user makes session-only changes, keep that document separate from the sealed
+  // copy. A late answer must neither discard the edits nor flush them over saved credentials.
+  let sessionOnly = false;
+  const loadUnlocked = Effect.fn("web.connectionStorage.loadCatalog")(function* (
+    stored = false,
+    source: CatalogBackend["read"] = backend.read,
+  ) {
     const cached = yield* Ref.get(state);
-    if (!stored && Option.isSome(cached)) {
+    if ((!stored || sessionOnly) && Option.isSome(cached)) {
       return cached.value;
     }
-    const readResult = yield* Effect.result(backend.read);
+    const readResult = yield* Effect.result(source);
     if (readResult._tag === "Failure") {
       const error = readResult.failure;
       yield* Ref.set(errorState, { reason: "read-failed", message: error.message });
@@ -716,7 +731,8 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
             return yield* catalogError("load", failure.message);
           }
           const next = transform(catalog);
-          if (!skipWrite) {
+          if (skipWrite) sessionOnly = true;
+          else {
             yield* backend.write(yield* encodeCatalog(next), sshTunnelClaim);
           }
           yield* Ref.set(state, Option.some({ _tag: "loaded", catalog: next }));
@@ -725,7 +741,26 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
     },
   );
 
-  return { read, readStored, update, catalogError: Ref.get(errorState) } satisfies CatalogStore;
+  const restoreAfterUnlock = Effect.gen(function* () {
+    if (!backend.readAfterUnlock) return;
+    // Never hold the catalog lock across an OS prompt. Other reads and edits must keep working.
+    const result = yield* backend.readAfterUnlock;
+    yield* lock.withPermits(1)(
+      Effect.gen(function* () {
+        if ((yield* Ref.get(errorState))?.reason !== "encryption-unavailable" || sessionOnly)
+          return;
+        const loaded = yield* loadUnlocked(true, Effect.succeed(result));
+        if (loaded._tag === "unreadable") return yield* catalogError("unreadable", loaded.detail);
+      }),
+    );
+  });
+  return {
+    read,
+    readStored,
+    update,
+    restoreAfterUnlock,
+    catalogError: Ref.get(errorState),
+  } satisfies CatalogStore;
 });
 
 // The stored names predate the rename and stay, so a tab still on an older version and an
@@ -889,6 +924,9 @@ export const layer = Layer.effectContext(
 
     const targetStore = Persistence.ConnectionTargetStore.of({
       catalogError: catalog.catalogError,
+      restoreAfterUnlock: catalog.restoreAfterUnlock.pipe(
+        Effect.mapError((cause) => persistenceError("list-targets", cause)),
+      ),
       list: catalogDocument.pipe(
         Effect.map((document) => document.targets),
         Effect.mapError((cause) => persistenceError("list-targets", cause)),

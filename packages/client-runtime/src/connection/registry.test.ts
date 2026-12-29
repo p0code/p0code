@@ -146,6 +146,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
   initialProfiles: ReadonlyArray<ConnectionProfile> = [],
   initialCredentials: ReadonlyArray<readonly [string, ConnectionCredential]> = [],
   options?: {
+    readonly unlock?: Effect.Effect<void>;
     readonly prepareError?: ConnectionBlockedError;
     readonly beforeSessionConnect?: (environmentId: EnvironmentId) => Effect.Effect<void>;
     readonly beforeRegistrationRegister?: (
@@ -213,10 +214,21 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
   const storedPinned = yield* Ref.make<ReadonlySet<EnvironmentId>>(
     new Set(options?.initialPinned ?? []),
   );
+  const locked = yield* Ref.make(options?.unlock !== undefined);
   const targetStore = Persistence.ConnectionTargetStore.of({
+    catalogError: Ref.get(locked).pipe(
+      Effect.map((pending) =>
+        pending ? { reason: "encryption-unavailable" as const, message: "Locked" } : null,
+      ),
+    ),
+    ...(options?.unlock
+      ? { restoreAfterUnlock: options.unlock.pipe(Effect.andThen(Ref.set(locked, false))) }
+      : {}),
     list:
       options?.catalogFailure === undefined
-        ? Ref.get(storedTargets)
+        ? Ref.get(locked).pipe(
+            Effect.flatMap((pending) => (pending ? Effect.succeed([]) : Ref.get(storedTargets))),
+          )
         : Effect.fail(
             new Persistence.ConnectionPersistenceError({
               operation: "list-targets",
@@ -617,6 +629,33 @@ function awaitConnectionState(
 }
 
 describe("EnvironmentRegistry", () => {
+  it.effect("restores saved connections after a late unlock without restarting the registry", () =>
+    Effect.gen(function* () {
+      const unlock = yield* Deferred.make<void>();
+      const harness = yield* makeHarness([TARGET, SECOND_TARGET], [], [], {
+        unlock: Deferred.await(unlock),
+        initialPinned: [TARGET.environmentId],
+        initialDisabled: [SECOND_TARGET.environmentId],
+      });
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.start;
+        expect((yield* SubscriptionRef.get(registry.entries)).size).toBe(0);
+        const problem = registry.storageCatalogError!;
+        expect((yield* SubscriptionRef.get(problem))?.pending).toBe(true);
+        yield* Deferred.succeed(unlock, undefined);
+        yield* SubscriptionRef.changes(problem).pipe(
+          Stream.filter((error) => error === null),
+          Stream.runHead,
+        );
+        const restored = yield* SubscriptionRef.get(registry.entries);
+        expect(restored.get(TARGET.environmentId)?.pinned).toBe(true);
+        expect(restored.get(SECOND_TARGET.environmentId)?.enabled).toBe(false);
+        expect(yield* Ref.get(harness.storedTargets)).toEqual([TARGET, SECOND_TARGET]);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
   it.effect("starts without targets and reports an unreadable saved catalog", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness([TARGET], [], [], {

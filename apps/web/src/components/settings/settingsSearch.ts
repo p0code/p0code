@@ -676,6 +676,14 @@ const SETTINGS_ROW_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "computer-use",
+    title: msg("Computer use"),
+    to: "/settings/labs",
+    macOnly: true,
+    desktopOnly: true,
+    searchTerms: [msg("Accessibility"), msg("computer_use")],
+  },
+  {
     id: "agent-screens",
     title: msg("Agent desktop access"),
     to: "/settings/labs",

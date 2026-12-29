@@ -3,6 +3,7 @@ import type * as Electron from "electron";
 import {
   COMPUTER_ACTIVITY_CHANNEL,
   COMPUTER_PREVIEW_CHANNEL,
+  COMPUTER_SETUP_CHANNEL,
   COMPUTER_STOP_CHANNEL,
 } from "../ipc/channels.ts";
 
@@ -11,6 +12,12 @@ import {
 let current: DesktopComputerUseActivity | null = null;
 let revoke: (() => void) | undefined;
 const listeners = new Set<() => void>();
+
+// A denied start can offer setup in the requesting thread, never grant access or open Settings.
+const setupListeners = new Set<(threadId: string) => void>();
+export function publishComputerSetupNeeded(threadId: string) {
+  for (const listener of setupListeners) listener(threadId);
+}
 
 interface PreviewOffer {
   readonly threadId: string;
@@ -53,6 +60,11 @@ export function attachComputerActivity(
       contents.send(COMPUTER_ACTIVITY_CHANNEL, current);
     }
   };
+  const sendSetup = (threadId: string) => {
+    if (!contents.isDestroyed() && trustedUrl(contents.getURL()))
+      contents.send(COMPUTER_SETUP_CHANNEL, threadId);
+  };
+  setupListeners.add(sendSetup);
   const subscribe = (event: Electron.IpcMainEvent) => {
     if (event.senderFrame !== contents.mainFrame || !trustedUrl(contents.getURL())) return;
     listeners.add(send);
@@ -114,6 +126,7 @@ export function attachComputerActivity(
   contents.ipc.on(COMPUTER_STOP_CHANNEL, stop);
   contents.once("destroyed", () => {
     listeners.delete(send);
+    setupListeners.delete(sendSetup);
     previewListeners.delete(syncPreview);
     unwatch();
   });

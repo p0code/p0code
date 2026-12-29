@@ -42,11 +42,20 @@ describe("ConnectionStorage.makeCatalogStore", () => {
             catalog: null,
             catalogError: { reason: "encryption-unavailable", message: "Unlock keychain" },
           }),
+          readAfterUnlock: Effect.succeed({
+            catalog: encodeCatalog(emptyCatalog),
+            catalogError: null,
+          }),
           write,
         });
         yield* store.update((catalog) => ({
           ...catalog,
           disabledEnvironmentIds: [EnvironmentId.make("memory")],
+        }));
+        yield* store.restoreAfterUnlock;
+        yield* store.update((catalog) => ({
+          ...catalog,
+          pinnedEnvironmentIds: [EnvironmentId.make("pinned")],
         }));
         expect(yield* store.read).toMatchObject({
           _tag: "loaded",

@@ -26259,5 +26259,12 @@
   "3495107619daf128": "Verbinde einen Rechner, der „Kein Projekt“ und lang laufende Threads unterstützt. Du musst Threads erstellen und Einstellungen ändern dürfen.",
   "76bc916082a58920": "Startanweisungen",
   "da68ae5e6fe316bf": "Optional",
-  "1ea2270a653fc731": "Öffnet einen Entwurf unter „Kein Projekt“. Erst beim Senden wird der Bot aktiv."
+  "1ea2270a653fc731": "Öffnet einen Entwurf unter „Kein Projekt“. Erst beim Senden wird der Bot aktiv.",
+  "a511fb9e82de7a23": "Die Einstellungen für Bedienungshilfen konnten nicht geöffnet werden.",
+  "aed365f5bb5d8ff1": "Bedienungshilfen einrichten",
+  "f948a19c5ed8ab10": "Computersteuerung benötigt Zugriff auf Bedienungshilfen",
+  "265e6161942dfa42": "Erlaube Agenten, eine App auf diesem Mac zu steuern. Du bestätigst weiterhin jede Sitzung.",
+  "dac5505b207112f7": "Zugriff auf Bedienungshilfen erlaubt",
+  "eec2441e146fb9c8": "Aktiviere p0code unter „Bedienungshilfen“. Fehlt die App, ziehe sie in die Liste oder klicke auf ihr Symbol, um sie im Finder anzuzeigen.",
+  "b63a6703c6903f56": "computer_use"
 }

@@ -30,6 +30,7 @@ import { hasDesktopNotifications, hasNotificationSound } from "~/threadNotificat
 import { useNotificationMode } from "./useNotificationMode";
 import { Button } from "../ui/button";
 import { threadPopoutsSupported } from "~/threadPopoutStore";
+import { ComputerUseSettingsRow } from "./ComputerUseSettingsRow";
 import { ScreenShareSettingsRow } from "../screenShare/ScreenShareSettingsRow";
 
 /** Features still settling in. */
@@ -59,6 +60,7 @@ export function LabsSettingsPanel() {
         <AgentAccountSwitchingForOutsideClientsRow />
       </SettingsSection>
       <SettingsSection title={gt`Devices`}>
+        {isElectron && isMacPlatform(navigator.platform) ? <ComputerUseSettingsRow /> : null}
         <AgentScreensRow />
         <ScreenShareSettingsRow />
         <SimlockHostsRow />
