@@ -41,7 +41,8 @@ import { scheduledTaskDefaultModel } from "./scheduledTasksSettings.logic";
 import { SettingsRow, SETTINGS_PICKER_TRIGGER_CLASSNAME } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
-import { BOT_AVATARS, botTitlePrefix, legacyBotPrefix, useProfileBots } from "./useProfileBots";
+import { BOT_AVATARS, botTitlePrefix, legacyBotPrefix } from "../botTitles";
+import { useProfileBots } from "./useProfileBots";
 
 const noProviders = Atom.make(null);
 

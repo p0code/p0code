@@ -842,6 +842,8 @@ export function buildNestedSearchItems(
     const prefix = stem === parent.title ? `${stem}: ` : `${stem.trimEnd()} `;
     return parent.groups.flatMap((group) =>
       group.items.flatMap((child) => {
+        // The root already ranks these threads. A nested copy would duplicate the row and its key.
+        if (child.threadSearch) return [];
         const name = nameOf(child);
         if (child.kind !== "action" || name === undefined) return [];
         const title = `${prefix}${name}`;

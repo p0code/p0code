@@ -288,6 +288,7 @@ import {
   type CommandPaletteView,
   type SearchOverlayMode,
 } from "./CommandPalette.logic";
+import { legacyBotPrefix } from "./botTitles";
 import { AGENT_ACTIVITY_GROUP_PREFIX, useAgentActivityInboxItem } from "./AgentActivityInbox";
 import { useCommandPaletteAccountProfileItem } from "./CommandPaletteAccountProfileItem";
 import {
@@ -1679,6 +1680,33 @@ function OpenCommandPaletteDialog(props: {
   });
   actionItems.push(agentActivityItem);
 
+  // Reuse the active profile's searchable thread rows, including unpinned bots.
+  const botHosts = new Map(profileEnvironments.map((host) => [host.environmentId, host]));
+  const botItems = clientSettings.botsEnabled
+    ? allThreadItems.filter(({ threadRef, title }) => {
+        if (!threadRef) return false;
+        const host = botHosts.get(threadRef.environmentId);
+        return (
+          host &&
+          (host.serverConfig?.settings.botThreads?.[threadRef.threadId] ||
+            (typeof title === "string" && legacyBotPrefix(title)))
+        );
+      })
+    : [];
+  const botGroups = [{ value: "profile-bots", label: gt`Bots`, items: botItems }];
+  if (botItems.length > 0) {
+    actionItems.push({
+      kind: "submenu",
+      value: "action:profile-bots",
+      title: gt`Bots`,
+      description: gt`Open thread`,
+      searchTerms: ["bot", "bots", "open bot"],
+      icon: <BotIcon className={ITEM_ICON_CLASS} />,
+      addonIcon: <BotIcon className={ADDON_ICON_CLASS} />,
+      groups: botGroups,
+    });
+  }
+
   const needsYou = nextThreadNeedingYou({
     visible: visibleThreads,
     writable,
@@ -2287,11 +2315,13 @@ function OpenCommandPaletteDialog(props: {
               ? portForwardItem.groups
               : currentView?.groups[0]?.value.startsWith(AGENT_ACTIVITY_GROUP_PREFIX)
                 ? agentActivityItem.groups
-                : currentView?.groups[0]?.value === "themes"
-                  ? changeThemeItem.groups
-                  : currentView?.groups[0]?.value === "appearance"
-                    ? changeAppearanceItem.groups
-                    : (currentView?.groups ?? rootGroups);
+                : currentView?.groups[0]?.value === "profile-bots"
+                  ? botGroups
+                  : currentView?.groups[0]?.value === "themes"
+                    ? changeThemeItem.groups
+                    : currentView?.groups[0]?.value === "appearance"
+                      ? changeAppearanceItem.groups
+                      : (currentView?.groups ?? rootGroups);
 
   const isLinkedThreadSearch =
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;
@@ -2300,7 +2330,7 @@ function OpenCommandPaletteDialog(props: {
       activeGroups,
       query: deferredQuery,
       isInSubmenu: currentView !== null,
-      ...(deferredQuery.trim().length > 0
+      ...(deferredQuery.trim().length > 0 && currentView?.groups[0]?.value !== "profile-bots"
         ? {
             allOptions: {
               rootGroups,

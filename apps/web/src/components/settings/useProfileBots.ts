@@ -1,14 +1,8 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 
 import { useProfileThreads, useSteadyThreadShells } from "~/state/entities";
+import { legacyBotPrefix } from "../botTitles";
 import { useSettingsScope } from "./SettingsScopeContext";
-
-export const BOT_AVATARS = ["🤖", "🦊", "🦉", "🐙"];
-export const botTitlePrefix = (avatar: string) => `${avatar} Bot · `;
-
-// Keep bots created before profile registration discoverable until saved or renamed.
-export const legacyBotPrefix = (title: string) =>
-  BOT_AVATARS.map(botTitlePrefix).find((marker) => title.startsWith(marker));
 
 /** Bots of the active account profile across its visible machines. */
 export function useProfileBots(): ReadonlyArray<EnvironmentThreadShell> {
