@@ -12,6 +12,7 @@ import {
   type SubagentShellTimingSource,
   type ThreadSubagentOverviewRow,
 } from "@t3tools/client-runtime/state/thread-subagents";
+import { subagentRequest } from "@t3tools/client-runtime/state/threads";
 import { resolveActiveThreadRun } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   isOrchestrationV2WorkActive,
@@ -209,7 +210,7 @@ function subagentChildKey(
 }
 
 export type SubagentStatusBucket = "working" | "done" | "failed" | "stopped" | "idle";
-export type SubagentStatusFilter = "all" | SubagentStatusBucket;
+export type SubagentStatusFilter = "all" | "attention" | SubagentStatusBucket;
 
 /** The groups the panel footer counts, so a filter shows what its count promised. */
 export function subagentStatusBucket(status: OrchestrationV2TurnItemStatus): SubagentStatusBucket {
@@ -298,6 +299,7 @@ export type SubagentPanelLine =
 function rowMatches(
   row: ThreadSubagentOverviewRow,
   descendants: ReadonlyMap<ThreadId, ReadonlyArray<ThreadSubagentOverviewRow>>,
+  shellsById: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>,
   query: string,
   filter: SubagentStatusFilter,
 ): boolean {
@@ -312,13 +314,17 @@ function rowMatches(
   const nested = members.flatMap((member) =>
     member.childThreadId === null ? [] : (descendants.get(member.childThreadId as ThreadId) ?? []),
   );
-  if (nested.some((child) => rowMatches(child, descendants, query, filter))) return true;
+  if (nested.some((child) => rowMatches(child, descendants, shellsById, query, filter)))
+    return true;
   const includes = (...values: ReadonlyArray<string | null | undefined>) =>
     query === "" || values.some((value) => value?.toLowerCase().includes(query));
-  const inBucket = (status: OrchestrationV2TurnItemStatus) =>
-    filter === "all" || subagentStatusBucket(status) === filter;
+  const matchesStatus = (status: OrchestrationV2TurnItemStatus, childId: string | null) => {
+    if (filter !== "attention") return filter === "all" || subagentStatusBucket(status) === filter;
+    const shell = childId === null ? undefined : shellsById.get(childId as ThreadId);
+    return shell !== undefined && subagentRequest(shell) !== null;
+  };
   return (
-    (inBucket(row.status) &&
+    (matchesStatus(row.status, row.childThreadId) &&
       includes(
         subagentRowTitle(row),
         subagent?.model,
@@ -327,7 +333,10 @@ function rowMatches(
         subagent?.remoteChild?.label,
         query !== "" && subagent !== null ? subagentDetailPreview(subagent) : null,
       )) ||
-    members.some((member) => inBucket(member.status) && includes(member.title, member.model))
+    members.some(
+      (member) =>
+        matchesStatus(member.status, member.childThreadId) && includes(member.title, member.model),
+    )
   );
 }
 
@@ -338,6 +347,7 @@ function rowMatches(
  */
 export function buildSubagentPanelLines(input: {
   readonly rows: ReadonlyArray<ThreadSubagentOverviewRow>;
+  readonly shellsById: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>;
   readonly workflowMemberDescendants: ReadonlyMap<
     ThreadId,
     ReadonlyArray<ThreadSubagentOverviewRow>
@@ -383,7 +393,7 @@ export function buildSubagentPanelLines(input: {
     for (const row of family.rows.toReversed()) {
       if (
         row.depth === launcherDepth ||
-        rowMatches(row, input.workflowMemberDescendants, query, input.filter)
+        rowMatches(row, input.workflowMemberDescendants, input.shellsById, query, input.filter)
       ) {
         kept.push(row);
         launcherDepth = row.depth - 1;
