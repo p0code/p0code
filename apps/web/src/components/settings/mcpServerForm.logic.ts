@@ -7,6 +7,7 @@ import {
 import * as Schema from "effect/Schema";
 
 import { isWebUrl } from "../../browser/webUrl";
+import { type ArgumentRow, newArgumentRow } from "./argumentRows.logic";
 
 /** An environment variable or header being edited. */
 export interface McpVariableDraft {
@@ -23,10 +24,9 @@ export interface McpServerDraft {
   readonly kind: "stdio" | "http";
   readonly command: string;
   readonly eager?: boolean;
-  /** One argument per line, so an argument can hold spaces. */
-  readonly args: string;
-  /** The saved arguments, kept exactly while the text above is unchanged. */
-  readonly savedArgs?: ReadonlyArray<string>;
+  readonly args: ReadonlyArray<ArgumentRow>;
+  /** Keep an imported blank argument even when another row changes. */
+  readonly savedBlanks: ReadonlySet<string>;
   readonly url: string;
   readonly variables: ReadonlyArray<McpVariableDraft>;
   /** A client registered with the server's sign-in, for servers that don't register one. */
@@ -54,6 +54,8 @@ export const newVariableDraft = (): McpVariableDraft => ({
 });
 
 export function draftOf(name: string, transport?: McpServerTransport): McpServerDraft {
+  const args =
+    transport?.type === "stdio" ? transport.args.map((value) => newArgumentRow(value)) : [];
   const variables = (
     transport === undefined ? [] : transport.type === "stdio" ? transport.env : transport.headers
   ).map((variable) => ({
@@ -68,8 +70,8 @@ export function draftOf(name: string, transport?: McpServerTransport): McpServer
     kind: transport?.type ?? "stdio",
     ...(transport?.type === "stdio" && transport.eager ? { eager: true } : {}),
     command: transport?.type === "stdio" ? transport.command : "",
-    args: transport?.type === "stdio" ? transport.args.join("\n") : "",
-    ...(transport?.type === "stdio" ? { savedArgs: transport.args } : {}),
+    args,
+    savedBlanks: new Set(args.filter(({ value }) => value.trim() === "").map(({ id }) => id)),
     url: transport?.type === "http" ? transport.url : "",
     variables,
     oauth: oauthDraftOf(transport?.type === "http" ? transport.oauth : undefined),
@@ -209,11 +211,9 @@ export function configOf(draft: McpServerDraft, previous?: McpServerConfig): Mcp
           type: "stdio",
           command: draft.command.trim(),
           ...(draft.eager ? { eager: true } : {}),
-          // Lines can't hold an empty argument or a line break, so untouched ones stay as saved.
-          args:
-            draft.savedArgs !== undefined && draft.args === draft.savedArgs.join("\n")
-              ? draft.savedArgs
-              : draft.args.split("\n").filter((arg) => arg.trim().length > 0),
+          args: draft.args
+            .filter(({ id, value }) => value.trim().length > 0 || draft.savedBlanks.has(id))
+            .map(({ value }) => value),
           env: variables,
         }
       : {

@@ -1,6 +1,7 @@
 import type { McpServerConfig } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { editArgumentRow, newArgumentRow } from "./argumentRows.logic";
 import { configOf, draftOf, draftProblem } from "./mcpServerForm.logic";
 
 const saved: McpServerConfig = {
@@ -44,9 +45,34 @@ describe("MCP server form", () => {
     });
     expect(configOf(draft).transport).toMatchObject({ args, eager: true });
     expect(configOf({ ...draft, eager: false }).transport).not.toHaveProperty("eager");
-    expect(configOf({ ...draft, args: "--label\nnew" }).transport).toMatchObject({
-      args: ["--label", "new"],
-    });
+    const edited = editArgumentRow(draft.args, draft.args[0]!.id, " x ");
+    expect(
+      configOf({ ...draft, args: [...edited.rows, newArgumentRow("last"), newArgumentRow(" ")] })
+        .transport,
+    ).toMatchObject({ args: [" x ", "", "two\nlines", "last"] });
+  });
+
+  it("pastes arguments in place, preserving spaces, order and adjacent rows", () => {
+    const [first, target, last] = [
+      newArgumentRow("--name"),
+      newArgumentRow(),
+      newArgumentRow("last"),
+    ] as const;
+    const { rows, focus } = editArgumentRow(
+      [first, target, last],
+      target.id,
+      "Work notes\r\n\r\n--dir\n/Users/demo/Local Tools\n",
+    );
+    expect(rows.map((row) => row.value)).toEqual([
+      "--name",
+      "Work notes",
+      "--dir",
+      "/Users/demo/Local Tools",
+      "last",
+    ]);
+    expect(rows[0]).toBe(first);
+    expect(rows.at(-1)).toBe(last);
+    expect(focus).toBe(rows.at(-2)?.id);
   });
 
   it("saves a registered OAuth client, keeping its saved secret", () => {
