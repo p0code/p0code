@@ -142,6 +142,40 @@ function resolveTerminalDrawerMaxHeight(input: DrawerLayout): number {
 }
 
 const DRAG_HEIGHT_PROPERTY = "--terminal-drawer-drag-height";
+const GRID_HEIGHT_PROPERTY = "--terminal-drawer-grid-height";
+
+function observeDrawerGrid(mount: HTMLElement) {
+  const drawer = mount.closest<HTMLElement>('[data-terminal-owner="drawer"]');
+  const requested = drawer?.querySelector<HTMLElement>("[data-terminal-requested-height]");
+  if (!drawer || !requested) return undefined;
+
+  let disposed = false;
+  let pending: number | undefined;
+  const clear = () => drawer.style.removeProperty(GRID_HEIGHT_PROPERTY);
+  return {
+    requested,
+    setLimit(height: number | null) {
+      if (disposed) return;
+      window.clearTimeout(pending);
+      if (!requested.clientHeight || height === null) {
+        clear();
+        return;
+      }
+      const limit = Math.max(MIN_DRAWER_HEIGHT, height + 1); // Include the drawer's top border.
+      const apply = () => drawer.style.setProperty(GRID_HEIGHT_PROPERTY, `${limit}px`);
+      // The initial snapshot and in-flight resizes can still carry the old PTY
+      // size. Let the debounced resize reach the server before shrinking the drawer.
+      const current = drawer.style.getPropertyValue(GRID_HEIGHT_PROPERTY);
+      if (current && limit >= Number.parseFloat(current)) apply();
+      else pending = window.setTimeout(apply, 400);
+    },
+    dispose() {
+      disposed = true;
+      window.clearTimeout(pending);
+      clear();
+    },
+  };
+}
 
 function clampDrawerHeight(height: number, maxHeight: number): number {
   const safeHeight = Number.isFinite(height) ? height : DEFAULT_THREAD_TERMINAL_HEIGHT;
@@ -781,9 +815,11 @@ function TerminalSessionViewport({
     let setupTerminal: GhosttyTerminalSurface | null = null;
     let setupCleanups: Array<() => void> = [];
 
+    const drawerSize = observeDrawerGrid(mount);
     const setup = async (): Promise<(() => void) | null> => {
       const setupFont = terminalFontRef.current;
       const terminalOptions = withLiveVisibility(visibleRef, {
+        ...(drawerSize ? { drawerSize } : {}),
         theme: terminalThemeFromApp(mount),
         font: terminalFontOptions(setupFont.family, setupFont.size),
         onData: (data) => handleData(data),
@@ -1302,6 +1338,7 @@ function TerminalSessionViewport({
         for (const cleanup of setupCleanups.toReversed()) cleanup();
         setupCleanups = [];
         if (terminalRef.current === setupTerminal) terminalRef.current = null;
+        drawerSize?.dispose();
         setupTerminal?.dispose();
         setupTerminal = null;
         if (cancelled) return;
@@ -1312,6 +1349,7 @@ function TerminalSessionViewport({
 
     return () => {
       cancelled = true;
+      drawerSize?.dispose();
       const hadFocus = mount.contains(document.activeElement);
       teardown?.();
       if (hasTerminalWriteAccess() && hadFocus && mount.isConnected) {
@@ -1676,6 +1714,7 @@ export default function ThreadTerminalDrawer({
   const [drawerLayout, setDrawerLayout] = useState(() => readDrawerLayout(null));
   const maxDrawerHeight = resolveTerminalDrawerMaxHeight({ ...drawerLayout, composerHeight });
   const drawerHeight = clampDrawerHeight(height, maxDrawerHeight);
+  const requestedHeight = `var(${DRAG_HEIGHT_PROPERTY}, ${drawerHeight}px)`;
   // A drag only writes the drawer's style; the store hears the height once, at
   // pointerup. The custom property outranks the rendered height while it is set.
   const resizeStateRef = useRef<{
@@ -1878,11 +1917,12 @@ export default function ThreadTerminalDrawer({
     if (event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
+    const startHeight = event.currentTarget.parentElement?.offsetHeight ?? drawerHeight;
     resizeStateRef.current = {
       pointerId: event.pointerId,
       startY: event.clientY,
-      startHeight: drawerHeight,
-      height: drawerHeight,
+      startHeight,
+      height: startHeight,
       drawer: event.currentTarget.parentElement,
     };
   };
@@ -1990,7 +2030,7 @@ export default function ThreadTerminalDrawer({
         data-thread-terminal-drawer
         data-terminal-owner={isPanel ? "right-panel" : "drawer"}
         className={drawerClassName}
-        style={isPanel ? undefined : { height: `var(${DRAG_HEIGHT_PROPERTY}, ${drawerHeight}px)` }}
+        style={isPanel ? undefined : { height: requestedHeight }}
       >
         {resizeHandle}
         {hideTerminalButton && (
@@ -2020,8 +2060,27 @@ export default function ThreadTerminalDrawer({
       data-thread-terminal-drawer
       data-terminal-owner={isPanel ? "right-panel" : "drawer"}
       className={drawerClassName}
-      style={isPanel ? undefined : { height: `var(${DRAG_HEIGHT_PROPERTY}, ${drawerHeight}px)` }}
+      style={
+        isPanel
+          ? undefined
+          : {
+              height: requestedHeight,
+              maxHeight:
+                visibleTerminalIds.length === 1
+                  ? `var(${DRAG_HEIGHT_PROPERTY}, var(${GRID_HEIGHT_PROPERTY}, none))`
+                  : undefined,
+            }
+      }
     >
+      {!isPanel && (
+        <div
+          aria-hidden="true"
+          data-terminal-requested-height
+          className="pointer-events-none invisible absolute w-0"
+          hidden={visibleTerminalIds.length !== 1}
+          style={{ height: `calc(${requestedHeight} - 1px)` }}
+        />
+      )}
       {resizeHandle}
 
       {!hasTerminalSidebar && (
