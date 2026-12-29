@@ -34,6 +34,8 @@ See [Install T3 Code](./install.md#command-line) for installation (`curl -fsSL h
 | `t3 project`  | Manage projects on the host (e.g. `t3 project add <path> --track <folder>`).                                                                                                                                                                          |
 | `t3 workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                                                |
 
+Use `p0 thread prs <id> --state open --watching` to see which open pull requests a thread is watching. Add `--json` for scripts. The command uses the last status saved on this host.
+
 ## Environments, auth, themes, and policy
 
 | Command          | Description                                                                                                                                                                           |

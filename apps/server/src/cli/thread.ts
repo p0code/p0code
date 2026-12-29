@@ -1,3 +1,5 @@
+import * as NodeUtil from "node:util";
+
 import {
   ModelSelection,
   NonNegativeInt,
@@ -7,6 +9,7 @@ import {
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
+  PullRequestState,
   ProjectId,
   RunId,
   RuntimeRequestId,
@@ -260,6 +263,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     readonly baseDir: Option.Option<string>;
     readonly json: boolean;
     readonly clientLabel?: string;
+    readonly access?: "read-only" | "full-access";
   },
   run: (tools: ThreadTools) => Effect.Effect<A, E, R>,
 ) {
@@ -278,7 +282,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
         label: flags.clientLabel ?? "p0 thread cli",
         // The CLI runs as the machine's owner. New threads still start at
         // the project's default mode, never at this ceiling by default.
-        access: "full-access",
+        access: flags.access ?? "full-access",
         peerLink: false,
         client: { deviceType: "bot" },
       }),
@@ -318,9 +322,34 @@ const readMessageArgument = Effect.fn("cli.thread.readMessage")(function* (argum
 
 const ThreadPullRequestPage = Schema.Struct({
   pullRequests: Schema.Array(
-    OrchestratorMcpThreadPullRequest.mapFields(Struct.omit(["watchStartedAt"])),
+    Schema.Struct({
+      ...Struct.omit(OrchestratorMcpThreadPullRequest.fields, ["watchStartedAt"]),
+      title: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      isDraft: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+    }),
   ),
   nextCursor: Schema.NullOr(Schema.String),
+});
+
+const listThreadPullRequests = Effect.fn("cli.thread.listThreadPullRequests")(function* (
+  tools: ThreadTools,
+  threadId: ThreadId,
+  state?: PullRequestState | "unknown",
+) {
+  const linked: Array<(typeof ThreadPullRequestPage.Type)["pullRequests"][number]> = [];
+  const filter = state === undefined || state === "unknown" ? {} : { states: [state] };
+  let cursor: string | null = null;
+  do {
+    const page: typeof ThreadPullRequestPage.Type = yield* tools.call(
+      "list_thread_pull_requests",
+      { threadId, ...filter, ...(cursor === null ? {} : { cursor }) },
+      ThreadPullRequestPage,
+    );
+    linked.push(...page.pullRequests);
+    cursor = page.nextCursor;
+  } while (cursor !== null);
+  // The server includes links without snapshots when filtering for open PRs.
+  return state === undefined ? linked : linked.filter((pr) => (pr.state ?? "unknown") === state);
 });
 
 /** Thread results preview at most 5 open pull requests; --json prints every linked one. */
@@ -329,24 +358,18 @@ const withAllPullRequests = Effect.fn("cli.thread.withAllPullRequests")(function
 >(tools: ThreadTools, thread: T) {
   const preview = thread.pullRequests ?? [];
   if ((thread.pullRequestCount ?? 0) <= preview.length) return thread;
-  const linked: Array<(typeof ThreadPullRequestPage.Type)["pullRequests"][number]> = [];
-  let cursor: string | null = null;
-  do {
-    const page: typeof ThreadPullRequestPage.Type = yield* tools.call(
-      "list_thread_pull_requests",
-      { threadId: thread.threadId, ...(cursor === null ? {} : { cursor }) },
-      ThreadPullRequestPage,
-    );
-    linked.push(...page.pullRequests);
-    cursor = page.nextCursor;
-  } while (cursor !== null);
+  const linked = yield* listThreadPullRequests(tools, thread.threadId);
   const keyOf = (pr: { host: string; repository: string; number: number }) =>
     `${pr.host}/${pr.repository}#${pr.number}`;
   const previewByKey = new Map(preview.map((pr) => [keyOf(pr), pr]));
   return {
     ...thread,
     pullRequests: linked.map(
-      (pr) => previewByKey.get(keyOf(pr)) ?? { ...pr, watchStartedAt: null },
+      (pr) =>
+        previewByKey.get(keyOf(pr)) ?? {
+          ...Struct.omit(pr, ["title", "isDraft"]),
+          watchStartedAt: null,
+        },
     ),
   };
 });
@@ -1335,6 +1358,55 @@ const threadShowCommand = Command.make("show", {
   ),
 );
 
+const threadPrsCommand = Command.make("prs", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  state: Flag.Literals("state", [...PullRequestState.literals, "unknown"]).pipe(
+    Flag.withDescription("Only PRs with this last known state. Use unknown for unsynced links."),
+    Flag.optional,
+  ),
+  watching: Flag.Boolean("watching").pipe(
+    Flag.withDescription("Only PRs this thread is watching."),
+    Flag.withDefault(false),
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("List a thread's linked pull requests without refreshing their status."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const threadId = yield* decodeThreadId(flags.thread);
+      yield* withThreadTools(
+        { ...flags, access: "read-only" },
+        Effect.fn("cli.thread.prs")(function* (tools) {
+          const linked = yield* listThreadPullRequests(
+            tools,
+            threadId,
+            Option.getOrUndefined(flags.state),
+          );
+          const prs = flags.watching ? linked.filter((pr) => pr.watching) : linked;
+          if (flags.json) return yield* printJson(prs);
+          if (prs.length === 0) return yield* Console.log("No matching pull requests.");
+          for (const pr of prs) {
+            const fields = [
+              pr.state ?? "unknown",
+              pr.isDraft && "draft",
+              pr.watching && "watching",
+              pr.url,
+              pr.title,
+            ];
+            yield* Console.log(
+              NodeUtil.stripVTControlCharacters(fields.filter(Boolean).join("  ")).replaceAll(
+                /[\p{Cc}\p{Zl}\p{Zp}]+/gu,
+                " ",
+              ),
+            );
+          }
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
 const ThreadOrganized = Schema.Struct({ sequence: NonNegativeInt });
 
 const makeSettlementCommand = (action: "settle" | "unsettle") =>
@@ -1406,6 +1478,7 @@ export const threadCommand = Command.make("thread").pipe(
     threadStartCommand,
     threadSendCommand,
     threadShowCommand,
+    threadPrsCommand,
     threadConfigCommand,
     makeSettlementCommand("settle"),
     makeSettlementCommand("unsettle"),
