@@ -12,7 +12,10 @@ import {
   resolveThreadListStatus,
   type ThreadListStatusInput,
 } from "@t3tools/client-runtime/state/thread-status";
-import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
+import {
+  threadPullRequestSearchTerms,
+  visibleThreadPullRequests,
+} from "@t3tools/shared/threadPullRequests";
 import * as React from "react";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -798,6 +801,46 @@ export function buildBulkUnpinContextMenuItem(input: {
 }): ContextMenuItem<"unpin"> | null {
   if (input.pinnedCount === 0) return null;
   return { id: "unpin", label: m(msg`Unpin (${{ count: input.pinnedCount }})`) };
+}
+
+export type SidebarSearchFilter =
+  | "all"
+  | "attention"
+  | "working"
+  | "waiting"
+  | "failed"
+  | "pinned"
+  | "pr";
+
+export function matchesSidebarFilter(
+  thread: SidebarThreadSummary,
+  filter: SidebarSearchFilter,
+): boolean {
+  switch (filter) {
+    case "all":
+      return true;
+    case "pinned":
+      return thread.pinnedAt != null;
+    case "pr":
+      return (
+        thread.branchPullRequest != null ||
+        visibleThreadPullRequests(thread.pullRequests).length > 0
+      );
+    case "attention": {
+      const status = resolveThreadListStatus(thread);
+      return status === "approval" || status === "input" || status === "request";
+    }
+    case "working": {
+      const status = resolveThreadListStatus(thread);
+      return status === "working" || status === "preparing";
+    }
+    case "waiting":
+      return (
+        resolveThreadListStatus(thread) === "waiting" || thread.pendingBackgroundTasks.length > 0
+      );
+    case "failed":
+      return thread.latestRun?.status === "failed" || thread.runtime?.status === "failed";
+  }
 }
 
 export interface ThreadStatusPill {

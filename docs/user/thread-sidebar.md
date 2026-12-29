@@ -6,7 +6,15 @@ branch, so p0code refuses a branch switch there while one of them is working.
 
 ## Filter the thread list
 
-On web and desktop, open **Projects** beside Search. If you have multiple environments, expand
+On web and desktop, use **Filter by status** at the left of Search. Choose **Needs you** for
+approvals and questions, **Working** for active agents, or **Waiting** for threads waiting
+on another thread or background work. **Failed** includes the last failed turn even after
+you read it. You can also filter by **Pinned** or **Pull requests**.
+
+Type to narrow the filtered list. Choose **All** to keep the text and remove the filter.
+Press Escape in Search to clear both. These filters use threads loaded in the current profile.
+
+Open **Projects** beside Search. If you have multiple environments, expand
 **All environments** and uncheck the ones you want to hide. This also hides their drafts and
 search results. Check **All environments** to show everything again.
 

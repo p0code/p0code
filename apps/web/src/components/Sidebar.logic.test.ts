@@ -18,6 +18,7 @@ import {
   deleteSelectedThreadEntries,
   getFallbackThreadIdAfterDelete,
   pinOrderKeyBetween,
+  matchesSidebarFilter,
   resolveSidebarSweepKeys,
   resolveThreadStatusPill,
   resolveSidebarDropTarget,
@@ -305,6 +306,21 @@ function makeThread(overrides: ThreadFixtureOverrides = {}): Thread {
     ...overrides,
   });
 }
+
+it("finds waiting commands, child requests, and the last failed turn even after a visit", () => {
+  const waiting = makeThread({ pendingBackgroundTasks: [{ kind: "command", taskId: "build" }] });
+  expect(matchesSidebarFilter(waiting, "waiting")).toBe(true);
+  expect(matchesSidebarFilter(waiting, "attention")).toBe(false);
+  const approval = makeThread({ pendingSubagentRequest: "approval", remoteWorking: true });
+  expect(matchesSidebarFilter(approval, "attention")).toBe(true);
+  expect(matchesSidebarFilter(approval, "working")).toBe(false);
+  expect(matchesSidebarFilter(makeThread({ remoteWorking: true }), "working")).toBe(true);
+  const visited = makeThread({
+    latestRun: { ...makeLatestRun(), status: "failed" },
+    lastVisitedAt: "2026-03-09T11:00:00.000Z",
+  });
+  expect(matchesSidebarFilter(visited, "failed")).toBe(true);
+});
 
 describe("getFallbackThreadIdAfterDelete", () => {
   it("skips other threads being deleted in the same action", () => {
