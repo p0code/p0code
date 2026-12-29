@@ -898,6 +898,53 @@ export const makeP0ServerDomains = Effect.fn("makeP0ServerDomains")(function* (
 });
 export type P0ServerDomains = Effect.Success<ReturnType<typeof makeP0ServerDomains>>;
 
+export const makeP0ServerAddStorage = Effect.fn("makeP0ServerAddStorage")(function* (
+  storage: DeployProviderStorage,
+) {
+  const { readConnection, call } = yield* makeP0ServerClient(storage);
+  return Effect.fn("P0Server.addStorage")(function* (
+    account: DeployAccountRef,
+    app: string,
+    path: string,
+  ) {
+    yield* requireName(app);
+    const connection = yield* readConnection(account);
+    const updated = yield* call(
+      connection,
+      HttpClientRequest.post(`${connection.url}${APPS}/${app}/storage`).pipe(
+        HttpClientRequest.bodyJsonUnsafe({ path }),
+      ),
+      AppView,
+      Duration.minutes(6),
+    ).pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, {
+        redirect: "error",
+        credentials: "omit",
+      }),
+      Effect.mapError((error) =>
+        error.status === 404 || error.status === 405
+          ? new PluginError({
+              message:
+                "Check the app name and update p0server to add storage to an existing app. Do not redeploy until the folder is persistent.",
+            })
+          : error.status === 507
+            ? new PluginError({
+                message:
+                  "Free disk space on p0server, then retry adding the folder before deploying.",
+              })
+            : toPluginError(error),
+      ),
+    );
+    if (updated.name !== app || !updated.storage?.includes(path)) {
+      return yield* new PluginError({
+        message:
+          "p0server did not confirm the requested folder on this app. Check storage before deploying.",
+      });
+    }
+    return updated.storage;
+  });
+});
+
 const SERVER = "/api/deploy/server";
 const UPDATE_POLL_INTERVAL = Duration.seconds(3);
 const UPDATE_POLL_REQUEST_TIMEOUT = Duration.seconds(10);

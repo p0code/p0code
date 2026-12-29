@@ -271,7 +271,9 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
         mapping.targetKind === "docker-app" &&
         (account?.pluginId === "p0server" || account?.pluginId === DOCKER_DEPLOY_PROVIDER_ID)
           ? yield* deploy.getThreadTarget(mapping.accountId, caller.threadId)
-          : mapping?.targetName;
+          : account?.pluginId === "p0server"
+            ? mapping?.targetId
+            : mapping?.targetName;
       const pending = overview.approvals.some(
         (approval) =>
           approval.projectId === caller.projectId && approval.threadId === caller.threadId,
@@ -298,7 +300,7 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
           return "This publishes a public static site through a Full access agent. No server code, database or runtime variables.";
         }
         if (account.pluginId === "p0server")
-          return "For custom domains or TLS errors, use deploy_domains to check the app’s hostnames, DNS and HTTPS. Deploy only when asked.";
+          return "Check live.storage before replacing an app. To preserve an existing folder use deploy_add_storage before deploying. It recreates the app and can discard other unmounted files. For domains or TLS errors use deploy_domains. Deploy only when asked.";
         return "Use deploy_project only for a requested deployment to this target.";
       };
       return {
@@ -347,6 +349,14 @@ export const layer = McpToolAccess.toLayer(DeployToolkit, {
           "Cloudflare 525 means the origin TLS handshake failed. Check the hostname, origin settings and certificate without weakening protections.",
         ].join(" "),
       };
+    }),
+  ),
+  deploy_add_storage: McpToolAccess.reachesHost("add persistent storage", ({ app, path }) =>
+    Effect.gen(function* () {
+      const { projectId, threadId } = yield* callerProject(undefined);
+      const deploy = yield* DeployService;
+      const storage = yield* deploy.addStorage({ projectId, threadId, app, path });
+      return { app, storage };
     }),
   ),
   deploy_ports: McpToolAccess.actsAsCaller(({ change }) =>

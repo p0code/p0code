@@ -40,6 +40,7 @@ import { portGrantSecret } from "./p0server/portGrant.ts";
 import * as DeployCli from "./DeployCli.ts";
 import { makeP0DeployProvider, P0DEPLOY_PROVIDER_INFO } from "./p0deploy/provider.ts";
 import {
+  makeP0ServerAddStorage,
   makeP0ServerDeployProvider,
   makeP0ServerDomains,
   makeP0ServerUpdates,
@@ -72,6 +73,7 @@ export interface BuiltinDeployProvider {
   readonly serverUpdates?: P0ServerUpdates;
   /** Adds and removes custom domains (p0server); other hosts manage them in their dashboard. */
   readonly changeDomain?: P0ServerDomains;
+  readonly addStorage?: Effect.Success<ReturnType<typeof makeP0ServerAddStorage>>;
   readonly ports?: Effect.Success<ReturnType<typeof makePorts>>;
   /** Publishes through an agent of this driver; the linked account names the instance. */
   readonly agentDriver?: ProviderDriverKind;
@@ -227,6 +229,7 @@ export const layer = Layer.effect(
         linkHint: P0SERVER_LINK_HINT,
         serverUpdates: p0serverUpdates,
         changeDomain: p0serverDomains,
+        addStorage: yield* makeP0ServerAddStorage(p0serverStorage),
       },
       ...agentPublish,
     ]);

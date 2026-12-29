@@ -161,9 +161,14 @@ export const DeploySource = Schema.Struct({
 export type DeploySource = typeof DeploySource.Type;
 
 /** Container paths only. p0server checks overlaps and reserved directories before building. */
-export const DeployStorage = Schema.Array(
-  Schema.String.check(Schema.isMaxLength(255), Schema.isPattern(/^(\/[A-Za-z0-9._-]+)+$/)),
-).check(Schema.isMinLength(1), Schema.isMaxLength(10));
+export const DeployStoragePath = Schema.String.check(
+  Schema.isMaxLength(255),
+  Schema.isPattern(/^(\/[A-Za-z0-9._-]+)+$/),
+);
+export const DeployStorage = Schema.Array(DeployStoragePath).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(10),
+);
 
 export const DeployProviderDeployInput = Schema.Struct({
   storage: Schema.optionalKey(DeployStorage),

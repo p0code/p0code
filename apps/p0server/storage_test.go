@@ -349,3 +349,69 @@ func TestPortalStorage(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestMigrateExistingFolder(t *testing.T) {
+	for _, failure := range []string{"saved volume", "copy", "startup", "success"} {
+		t.Run(failure, func(t *testing.T) {
+			s, f := reliabilityService(t)
+			old := s.testApp(t, "one").ID
+			var copied, removed bool
+			var label string
+			s.docker.run = func(ctx context.Context, bin string, args ...string) ([]byte, error) {
+				switch args[0] {
+				case "create":
+					for _, arg := range args {
+						if _, value, ok := strings.Cut(arg, "volume-nocopy,volume-label="+labelPrefix+"migration="); ok {
+							label = value
+						}
+					}
+				case "volume":
+					if args[len(args)-1] != volumeName(s.store.dir, "one", "/data") {
+						t.Fatalf("wrong volume: %v", args)
+					}
+					if args[1] == "rm" {
+						removed = true
+						return nil, nil
+					}
+					if failure == "saved volume" {
+						return []byte("another deployment"), nil
+					}
+					return []byte(label), nil
+				case "start":
+					if failure == "startup" && args[len(args)-1] != old {
+						return nil, errors.New("startup failed")
+					}
+				}
+				return f.run(ctx, bin, args...)
+			}
+			s.docker.copyFolder = func(ctx context.Context, source, target, folder string) error {
+				if source != old || f.containers[old].status != "exited" || f.containers[target].status != "created" || folder != "/data" {
+					t.Fatal("copy must run between stop and start")
+				}
+				copied = true
+				if failure == "copy" {
+					return errors.New("copy failed")
+				}
+				return nil
+			}
+			err := s.store.access(func(st *state) error { return s.addStorage(t.Context(), st, "one", "/data") })
+			a := s.testApp(t, "one")
+			if failure == "success" {
+				if err != nil || !copied || removed || a.ID == old || !slices.Equal(a.Storage, []string{"/data"}) || f.containers[a.ID].status != "running" {
+					t.Fatalf("did not commit migration: %+v %v", a, err)
+				}
+				return
+			}
+			if err == nil || a.ID != old || f.containers[old].status != "running" || len(a.Storage) != 0 || len(s.testMarkers(t)) != 0 {
+				t.Fatalf("failed to restore original: %+v %v", a, err)
+			}
+			if failure == "saved volume" {
+				if copied || removed || slices.Contains(f.calls, "stop "+old) {
+					t.Fatal("existing volume must be refused before interruption or copy")
+				}
+			} else if !copied || !removed {
+				t.Fatal("failed migration must discard only its own uncommitted copy")
+			}
+		})
+	}
+}

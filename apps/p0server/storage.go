@@ -50,10 +50,14 @@ func volumeName(dir, name, path string) string {
 	return "p0code-" + name + "-" + digest(deploymentOwner(dir) + "\n" + name + "\n" + path)[:12]
 }
 
-func mountArgs(dir, name string, paths []string) []string {
+func mountArgs(dir, name string, a app) []string {
 	var args []string
-	for _, p := range paths {
-		args = append(args, "--mount", fmt.Sprintf("type=volume,source=%s,target=%s,volume-label=%sowner=%s,volume-label=%sapp=%s", volumeName(dir, name, p), p, labelPrefix, deploymentOwner(dir), labelPrefix, name))
+	for _, p := range a.Storage {
+		mount := fmt.Sprintf("type=volume,source=%s,target=%s,volume-label=%sowner=%s,volume-label=%sapp=%s", volumeName(dir, name, p), p, labelPrefix, deploymentOwner(dir), labelPrefix, name)
+		if m := a.migration; m != nil && m.folder == p {
+			mount += ",volume-nocopy,volume-label=" + labelPrefix + "migration=" + m.id
+		}
+		args = append(args, "--mount", mount)
 	}
 	return args
 }

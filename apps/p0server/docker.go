@@ -60,12 +60,14 @@ func run(ctx context.Context, bin string, args ...string) ([]byte, error) {
 }
 
 type docker struct {
-	run command
+	run        command
+	copyFolder func(context.Context, string, string, string) error
 	// Runs a command with stdin, for uploaded projects and database setup.
 	build func(context.Context, io.Reader, string, ...string) ([]byte, error)
 }
 
 type container struct {
+	Mounts       []struct{ Destination string }
 	ID           string
 	RestartCount int
 	State        struct {
@@ -348,7 +350,7 @@ func (d docker) create(ctx context.Context, dir, name string, a app, reserved ma
 	for _, p := range a.PublicPorts {
 		args = append(args, "--publish", fmt.Sprintf("0.0.0.0:%d:%d/tcp", p.Host, p.Container))
 	}
-	args = append(args, mountArgs(dir, name, a.Storage)...)
+	args = append(args, mountArgs(dir, name, a)...)
 	out, err := d.call(ctx, append(args, "--", r.ImageID)...)
 	if err != nil {
 		return "", err

@@ -2810,6 +2810,10 @@ describe("DeployService", () => {
         domainTargets.push(app);
         return [{ name: change.domain, kind: "custom" as const }];
       }),
+    addStorage: (_account, app, path) => {
+      assert.strictEqual(app, "gb10");
+      return Effect.succeed([path]);
+    },
     ports: (_accountId, app, _change, trusted) =>
       Effect.succeed({
         open: [],
@@ -2943,6 +2947,12 @@ describe("DeployService", () => {
             allowGrant: true,
             change: { action: "open" as const, hostPort: 1883 },
           };
+          const persist = (threadId: ThreadId, app: string) =>
+            deploy.addStorage({ projectId: SCRATCH_PROJECT, threadId, app, path: "/data" });
+          assert.deepStrictEqual(yield* persist(SCRATCH_A, "gb10"), ["/data"]);
+          assert.strictEqual(yield* reasonOf(persist(SCRATCH_A, "scratch")), "not-mapped");
+          assert.strictEqual(yield* reasonOf(persist(SCRATCH_B, "gb10")), "not-mapped");
+          assert.strictEqual(yield* reasonOf(persist(FULL, "gb10")), "unknown-project");
           assert.strictEqual((yield* deploy.ports(portInput)).reviewUrl, "gb10/trusted");
           assert.strictEqual(
             yield* reasonOf(deploy.ports({ ...portInput, threadId: SCRATCH_B })),

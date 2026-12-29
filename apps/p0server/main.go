@@ -105,7 +105,7 @@ func cli(args []string) error {
 			return err
 		}
 	}
-	s := service{store: store{dir: dir}, docker: docker{run: run, build: runWithInput}, run: run, listen: defaultListen, metrics: &metrics{proc: "/proc"}, builds: newBuilds(), awaitHTTPS: awaitHTTPS, routes: new(sync.Map)}
+	s := service{store: store{dir: dir}, docker: docker{run: run, build: runWithInput, copyFolder: copyFolder}, run: run, listen: defaultListen, metrics: &metrics{proc: "/proc"}, builds: newBuilds(), awaitHTTPS: awaitHTTPS, routes: new(sync.Map)}
 	switch rest[0] {
 	case "serve":
 		return s.serve(rest[1:])

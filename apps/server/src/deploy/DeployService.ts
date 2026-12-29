@@ -152,6 +152,12 @@ export class DeployService extends Context.Service<
       readonly threadId: ThreadId;
       readonly change: P0ServerDomainChange;
     }) => Effect.Effect<ReadonlyArray<DeployDomain>, DeployError>;
+    readonly addStorage: (input: {
+      readonly projectId: ProjectId;
+      readonly threadId: ThreadId;
+      readonly app: string;
+      readonly path: string;
+    }) => Effect.Effect<ReadonlyArray<string>, DeployError>;
     readonly ports: (input: {
       readonly projectId: ProjectId;
       readonly threadId: ThreadId;
@@ -1051,6 +1057,24 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const p0serverApp = Effect.fn("DeployService.p0serverApp")(function* (
+    projectId: ProjectId,
+    threadId: ThreadId,
+  ) {
+    const { mapping, account, ref } = yield* requireMapping(projectId);
+    if (account.pluginId !== P0SERVER_PROVIDER_ID || mapping.targetKind !== "docker-app") {
+      return yield* fail("unknown-provider", "This operation requires a p0server app.");
+    }
+    const thread = yield* workspace.thread(threadId);
+    if (thread === null || thread.projectId !== projectId)
+      return yield* fail("unknown-project", "This thread does not belong to this project.");
+    const app = (yield* isThreadScopedScratchMapping(projectId, mapping, account))
+      ? yield* store.getThreadTarget(mapping.accountId, threadId)
+      : mapping.targetId;
+    if (!app) return yield* fail("not-mapped", "This thread has no deploy target yet.");
+    return { builtin: builtinFor(account.pluginId), ref, app, thread };
+  });
+
   const domainTarget = Effect.fn("DeployService.domainTarget")(function* (
     projectId: ProjectId,
     threadId: ThreadId | undefined,
@@ -1565,31 +1589,36 @@ const make = Effect.gen(function* () {
         Effect.mapError(providerFailed()),
       );
     }),
+    addStorage: Effect.fn("DeployService.addStorage")(function* (input) {
+      const { builtin, ref, app, thread } = yield* p0serverApp(input.projectId, input.threadId);
+      if (!builtin?.addStorage)
+        return yield* fail("unknown-provider", "Persistent folders require a p0server app.");
+      if (threadNeedsApproval(thread))
+        return yield* fail(
+          "approval-required",
+          "Adding persistent storage requires Full access in Default mode.",
+        );
+      if (input.app !== app)
+        return yield* fail(
+          "not-mapped",
+          "This app does not match the thread’s deploy target. Check deploy_status.",
+        );
+      return yield* builtin
+        .addStorage(ref, app, input.path)
+        .pipe(Effect.mapError(providerFailed()));
+    }),
     ports: Effect.fn("DeployService.ports")(function* ({
       projectId,
       threadId,
       change,
       allowGrant,
     }) {
-      const { mapping, account } = yield* requireMapping(projectId);
-      const ports = builtinFor(account.pluginId)?.ports;
-      if (
-        !ports ||
-        account.pluginId !== P0SERVER_PROVIDER_ID ||
-        mapping.targetKind !== "docker-app"
-      ) {
+      const { builtin, ref, app, thread } = yield* p0serverApp(projectId, threadId);
+      if (!builtin?.ports)
         return yield* fail("unknown-provider", "Public TCP ports require a p0server app.");
-      }
-      const thread = yield* workspace.thread(threadId);
-      if (thread === null || thread.projectId !== projectId)
-        return yield* fail("unknown-project", "This thread does not belong to this project.");
-      const app = (yield* isThreadScopedScratchMapping(projectId, mapping, account))
-        ? yield* store.getThreadTarget(mapping.accountId, threadId)
-        : mapping.targetId;
-      if (!app) return yield* fail("not-mapped", "This thread has no deploy target yet.");
-      return yield* ports(account.id, app, change, allowGrant && !threadNeedsApproval(thread)).pipe(
-        Effect.mapError(providerFailed()),
-      );
+      return yield* builtin
+        .ports(ref.accountId, app, change, allowGrant && !threadNeedsApproval(thread))
+        .pipe(Effect.mapError(providerFailed()));
     }),
     projectRoot: workspace.projectRoot,
     getThreadTarget: store.getThreadTarget,

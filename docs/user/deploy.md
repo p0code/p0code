@@ -26,6 +26,12 @@ Threads below Full access need your approval for deployments and rollbacks. Revi
 
 To see open Dependabot alerts for projects you have deployed, turn on [Alerts for deployed projects](./source-control.md#alerts-for-deployed-projects-beta).
 
+## Keep files when a p0server app updates
+
+For a new app, tell the agent which container folders should persist on the first deployment. For an existing app, ask a Full access agent to check `deploy_status` and use `deploy_add_storage` before deploying again. For example, “Keep the current files in /data across deployments. Confirm the mount before publishing.”
+
+p0server briefly takes the app offline, copies only the requested folder and recreates the container. This also starts a stopped app. Other persistent folders stay attached, but files elsewhere in the container can be lost. Back up any other files you need first. Asking for a folder already attached leaves the app alone. If the server needs an update or the copy fails, resolve the error before deploying. Adding storage cannot recover files lost in a previous deployment.
+
 ## Connect a custom domain on p0server
 
 Open **Deploy** in Thread details and choose **Domains → Manage in p0server**. The same link appears under **Project settings → Deploy → Custom domains**. For a No project thread, open **Settings → Deploy → Deployments → Domains** on its deployment. Sign in to the server panel to attach the hostname. Check the suggested CNAME against your DNS provider's records.

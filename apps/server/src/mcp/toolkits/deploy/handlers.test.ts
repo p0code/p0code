@@ -34,6 +34,7 @@ let activeOverview: DeployOverview;
 const linked: Array<DeployLinkExistingInput> = [];
 const mapped: Array<DeployMapProjectInput> = [];
 const started: Array<DeployStartInput> = [];
+const storageChanges: Array<unknown> = [];
 const domainChanges: Array<unknown> = [];
 const rolledBack: Array<{ readonly threadId?: string; readonly projectId: string }> = [];
 
@@ -181,6 +182,11 @@ const deployLayer = Layer.mock(DeployService.DeployService)({
     }),
   status: ({ deploymentId }) => Effect.succeed({ deploymentId, state: "ready" as const }),
   logs: () => Stream.make("line one", "line two"),
+  addStorage: (input) =>
+    Effect.sync(() => {
+      storageChanges.push(input);
+      return ["/uploads", input.path];
+    }),
   changeDomain: (input) =>
     Effect.sync(() => {
       domainChanges.push(input);
@@ -417,6 +423,7 @@ const resetScratch = Effect.sync(() => {
   linked.length = 0;
   mapped.length = 0;
   started.length = 0;
+  storageChanges.length = 0;
   domainChanges.length = 0;
   rolledBack.length = 0;
 });
@@ -687,6 +694,41 @@ it.effect("any thread checks its project's domains, and only Full access changes
       expect(domainChanges).toEqual([
         { projectId: SCRATCH_PROJECT, threadId, change: { action: "add", domain: "shop.my.test" } },
       ]);
+    }).pipe(Effect.ensuring(resetScratch)),
+  ).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("only Full access can add a folder to the current app without deploying", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* resetScratch;
+      activeOverview = {
+        ...overview,
+        accounts: [scratchAccount],
+        providers: [p0serverProvider],
+        mappings: {
+          [PROJECT]: {
+            projectId: PROJECT,
+            accountId: scratchAccount.id,
+            targetKind: "docker-app",
+            targetId: "my-shop",
+            targetName: "My Shop",
+            defaultEnvironment: "production",
+          },
+        },
+      };
+      const args = { app: "my-shop", path: "/data" };
+      runtimeMode = "auto-accept-edits";
+      expect((yield* callTool("deploy_add_storage", args)).isError).toBe(true);
+      expect(storageChanges).toEqual([]);
+      runtimeMode = "full-access";
+      expect((yield* callTool("deploy_status", {})).structuredContent).toMatchObject({
+        target: { targetName: args.app },
+      });
+      const result = yield* callTool("deploy_add_storage", args);
+      expect(result.structuredContent).toEqual({ app: args.app, storage: ["/uploads", "/data"] });
+      expect(storageChanges).toEqual([{ projectId: PROJECT, threadId, ...args }]);
+      expect(started).toHaveLength(0);
     }).pipe(Effect.ensuring(resetScratch)),
   ).pipe(Effect.provide(layerTest)),
 );

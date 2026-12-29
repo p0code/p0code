@@ -70,6 +70,7 @@ type app struct {
 	SignInKey      string       `json:",omitempty"`
 	Database       string       `json:",omitempty"` // linked entry of state.Databases
 	link           databaseLink
+	migration      *storageMigration // only while replacing a container to copy one folder
 	Subdomain      string
 	ID             string
 	Current        revision
