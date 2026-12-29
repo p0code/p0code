@@ -154,7 +154,8 @@ interface PanelCtxValue {
     ReadonlyArray<ThreadSubagentOverviewRow>
   >;
   readonly createdAtOf: (row: ThreadSubagentOverviewRow) => DateTime.Utc | null;
-  readonly threadCreatedAt: ReadonlyMap<ThreadId, DateTime.Utc>;
+  readonly shellsById: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>;
+  readonly showingRequests: boolean;
   /** Expanded workflows and phases, kept here because rows unmount as they scroll away. */
   readonly expanded: ReadonlyMap<string, boolean>;
   readonly setExpanded: (key: string, value: boolean) => void;
@@ -542,7 +543,10 @@ function SubagentRowItem(props: {
   const depth = props.depthOverride ?? row.depth;
   const panel = ctx.judges.panels.get(row.key);
   const judge = ctx.judges.members.get(row.key);
-  const workflowExpanded = panel?.expanded ?? ctx.expanded.get(row.key) ?? row.subtreeActive;
+  // Reveal requests in closed workflows without changing the view when the filter clears.
+  const workflowKey = ctx.showingRequests ? `requests:${row.key}` : row.key;
+  const workflowExpanded =
+    panel?.expanded ?? ctx.expanded.get(workflowKey) ?? (ctx.showingRequests || row.subtreeActive);
 
   if (subagent?.remoteChild !== undefined) {
     return (
@@ -585,13 +589,15 @@ function SubagentRowItem(props: {
       ? childShell.branch
       : null;
   const failed = status === "failed";
-  const attentionKind = childShell === null ? null : subagentRequest(childShell);
-  const attention =
-    attentionKind === "approval"
+  const requestLabel = (shell: OrchestrationV2ThreadShell | null) => {
+    const kind = shell === null ? null : subagentRequest(shell);
+    return kind === "approval"
       ? gt`Needs approval`
-      : attentionKind === "user_input"
+      : kind === "user_input"
         ? gt`Needs input`
         : null;
+  };
+  const attention = requestLabel(childShell);
   const preview = formatCompactPreview(
     (subagent ? subagentDetailPreview(subagent) : null) ??
       (childShell?.latestVisibleMessage?.role === "assistant"
@@ -623,8 +629,10 @@ function SubagentRowItem(props: {
     <ul className="m-0 list-none p-0">
       {members.map((member) => {
         const memberThreadId = member.childThreadId as ThreadId | null;
-        const memberCreatedAt =
-          memberThreadId === null ? null : (ctx.threadCreatedAt.get(memberThreadId) ?? null);
+        const memberShell =
+          memberThreadId === null ? null : (ctx.shellsById.get(memberThreadId) ?? null);
+        const memberCreatedAt = memberShell?.createdAt ?? null;
+        const memberAttention = requestLabel(memberShell);
         const memberFailed = member.status === "failed";
         const detail = subagentCardDetail(
           isTerminalSubagentStatus(member.status)
@@ -652,12 +660,21 @@ function SubagentRowItem(props: {
                 title={member.title}
                 titleBadge={openDot(memberThreadId)}
                 trailing={
-                  <span className={memberFailed ? "text-destructive" : "text-muted-foreground"}>
-                    {member.startedAt ? (
-                      <AgentElapsed agent={member} compact />
-                    ) : (
-                      threadRelationshipStatusLabel(member.status, m)
-                    )}
+                  <span
+                    className={
+                      memberAttention
+                        ? "text-info font-medium"
+                        : memberFailed
+                          ? "text-destructive"
+                          : "text-muted-foreground"
+                    }
+                  >
+                    {memberAttention ??
+                      (member.startedAt ? (
+                        <AgentElapsed agent={member} compact />
+                      ) : (
+                        threadRelationshipStatusLabel(member.status, m)
+                      ))}
                   </span>
                 }
                 meta={
@@ -839,7 +856,7 @@ function SubagentRowItem(props: {
               }
               onClick={(event) => {
                 event.stopPropagation();
-                ctx.setExpanded(row.key, !workflowExpanded);
+                ctx.setExpanded(workflowKey, !workflowExpanded);
               }}
             >
               <ChevronDownIcon
@@ -892,8 +909,9 @@ function SubagentRowItem(props: {
       {workflowGroup !== null && workflowExpanded && providerInstanceId ? (
         <div className="flex flex-col">
           {phases.map((phase) => {
-            const phaseKey = `${row.key}:phase:${phase.index}`;
-            const isOpen = ctx.expanded.get(phaseKey) ?? phase.state === "running";
+            const phaseKey = `${workflowKey}:phase:${phase.index}`;
+            const isOpen =
+              ctx.expanded.get(phaseKey) ?? (ctx.showingRequests || phase.state === "running");
             return (
               <div key={phase.index} className="flex flex-col">
                 <button
@@ -940,6 +958,7 @@ function SubagentPanelToolbar(props: {
   const m = useMessages();
   const options: ReadonlyArray<readonly [SubagentStatusFilter, string]> = [
     ["all", gt`All`],
+    ["attention", gt({ context: "workflow run status: it waits on a person" })`Needs you`],
     ...STATUS_FILTERS.map(
       ([value, status]) => [value, threadRelationshipStatusLabel(status, m)] as const,
     ),
@@ -1252,7 +1271,9 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const createdAtOf = createSubagentCreationLookup(projection?.subagents ?? []);
   const filtering = query.trim() !== "" || filter !== "all";
   const judges = arrangeJudges(overview.rows, expanded, filtering);
+  const shellsById = new Map(descendantShells.map((shell) => [shell.id, shell]));
   const lines = buildSubagentPanelLines({
+    shellsById,
     rows: judges.visible,
     workflowMemberDescendants: overview.workflowMemberDescendants,
     createdAtOf,
@@ -1345,7 +1366,8 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
           openSurfaceIds: new Set(openSurfaces.map((surface) => surface.id)),
           workflowMemberDescendants: overview.workflowMemberDescendants,
           createdAtOf,
-          threadCreatedAt: new Map(descendantShells.map((shell) => [shell.id, shell.createdAt])),
+          shellsById,
+          showingRequests: filter === "attention",
           judges,
           expanded,
           setExpanded: (key, value) => setExpanded((current) => new Map(current).set(key, value)),
@@ -1370,7 +1392,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         }}
       >
         <div data-testid="thread-subagents-panel" className="flex h-full min-h-0 flex-col">
-          {query !== "" || overview.rows.length >= TOOLBAR_MIN_ROWS ? (
+          {query !== "" || filter === "attention" || overview.rows.length >= TOOLBAR_MIN_ROWS ? (
             <SubagentPanelToolbar
               query={query}
               filter={filter}

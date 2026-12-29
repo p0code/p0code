@@ -2,6 +2,7 @@ import { arrangeJudges } from "./judgePanelRows";
 import { deriveThreadSubagentsOverview } from "@t3tools/client-runtime/state/thread-subagents";
 import {
   NodeId,
+  RuntimeRequestId,
   ThreadId,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
@@ -9,7 +10,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
 
-import { makeThreadProjectionFixture } from "../../test-fixtures";
+import { makeThreadFixture, makeThreadProjectionFixture } from "../../test-fixtures";
 import {
   buildSubagentPanelLines,
   createSubagentCreationLookup,
@@ -67,6 +68,7 @@ function outline(
   });
   return buildSubagentPanelLines({
     ...overview,
+    shellsById: new Map(options.shells?.map((shell) => [shell.id, shell])),
     createdAtOf: createSubagentCreationLookup(subagents),
     today,
     query: options.query ?? "",
@@ -152,6 +154,37 @@ it("keeps the launcher of a nested match, and drops everything else", () => {
   expect(outline(agents, { filter: "failed" })).toEqual(expected);
   expect(outline(agents, { query: " BROKEN " })).toEqual(expected);
   expect(outline(agents, { query: "broken", filter: "done" })).toEqual([]);
+});
+
+it("finds pending requests with their launcher and drops answered or stale requests", () => {
+  const parent = agent("parent", local(17, 8));
+  const shell = makeThreadFixture({
+    id: ThreadId.make("reviewer"),
+    title: "Reviewer",
+    lineage: {
+      rootThreadId: projection.thread.id,
+      parentThreadId: parent.childThreadId,
+      relationshipToParent: "subagent",
+    },
+  }).source;
+  const waiting: OrchestrationV2ThreadShell = {
+    ...shell,
+    status: "waiting",
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make("question"),
+      kind: "user_input",
+      createdAt: local(17, 10),
+    },
+  };
+  const find = (child: OrchestrationV2ThreadShell) =>
+    outline([parent, agent("other", local(17, 10))], {
+      filter: "attention",
+      query: "review",
+      shells: [child],
+    });
+  expect(find(waiting)).toEqual(["# Working (1)", "parent", "  thread:reviewer"]);
+  expect(find({ ...waiting, pendingRuntimeRequest: null })).toEqual([]);
+  expect(find({ ...waiting, status: "completed" })).toEqual([]);
 });
 
 it("folds a finished judge panel and keeps slot order when expanded or searched", () => {
