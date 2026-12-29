@@ -177,7 +177,13 @@ Two containers never run on the same storage, because that can corrupt a databas
 
 **Roll back** restores the image and variables, not the files. If a new version changed its database before it failed or you rolled back, the older version sees those changes. Changing storage doesn't replace the deployment that **Roll back** returns to.
 
-Each folder is a Docker volume whose name is shown under **Storage**. Removing a folder or the app keeps the volume, and an app with the same name and folder gets it back. To back one up, stop the app in the panel so the files don't change, then run this with the volume's name and start the app again:
+### Find and back up app volumes
+
+Each folder is a Docker volume whose name is shown under **Storage**. Over SSH, run `sudo -u p0server p0s storage` to see the app, container path and volume for every saved folder. Add `--app orders` to show one app or `--json` for an array of `app`, `path` and `volume` fields.
+
+Use the same data directory as the service because its path determines the volume names. The command reads saved settings without checking Docker. It omits detached volumes. Removing a folder or the app keeps the volume, and an app with the same name and folder gets it back.
+
+To back one up, stop the app in the panel so the files don't change, then run this with the volume's name and start the app again:
 
 ```sh
 sudo docker run --rm -v p0code-myapp-0123456789ab:/data:ro -v "$PWD":/backup alpine tar czf /backup/myapp.tar.gz -C /data .

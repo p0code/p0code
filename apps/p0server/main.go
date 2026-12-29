@@ -25,6 +25,7 @@ const defaultListen = "127.0.0.1:3780"
 const cliHelp = `Usage: p0s [--data-dir PATH] COMMAND
 
   serve       Run the deploy service (normally managed by systemd)
+  storage     List saved app folders and their Docker volumes
   pair        Print a one-time admin sign-in code (valid for 10 minutes)
   connect     Print a secret connection line to paste into p0code
   token       Create, list or revoke API tokens
@@ -109,6 +110,8 @@ func cli(args []string) error {
 	switch rest[0] {
 	case "serve":
 		return s.serve(rest[1:])
+	case "storage":
+		return s.storageCLI(rest[1:], os.Stdout)
 	case "pair":
 		return s.pairCLI(rest[1:])
 	case "connect":
