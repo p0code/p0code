@@ -119,6 +119,41 @@ const serving =
   () =>
     Effect.succeed({ structuredContent: { run: makeRun(status), steps: [] } });
 
+it.effect("show --step returns only the exact step and fails without JSON for a missing name", () =>
+  Effect.gen(function* () {
+    const run = { ...makeRun("completed"), result: "run output" };
+    const step = {
+      name: "review",
+      kind: "agent",
+      status: "completed",
+      attempts: 2,
+      detail: null,
+      threadId: "thread-42",
+      environmentId: "build-host",
+      result: { approved: false },
+      said: "Two checks failed.",
+      startedAt: run.startedAt,
+      endedAt: run.endedAt,
+    };
+    const read = () =>
+      Effect.succeed({
+        structuredContent: {
+          run,
+          steps: [{ ...step, name: "review docs", result: "other output" }, step],
+        },
+      });
+
+    const selected = yield* runCli(["show", run.runId, "--step", "review", "--json"], read);
+    assert.isUndefined(selected.error);
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), step);
+
+    const missing = yield* runCli(["show", run.runId, "--step", "rev", "--json"], read);
+    assert.isDefined(missing.error);
+    assert.include(String(missing.errors.at(-1)), 'no step named "rev"');
+    assert.lengthOf(yield* TestConsole.logLines, 1);
+  }),
+);
+
 it.effect("cancel sends --reason, and steers nothing when the run cannot take it", () =>
   Effect.gen(function* () {
     const cancelled = yield* runCli(

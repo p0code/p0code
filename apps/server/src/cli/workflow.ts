@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag } from "effect/cli";
+import * as NodeUtil from "node:util";
 
 import * as Workflows from "../workflows/Workflows.ts";
 import { WorkflowRun, WorkflowStep } from "../workflows/WorkflowStore.ts";
@@ -44,6 +45,13 @@ const jsonArgument = (text: string, what: string) =>
 const runLine = (run: WorkflowRun) =>
   [run.runId, run.status.padEnd(9), run.workflow, run.title, run.detail ?? ""].join("  ").trimEnd();
 
+const stepLine = (step: WorkflowStep) =>
+  `${step.status.padEnd(9)}  ${step.kind.padEnd(5)}  ${step.name}${
+    step.attempts > 1 ? `  (${step.attempts} tries)` : ""
+  }${step.environmentId === null ? "" : `  in ${step.environmentId}`}${
+    step.detail === null ? "" : `  ${step.detail}`
+  }`;
+
 const printRun = Effect.fn("cli.workflow.printRun")(function* (
   result: typeof RunResult.Type,
   json: boolean,
@@ -51,13 +59,7 @@ const printRun = Effect.fn("cli.workflow.printRun")(function* (
   if (json) return yield* printJson(result);
   yield* Console.log(runLine(result.run));
   for (const step of result.steps) {
-    yield* Console.log(
-      `  ${step.status.padEnd(9)}  ${step.kind.padEnd(5)}  ${step.name}${
-        step.attempts > 1 ? `  (${step.attempts} tries)` : ""
-      }${step.environmentId === null ? "" : `  in ${step.environmentId}`}${
-        step.detail === null ? "" : `  ${step.detail}`
-      }`,
-    );
+    yield* Console.log(`  ${stepLine(step)}`);
   }
   if (result.run.result !== null) yield* printJson(result.run.result);
 });
@@ -161,9 +163,17 @@ const listCommand = Command.make("list", {
   ),
 );
 
+const printStepText = (text: string) => Console.log(NodeUtil.stripVTControlCharacters(text));
+
 const showCommand = Command.make("show", {
   ...projectLocationFlags,
   run: runArgument,
+  step: Flag.String("step").pipe(
+    Flag.withDescription(
+      "Show only the step with this exact name, including its result and agent thread.",
+    ),
+    Flag.optional,
+  ),
   json: jsonFlag,
 }).pipe(
   Command.withDescription("Show a run and its steps."),
@@ -171,7 +181,26 @@ const showCommand = Command.make("show", {
     withThreadTools(
       flags,
       Effect.fn("cli.workflow.show")(function* (tools) {
-        yield* printRun(yield* readRun(tools, flags.run), flags.json);
+        const result = yield* readRun(tools, flags.run);
+        const name = Option.getOrUndefined(flags.step);
+        if (name === undefined) return yield* printRun(result, flags.json);
+
+        const step = result.steps.find((candidate) => candidate.name === name);
+        if (step === undefined) {
+          return yield* new ThreadUsageError({
+            detail: `Run ${flags.run} has no step named "${name}". Use p0 workflow show ${flags.run} to list steps.`,
+          });
+        }
+        if (flags.json) return yield* printJson(step);
+        yield* printStepText(stepLine(step));
+        if (step.threadId !== null) yield* printStepText(`Thread  ${step.threadId}`);
+        if (step.ahead !== undefined) yield* Console.log(`Ahead in queue  ${step.ahead}`);
+        if (step.said !== null) yield* printStepText(step.said);
+        if (typeof step.result === "string") {
+          yield* printStepText(step.result);
+        } else if (step.result !== null) {
+          yield* printJson(step.result);
+        }
       }),
     ).pipe(reportThreadErrors),
   ),
