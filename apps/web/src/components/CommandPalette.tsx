@@ -270,7 +270,6 @@ import {
   getCommandPaletteMode,
   getEnvironmentBrowsePlatform,
   ITEM_ICON_CLASS,
-  newThreadNoProjectIndex,
   nextThreadNeedingYou,
   RECENT_THREAD_LIMIT,
   reduceCommandPaletteSearchState,
@@ -313,6 +312,7 @@ import {
 import { useCommandPalettePullRequestStartAgentItem } from "./CommandPalettePullRequestItems";
 import {
   buildNewThreadInProjectItems,
+  NEW_THREAD_NO_PROJECT_VALUE,
   buildProjectSearchItems,
 } from "./CommandPaletteProjectItems";
 
@@ -374,8 +374,6 @@ function openIntentView(
       return null;
   }
 }
-
-const NEW_THREAD_NO_PROJECT_VALUE = "new-thread-in:no-project";
 
 export function CommandPalette({ children }: { children: ReactNode }) {
   useCommandPaletteMount();
@@ -1106,65 +1104,45 @@ function OpenCommandPaletteDialog(props: {
     true,
   );
 
+  const currentProjectEntry =
+    currentProjectId === null ? undefined : projectPickerEntries.find((entry) => entry.isPreferred);
   const openingOrderThreadItems = useOrderWhileOpen(
-    (() => {
-      const isScratch = (project: CommandPaletteProject) =>
-        isScratchProject(project, scratchWorkspaceRootFor(project.environmentId));
-      const currentEntry =
-        currentProjectId === null
-          ? undefined
-          : projectPickerEntries.find((entry) => entry.isPreferred);
-      const projectItems = buildNewThreadInProjectItems({
-        projects: pickerProjects.filter((project) => !isScratch(project)),
-        currentProjectKey: currentEntry
-          ? `${currentEntry.targetProject.environmentId}:${currentEntry.targetProject.id}`
-          : null,
-        projectGroupByTargetKey,
-        locationByEnvironmentId: projectEnvironmentLocationById,
-        pin: projectPin,
-        runProject: async (project) => {
-          const group = projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
-          const contextualProjectIsEligible =
-            contextualProjectRef !== null &&
-            group?.memberProjects.some(
-              (member) =>
-                member.environmentId === contextualProjectRef.environmentId &&
-                member.id === contextualProjectRef.projectId &&
-                isPickableProjectMember(member),
-            );
-          await handleNewThread(
-            contextualProjectIsEligible
-              ? contextualProjectRef
-              : scopeProjectRef(project.environmentId, project.id),
+    buildNewThreadInProjectItems({
+      entries: projectPickerEntries,
+      matchGroupMembers: true,
+      isScratch: (project) =>
+        isScratchProject(project, scratchWorkspaceRootFor(project.environmentId)),
+      currentProjectKey: currentProjectEntry
+        ? `${currentProjectEntry.targetProject.environmentId}:${currentProjectEntry.targetProject.id}`
+        : null,
+      projectGroupByTargetKey,
+      locationByEnvironmentId: projectEnvironmentLocationById,
+      pin: projectPin,
+      runProject: async (project) => {
+        const group = projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
+        const contextualProjectIsEligible =
+          contextualProjectRef !== null &&
+          group?.memberProjects.some(
+            (member) =>
+              member.environmentId === contextualProjectRef.environmentId &&
+              member.id === contextualProjectRef.projectId &&
+              isPickableProjectMember(member),
           );
-        },
-      });
-      if (scratchTargetEnvironmentId === null) return projectItems;
-
-      const noProjectIndex = newThreadNoProjectIndex(
-        projectPickerEntries.map(({ group, targetProject, isPreferred }) => ({
-          isScratch: isScratchProject(
-            targetProject,
-            scratchWorkspaceRootFor(targetProject.environmentId),
-          ),
-          pinned: group.pinned,
-          isPreferred,
-        })),
-      );
-      return [
-        ...projectItems.slice(0, noProjectIndex),
-        {
-          kind: "action" as const,
-          value: NEW_THREAD_NO_PROJECT_VALUE,
-          searchTerms: ["no project", "without project", "none"],
-          title: gt`No project`,
-          icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
-          shortcutCommand: "chat.newWithoutProject" as const,
-          run: () => startScratchThread(scratchTargetEnvironmentId),
-        },
-        ...projectItems.slice(noProjectIndex),
-      ];
-    })(),
+        await handleNewThread(
+          contextualProjectIsEligible
+            ? contextualProjectRef
+            : scopeProjectRef(project.environmentId, project.id),
+        );
+      },
+      noProject:
+        scratchTargetEnvironmentId === null
+          ? null
+          : {
+              title: gt`No project`,
+              shortcutCommand: "chat.newWithoutProject",
+              run: () => startScratchThread(scratchTargetEnvironmentId),
+            },
+    }),
     rowOrderKey("new-thread-in"),
     true,
   );
