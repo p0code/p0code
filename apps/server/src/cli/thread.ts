@@ -1,3 +1,5 @@
+import * as NodeUtil from "node:util";
+
 import {
   ModelSelection,
   NonNegativeInt,
@@ -5,6 +7,8 @@ import {
   OrchestratorMcpThreadListResult,
   OrchestratorMcpThreadPullRequest,
   OrchestratorMcpThreadReadResult,
+  OrchestratorMcpThreadSearchInput,
+  OrchestratorMcpThreadSearchResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
   ProjectId,
@@ -260,6 +264,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     readonly baseDir: Option.Option<string>;
     readonly json: boolean;
     readonly clientLabel?: string;
+    readonly access?: "read-only" | "full-access";
   },
   run: (tools: ThreadTools) => Effect.Effect<A, E, R>,
 ) {
@@ -278,7 +283,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
         label: flags.clientLabel ?? "p0 thread cli",
         // The CLI runs as the machine's owner. New threads still start at
         // the project's default mode, never at this ceiling by default.
-        access: "full-access",
+        access: flags.access ?? "full-access",
         peerLink: false,
         client: { deviceType: "bot" },
       }),
@@ -1020,6 +1025,65 @@ const decodeThreadId = (value: string) =>
     Effect.mapError(() => new ThreadUsageError({ detail: `'${value}' is not a thread id.` })),
   );
 
+const threadSearchCommand = Command.make("search", {
+  ...projectLocationFlags,
+  query: Argument.String("query").pipe(
+    Argument.withSchema(OrchestratorMcpThreadSearchInput.fields.query),
+    Argument.withDescription(
+      "Title, branch, pull request, project or message text (2–200 characters).",
+    ),
+  ),
+  project: Flag.String("project").pipe(
+    Flag.withSchema(TrimmedNonEmptyString),
+    Flag.withDescription(
+      "Search only this project by id or path. Defaults to all projects on this host.",
+    ),
+    Flag.optional,
+  ),
+  limit: Flag.Int("limit").pipe(
+    Flag.withSchema(Schema.requiredKey(OrchestratorMcpThreadSearchInput.fields.limit)),
+    Flag.withDescription("Maximum matches to return, from 1 to 50. Defaults to 10."),
+    Flag.withDefault(10),
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "Find active threads by project, title, branch, pull request or message.",
+  ),
+  Command.withHandler((flags) =>
+    withThreadTools(
+      { ...flags, access: "read-only" },
+      Effect.fn("cli.thread.search")(function* (tools) {
+        const project = Option.isSome(flags.project)
+          ? yield* resolveProject(tools, flags.project.value)
+          : undefined;
+        const { matches } = yield* tools.call(
+          "t3_thread_search",
+          {
+            query: flags.query,
+            limit: flags.limit,
+            ...(project ? { projectId: project.id } : {}),
+          },
+          OrchestratorMcpThreadSearchResult,
+        );
+        if (flags.json) return yield* printJson(matches);
+        if (matches.length === 0) return yield* Console.log("No matching threads.");
+        const projects = project ? [project] : yield* listAllProjects(tools);
+        const titles = new Map(projects.map(({ id, title }) => [id, title]));
+        const singleLine = (value: string) =>
+          NodeUtil.stripVTControlCharacters(value).replaceAll(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ");
+        for (const match of matches) {
+          const name = titles.get(match.projectId) ?? match.projectId;
+          yield* Console.log(singleLine(`${match.threadId}  [${name}] ${match.title}`));
+          if (match.snippet) {
+            yield* Console.log(`  ${match.source}  ${singleLine(match.snippet)}`);
+          }
+        }
+      }),
+    ).pipe(reportThreadErrors),
+  ),
+);
+
 const threadListCommand = Command.make("list", {
   ...projectLocationFlags,
   project: Flag.String("project").pipe(
@@ -1403,6 +1467,7 @@ export const threadCommand = Command.make("thread").pipe(
   Command.withDescription("Start, message, and read threads on the running server."),
   Command.withSubcommands([
     threadListCommand,
+    threadSearchCommand,
     threadStartCommand,
     threadSendCommand,
     threadShowCommand,

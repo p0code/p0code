@@ -184,6 +184,16 @@ p0 thread list
 - `p0 thread config "$id"` shows the saved provider, model and options. Add `--json` for the model selection. Change the selection in the app. The CLI connects as an outside client and cannot replace it.
 - `p0 thread show --json` includes who created each message (`createdBy`), how it arrived (`creationSource`), and the sending thread on this machine (`senderThreadId`). Unknown values are `null`.
 
+To find a thread when you only remember a branch, pull request or phrase, run
+`p0 thread search "slow tests"`. It searches active threads across projects on
+this host, skips subagents and shows up to 10 ranked matches. Message matches
+include a short excerpt. Use the thread ID with `p0 thread show` to read more.
+
+Use `--project .` to search the current project, or pass another project’s ID or
+path. For scripts, `p0 thread search "slow tests" --limit 25 --json` returns an
+array with thread IDs, project IDs and links when available. Search returns up
+to 50 matches and can miss older messages.
+
 ## View agent desktops
 
 If the optional `agent-screens` adapter is running on the environment host,
