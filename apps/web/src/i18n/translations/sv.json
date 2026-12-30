@@ -1,4 +1,12 @@
 {
+  "c0d2b5c889bfab8f": "Den här datorn ingår inte i den aktiva profilen. Byt till en profil där den ingår och försök igen.",
+  "bf04bf0766da347d": [
+    "Vill du lägga till ",
+    ["machine"],
+    " i ”",
+    ["profile"],
+    "” och ansluta? Datorns projekt och trådar visas i den här profilen."
+  ],
   "a6126873cf4d5e6a": ["Lägg till lagring för ", ["target"]],
   "90d12ebd5c45513c": [
     "Bevara mappen nedan i ",

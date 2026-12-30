@@ -1,4 +1,12 @@
 {
+  "c0d2b5c889bfab8f": "This machine is outside the active profile. Switch to a profile that includes it, then retry.",
+  "bf04bf0766da347d": [
+    "Add ",
+    ["machine"],
+    " to “",
+    ["profile"],
+    "” and connect? This profile will show the machine’s projects and threads."
+  ],
   "a6126873cf4d5e6a": ["Add storage to ", ["target"]],
   "90d12ebd5c45513c": [
     "Preserve the folder below on ",

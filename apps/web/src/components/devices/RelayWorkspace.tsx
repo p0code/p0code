@@ -1,5 +1,9 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { type EnvironmentId, type SelfRelayStatus } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type SelfRelayStatus,
+  isEnvironmentAllowedInActiveProfile,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
@@ -11,7 +15,7 @@ import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { relayPeersAtom, type RelayPeer } from "~/state/addableMachines";
 import { useDevicesSupported, usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
-import { serverEnvironment } from "~/state/server";
+import { primaryServerSettingsAtom, serverEnvironment } from "~/state/server";
 import { useEnvironmentSessionId } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Switch } from "../ui/switch";
@@ -128,6 +132,14 @@ function WorkspaceSession({ environmentId }: { environmentId: EnvironmentId }) {
 
   const join = useEffectEvent(async (peer: RelayPeer, signal: AbortSignal) => {
     if (!choice || !origins?.includes(peer.origin) || choice.handled.includes(peer.origin)) return;
+    // Only an explicit Connect may offer to change the active profile.
+    if (
+      !isEnvironmentAllowedInActiveProfile(
+        registry.get(primaryServerSettingsAtom),
+        peer.environmentId,
+      )
+    )
+      return;
     const host = peer.origin;
     const alreadySaved = () =>
       environmentId === peer.environmentId ||

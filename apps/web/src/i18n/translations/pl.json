@@ -1,4 +1,12 @@
 {
+  "c0d2b5c889bfab8f": "Ten komputer nie należy do aktywnego profilu. Przełącz się na profil, który go obejmuje, i spróbuj ponownie.",
+  "bf04bf0766da347d": [
+    "Dodać ",
+    ["machine"],
+    " do profilu „",
+    ["profile"],
+    "” i nawiązać połączenie? W tym profilu pojawią się projekty i wątki z tego komputera."
+  ],
   "a6126873cf4d5e6a": ["Dodaj pamięć trwałą do ", ["target"]],
   "90d12ebd5c45513c": [
     "Zachowaj poniższy folder w ",
