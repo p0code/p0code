@@ -25856,7 +25856,7 @@
   "f948a19c5ed8ab10": "Computer use needs Accessibility",
   "265e6161942dfa42": "Allow agents to control an app on this Mac. You still approve each session.",
   "dac5505b207112f7": "Accessibility allowed",
-  "eec2441e146fb9c8": "Turn on p0code in Accessibility. If it’s missing, drag the app into the list or click its icon to show it in Finder.",
+  "a4504e6b2016131b": "Turn on p0code in Accessibility. If it’s missing, drag the app into the list or click its icon to show it in Finder. If it’s already on, quit and reopen p0code.",
   "b63a6703c6903f56": "computer_use",
   "dedccd81746fd341": "Allow keychain access to load your saved machines. Wait before pairing them again.",
   "994eaa4a185d513d": "Unlock your system keychain, then quit and reopen p0code. Machines shown by T3 Connect may already be saved. New connections are temporary."

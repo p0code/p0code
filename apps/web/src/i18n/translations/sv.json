@@ -25945,7 +25945,7 @@
   "f948a19c5ed8ab10": "Datorstyrning kräver åtkomst till Hjälpmedel",
   "265e6161942dfa42": "Tillåt agenter att styra en app på den här datorn. Du måste fortfarande godkänna varje session.",
   "dac5505b207112f7": "Åtkomst till Hjälpmedel tillåten",
-  "eec2441e146fb9c8": "Aktivera p0code under Hjälpmedel. Om appen saknas drar du den till listan eller klickar på dess symbol för att visa den i Finder.",
+  "a4504e6b2016131b": "Aktivera p0code under Hjälpmedel. Om appen saknas drar du den till listan eller klickar på dess symbol för att visa den i Finder. Om p0code redan är aktiverat avslutar du appen och öppnar den igen.",
   "b63a6703c6903f56": "computer_use",
   "dedccd81746fd341": "Tillåt åtkomst till nyckelringen för att läsa in dina sparade datorer. Vänta med att parkoppla dem igen.",
   "994eaa4a185d513d": "Lås upp systemets nyckelring, avsluta p0code och öppna det igen. Datorer som visas i T3 Connect kan redan vara sparade. Nya anslutningar är tillfälliga."
