@@ -14422,6 +14422,9 @@
     ],
     " no host."
   ],
+  "3fb625ee9ba104cc": "Descartar desenho?",
+  "4a4e37a41d3de9da": "Azul",
+  "fbc42fda191fad27": "Área de desenho",
   "2dc7537ebf8980d5": "O host recusou. Verifique se você tem acesso de gravação ao repositório de origem e se o branch não mudou desde que esta página carregou.",
   "5562b950268e9d66": "O host recusou. Verifique se você tem acesso de gravação ao Actions e se estas execuções de workflow ainda aguardam aprovação.",
   "372cde75448ab688": "Merge automático (merge)",

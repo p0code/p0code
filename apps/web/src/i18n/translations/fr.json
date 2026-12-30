@@ -14446,6 +14446,9 @@
     ],
     " a été fusionnée sur l’hôte."
   ],
+  "3fb625ee9ba104cc": "Supprimer le dessin ?",
+  "4a4e37a41d3de9da": "Bleu",
+  "fbc42fda191fad27": "Zone de dessin",
   "2dc7537ebf8980d5": "L’hôte a refusé. Vérifiez que vous avez l’accès en écriture au dépôt source et que la branche n’a pas bougé depuis le chargement de cette page.",
   "5562b950268e9d66": "L’hôte a refusé. Vérifiez que vous avez l’accès en écriture à Actions et que ces exécutions de workflows attendent toujours une approbation.",
   "372cde75448ab688": "Fusion automatique (merge)",

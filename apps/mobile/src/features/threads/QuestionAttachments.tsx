@@ -100,9 +100,10 @@ export function QuestionAttachments(props: {
       maxAttachments: Math.max(0, PROVIDER_SEND_TURN_MAX_ATTACHMENTS - otherCount),
     });
   };
-  const paste = useNativePaste((uris) => {
+  const attachImages = async (uris: ReadonlyArray<string>) => {
     const scope = pickerScope.current;
-    if (!selectedThread || props.disabled || !configs.get(selectedThread.environmentId)) return;
+    if (!selectedThread || props.disabled || !configs.get(selectedThread.environmentId))
+      return false;
     const key = questionAttachmentDraftKey(
       selectedThread.environmentId,
       selectedThread.id,
@@ -110,7 +111,7 @@ export function QuestionAttachments(props: {
       props.question.id,
     );
     const preparation = startQuestionImagePreparation(key);
-    void convertPastedImagesToAttachments({ uris })
+    return convertPastedImagesToAttachments({ uris })
       .then((result) =>
         preparation.complete(result, {
           isActive: () => scope.active,
@@ -123,12 +124,15 @@ export function QuestionAttachments(props: {
           ...(rejected > 0 ? [gt`Too many attachments.`] : []),
         ];
         if (problems.length) Dialog.alert(gt`Could not paste image`, problems.join("\n\n"));
+        return problems.length === 0;
       })
-      .catch((error) =>
-        Dialog.alert(gt`Could not paste image`, errorDisplayMessage(error, m) ?? gt`Try again.`),
-      )
+      .catch((error) => {
+        Dialog.alert(gt`Could not paste image`, errorDisplayMessage(error, m) ?? gt`Try again.`);
+        return false;
+      })
       .finally(preparation.finish);
-  });
+  };
+  const paste = useNativePaste(attachImages);
   if (!selectedThread || props.question.allowCustomAnswer === false) return null;
   const { environmentId, id: threadId } = selectedThread;
   const capabilities = configs.get(environmentId)?.environment.capabilities;
@@ -162,6 +166,8 @@ export function QuestionAttachments(props: {
     <View className="gap-2">
       {canAttach ? (
         <ComposerAttachmentButton
+          key={key}
+          onAttachDrawing={attachImages}
           disabled={props.disabled}
           supportsFiles
           onPickMedia={pick}

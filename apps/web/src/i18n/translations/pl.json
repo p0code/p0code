@@ -15586,6 +15586,9 @@
     ],
     " został scalony na hoście."
   ],
+  "3fb625ee9ba104cc": "Odrzucić rysunek?",
+  "4a4e37a41d3de9da": "Niebieski",
+  "fbc42fda191fad27": "Obszar rysowania",
   "2dc7537ebf8980d5": "Host go odrzucił. Sprawdź, czy masz dostęp do zapisu w repozytorium źródłowym i czy gałąź nie przesunęła się od wczytania tej strony.",
   "5562b950268e9d66": "Host go odrzucił. Sprawdź, czy masz dostęp do zapisu dla Actions i czy te uruchomienia przepływów pracy nadal oczekują na zatwierdzenie.",
   "372cde75448ab688": "Automatyczne scalanie (scalanie)",
