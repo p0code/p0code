@@ -170,6 +170,8 @@ without a sign-in:
 id=$(p0 thread start . "Find why the tests are slow")
 p0 thread send "$id" "Now fix it" --wait
 p0 thread show "$id"
+# Requires Subagent tree in the CLI in Labs
+p0 thread tree "$id"
 p0 thread config "$id"
 p0 thread runs "$id" --limit 5
 p0 thread settle "$id"
@@ -186,6 +188,7 @@ p0 thread list --all-projects --needs-input
 - Settling removes an idle thread from the active list. If the thread is busy, the command fails. Retry once the work finishes. Unsettle it or send a message to bring it back.
 - `p0 thread list` defaults to the project containing the current directory. Choose another with `--project <id-or-path>` or use `--all-projects` from any directory to include every project on this server. The latter shows project names in text output and keeps project IDs in `--json`.
 - Add `--needs-input` to see only threads with a pending question or approval. `p0 thread send` answers a pending question instead of queuing a new turn. Review approvals in the app.
+- Enable **Settings → Labs → Agents → Subagent tree in the CLI** on the target server first. This option is off by default. Then `p0 thread tree "$id"` shows the thread and its nested subagents across projects on this server. Look for `needs input` beside a child ID, then use `p0 thread show` with that ID to read the conversation. The tree follows unarchived subagents only. It skips forks, side chats and work delegated to other machines. Add `--json` for a flat list with each thread’s depth, parent ID, project ID, status and model.
 - `p0 thread config "$id"` shows the saved provider, model and options. Add `--json` for the model selection. Change the selection in the app. The CLI connects as an outside client and cannot replace it.
 - `p0 thread show --json` includes who created each message (`createdBy`), how it arrived (`creationSource`), and the sending thread on this machine (`senderThreadId`). Unknown values are `null`.
 

@@ -54,7 +54,7 @@ vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
 const threadId = ThreadId.make("thread-1");
 const runId = RunId.make("run-1");
 
-it.effect("list includes delegated threads across pages and still leaves out subagents", () =>
+it.effect("list keeps remote delegates and tree follows local subagents across pages", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -109,6 +109,20 @@ it.effect("list includes delegated threads across pages and still leaves out sub
       status: "waiting",
       waitingForInput: true,
     };
+    const nested = {
+      ...item("nested"),
+      relationshipToParent: "subagent",
+      projectId: "project-2",
+      parentThreadId: "child",
+      status: "running",
+      waitingForInput: true,
+    };
+    const fork = {
+      ...item("fork"),
+      projectId: "project-2",
+      parentThreadId: "root",
+      relationshipToParent: "fork",
+    };
     using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
       Effect.succeed({
         call: (tool, args) => {
@@ -120,7 +134,9 @@ it.effect("list includes delegated threads across pages and still leaves out sub
               },
             });
           if (tool === "t3_thread_list") {
-            const all = args.includeSubagents ? [root, subagent, delegated] : [root];
+            const all = (
+              args.includeSubagents ? [nested, fork, root, subagent, delegated] : [root]
+            ).filter((thread) => args.allProjects || thread.projectId === args.projectId);
             if (args.allProjects && args.projectId === undefined) all.push(other);
             const cursor = Number(args.cursor);
             return Effect.succeed({
@@ -152,6 +168,29 @@ it.effect("list includes delegated threads across pages and still leaves out sub
         expected,
       );
     }
+
+    const treeArgs = ["tree", "root", "--json", "--base-dir", baseDir];
+    const disabled = yield* Effect.flip(run(treeArgs));
+    assert.strictEqual(disabled._tag, "ThreadUsageError");
+    assert.match(disabled.message, /Labs/);
+    yield* fs.writeFileString(
+      path.join(baseDir, "userdata", "settings.json"),
+      JSON.stringify({ threadTreeEnabled: true }),
+    );
+    yield* run(treeArgs);
+    const tree = JSON.parse(String((yield* TestConsole.logLines).at(-1))) as Array<{
+      threadId: string;
+      depth: number;
+      waitingForInput?: boolean;
+    }>;
+    assert.deepStrictEqual(
+      tree.map((row) => [row.threadId, row.depth, row.waitingForInput === true]),
+      [
+        ["root", 0, false],
+        ["child", 1, true],
+        ["nested", 2, true],
+      ],
+    );
   }).pipe(
     Effect.scoped,
     Effect.provide(
