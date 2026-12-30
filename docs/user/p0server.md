@@ -192,6 +192,17 @@ FROM postgres:17
 HEALTHCHECK --interval=5s CMD pg_isready -h localhost -U postgres
 ```
 
+### Check database access over SSH
+
+Run `sudo -u p0server p0s databases` to see which apps are linked to each database. **Approved only** lists apps that can link but have no current link to that database. An approval can exist before the first deployment and can remain after you unlink or remove an app.
+
+```sh
+sudo -u p0server p0s databases --app orders
+sudo -u p0server p0s databases --json
+```
+
+The app filter shows only that name's links and approvals. The JSON array includes `name`, `engine`, `kind`, `linkedApps` and `approvedOnly`. The command reads saved settings without printing credentials or checking live connections. See [Revoking access](../../apps/p0server/DATABASES.md#revoking-access) to remove an approval.
+
 ## Deploy from p0code
 
 p0code can send a project folder to p0server, which builds it on the server and runs it at `https://<app>.<base domain>`. You don't need Docker or a registry on your own machine.

@@ -28,6 +28,7 @@ const cliHelp = `Usage: p0s [--data-dir PATH] COMMAND
   pair        Print a one-time admin sign-in code (valid for 10 minutes)
   connect     Print a secret connection line to paste into p0code
   token       Create, list or revoke API tokens
+  databases   Show saved database links and approvals
   config      Get configuration or set base-domain, tls, admin-subdomain, crowdsec
   --version   Show the installed version
 
@@ -115,6 +116,8 @@ func cli(args []string) error {
 		return s.connectCLI(rest[1:])
 	case "token":
 		return s.tokenCLI(rest[1:])
+	case "databases":
+		return s.databasesCLI(rest[1:], os.Stdout)
 	case "config":
 		return s.configCLI(rest[1:])
 	}
