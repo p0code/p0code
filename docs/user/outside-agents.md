@@ -235,7 +235,9 @@ button above the composer after a blocked request. In **System Settings →
 Privacy & Security → Accessibility**, turn on the running copy of p0code.
 If it is missing, drag the app from the helper into the list or click its
 icon to reveal it in Finder. Return to p0code and ask the agent to start
-a new session. Turning permission off blocks further actions.
+a new session. If p0code is already on but computer use still asks for
+Accessibility, quit and reopen the app. Turning permission off blocks
+further actions.
 
 The floating bar shows the provider, app and current or last action.
 Drag it out of the way or click **Stop** to revoke access. You can also

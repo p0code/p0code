@@ -26167,7 +26167,7 @@
   "f948a19c5ed8ab10": "Le contrôle de l’ordinateur nécessite l’accès aux fonctions d’accessibilité",
   "265e6161942dfa42": "Autorisez les agents à contrôler une app sur ce Mac. Vous devrez toujours approuver chaque session.",
   "dac5505b207112f7": "Accès aux fonctions d’accessibilité autorisé",
-  "eec2441e146fb9c8": "Activez p0code dans Accessibilité. Si l’app est absente, faites-la glisser dans la liste ou cliquez sur son icône pour l’afficher dans le Finder.",
+  "a4504e6b2016131b": "Activez p0code dans Accessibilité. Si l’app est absente, faites-la glisser dans la liste ou cliquez sur son icône pour l’afficher dans le Finder. Si p0code est déjà activé, quittez l’app et rouvrez-la.",
   "b63a6703c6903f56": "computer_use",
   "dedccd81746fd341": "Autorisez l’accès au trousseau pour charger les machines enregistrées. Attendez avant de les jumeler à nouveau.",
   "994eaa4a185d513d": "Déverrouillez le trousseau système, quittez p0code puis rouvrez-le. Les machines affichées par T3 Connect sont peut-être déjà enregistrées. Les nouvelles connexions sont temporaires."
