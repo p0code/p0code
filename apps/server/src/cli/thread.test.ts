@@ -54,7 +54,7 @@ vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
 const threadId = ThreadId.make("thread-1");
 const runId = RunId.make("run-1");
 
-it.effect("list includes delegated threads across pages and still leaves out subagents", () =>
+it.effect("list keeps remote delegates and tree follows local subagents across pages", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -93,9 +93,27 @@ it.effect("list includes delegated threads across pages and still leaves out sub
     const root = item("root");
     const delegated = {
       ...item("delegated"),
-      delegatedFrom: { environmentId: "env-1", threadId: "remote", title: "Remote" },
+      delegatedFrom: { environmentId: "env-1", threadId: "root", title: "Remote" },
     };
-    const subagent = { ...item("child"), parentThreadId: "root", relationshipToParent: "subagent" };
+    const subagent = {
+      ...item("child"),
+      parentThreadId: "root",
+      relationshipToParent: "subagent",
+    };
+    const nested = {
+      ...item("nested"),
+      relationshipToParent: "subagent",
+      projectId: "project-2",
+      parentThreadId: "child",
+      status: "running",
+      waitingForInput: true,
+    };
+    const fork = {
+      ...item("fork"),
+      projectId: "project-2",
+      parentThreadId: "root",
+      relationshipToParent: "fork",
+    };
     using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
       Effect.succeed({
         call: (tool, args) => {
@@ -107,11 +125,13 @@ it.effect("list includes delegated threads across pages and still leaves out sub
               },
             });
           if (tool === "t3_thread_list") {
-            const all = args.includeSubagents ? [root, subagent, delegated] : [root];
+            const all = (
+              args.includeSubagents ? [nested, fork, root, subagent, delegated] : [root]
+            ).filter((thread) => args.allProjects || thread.projectId === args.projectId);
             const cursor = Number(args.cursor);
             return Effect.succeed({
               structuredContent: {
-                projectId,
+                projectId: args.allProjects ? null : projectId,
                 currentThreadId: null,
                 threads: all.slice(cursor, cursor + 2),
                 nextCursor: cursor + 2 < all.length ? cursor + 2 : null,
@@ -137,6 +157,26 @@ it.effect("list includes delegated threads across pages and still leaves out sub
     assert.deepStrictEqual(
       listed.map((entry) => entry.threadId),
       ["root", "delegated"],
+    );
+    yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+      "tree",
+      "root",
+      "--json",
+      "--base-dir",
+      baseDir,
+    ]);
+    const tree = JSON.parse(String((yield* TestConsole.logLines).at(-1))) as Array<{
+      threadId: string;
+      depth: number;
+      waitingForInput?: boolean;
+    }>;
+    assert.deepStrictEqual(
+      tree.map((row) => [row.threadId, row.depth, row.waitingForInput === true]),
+      [
+        ["root", 0, false],
+        ["child", 1, false],
+        ["nested", 2, true],
+      ],
     );
   }).pipe(
     Effect.scoped,

@@ -170,6 +170,7 @@ without a sign-in:
 id=$(p0 thread start . "Find why the tests are slow")
 p0 thread send "$id" "Now fix it" --wait
 p0 thread show "$id"
+p0 thread tree "$id"
 p0 thread config "$id"
 p0 thread settle "$id"
 p0 thread unsettle "$id"
@@ -181,6 +182,7 @@ p0 thread list
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
 - Settling removes an idle thread from the active list. If the thread is busy, the command fails. Retry once the work finishes. Unsettle it or send a message to bring it back.
 - `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn.
+- `p0 thread tree "$id"` shows the thread and its nested subagents across projects on this server. Look for `needs input` beside a child ID, then use `p0 thread show` with that ID to read the conversation. The tree follows unarchived subagents only. It skips forks, side chats and work delegated to other machines. Add `--json` for a flat list with each thread’s depth, parent ID, project ID, status and model.
 - `p0 thread config "$id"` shows the saved provider, model and options. Add `--json` for the model selection. Change the selection in the app. The CLI connects as an outside client and cannot replace it.
 - `p0 thread show --json` includes who created each message (`createdBy`), how it arrived (`creationSource`), and the sending thread on this machine (`senderThreadId`). Unknown values are `null`.
 

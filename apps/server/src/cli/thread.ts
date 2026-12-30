@@ -1364,6 +1364,82 @@ const makeSettlementCommand = (action: "settle" | "unsettle") =>
     ),
   );
 
+const treeText = (value: string) => value.replaceAll(/[\s\p{Cc}]+/gu, " ");
+
+const readThreadTree = Effect.fn("cli.thread.readTree")(function* (
+  tools: ThreadTools,
+  rootId: ThreadId,
+) {
+  let root: OrchestratorMcpThreadListItem | undefined;
+  const agents: OrchestratorMcpThreadListItem[] = [];
+  let cursor: number | null = 0;
+  while (cursor !== null) {
+    const page: OrchestratorMcpThreadListResult = yield* tools.call(
+      "t3_thread_list",
+      { allProjects: true, includeSubagents: true, limit: 100, cursor },
+      OrchestratorMcpThreadListResult,
+    );
+    for (const thread of page.threads) {
+      if (thread.threadId === rootId) root = thread;
+      else if (thread.relationshipToParent === "subagent") agents.push(thread);
+    }
+    cursor = page.nextCursor;
+  }
+  if (root === undefined) {
+    return yield* new ThreadUsageError({
+      detail: `No unarchived thread with id '${treeText(rootId)}' is listed on this server.`,
+    });
+  }
+
+  const children = Map.groupBy(agents, (agent) => agent.parentThreadId);
+  const pending = [{ thread: root, depth: 0 }];
+  const seen = new Set<ThreadId>();
+  const rows = [];
+  while (pending.length > 0) {
+    const { thread, depth } = pending.pop()!;
+    if (seen.has(thread.threadId)) continue;
+    seen.add(thread.threadId);
+    rows.push({
+      depth,
+      threadId: thread.threadId,
+      parentThreadId: thread.parentThreadId,
+      projectId: thread.projectId,
+      title: thread.title,
+      status: thread.status,
+      waitingForInput: thread.waitingForInput,
+      providerInstanceId: thread.providerInstanceId,
+      model: thread.model,
+    });
+    for (const child of children.get(thread.threadId)?.toReversed() ?? []) {
+      pending.push({ thread: child, depth: depth + 1 });
+    }
+  }
+  return rows;
+});
+
+const threadTreeCommand = Command.make("tree", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Show an unarchived thread and its nested subagents on this server."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const threadId = yield* decodeThreadId(flags.thread);
+      const rows = yield* withThreadTools(flags, (tools) => readThreadTree(tools, threadId));
+      if (flags.json) return yield* printJson(rows);
+      for (const row of rows) {
+        const status = row.waitingForInput ? "needs input" : row.status;
+        const model = treeText(`${row.providerInstanceId}/${row.model}`);
+        const title = titleFromMessage(treeText(row.title));
+        yield* Console.log(
+          `${"  ".repeat(row.depth)}${treeText(row.threadId)}  ${status.padEnd(11)}  ${model}  ${title}`,
+        );
+      }
+    }).pipe(reportThreadErrors),
+  ),
+);
+
 const ThreadConfiguration = Schema.Struct({ threadId: ThreadId, modelSelection: ModelSelection });
 
 const threadConfigCommand = Command.make("config", {
@@ -1403,6 +1479,7 @@ export const threadCommand = Command.make("thread").pipe(
   Command.withDescription("Start, message, and read threads on the running server."),
   Command.withSubcommands([
     threadListCommand,
+    threadTreeCommand,
     threadStartCommand,
     threadSendCommand,
     threadShowCommand,
