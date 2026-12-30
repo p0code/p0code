@@ -204,6 +204,14 @@ Keep the link private. Whoever redeems it receives ongoing deploy access on this
 
 The rocket menu follows the deploy: the upload, the wait for another build, the build step it is on, the app starting, then the live address. If the build fails, the menu says which command failed and opens the build log.
 
+Over SSH, use `p0s builds` to see recent project builds, newest first. This example finds the latest failed build for `shop` and shows which stage failed.
+
+```sh
+sudo -u p0server p0s builds --app shop --state failed --limit 1
+```
+
+Omit `--app` to search all apps. Filter by `queued`, `building`, `deploying`, `ready` or `failed`. Add `--json` for a JSON array. The command reads saved records even when the panel is offline. Uploads appear once queued, and an unfinished build can still appear active after a crash until the service restarts. Open the build in the panel for logs and error details.
+
 While p0server pulls an image or waits for a replacement container to become ready, you can sign in and work on other apps. If a change to the same app is already in progress, wait for it to finish before retrying. Route changes still run one at a time. If the server configuration or hostname assignment changes during deployment, p0server can refuse the switch. Check the current settings before retrying.
 
 Before starting a replacement, p0server records its container ID, app name, and previous container ID. After a restart it restores the saved routes first, then removes abandoned candidates that match the record and this server's Docker labels. If the app has storage and its old container was stopped for the replacement, p0server then starts that container again. Recovery preserves volumes. Older, unrecorded candidates newer than the saved deployment remain for manual inspection.

@@ -397,6 +397,49 @@ func (w *signalBuildLog) Write(p []byte) (int, error) {
 	return n, err
 }
 
+func TestBuildsCLILeavesActiveUploadsAloneAndOmitsLogs(t *testing.T) {
+	s := store{dir: t.TempDir()}
+	daemon := newBuilds()
+	if err := daemon.initialize(s); err != nil {
+		t.Fatal(err)
+	}
+	upload := filepath.Join(s.dir, "p0s-context-active")
+	if err := os.WriteFile(upload, []byte("upload"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Unix(100, 0).UTC()
+	failed := buildView{
+		Name: "web", Image: builtImageFor("web", at), At: at, State: "failed",
+		FailedStage: "deploying", Output: "private output", Error: "private error",
+	}
+	next := at.Add(time.Minute)
+	active := buildView{Name: "web", Image: builtImageFor("web", next), At: next, State: "building"}
+	other := buildView{Name: "web-api", Image: builtImageFor("web-api", next), At: next, State: "failed"}
+	for _, v := range []*buildView{&failed, &active, &other} {
+		if err := daemon.add(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var out strings.Builder
+	if err := s.buildsCLI([]string{"--app", "web", "--state", "failed", "--limit", "1", "--json"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	var rows []buildView
+	if err := json.Unmarshal([]byte(out.String()), &rows); err != nil || len(rows) != 1 ||
+		rows[0].Image != failed.Image || rows[0].FailedStage != "deploying" || strings.Contains(out.String(), "private") {
+		t.Fatalf("unexpected build summary: %s (%v)", out.String(), err)
+	}
+	if _, err := os.Stat(upload); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(daemon.path(active.Image))
+	var saved buildView
+	if err != nil || json.Unmarshal(data, &saved) != nil || saved.State != "building" {
+		t.Fatalf("listing interfered with an active build: %s (%v)", data, err)
+	}
+}
+
 func TestBuildAdmissionAndDamagedHistory(t *testing.T) {
 	s, token := tokenService(t)
 	s.builds = newBuilds()

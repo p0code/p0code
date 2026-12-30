@@ -30,6 +30,7 @@ const cliHelp = `Usage: p0s [--data-dir PATH] COMMAND
   token       Create, list or revoke API tokens
   config      Get configuration or set base-domain, tls, admin-subdomain, crowdsec
   --version   Show the installed version
+  builds      List saved project builds and where failures occurred
 
 Run p0s COMMAND --help for options. Run commands as the service user:
   sudo -u p0server p0s pair
@@ -104,6 +105,9 @@ func cli(args []string) error {
 		if err := checkDataOwner(dir, os.Geteuid()); err != nil {
 			return err
 		}
+	}
+	if rest[0] == "builds" {
+		return store{dir: dir}.buildsCLI(rest[1:], os.Stdout)
 	}
 	s := service{store: store{dir: dir}, docker: docker{run: run, build: runWithInput, copyFolder: copyFolder}, run: run, listen: defaultListen, metrics: &metrics{proc: "/proc"}, builds: newBuilds(), awaitHTTPS: awaitHTTPS, routes: new(sync.Map)}
 	switch rest[0] {
