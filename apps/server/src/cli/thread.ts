@@ -1,6 +1,7 @@
 import {
   ModelSelection,
   NonNegativeInt,
+  OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
   OrchestratorMcpThreadPullRequest,
@@ -8,6 +9,7 @@ import {
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
   ProjectId,
+  ProviderInstanceId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -260,6 +262,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     readonly baseDir: Option.Option<string>;
     readonly json: boolean;
     readonly clientLabel?: string;
+    readonly access?: "read-only" | "full-access";
   },
   run: (tools: ThreadTools) => Effect.Effect<A, E, R>,
 ) {
@@ -278,7 +281,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
         label: flags.clientLabel ?? "p0 thread cli",
         // The CLI runs as the machine's owner. New threads still start at
         // the project's default mode, never at this ceiling by default.
-        access: "full-access",
+        access: flags.access ?? "full-access",
         peerLink: false,
         client: { deviceType: "bot" },
       }),
@@ -1107,7 +1110,7 @@ const threadStartCommand = Command.make("start", {
     Flag.withDefault(false),
   ),
   provider: Flag.String("provider").pipe(
-    Flag.withDescription("Provider instance id. Pass with --model."),
+    Flag.withDescription("Provider instance id from p0 thread models. Pass with --model."),
     Flag.optional,
   ),
   model: Flag.String("model").pipe(
@@ -1393,6 +1396,59 @@ const makeSettlementCommand = (action: "settle" | "unsettle") =>
     ),
   );
 
+const ThreadModels = Schema.Struct({
+  providers: OrchestratorMcpCapabilitiesResult.fields.providers,
+});
+
+const threadModelsCommand = Command.make("models", {
+  ...projectLocationFlags,
+  provider: Flag.String("provider").pipe(
+    Flag.withSchema(ProviderInstanceId),
+    Flag.withDescription("Only show this exact provider instance id."),
+    Flag.optional,
+  ),
+  search: Flag.String("search").pipe(
+    Flag.withSchema(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+    Flag.withDescription("Search model ids and labels beyond the server's short list."),
+    Flag.optional,
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "List provider instances and model ids for p0 thread start on this host.",
+  ),
+  Command.withHandler((flags) =>
+    withThreadTools(
+      { ...flags, access: "read-only" },
+      Effect.fn("cli.thread.models")(function* (tools) {
+        const { providers } = yield* tools.call(
+          "orchestrator_capabilities",
+          Option.isSome(flags.search) ? { search: flags.search.value } : {},
+          ThreadModels,
+        );
+        const matches = providers.filter(
+          (provider) =>
+            (Option.isNone(flags.provider) ||
+              provider.providerInstanceId === flags.provider.value) &&
+            (Option.isNone(flags.search) || provider.models.length > 0),
+        );
+        if (flags.json) return yield* printJson(matches);
+        if (matches.length === 0) return yield* Console.log("No matching providers or models.");
+        for (const provider of matches) {
+          const { providerInstanceId, displayName, models, constraints, omittedModels } = provider;
+          const lines = [
+            displayName ? `${providerInstanceId}  (${displayName})` : providerInstanceId,
+            ...constraints.map((reason) => `  ! ${reason}`),
+            ...models.map((model) => `  ${model.id}${model.label ? `  ${model.label}` : ""}`),
+          ];
+          if (omittedModels) lines.push(`  … ${omittedModels} more. Narrow with --search.`);
+          yield* Console.log(lines.map((line) => line.replaceAll(/\p{Cc}/gu, " ")).join("\n"));
+        }
+      }),
+    ).pipe(reportThreadErrors),
+  ),
+);
+
 const ThreadConfiguration = Schema.Struct({ threadId: ThreadId, modelSelection: ModelSelection });
 
 const threadConfigCommand = Command.make("config", {
@@ -1436,6 +1492,7 @@ export const threadCommand = Command.make("thread").pipe(
     threadSendCommand,
     threadShowCommand,
     threadConfigCommand,
+    threadModelsCommand,
     makeSettlementCommand("settle"),
     makeSettlementCommand("unsettle"),
   ]),

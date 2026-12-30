@@ -176,6 +176,7 @@ p0 thread unsettle "$id"
 p0 thread list --all-projects --needs-input
 ```
 
+- Run `p0 thread models` to find provider instance IDs and model slugs on this host. Use `--provider codex-work` to select one account by its exact ID and `--search gpt` to look beyond the short list. Add `--json` for model options, provider constraints and counts of omitted models. The catalog reflects the host's agent settings. Individual projects can restrict providers further.
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - Use `--local` to start in the project folder even when new threads default to a worktree. It cannot be combined with `--worktree` or `--branch`.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
