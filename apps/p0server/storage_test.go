@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,6 +37,38 @@ func (s service) testMarkers(t *testing.T) []string {
 		t.Fatal(err)
 	}
 	return markers
+}
+
+func TestStorageCLILimitsOutputToSelectedAppMounts(t *testing.T) {
+	s := service{store: store{dir: t.TempDir()}}
+	st := state{Apps: map[string]app{
+		"shop": {
+			Storage: []string{"/data", "/uploads"},
+			Current: revision{Env: map[string]string{"TOKEN": "private"}},
+		},
+		"worker": {Storage: []string{"/data"}},
+	}}
+	if err := s.store.save(&st); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := s.storageCLI([]string{"--app", "shop", "--json"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	var rows []map[string]string
+	if err := json.Unmarshal([]byte(out.String()), &rows); err != nil {
+		t.Fatal(err)
+	}
+	paths := st.Apps["shop"].Storage
+	if len(rows) != len(paths) {
+		t.Fatalf("unexpected mounts: %s", out.String())
+	}
+	for i, path := range paths {
+		want := map[string]string{"app": "shop", "path": path, "volume": volumeName(s.store.dir, "shop", path)}
+		if !maps.Equal(rows[i], want) {
+			t.Fatalf("expected only %v, got %v", want, rows[i])
+		}
+	}
 }
 
 func TestStorageValidation(t *testing.T) {
