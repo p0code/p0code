@@ -171,6 +171,7 @@ id=$(p0 thread start . "Find why the tests are slow")
 p0 thread send "$id" "Now fix it" --wait
 p0 thread show "$id"
 p0 thread config "$id"
+p0 thread runs "$id" --limit 5
 p0 thread settle "$id"
 p0 thread unsettle "$id"
 p0 thread list --all-projects --needs-input
@@ -181,6 +182,7 @@ p0 thread list --all-projects --needs-input
 - Use `--local` to start in the project folder even when new threads default to a worktree. It cannot be combined with `--worktree` or `--branch`.
 - `p0 thread queue "$id"` lists waiting messages in delivery order with each run ID and up to 1,000 characters of text. Use `--run <run-id>` to read one message while it is still queued (up to 16,000 characters). Add `--json` for an array of previews or a single message with `queuedRunId`, `text` and `truncated`.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
+- `p0 thread runs "$id"` lists the last 10 runs, newest first. Each row shows the run ID, status, request time, provider instance and requested model. If the provider reports a different model, the row shows `(ran …)`. If no model was reported, it shows `(unconfirmed)`. Use `--limit` to request 1 to 50 runs. Add `--json` for an array of run records with start and completion times.
 - Settling removes an idle thread from the active list. If the thread is busy, the command fails. Retry once the work finishes. Unsettle it or send a message to bring it back.
 - `p0 thread list` defaults to the project containing the current directory. Choose another with `--project <id-or-path>` or use `--all-projects` from any directory to include every project on this server. The latter shows project names in text output and keeps project IDs in `--json`.
 - Add `--needs-input` to see only threads with a pending question or approval. `p0 thread send` answers a pending question instead of queuing a new turn. Review approvals in the app.

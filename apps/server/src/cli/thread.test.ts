@@ -1255,6 +1255,70 @@ it.live("resolves a path inside a git worktree of the project's repository to th
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect(
+  "thread runs uses read-only access and reports the run’s model without reading messages",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "p0-thread-runs-" });
+      yield* persistServerRuntimeState({
+        path: path.join(baseDir, "userdata", "server-runtime.json"),
+        state: yield* makePersistedServerRuntimeState({
+          config: { host: "127.0.0.1", devUrl: undefined },
+          port: 3_773,
+        }),
+      });
+      const latest = {
+        runId,
+        ordinal: 2,
+        status: "running",
+        providerInstanceId: "codex-work",
+        model: "auto",
+        executedModel: "model-b",
+        requestedAt: "2026-01-01T00:00:00.000Z",
+        startedAt: "2026-01-01T00:00:01.000Z",
+        completedAt: null,
+      };
+      using _session = vi
+        .spyOn(McpBridge, "mcpToolSession")
+        .mockImplementation(({ authorization }) => {
+          assert.strictEqual(authorization, "Bearer synthetic-read-only");
+          return Effect.succeed({
+            call: (tool, args) => {
+              assert.strictEqual(tool, "t3_thread_read");
+              assert.strictEqual(args.beforePosition, 0);
+              assert.strictEqual(args.threadId, threadId);
+              assert.strictEqual(args.runLimit, 1);
+              return Effect.succeed({
+                structuredContent: {
+                  thread: { title: "Private thread", model: "model-c" },
+                  recentRuns: [latest],
+                  items: [],
+                },
+              });
+            },
+          });
+        });
+      const run = Command.runWith(threadCommand, { version: "0.0.0" });
+      const args = ["runs", threadId, "--limit", "1", "--base-dir", baseDir];
+      yield* run(args);
+      assert.include(String((yield* TestConsole.logLines).at(-1)), "codex-work/auto (ran model-b)");
+      yield* run([...args, "--json"]);
+      assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), [latest]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          NetService.layer,
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+        ),
+      ),
+    ),
+);
+
 it.effect("settle and unsettle organize the named thread and report its new state", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
