@@ -6,11 +6,11 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group"
 export function DiffFileSearch({
   query,
   onQueryChange,
-  onEnter,
+  onNavigate,
 }: {
   query: string;
   onQueryChange: (query: string) => void;
-  onEnter?: (() => void) | undefined;
+  onNavigate?: ((key: "Enter" | "ArrowUp" | "ArrowDown") => void) | undefined;
 }) {
   const gt = useGT();
   return (
@@ -21,6 +21,7 @@ export function DiffFileSearch({
       <InputGroupInput
         type="text"
         role="searchbox"
+        aria-keyshortcuts={onNavigate ? "ArrowDown ArrowUp Enter Escape" : undefined}
         size="sm"
         aria-label={gt`Search files`}
         placeholder={gt`Search files`}
@@ -34,10 +35,17 @@ export function DiffFileSearch({
             event.preventDefault();
             event.stopPropagation();
             onQueryChange("");
-          } else if (event.key === "Enter" && query && onEnter) {
+            return;
+          }
+          if (!query || !onNavigate) return;
+          const modified = event.metaKey || event.ctrlKey || event.altKey || event.shiftKey;
+          if (
+            event.key === "Enter" ||
+            (!modified && (event.key === "ArrowDown" || event.key === "ArrowUp"))
+          ) {
             event.preventDefault();
             event.stopPropagation();
-            onEnter();
+            onNavigate(event.key);
           }
         }}
       />

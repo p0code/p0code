@@ -13,6 +13,8 @@ Open the Diff pane in the right panel (web and desktop) and choose a source from
 
 In [multi-repo projects](./multi-repo-projects.md), use the repository picker beside the source picker to filter by repository.
 
+To jump between files in the Diff pane or a pull request's **Code** tab, open the file tree and type part of a path in **Search files**. Press `Enter` to open the highlighted file. `↑` and `↓` open the previous or next matching file and wrap at either end. Press `Escape` to clear the filter.
+
 - **Find in diff**: Click into a diff and press `mod+f` to search across all loaded files (automatically unfolds matching files; `Enter` / `Shift+Enter` navigates matches).
 
 ## Ask an agent to review files
