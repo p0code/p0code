@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -190,6 +191,54 @@ func (d *databaseFixture) clean(where, text string) {
 			d.Fatalf("%s holds a credential: %s", where, text)
 		}
 	}
+}
+
+func TestDatabasesCLISavedAccess(t *testing.T) {
+	s := service{store: store{dir: t.TempDir()}}
+	st := state{
+		Apps: map[string]app{
+			"shop": {Database: "main", Current: revision{Env: map[string]string{"TOKEN": "sentinel-env"}}},
+		},
+		Databases: map[string]database{
+			"main": {Engine: "mysql", Password: "sentinel-root", Grants: map[string]databaseGrant{
+				"shop": {Password: "sentinel-shop"}, "worker": {Password: "sentinel-worker"},
+			}},
+			"archive": {Engine: "postgres", URL: externalURL, Grants: map[string]databaseGrant{"shop": {}}},
+		},
+	}
+	if err := s.store.save(&st); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		var out strings.Builder
+		if err := s.databasesCLI(args, &out); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out.String(), "sentinel") || strings.Contains(out.String(), "neon.tech") {
+			t.Fatal("database listing disclosed private connection or app details")
+		}
+		return out.String()
+	}
+	run()
+	check := func(want []databaseAccess, args ...string) {
+		t.Helper()
+		var rows []databaseAccess
+		if err := json.Unmarshal([]byte(run(append(args, "--json")...)), &rows); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(rows, want) {
+			t.Fatalf("databases %v: got %+v, want %+v", args, rows, want)
+		}
+	}
+	check([]databaseAccess{
+		{Name: "archive", Engine: "postgres", Kind: "external", LinkedApps: []string{}, ApprovedOnly: []string{"shop"}},
+		{Name: "main", Engine: "mysql", Kind: "managed", LinkedApps: []string{"shop"}, ApprovedOnly: []string{"worker"}},
+	})
+	// An approval can precede the app's first deployment or outlast its removal.
+	check([]databaseAccess{
+		{Name: "main", Engine: "mysql", Kind: "managed", LinkedApps: []string{}, ApprovedOnly: []string{"worker"}},
+	}, "--app", "worker")
 }
 
 func TestManagedDatabase(t *testing.T) {

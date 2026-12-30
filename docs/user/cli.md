@@ -28,6 +28,8 @@ See [Install T3 Code](./install.md#command-line) for installation (`curl -fsSL h
 
 ## Threads, projects, and workflows
 
+Run `p0 thread search "slow tests"` to find a thread across projects on this host. Add `--project .` to search only the current project, then use `p0 thread show <id>` to read a match.
+
 | Command       | Description                                                                                                                                                                                                                                                   |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `p0 thread`   | Script threads on the host (`start`, `send`, `show`, `runs`, `config`, `list`, `settle`, `unsettle`; supports `--wait`, `--json`, `--worktree`, `--local`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#scripts-on-the-host). |

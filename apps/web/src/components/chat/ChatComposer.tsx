@@ -278,6 +278,7 @@ import {
   ComposerCommandMenuLayer,
   DeferredComposerCommandMenuLayer,
 } from "./ComposerCommandMenuLayer";
+import { ComposerDrawingDialog } from "./ComposerDrawingDialog";
 import { AgentAudioDialog } from "./AgentAudioDialog";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
@@ -821,8 +822,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     incomingPendingApproval && !heldRequestIds.has(incomingPendingApproval.requestId)
       ? incomingPendingApproval
       : null;
+  const [drawingTarget, setDrawingTarget] = useState<string | null>(null);
+  // Keep the original draft active through drawing and PNG staging. A question
+  // that arrives meanwhile can take the composer once the dialog closes.
   const holdingUserInput = incomingPendingUserInputs[0]
-    ? heldRequestIds.has(incomingPendingUserInputs[0].requestId)
+    ? drawingTarget === composerDraftTargetKey ||
+      heldRequestIds.has(incomingPendingUserInputs[0].requestId)
     : false;
   const pendingUserInputs = holdingUserInput ? [] : incomingPendingUserInputs;
   const activePendingProgress = holdingUserInput ? null : incomingPendingProgress;
@@ -3647,6 +3652,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       insertLocalFileFallbackPaths: insertLocalFileFallbackPathsStable,
     });
 
+  if (
+    drawingTarget !== null &&
+    (drawingTarget !== attachmentTargetKey || !showComposerAttachAction)
+  ) {
+    setDrawingTarget(null);
+  }
+
   const [audioDialogTarget, setAudioDialogTarget] = useState<string | null>(null);
   const audioTarget =
     audioTargetAvailable &&
@@ -4485,6 +4497,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ) : null;
   const composerAttachButton = showComposerAttachAction ? (
     <ComposerAttachButton
+      onDraw={() => setDrawingTarget(attachmentTargetKey)}
       onOpenPicker={() => composerAttachInputRef.current?.click()}
       onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
       onAddSecret={
@@ -5147,6 +5160,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   return (
     <>
       {composerForm}
+      {drawingTarget === attachmentTargetKey && showComposerAttachAction ? (
+        <ComposerDrawingDialog
+          onClose={() => setDrawingTarget(null)}
+          onAttach={async (file) => {
+            const isCurrent = () =>
+              composerMountedRef.current && attachmentTargetKeyRef.current === drawingTarget;
+            if (!isCurrent()) return false;
+            const { staged, inserted } = await stageComposerAttachments([file]);
+            if (!isCurrent() || !staged) return false;
+            setDrawingTarget(null);
+            if (!inserted) scheduleComposerFocus();
+            return true;
+          }}
+        />
+      ) : null}
       {secretAvailable && addingSecret?.key === attachmentTargetKey ? (
         <AddSecretDialog
           key={attachmentTargetKey}
