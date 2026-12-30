@@ -500,6 +500,65 @@ it.effect("send answers the question a thread waits on instead of queuing behind
   ),
 );
 
+it.effect("queue uses read-only access and preserves delivery order across pages", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "p0-thread-queue-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const first = { queuedRunId: "run-2", text: "Review\nchanges", truncated: true };
+    const second = { queuedRunId: runId, text: "Run tests", truncated: false };
+    const detail = { ...first, text: "Review\nchanges to the CLI", truncated: false };
+    using _session = vi
+      .spyOn(McpBridge, "mcpToolSession")
+      .mockImplementation(({ authorization }) => {
+        assert.strictEqual(authorization, "Bearer synthetic-read-only");
+        return Effect.succeed({
+          call: (tool, args) => {
+            assert.strictEqual(tool, "t3_queue");
+            assert.strictEqual(args.threadId, threadId);
+            if (args.action === "read") {
+              assert.strictEqual(args.queuedRunId, first.queuedRunId);
+              return Effect.succeed({ structuredContent: detail });
+            }
+            assert.strictEqual(args.action, "list");
+            return Effect.succeed({
+              structuredContent:
+                args.cursor === 0
+                  ? { items: [first], nextCursor: 100 }
+                  : { items: [second], nextCursor: null },
+            });
+          },
+        });
+      });
+    const run = Command.runWith(threadCommand, { version: "0.0.0" });
+    const args = ["queue", threadId, "--base-dir", baseDir];
+    yield* run([...args, "--json"]);
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), [
+      first,
+      second,
+    ]);
+    yield* run([...args, "--run", first.queuedRunId]);
+    assert.strictEqual((yield* TestConsole.logLines).at(-1), detail.text);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
+);
+
 it.effect(
   "start resolves project ids and registered aliases through absolute, relative, and home-relative paths",
   () =>

@@ -1299,6 +1299,83 @@ const answerPendingQuestion = Effect.fn("cli.thread.answerPendingQuestion")(func
   return requestId;
 });
 
+const QueuedMessage = Schema.Struct({
+  queuedRunId: RunId,
+  text: Schema.String,
+  truncated: Schema.Boolean,
+});
+const QueuePage = Schema.Struct({
+  items: Schema.Array(QueuedMessage),
+  nextCursor: Schema.NullOr(NonNegativeInt),
+});
+
+const listQueuedMessages = Effect.fn("cli.thread.listQueuedMessages")(function* (
+  tools: ThreadTools,
+  threadId: ThreadId,
+) {
+  const messages: Array<typeof QueuedMessage.Type> = [];
+  let cursor: number | null = 0;
+  while (cursor !== null) {
+    const page: typeof QueuePage.Type = yield* tools.call(
+      "t3_queue",
+      { threadId, action: "list", cursor, limit: READ_PAGE_LIMIT },
+      QueuePage,
+    );
+    if (page.nextCursor !== null && page.nextCursor <= cursor) {
+      return yield* new ThreadToolFailedError({
+        tool: "t3_queue",
+        detail: "The server repeated a queue page. Retry the command.",
+      });
+    }
+    messages.push(...page.items);
+    cursor = page.nextCursor;
+  }
+  return messages;
+});
+
+const threadQueueCommand = Command.make("queue", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  run: Flag.String("run").pipe(
+    Flag.withSchema(RunId),
+    Flag.withDescription("Read one queued message by run ID (up to 16,000 characters)."),
+    Flag.optional,
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("List queued messages in delivery order with their run IDs."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const threadId = yield* decodeThreadId(flags.thread);
+      yield* withThreadTools(
+        { ...flags, access: "read-only" },
+        Effect.fn("cli.thread.queue")(function* (tools) {
+          if (Option.isSome(flags.run)) {
+            const message = yield* tools.call(
+              "t3_queue",
+              { threadId, action: "read", queuedRunId: flags.run.value },
+              QueuedMessage,
+            );
+            if (flags.json) return yield* printJson(message);
+            const text = message.text.replaceAll(/\p{Cc}/gu, (c) =>
+              c === "\n" || c === "\t" ? c : "",
+            );
+            return yield* Console.log(text + (message.truncated ? "\n[truncated]" : ""));
+          }
+          const messages = yield* listQueuedMessages(tools, threadId);
+          if (flags.json) return yield* printJson(messages);
+          if (messages.length === 0) return yield* Console.log("No queued messages.");
+          for (const message of messages) {
+            const preview = message.text.replaceAll(/[\s\p{Cc}]+/gu, " ").trim() || "(no text)";
+            const id = message.queuedRunId.replaceAll(/\p{Cc}/gu, "");
+            yield* Console.log(`${id}  ${preview}${message.truncated ? " [truncated]" : ""}`);
+          }
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
 const threadSendCommand = Command.make("send", {
   ...projectLocationFlags,
   thread: threadArgument,
@@ -1553,6 +1630,7 @@ export const threadCommand = Command.make("thread").pipe(
     threadListCommand,
     threadSearchCommand,
     threadStartCommand,
+    threadQueueCommand,
     threadSendCommand,
     threadShowCommand,
     threadConfigCommand,
