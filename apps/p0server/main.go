@@ -29,6 +29,7 @@ const cliHelp = `Usage: p0s [--data-dir PATH] COMMAND
   serve       Run the deploy service (normally managed by systemd)
   storage     List saved app folders and their Docker volumes
   pair        Print a one-time admin sign-in code (valid for 10 minutes)
+  ports       List saved public ports and fixed loopback reservations
   connect     Print a secret connection line to paste into p0code
   apps        List saved deployments without contacting Docker
   token       Create, list or revoke API tokens
@@ -119,6 +120,8 @@ func cli(args []string) error {
 		return s.storageCLI(rest[1:], os.Stdout)
 	case "pair":
 		return s.pairCLI(rest[1:])
+	case "ports":
+		return s.portsCLI(rest[1:], os.Stdout)
 	case "connect":
 		return s.connectCLI(rest[1:])
 	case "apps":
