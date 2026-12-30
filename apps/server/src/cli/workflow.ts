@@ -1,4 +1,4 @@
-import { WorkflowHook, WorkflowRunStatus } from "@t3tools/contracts";
+import { TrimmedNonEmptyString, WorkflowHook, WorkflowRunStatus } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -374,6 +374,19 @@ const withdrawCommand = Command.make("withdraw", {
 
 const questionsCommand = Command.make("questions", {
   ...projectLocationFlags,
+  run: Flag.String("run").pipe(
+    Flag.withSchema(TrimmedNonEmptyString),
+    Flag.withDescription("Only open questions from this run ID."),
+    Flag.optional,
+  ),
+  wait: Flag.String("wait").pipe(
+    // A wait name can include leading or trailing spaces, just as in signal and withdraw.
+    Flag.withSchema(Schema.toType(TrimmedNonEmptyString)),
+    Flag.withDescription(
+      "Match the exact wait name. Combine with --run to check one question before answering.",
+    ),
+    Flag.optional,
+  ),
   kind: Flag.String("kind").pipe(
     Flag.withDescription("Only questions of this kind, as their workflow's `asks` names it."),
     Flag.optional,
@@ -390,8 +403,15 @@ const questionsCommand = Command.make("questions", {
           { action: "questions", ...(Option.isSome(flags.kind) ? { kind: flags.kind.value } : {}) },
           QuestionsResult,
         );
-        if (flags.json) return yield* printJson(questions);
-        for (const question of questions) {
+        const runId = Option.getOrUndefined(flags.run);
+        const wait = Option.getOrUndefined(flags.wait);
+        const matches = questions.filter(
+          (question) =>
+            (runId === undefined || question.runId === runId) &&
+            (wait === undefined || question.name === wait),
+        );
+        if (flags.json) return yield* printJson(matches);
+        for (const question of matches) {
           yield* Console.log(
             [question.runId, question.name, question.kind ?? ""].join("  ").trimEnd(),
           );
