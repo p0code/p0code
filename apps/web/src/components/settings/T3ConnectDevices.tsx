@@ -1,22 +1,15 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import {
   resolveEnvironmentMachineKind,
   type BridgeDevice,
   type EnvironmentId,
 } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
 import { EllipsisIcon, RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
 
-import { connectPairing } from "~/connection/onboarding";
+import { useConnectMachine } from "./useConnectMachine";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
-import { serverEnvironment } from "~/state/server";
 import { hostOf, useT3ConnectDevices } from "~/state/t3Connect";
-import { useAtomCommand } from "~/state/use-atom-command";
 import { toastManager } from "../ui/toast";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -36,10 +29,11 @@ export function T3ConnectDeviceRows({
   readonly onPair: (prefill: AddEnvironmentPrefill) => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const { bridgeEnvironmentId, signedIn, devices, error } = useT3ConnectDevices();
-  const requestCode = useAtomCommand(serverEnvironment.t3ConnectPair, { reportFailure: false });
-  const redeem = useAtomCommand(connectPairing, { reportFailure: false });
+  const connectMachine = useConnectMachine({
+    bridgeEnvironmentId,
+    relayEnvironmentId: bridgeEnvironmentId,
+  });
   const [connecting, setConnecting] = useState<EnvironmentId | null>(null);
 
   const [failures, setFailures] = useState<ReadonlyMap<EnvironmentId, string>>(new Map());
@@ -53,26 +47,19 @@ export function T3ConnectDeviceRows({
       next.delete(device.environmentId);
       return next;
     });
-    const code = await requestCode({
-      environmentId: bridgeEnvironmentId,
-      input: { environmentId: device.environmentId },
+    const result = await connectMachine({
+      environmentId: device.environmentId,
+      host: device.httpBaseUrl,
+      label: device.label,
+      source: "t3-connect",
     });
-    const result =
-      code._tag === "Success"
-        ? await redeem({ ...code.value, expectedEnvironmentId: device.environmentId })
-        : code;
     setConnecting(null);
-    if (result._tag === "Success") {
+    if (result.type === "connected") {
       toastManager.add({ type: "success", title: gt`Environment connected` });
-      return;
+    } else if (result.type === "needs-code" && result.message !== null) {
+      const message = result.message;
+      setFailures((previous) => new Map(previous).set(device.environmentId, message));
     }
-    if (isAtomCommandInterrupted(result)) return;
-    const failure = squashAtomCommandFailure(result);
-    const message =
-      failure instanceof Error
-        ? (thrownErrorMessage(failure, m) ?? failure.message)
-        : gt`Automatic pairing failed. Retry or use a pairing code from the other machine.`;
-    setFailures((previous) => new Map(previous).set(device.environmentId, message));
   };
 
   if (!signedIn) return null;

@@ -12,7 +12,9 @@ To keep approved relay machines together in one sidebar, open **Devices** and
 yet:
 
 - **T3 Connect**: machines on the account your [T3 Connect bridge](./t3-connect-bridge.md) is
-  signed in to. Select one to connect.
+  signed in to. Some sign-ins can list machines but cannot pair them automatically. p0code
+  can still use an existing full-access link or an approved self-hosted relay route to the
+  same machine. If neither works, use a pairing code from the other machine.
 - **Self-hosted relay**: other machines enrolled under the same
   [relay](./remote-access.md#self-hosted-relay) account as this one. Select one to connect. You can
   connect without a code when the other machine [allows account pairing](./relay-portal.md#connect-without-typing-codes),
@@ -24,6 +26,15 @@ or view them. A machine that is off doesn't appear. Start it, then refresh the l
 enrolled without an account can't see each other, so add those with a pairing link.
 
 p0code checks that the machine answering is the one you picked before it uses the pairing code.
+
+## If your saved machines disappear after an update
+
+Check for **Saved connections are locked** before pairing again. T3 Connect can list machines
+while the desktop app is still waiting for access to your system keychain. Allow the keychain
+prompt to load your saved connections. If you dismissed it, unlock the keychain, quit p0code
+completely and reopen it. Signing in to T3 Connect again won't unlock local storage.
+
+Connections added while storage is locked last only until you close the window.
 
 ## Other ways to connect
 

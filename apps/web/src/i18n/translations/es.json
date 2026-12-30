@@ -26066,5 +26066,7 @@
   "265e6161942dfa42": "Permite que los agentes controlen una app en este Mac. Seguirás aprobando cada sesión.",
   "dac5505b207112f7": "Acceso a Accesibilidad permitido",
   "eec2441e146fb9c8": "Activa p0code en Accesibilidad. Si no aparece, arrastra la app a la lista o haz clic en su icono para mostrarla en el Finder.",
-  "b63a6703c6903f56": "computer_use"
+  "b63a6703c6903f56": "computer_use",
+  "dedccd81746fd341": "Permite el acceso al llavero para cargar tus equipos guardados. Espera antes de volver a vincularlos.",
+  "994eaa4a185d513d": "Desbloquea el llavero del sistema, cierra p0code y vuelve a abrirlo. Puede que los equipos de T3 Connect ya estén guardados. Las conexiones nuevas son temporales."
 }

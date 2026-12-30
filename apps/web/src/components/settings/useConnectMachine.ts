@@ -3,16 +3,28 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { EnvironmentAuthorizationError, type EnvironmentId } from "@t3tools/contracts";
+import { BridgeError, EnvironmentAuthorizationError, type EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 
-import { connectPairing as connectPairingAtom } from "~/connection/onboarding";
+import { connectPairing as connectPairingAtom, reachesEnvironment } from "~/connection/onboarding";
 import { m } from "~/i18n/messages";
 import type { AddableMachine } from "~/state/addableMachines";
 import { peerLinkEnvironment } from "~/state/peerLinks";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
+
+const isBridgeError = Schema.is(BridgeError);
+
+function rejectedDeviceSignIn(error: unknown) {
+  return (
+    isBridgeError(error) &&
+    (error.reason === "pairing_sign_in_rejected" ||
+      // Bridges before the typed refusal only supply this message.
+      error.message ===
+        "T3 Connect rejected this sign-in for automatic pairing. Choose Pair with code and enter a code from the other machine.")
+  );
+}
 
 const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
 
@@ -43,6 +55,71 @@ export function useConnectMachine({
   const requestRelayCode = useAtomCommand(serverEnvironment.relayPairPeer, {
     reportFailure: false,
   });
+  const reaches = useAtomCommand(reachesEnvironment, { reportFailure: false });
+  const readRelay = useAtomCommand(serverEnvironment.readRelayStatus, { reportFailure: false });
+
+  // The bridge can list machines using an OAuth sign-in that the relay won't exchange
+  // for a pairing session. Only use addresses from a separately authorized route.
+  const recoverPairing = async (
+    via: EnvironmentId,
+    environmentId: EnvironmentId,
+    isCurrent: () => boolean,
+  ) => {
+    const reachable = async (hosts: readonly string[]) => {
+      // Bound concurrent descriptor reads as in relay discovery. One offline machine
+      // shouldn't add a full timeout to each later candidate.
+      const batchSize = 8;
+      for (let i = 0; i < hosts.length && isCurrent(); i += batchSize) {
+        const batch = hosts.slice(i, i + batchSize);
+        const results = await Promise.all(batch.map((host) => reaches({ host, environmentId })));
+        const host = batch.find((_, index) => {
+          const result = results[index];
+          return result?._tag === "Success" && result.value;
+        });
+        if (host) return host;
+      }
+      return null;
+    };
+    const linked = await requestLinkedCode({ environmentId: via, input: { environmentId } });
+    if (!isCurrent()) return null;
+    if (
+      linked._tag === "Success" &&
+      linked.value.type === "credential" &&
+      linked.value.environmentId === environmentId
+    ) {
+      const host = await reachable(linked.value.urls);
+      if (host) return { host, pairingCode: linked.value.credential };
+    }
+    // Settings can connect directly, or the user can click before relay discovery completes.
+    if (relayEnvironmentId !== via || !isCurrent()) return null;
+    const status = await readRelay({ environmentId: via, input: {} });
+    if (status._tag !== "Success") return null;
+    const {
+      connected,
+      linked: enrolled,
+      tlsModeChanged,
+      pairablePeerOrigins,
+      accountName,
+      slug,
+    } = status.value;
+    if (
+      !connected ||
+      !enrolled ||
+      tlsModeChanged ||
+      !accountName ||
+      !slug ||
+      !pairablePeerOrigins?.length
+    )
+      return null;
+    const host = await reachable(pairablePeerOrigins);
+    if (!host || !isCurrent()) return null;
+    const paired = await requestRelayCode({
+      environmentId: via,
+      input: { environmentId, host, workspace: { accountName, slug } },
+    });
+    return paired._tag === "Success" && paired.value.host === host ? paired.value : null;
+  };
+
   const failureText = (failure: unknown) =>
     failure instanceof Error
       ? (thrownErrorMessage(failure, m) ?? failure.message)
@@ -60,15 +137,17 @@ export function useConnectMachine({
     let code: { readonly host: string; readonly pairingCode: string };
     if (viaConnect) {
       const issued = await requestConnectCode(request);
+      if (!isCurrent()) return { type: "cancelled" };
       if (issued._tag === "Failure") {
-        return {
-          type: "needs-code",
-          message: isAtomCommandInterrupted(issued)
-            ? null
-            : failureText(squashAtomCommandFailure(issued)),
-        };
-      }
-      code = issued.value;
+        if (isAtomCommandInterrupted(issued)) return { type: "cancelled" };
+        const failure = squashAtomCommandFailure(issued);
+        const recovered = rejectedDeviceSignIn(failure)
+          ? await recoverPairing(via, machine.environmentId, isCurrent)
+          : null;
+        if (!isCurrent()) return { type: "cancelled" };
+        if (!recovered) return { type: "needs-code", message: failureText(failure) };
+        code = recovered;
+      } else code = issued.value;
     } else {
       // Fails when this environment holds no link to that machine, which is not an error here.
       const linked = await requestLinkedCode(request);
