@@ -182,6 +182,34 @@ it.effect("cancel sends --reason, and steers nothing when the run cannot take it
   }),
 );
 
+it.effect("questions only shows a decision for the exact run and wait name", () =>
+  Effect.gen(function* () {
+    const target = {
+      runId: "run-1",
+      name: "ship",
+      kind: "release",
+      request: { title: "Ship v1?" },
+      askedAt: "2026-11-20T00:00:00.000Z",
+      thread: null,
+    };
+    const questions = [
+      { ...target, runId: "run-10", request: { title: "Ship v10?" } },
+      { ...target, name: "ship docs" },
+      target,
+    ];
+    const read = () => Effect.succeed({ structuredContent: { questions } });
+    const args = ["questions", "--kind", "release", "--run", "run-1", "--wait"];
+    const selected = yield* runCli([...args, "ship", "--json"], read);
+    assert.isUndefined(selected.error);
+    assert.deepStrictEqual(selected.calls, [{ action: "questions", kind: "release" }]);
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), [target]);
+
+    const missing = yield* runCli([...args, "ship ", "--json"], read);
+    assert.isUndefined(missing.error);
+    assert.strictEqual((yield* TestConsole.logLines).at(-1), "[]");
+  }),
+);
+
 it.effect("list pages with --limit and --before, and says on stderr when more runs follow", () =>
   Effect.gen(function* () {
     const page =

@@ -46,7 +46,7 @@ p0 workflow list [--status paused] [--tag <tag>]
 p0 workflow show <run>
 p0 workflow resume <run>
 p0 workflow cancel <run> [--reason '<why>']
-p0 workflow questions [--kind <kind>]
+p0 workflow questions [--run <run>] [--wait <name>] [--kind <kind>]
 p0 workflow signal '{"choice":"yes"}' --run <run> --wait <name>
 p0 workflow signal '<json>' --workflow <name> --channel <channel>
 p0 workflow withdraw --run <run> --wait <name> [--reason '<why>']
@@ -58,6 +58,8 @@ p0 workflow store set <key> '<json>'
 Every start needs a `--key`: starting twice with the same key returns the same run — even after a version bump — so retries do not duplicate work. Use `signal` with `--run` and `--wait` to answer a question or wake a run, or with `--workflow` and `--channel` to wake whichever run waits on that channel. A signal for a question that is no longer open is kept for a later wait rather than refused, so check `p0 workflow questions` first. Use `withdraw` when a question no longer needs an answer: its `ask` returns `None`, as on a timeout, and the run goes on; the step records who withdrew it and why. A workflow does the same from a step with `withdraw({ run, name, reason })`. Use `store` to read or change state kept between runs.
 
 ## Questions, tags, and subjects
+
+Before answering the release example, run `p0 workflow questions --run <run> --wait ship`. Use `--run` alone to see all open questions for that run, or `--wait ship` alone to find that exact name across runs. You can combine either filter with `--kind`. With `--json`, an empty array means no open question matched at the time of the check.
 
 - **Question kinds & tags**: Declare `asks: { kindKey: "Label" }` in workflow options and pass `kind` to `ask(...)` to filter open questions under **Needs you** (and `t3 workflow questions --kind <kind>`). Use `tags([...])` to label runs for filtering.
 - **Rich choices & links**: Pass `links: [{ label, url }]` and choice objects `{ value, description, requireReason }` to require an explanation before answering. Answers record `answeredAt` and `answeredBy`.
