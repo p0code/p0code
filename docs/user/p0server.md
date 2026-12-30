@@ -145,6 +145,19 @@ To block visitors who connect straight to your server, choose **Require Cloudfla
 
 The app keeps its address across lifecycle actions. A stopped app returns HTTP 503. If Docker briefly stops answering, running apps keep their routes for up to a minute. If an app's container was deleted outside p0server, choose **Redeploy** to recreate it, or **Remove**. Redeploy pulls the current image reference again. Rollback restores the preceding deployment using its local image and saved settings. Remove deletes the app’s container and route. Container files and anonymous volumes are discarded on replacement or removal, so add storage for anything the app must keep. p0server accepts images, runtime environment variables, storage folders and published ports, with Docker’s published port bound to loopback.
 
+### Compare saved environment variables
+
+If an app works in staging but fails in production, check for missing variable names over SSH. Replace `staging` and `production` with the app names on that server.
+
+```sh
+sudo -u p0server p0s env-keys staging
+sudo -u p0server p0s env-keys staging production
+```
+
+With one app, the command lists all its saved names. With two apps, it shows only the names unique to each. For example, `Only in staging: API_URL` means production has no saved `API_URL`. An empty value counts as present. Add `--json` before the app names to get an array of names per app.
+
+The command never prints or compares values. It reads the current saved settings without contacting Docker, so it excludes image defaults and variables injected by p0server, such as a linked database’s `DATABASE_URL`.
+
 ### Rolling deployments and rollback
 
 For a web app using an automatic port, p0server keeps the current container serving while the replacement starts on a second port. It waits for a Docker health check or HTTP response, verifies the new route and switches Caddy. Only after saving that change does it ask the old container to stop. The app has ten seconds to finish requests before Docker forces it to exit. Allow enough memory for both versions to run together.

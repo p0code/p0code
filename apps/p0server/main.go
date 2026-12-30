@@ -31,6 +31,8 @@ const cliHelp = `Usage: p0s [--data-dir PATH] COMMAND
   config      Get configuration or set base-domain, tls, admin-subdomain, crowdsec
   --version   Show the installed version
 
+  env-keys    List or compare saved environment variable names for one or two apps
+
 Run p0s COMMAND --help for options. Run commands as the service user:
   sudo -u p0server p0s pair
 On an installed service, sudo p0s connect switches to that user by itself.
@@ -94,8 +96,11 @@ func cli(args []string) error {
 		fmt.Println("p0s", strings.TrimPrefix(version, "v"))
 		return nil
 	}
-	if dir == "" {
+	switch {
+	case dir == "":
 		return errors.New("data directory cannot be empty")
+	case rest[0] == "env-keys":
+		return store{dir: dir}.envKeysCLI(rest[1:], os.Stdout)
 	}
 	if slices.Contains([]string{"serve", "pair", "connect", "token", "config"}, rest[0]) && !(len(rest) == 2 && (rest[1] == "--help" || rest[1] == "-h")) {
 		if err := leaveRootForConnect(rest[0], dir); err != nil {

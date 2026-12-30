@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -21,6 +22,37 @@ func TestDataOwnerPreventsCredentialStateReplacement(t *testing.T) {
 	}
 	if err := checkDataOwner(filepath.Join(dir, "new"), os.Geteuid()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestEnvKeysKeepsValuesAndPreviousSettingsPrivate(t *testing.T) {
+	s := store{dir: t.TempDir()}
+	if err := s.save(&state{Apps: map[string]app{
+		"staging": {
+			Current:  revision{Env: map[string]string{"ZONE": "west", "TOKEN": "staging-secret", "DEBUG": ""}},
+			Previous: &revision{Env: map[string]string{"RETIRED": "old-secret"}},
+			Database: "managed",
+		},
+		"production": {Current: revision{Env: map[string]string{"TOKEN": "", "REGION": "east"}}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"staging"}, "DEBUG\nTOKEN\nZONE\n"},
+		{[]string{"--json", "staging"}, `{"staging":["DEBUG","TOKEN","ZONE"]}` + "\n"},
+		{[]string{"staging", "production"}, "Only in staging: DEBUG, ZONE\nOnly in production: REGION\n"},
+		{[]string{"--json", "staging", "production"}, `{"production":["REGION"],"staging":["DEBUG","ZONE"]}` + "\n"},
+	} {
+		var out strings.Builder
+		if err := s.envKeysCLI(test.args, &out); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); got != test.want {
+			t.Errorf("env-keys %v: got %q, want %q", test.args, got, test.want)
+		}
 	}
 }
 
