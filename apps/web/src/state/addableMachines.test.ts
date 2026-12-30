@@ -30,6 +30,19 @@ it("lists each reachable unsaved machine once, preferring T3 Connect", () => {
   expect(someUnreachable).toBe(true);
 });
 
+it("prefers an approved account route over T3 Connect for the same environment only", () => {
+  const { machines } = addableMachines({
+    savedIds: new Set(),
+    devices: [device("both"), device("other")],
+    peers: [peer("both"), peer("other")],
+    pairableOrigins: [peer("both").origin],
+  });
+  expect(machines).toMatchObject([
+    { source: "self-relay", host: peer("both").origin },
+    { source: "t3-connect", host: device("other").httpBaseUrl },
+  ]);
+});
+
 it("uses the relay for a machine T3 Connect cannot reach", () => {
   const { machines, someUnreachable } = addableMachines({
     savedIds: new Set(),

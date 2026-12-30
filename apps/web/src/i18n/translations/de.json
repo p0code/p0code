@@ -26122,5 +26122,7 @@
   "265e6161942dfa42": "Erlaube Agenten, eine App auf diesem Mac zu steuern. Du bestätigst weiterhin jede Sitzung.",
   "dac5505b207112f7": "Zugriff auf Bedienungshilfen erlaubt",
   "eec2441e146fb9c8": "Aktiviere p0code unter „Bedienungshilfen“. Fehlt die App, ziehe sie in die Liste oder klicke auf ihr Symbol, um sie im Finder anzuzeigen.",
-  "b63a6703c6903f56": "computer_use"
+  "b63a6703c6903f56": "computer_use",
+  "dedccd81746fd341": "Erlaube den Zugriff auf den Schlüsselbund, um deine gespeicherten Geräte zu laden. Warte, bevor du sie erneut koppelst.",
+  "994eaa4a185d513d": "Entsperre den Schlüsselbund, beende p0code und öffne es erneut. Die von T3 Connect angezeigten Geräte sind möglicherweise schon gespeichert. Neue Verbindungen sind nur vorübergehend."
 }

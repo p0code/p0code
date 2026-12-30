@@ -27821,5 +27821,7 @@
   "265e6161942dfa42": "Zezwól agentom na sterowanie aplikacją na tym Macu. Nadal zatwierdzasz każdą sesję.",
   "dac5505b207112f7": "Przyznano uprawnienia dostępności",
   "eec2441e146fb9c8": "Włącz p0code w ustawieniach dostępności. Jeśli aplikacji nie ma na liście, przeciągnij ją na listę lub kliknij jej ikonę, aby wyświetlić ją w Finderze.",
-  "b63a6703c6903f56": "computer_use"
+  "b63a6703c6903f56": "computer_use",
+  "dedccd81746fd341": "Zezwól na dostęp do pęku kluczy, aby wczytać zapisane komputery. Zaczekaj z ponownym parowaniem.",
+  "994eaa4a185d513d": "Odblokuj systemowy pęk kluczy, zamknij p0code i otwórz ponownie. Komputery widoczne w T3 Connect mogą być już zapisane. Nowe połączenia są tymczasowe."
 }

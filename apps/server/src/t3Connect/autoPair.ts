@@ -182,8 +182,9 @@ export const pairThroughRelay = Effect.fn("bridge.pairThroughRelay")(function* (
     Effect.mapError((error) =>
       "reason" in error && error.reason === "invalid_bearer"
         ? new BridgeError({
+            reason: "pairing_sign_in_rejected",
             message:
-              "T3 Connect rejected this sign-in for automatic pairing. Choose Pair with code and enter a code from the other machine.",
+              "Your T3 Connect sign-in lists machines but cannot pair them automatically. Use a pairing code from the other machine.",
           })
         : relayFailed(error),
     ),
