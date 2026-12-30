@@ -132,6 +132,8 @@ To cap whole runs, give the workflow `concurrency: 4` in its options: its runs s
 
 ## Follow runs, agent threads, and failures
 
+Run `p0 workflow show <run>` to find the step names. To inspect one step, pass its exact name, for example `p0 workflow show <run> --step notes` for the release workflow above. This prints the step’s status and any result or failure details. For an agent step it also shows the thread ID, linked environment and closing reply when available. Add `--json` to get just the step object. If the run has no step with that name, the command exits with an error and prints no JSON.
+
 Open **Open workflows** from the command palette (web/desktop). **Needs you** lists the questions waiting on you and moves to the next one once you answer; **All runs** lists recent runs, along with any older ones that still need you. Either way, pick a run to answer its question right there (press a number, then Enter), open its linked issue or pull request with L, read its steps and agent threads, or resume or cancel it. J and K move through the list.
 
 Top-level skipped runs, such as webhook deliveries a workflow chose to ignore, do not keep the payload they started with. Each workflow keeps its latest 500 of them and deletes older ones about an hour after they end; change the number in **Settings → Labs → Skipped runs kept** (0 keeps none), or set `"workflowSkippedRunsKept"` in `userdata/settings.json`. Runs that did anything else are never deleted. Once a skipped run is deleted, a start with its key or a webhook retry with its delivery header starts a new run.
