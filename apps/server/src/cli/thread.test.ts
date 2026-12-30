@@ -953,6 +953,12 @@ it.effect("show reads the end of a long thread, not its whole history", () =>
       served.reduce((sum, count) => sum + count, 0),
       100,
     );
+
+    const prompts = yield* readLatestMessages(tools, threadId, 2, "user");
+    assert.deepStrictEqual(
+      prompts.messages.map((item) => item.itemId),
+      ["item-996", "item-998"],
+    );
   }),
 );
 

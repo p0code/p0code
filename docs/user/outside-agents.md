@@ -183,6 +183,7 @@ p0 thread list
 - `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn.
 - `p0 thread config "$id"` shows the saved provider, model and options. Add `--json` for the model selection. Change the selection in the app. The CLI connects as an outside client and cannot replace it.
 - `p0 thread show --json` includes who created each message (`createdBy`), how it arrived (`creationSource`), and the sending thread on this machine (`senderThreadId`). Unknown values are `null`.
+- Use `p0 thread show "$id" --role assistant --messages 1` to read the latest assistant message even if newer prompts have arrived. Choose `user`, `assistant`, or `system` to match the displayed role. The limit counts matching messages, printed oldest first.
 
 ## View agent desktops
 
