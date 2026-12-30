@@ -178,6 +178,7 @@ p0 thread list
 
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - Use `--local` to start in the project folder even when new threads default to a worktree. It cannot be combined with `--worktree` or `--branch`.
+- `p0 thread queue "$id"` lists waiting messages in delivery order with each run ID and up to 1,000 characters of text. Use `--run <run-id>` to read one message while it is still queued (up to 16,000 characters). Add `--json` for an array of previews or a single message with `queuedRunId`, `text` and `truncated`.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
 - Settling removes an idle thread from the active list. If the thread is busy, the command fails. Retry once the work finishes. Unsettle it or send a message to bring it back.
 - `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn.
