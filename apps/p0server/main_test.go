@@ -8,8 +8,38 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 )
+
+func TestAppsCLIExcludesPrivateDeploymentState(t *testing.T) {
+	s := service{store: store{dir: t.TempDir()}}
+	st := state{
+		Config: config{BaseDomain: "apps.example.com", TLS: true},
+		Tokens: []credential{{Hash: "private-token"}},
+		Apps: map[string]app{
+			"shop": {
+				Subdomain: "api.shop",
+				SignInKey: "private-key",
+				Current:   revision{Image: "api:v2", Env: map[string]string{"TOKEN": "private-current"}},
+				Previous:  &revision{Image: "api:v1", Env: map[string]string{"TOKEN": "private-previous"}},
+			},
+		},
+	}
+	if err := s.store.save(&st); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{nil, {"--json"}} {
+		var out strings.Builder
+		if err := s.appsCLI(args, &out); err != nil {
+			t.Fatal(err)
+		}
+		got := out.String()
+		if strings.Contains(got, "private-") || !strings.Contains(got, "api:v2") || !strings.Contains(got, "api:v1") {
+			t.Fatalf("expected only public deployment details for %v, got %s", args, got)
+		}
+	}
+}
 
 func TestDataOwnerPreventsCredentialStateReplacement(t *testing.T) {
 	dir := t.TempDir()

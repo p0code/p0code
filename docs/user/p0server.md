@@ -81,6 +81,10 @@ Routes and the systemd unit are corrected when the new release starts. Two thing
 
 ## Check the service
 
+Over SSH, run `sudo -u p0server p0s apps` to see each app's address, deployment time, current image and previous image. This reads the last saved deployments even if the panel or Docker is down. It does not check which containers are running.
+
+Use `sudo -u p0server p0s apps --json` to compare servers in a script. The JSON array includes `imageId` and, when available, `previousImageId` so you can distinguish two versions with the same tag.
+
 ```sh
 sudo systemctl status p0server --no-pager
 sudo journalctl -u p0server -n 80 --no-pager
