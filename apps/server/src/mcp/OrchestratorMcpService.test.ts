@@ -3891,6 +3891,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             service(
               masterRepository,
               yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]),
+              existing,
               inputs,
             ),
           ),
