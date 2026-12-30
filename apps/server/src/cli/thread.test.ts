@@ -40,10 +40,10 @@ vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
   return {
     ...actual,
     layerRuntime: Layer.mock(actual.EnvironmentAuth)({
-      issueMcpClientSession: () =>
+      issueMcpClientSession: ({ access }) =>
         Effect.map(DateTime.now, (expiresAt) => ({
           sessionId: AuthSessionId.make("test-session"),
-          token: "synthetic-token",
+          token: `synthetic-${access}`,
           expiresAt,
         })),
       revokeSession: () => Effect.succeed(true),
@@ -366,8 +366,15 @@ it.effect("send answers the question a thread waits on instead of queuing behind
       }),
     });
     const calls: Array<{ readonly tool: string; readonly args: unknown }> = [];
-    let questions = [{ id: "color" }];
-    using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+    const color = {
+      id: "color",
+      header: "Color",
+      question: "Which color?",
+      options: [{ label: "Blue", description: "Ocean", value: "blue" }],
+    };
+    const size = { id: "size", header: "Size", question: "Which size?", options: [] };
+    let questions = [color, size];
+    using session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
       Effect.succeed({
         call: (tool, args) => {
           calls.push({ tool, args });
@@ -378,35 +385,39 @@ it.effect("send answers the question a thread waits on instead of queuing behind
               action === "list"
                 ? { requestIds: ["request-1"] }
                 : action === "read"
-                  ? { requestId: "request-1", questions }
+                  ? {
+                      requestId: "request-1",
+                      questions: questions.map((q) => ({ ...q, initialAnswer: "private" })),
+                    }
                   : { sequence: 7 },
           });
         },
       }),
     );
-    yield* Command.runWith(threadCommand, { version: "0.0.0" })([
-      "send",
-      threadId,
-      "blue",
-      "--base-dir",
-      baseDir,
+    const run = Command.runWith(threadCommand, { version: "0.0.0" });
+    yield* run(["questions", threadId, "--json", "--base-dir", baseDir]);
+    assert.strictEqual(session.mock.calls[0]?.[0].authorization, "Bearer synthetic-read-only");
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), [
+      { requestId: "request-1", questions: [color, size] },
     ]);
+    assert.deepStrictEqual(
+      calls.map((call) => call.args),
+      [
+        { action: "list", threadId },
+        { action: "read", threadId, requestId: "request-1" },
+      ],
+    );
+
+    questions = [color];
+    yield* run(["send", threadId, "blue", "--base-dir", baseDir]);
     assert.deepStrictEqual(calls.at(-1), {
       tool: "t3_pending_request",
       args: { action: "respond", threadId, requestId: "request-1", answers: { color: "blue" } },
     });
     assert.strictEqual((yield* TestConsole.logLines).at(-1), "Answered.");
 
-    questions = [{ id: "color" }, { id: "size" }];
-    const error = yield* Effect.flip(
-      Command.runWith(threadCommand, { version: "0.0.0" })([
-        "send",
-        threadId,
-        "blue",
-        "--base-dir",
-        baseDir,
-      ]),
-    );
+    questions = [color, size];
+    const error = yield* Effect.flip(run(["send", threadId, "blue", "--base-dir", baseDir]));
     assert.strictEqual(
       error.message,
       `Thread ${threadId} is waiting on 2 questions. Answer them in T3 Code.`,
