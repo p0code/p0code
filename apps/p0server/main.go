@@ -24,6 +24,7 @@ const defaultListen = "127.0.0.1:3780"
 
 const cliHelp = `Usage: p0s [--data-dir PATH] COMMAND
 
+  routes      List saved hostnames or look up one hostname
   serve       Run the deploy service (normally managed by systemd)
   pair        Print a one-time admin sign-in code (valid for 10 minutes)
   connect     Print a secret connection line to paste into p0code
@@ -107,6 +108,8 @@ func cli(args []string) error {
 	}
 	s := service{store: store{dir: dir}, docker: docker{run: run, build: runWithInput, copyFolder: copyFolder}, run: run, listen: defaultListen, metrics: &metrics{proc: "/proc"}, builds: newBuilds(), awaitHTTPS: awaitHTTPS, routes: new(sync.Map)}
 	switch rest[0] {
+	case "routes":
+		return s.routesCLI(rest[1:], os.Stdout)
 	case "serve":
 		return s.serve(rest[1:])
 	case "pair":

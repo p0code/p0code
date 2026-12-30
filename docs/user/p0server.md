@@ -124,6 +124,12 @@ In p0code, **Settings → Deploy** manages the connection. Ask the agent to use 
 
 The generated address stays active. All domains use the same app and sign-in policy. Agents and API tokens can change these routes too. Removing a domain leaves DNS unchanged and signs visitors out of the protected app on all its addresses. Remove custom domains before disabling TLS.
 
+#### Find the app behind a hostname over SSH
+
+Run `sudo -u p0server p0s routes shop.example.org` to look up an exact hostname. Omit the hostname to list the panel, generated addresses and custom domains. For scripts, use `p0s routes --json [HOSTNAME]`. An unmatched hostname returns an empty array.
+
+The results show the saved owner and sign-in setting. **Cloudflare only** applies to custom domains, so check the generated address too. This command works with the panel stopped. It reads p0server’s saved configuration and skips live DNS, certificate and Caddy checks.
+
 #### Check that a domain works
 
 Each domain under **Custom domains** shows whether its DNS points to this server and whether HTTPS works. If something is wrong, it says what to fix. The check repeats every 30 seconds while the page is open. Choose **Check now** to repeat it sooner. New DNS records can take a few minutes to appear.
