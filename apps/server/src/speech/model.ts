@@ -21,12 +21,26 @@ export type SpeechModel = {
   readonly supportsStreaming: boolean;
   readonly supportsLanguageDetection: boolean;
   readonly supportsTranslation: boolean;
+  readonly compatibleFiles?: ReadonlyArray<Pick<SpeechModel, "size" | "sha256">>;
+};
+
+const compatibleFiles: Readonly<
+  Partial<Record<string, NonNullable<SpeechModel["compatibleFiles"]>>>
+> = {
+  // Hex pins revision d222c9f6, whose metadata incorrectly advertises translation.
+  "handy-computer/whisper-large-v3-turbo-gguf": [
+    {
+      size: 886381824,
+      sha256: "d5e65f2b0828802ae2c231673d31982cebe3a778c95d9494a9f3efee6bd17448",
+    },
+  ],
 };
 
 // Scores remain required by the wire schema but are not displayed.
 export const SPEECH_MODELS: readonly SpeechModel[] = [
   ...catalog.models.map((model) => ({
     ...model,
+    ...(compatibleFiles[model.id] ? { compatibleFiles: compatibleFiles[model.id] } : {}),
     accuracy: 0,
     speed: 0,
   })),

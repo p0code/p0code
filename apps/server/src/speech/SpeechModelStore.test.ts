@@ -13,6 +13,7 @@ import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
+import { getSpeechModel } from "./model.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
 
 const bytes = Uint8Array.from({ length: 64 }, (_, index) => (index * 7) % 256);
@@ -240,5 +241,38 @@ it.effect("links a verified model file from another folder and never deletes it"
     expect(yield* h.fs.exists(partial)).toBe(false);
     expect(yield* h.fs.exists(unrelated)).toBe(true);
     expect([...(yield* h.fs.readFile(existing))]).toEqual([...bytes]);
+  }).pipe(Effect.scoped, Effect.provide(dependencies)),
+);
+
+it.effect("links a compatible model from another folder only after verifying its digest", () =>
+  Effect.gen(function* () {
+    const h = yield* harness;
+    const elsewhere = yield* h.fs.makeTempDirectoryScoped({ prefix: "speech-other-app-" });
+    yield* h.fs.writeFile(`${elsewhere}/${h.model.filename}`, bytes);
+    const updated = {
+      ...h.model,
+      size: bytes.length + 1,
+      sha256: "0".repeat(64),
+      compatibleFiles: [{ size: h.model.size, sha256: h.model.sha256 }],
+    };
+    expect(
+      yield* h.store.link(
+        [{ ...updated, compatibleFiles: [{ size: bytes.length, sha256: updated.sha256 }] }],
+        elsewhere,
+      ),
+    ).toEqual([]);
+    expect(yield* h.store.link([updated], elsewhere)).toEqual([updated]);
+    expect(yield* h.store.installedPath(updated)).toBe(h.stale);
+  }).pipe(Effect.scoped, Effect.provide(dependencies)),
+);
+
+it.effect("recognizes the Whisper Large v3 Turbo Q8_0 file that Hex installs", () =>
+  Effect.gen(function* () {
+    const h = yield* harness;
+    const whisper = getSpeechModel("handy-computer/whisper-large-v3-turbo-gguf")!;
+    // Hex 3.9.1 pins upstream revision d222c9f6, whose Q8_0 file is 886381824 bytes.
+    const file = yield* h.fs.open(`${h.directory}/${whisper.filename}`, { flag: "w" });
+    yield* file.truncate(886_381_824);
+    expect(yield* h.store.isReady(whisper)).toBe(true);
   }).pipe(Effect.scoped, Effect.provide(dependencies)),
 );
