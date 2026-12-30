@@ -173,16 +173,29 @@ p0 thread show "$id"
 p0 thread config "$id"
 p0 thread settle "$id"
 p0 thread unsettle "$id"
-p0 thread list
+p0 thread list --all-projects --needs-input
 ```
 
+- Run `p0 thread models` to find provider instance IDs and model slugs on this host. Use `--provider codex-work` to select one account by its exact ID and `--search gpt` to look beyond the short list. Add `--json` for model options, provider constraints and counts of omitted models. The catalog reflects the host's agent settings. Individual projects can restrict providers further.
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - Use `--local` to start in the project folder even when new threads default to a worktree. It cannot be combined with `--worktree` or `--branch`.
+- `p0 thread queue "$id"` lists waiting messages in delivery order with each run ID and up to 1,000 characters of text. Use `--run <run-id>` to read one message while it is still queued (up to 16,000 characters). Add `--json` for an array of previews or a single message with `queuedRunId`, `text` and `truncated`.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
 - Settling removes an idle thread from the active list. If the thread is busy, the command fails. Retry once the work finishes. Unsettle it or send a message to bring it back.
-- `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn.
+- `p0 thread list` defaults to the project containing the current directory. Choose another with `--project <id-or-path>` or use `--all-projects` from any directory to include every project on this server. The latter shows project names in text output and keeps project IDs in `--json`.
+- Add `--needs-input` to see only threads with a pending question or approval. `p0 thread send` answers a pending question instead of queuing a new turn. Review approvals in the app.
 - `p0 thread config "$id"` shows the saved provider, model and options. Add `--json` for the model selection. Change the selection in the app. The CLI connects as an outside client and cannot replace it.
 - `p0 thread show --json` includes who created each message (`createdBy`), how it arrived (`creationSource`), and the sending thread on this machine (`senderThreadId`). Unknown values are `null`.
+
+To find a thread when you only remember a branch, pull request or phrase, run
+`p0 thread search "slow tests"`. It searches active threads across projects on
+this host, skips subagents and shows up to 10 ranked matches. Message matches
+include a short excerpt. Use the thread ID with `p0 thread show` to read more.
+
+Use `--project .` to search the current project, or pass another project’s ID or
+path. For scripts, `p0 thread search "slow tests" --limit 25 --json` returns an
+array with thread IDs, project IDs and links when available. Search returns up
+to 50 matches and can miss older messages.
 
 ## View agent desktops
 

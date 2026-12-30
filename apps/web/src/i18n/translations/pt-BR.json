@@ -1,4 +1,12 @@
 {
+  "c0d2b5c889bfab8f": "Esta máquina não faz parte do perfil ativo. Mude para um perfil que a inclua e tente de novo.",
+  "bf04bf0766da347d": [
+    "Adicionar ",
+    ["machine"],
+    " a “",
+    ["profile"],
+    "” e conectar? Este perfil mostrará os projetos e as conversas da máquina."
+  ],
   "a6126873cf4d5e6a": ["Adicionar armazenamento a ", ["target"]],
   "90d12ebd5c45513c": [
     "Preservar a pasta abaixo em ",
@@ -3921,6 +3929,7 @@
   "abcf000ed92b58d6": [["provider"], ": ", ["used"], "% usado"],
   "c37dddc8b3a5a072": "Solicitações de resposta",
   "b2aa6fb05d67719f": "Implantações com falha",
+  "a3a757da09429992": "Trabalho em segundo plano",
   "2a1adc374948a52f": "Nada precisa da sua atenção",
   "1d9511ccf1bc7f39": "Status da implantação não carregado",
   "1d8d992f311ad550": "Atividade dos agentes",
@@ -12465,6 +12474,8 @@
   "8ff77c87ee6c689f": "Bugs e regressões",
   "4eaa6daa3cbe4ffe": "Testes que faltam",
   "60be730d7d5032dc": "Desempenho",
+  "f7e917a9014ee6ed": ["Todos os resultados (", ["count"], ")"],
+  "7ef2107db6c1d6e0": "Selecionar apenas os resultados",
   "251cb6e75ce5e828": "Selecionar todos os arquivos",
   "0c8875b16ec0463d": "Pedir uma revisão ao agente",
   "5bef3135920bef83": "Adicione ao rascunho um pedido de revisão em modo somente leitura. Você pode editá-lo antes de enviar.",
@@ -14412,6 +14423,9 @@
     ],
     " no host."
   ],
+  "3fb625ee9ba104cc": "Descartar desenho?",
+  "4a4e37a41d3de9da": "Azul",
+  "fbc42fda191fad27": "Área de desenho",
   "2dc7537ebf8980d5": "O host recusou. Verifique se você tem acesso de gravação ao repositório de origem e se o branch não mudou desde que esta página carregou.",
   "5562b950268e9d66": "O host recusou. Verifique se você tem acesso de gravação ao Actions e se estas execuções de workflow ainda aguardam aprovação.",
   "372cde75448ab688": "Merge automático (merge)",
@@ -26071,5 +26085,7 @@
   "265e6161942dfa42": "Permita que agentes controlem um app neste Mac. Você ainda precisa aprovar cada sessão.",
   "dac5505b207112f7": "Acessibilidade permitida",
   "eec2441e146fb9c8": "Ative o p0code em Acessibilidade. Se ele não aparecer, arraste o app para a lista ou clique no ícone para mostrá-lo no Finder.",
-  "b63a6703c6903f56": "computer_use"
+  "b63a6703c6903f56": "computer_use",
+  "dedccd81746fd341": "Permita o acesso às chaves para carregar as máquinas salvas. Aguarde antes de emparelhá-las novamente.",
+  "994eaa4a185d513d": "Desbloqueie as chaves do sistema, encerre o p0code e abra-o novamente. As máquinas exibidas pelo T3 Connect talvez já estejam salvas. As novas conexões são temporárias."
 }

@@ -1,13 +1,19 @@
+import * as NodeUtil from "node:util";
+
 import {
   ModelSelection,
   NonNegativeInt,
+  OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
   OrchestratorMcpThreadPullRequest,
   OrchestratorMcpThreadReadResult,
+  OrchestratorMcpThreadSearchInput,
+  OrchestratorMcpThreadSearchResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
   ProjectId,
+  ProviderInstanceId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -31,7 +37,7 @@ import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
 import * as Struct from "effect/Struct";
-import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import { Argument, CliError, Command, Flag, GlobalFlag } from "effect/cli";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
@@ -260,6 +266,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     readonly baseDir: Option.Option<string>;
     readonly json: boolean;
     readonly clientLabel?: string;
+    readonly access?: "read-only" | "full-access";
   },
   run: (tools: ThreadTools) => Effect.Effect<A, E, R>,
 ) {
@@ -278,7 +285,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
         label: flags.clientLabel ?? "p0 thread cli",
         // The CLI runs as the machine's owner. New threads still start at
         // the project's default mode, never at this ceiling by default.
-        access: "full-access",
+        access: flags.access ?? "full-access",
         peerLink: false,
         client: { deviceType: "bot" },
       }),
@@ -1020,30 +1027,111 @@ const decodeThreadId = (value: string) =>
     Effect.mapError(() => new ThreadUsageError({ detail: `'${value}' is not a thread id.` })),
   );
 
+const threadSearchCommand = Command.make("search", {
+  ...projectLocationFlags,
+  query: Argument.String("query").pipe(
+    Argument.withSchema(OrchestratorMcpThreadSearchInput.fields.query),
+    Argument.withDescription(
+      "Title, branch, pull request, project or message text (2–200 characters).",
+    ),
+  ),
+  project: Flag.String("project").pipe(
+    Flag.withSchema(TrimmedNonEmptyString),
+    Flag.withDescription(
+      "Search only this project by id or path. Defaults to all projects on this host.",
+    ),
+    Flag.optional,
+  ),
+  limit: Flag.Int("limit").pipe(
+    Flag.withSchema(Schema.requiredKey(OrchestratorMcpThreadSearchInput.fields.limit)),
+    Flag.withDescription("Maximum matches to return, from 1 to 50. Defaults to 10."),
+    Flag.withDefault(10),
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "Find active threads by project, title, branch, pull request or message.",
+  ),
+  Command.withHandler((flags) =>
+    withThreadTools(
+      { ...flags, access: "read-only" },
+      Effect.fn("cli.thread.search")(function* (tools) {
+        const project = Option.isSome(flags.project)
+          ? yield* resolveProject(tools, flags.project.value)
+          : undefined;
+        const { matches } = yield* tools.call(
+          "t3_thread_search",
+          {
+            query: flags.query,
+            limit: flags.limit,
+            ...(project ? { projectId: project.id } : {}),
+          },
+          OrchestratorMcpThreadSearchResult,
+        );
+        if (flags.json) return yield* printJson(matches);
+        if (matches.length === 0) return yield* Console.log("No matching threads.");
+        const projects = project ? [project] : yield* listAllProjects(tools);
+        const titles = new Map(projects.map(({ id, title }) => [id, title]));
+        const singleLine = (value: string) =>
+          NodeUtil.stripVTControlCharacters(value).replaceAll(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ");
+        for (const match of matches) {
+          const name = titles.get(match.projectId) ?? match.projectId;
+          yield* Console.log(singleLine(`${match.threadId}  [${name}] ${match.title}`));
+          if (match.snippet) {
+            yield* Console.log(`  ${match.source}  ${singleLine(match.snippet)}`);
+          }
+        }
+      }),
+    ).pipe(reportThreadErrors),
+  ),
+);
+
 const threadListCommand = Command.make("list", {
   ...projectLocationFlags,
   project: Flag.String("project").pipe(
     Flag.withDescription("Project id or a path inside the project. Defaults to this directory."),
-    Flag.withDefault("."),
+    Flag.optional,
+  ),
+  allProjects: Flag.Boolean("all-projects").pipe(
+    Flag.withDescription("List threads across all projects on this server."),
+    Flag.withDefault(false),
+  ),
+  needsInput: Flag.Boolean("needs-input").pipe(
+    Flag.withDescription("Show only threads waiting for an answer or approval."),
+    Flag.withDefault(false),
   ),
   json: jsonFlag,
 }).pipe(
-  Command.withDescription("List a project's threads, newest first."),
+  Command.withDescription("List threads, newest first."),
+  Command.validate(({ project, allProjects }) =>
+    allProjects && Option.isSome(project)
+      ? Effect.fail(
+          new CliError.ValidationError({ message: "Choose either --project or --all-projects." }),
+        )
+      : Effect.void,
+  ),
   Command.withHandler((flags) =>
     withThreadTools(
       flags,
       Effect.fn("cli.thread.list")(function* (tools) {
-        const project = yield* resolveProject(tools, flags.project);
+        const identifier = Option.getOrElse(flags.project, () => ".");
+        const scope = flags.allProjects
+          ? { allProjects: true }
+          : { projectId: (yield* resolveProject(tools, identifier)).id };
         const threads: Array<OrchestratorMcpThreadListItem> = [];
         let cursor: number | null = 0;
         while (cursor !== null) {
           const page: OrchestratorMcpThreadListResult = yield* tools.call(
             "t3_thread_list",
-            { projectId: project.id, includeSubagents: true, limit: 100, cursor },
+            { ...scope, includeSubagents: true, limit: 100, cursor },
             OrchestratorMcpThreadListResult,
           );
           threads.push(
-            ...page.threads.filter((thread) => thread.relationshipToParent !== "subagent"),
+            ...page.threads.filter(
+              (thread) =>
+                thread.relationshipToParent !== "subagent" &&
+                (!flags.needsInput || thread.waitingForInput === true),
+            ),
           );
           cursor = page.nextCursor;
         }
@@ -1052,9 +1140,16 @@ const threadListCommand = Command.make("list", {
             yield* Effect.forEach(threads, (thread) => withAllPullRequests(tools, thread)),
           );
         }
+        const projectTitles =
+          flags.allProjects && threads.length > 0
+            ? new Map((yield* listAllProjects(tools)).map((project) => [project.id, project.title]))
+            : null;
         for (const thread of threads) {
           const status = thread.waitingForInput === true ? "needs input" : thread.status;
-          yield* Console.log(`${thread.threadId}  ${status.padEnd(11)}  ${thread.title}`);
+          const project = projectTitles
+            ? `[${projectTitles.get(thread.projectId) ?? thread.projectId}] `
+            : "";
+          yield* Console.log(`${thread.threadId}  ${status.padEnd(11)}  ${project}${thread.title}`);
         }
       }),
     ).pipe(reportThreadErrors),
@@ -1078,7 +1173,7 @@ const threadStartCommand = Command.make("start", {
     Flag.withDefault(false),
   ),
   provider: Flag.String("provider").pipe(
-    Flag.withDescription("Provider instance id. Pass with --model."),
+    Flag.withDescription("Provider instance id from p0 thread models. Pass with --model."),
     Flag.optional,
   ),
   model: Flag.String("model").pipe(
@@ -1203,6 +1298,83 @@ const answerPendingQuestion = Effect.fn("cli.thread.answerPendingQuestion")(func
   );
   return requestId;
 });
+
+const QueuedMessage = Schema.Struct({
+  queuedRunId: RunId,
+  text: Schema.String,
+  truncated: Schema.Boolean,
+});
+const QueuePage = Schema.Struct({
+  items: Schema.Array(QueuedMessage),
+  nextCursor: Schema.NullOr(NonNegativeInt),
+});
+
+const listQueuedMessages = Effect.fn("cli.thread.listQueuedMessages")(function* (
+  tools: ThreadTools,
+  threadId: ThreadId,
+) {
+  const messages: Array<typeof QueuedMessage.Type> = [];
+  let cursor: number | null = 0;
+  while (cursor !== null) {
+    const page: typeof QueuePage.Type = yield* tools.call(
+      "t3_queue",
+      { threadId, action: "list", cursor, limit: READ_PAGE_LIMIT },
+      QueuePage,
+    );
+    if (page.nextCursor !== null && page.nextCursor <= cursor) {
+      return yield* new ThreadToolFailedError({
+        tool: "t3_queue",
+        detail: "The server repeated a queue page. Retry the command.",
+      });
+    }
+    messages.push(...page.items);
+    cursor = page.nextCursor;
+  }
+  return messages;
+});
+
+const threadQueueCommand = Command.make("queue", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  run: Flag.String("run").pipe(
+    Flag.withSchema(RunId),
+    Flag.withDescription("Read one queued message by run ID (up to 16,000 characters)."),
+    Flag.optional,
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("List queued messages in delivery order with their run IDs."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const threadId = yield* decodeThreadId(flags.thread);
+      yield* withThreadTools(
+        { ...flags, access: "read-only" },
+        Effect.fn("cli.thread.queue")(function* (tools) {
+          if (Option.isSome(flags.run)) {
+            const message = yield* tools.call(
+              "t3_queue",
+              { threadId, action: "read", queuedRunId: flags.run.value },
+              QueuedMessage,
+            );
+            if (flags.json) return yield* printJson(message);
+            const text = message.text.replaceAll(/\p{Cc}/gu, (c) =>
+              c === "\n" || c === "\t" ? c : "",
+            );
+            return yield* Console.log(text + (message.truncated ? "\n[truncated]" : ""));
+          }
+          const messages = yield* listQueuedMessages(tools, threadId);
+          if (flags.json) return yield* printJson(messages);
+          if (messages.length === 0) return yield* Console.log("No queued messages.");
+          for (const message of messages) {
+            const preview = message.text.replaceAll(/[\s\p{Cc}]+/gu, " ").trim() || "(no text)";
+            const id = message.queuedRunId.replaceAll(/\p{Cc}/gu, "");
+            yield* Console.log(`${id}  ${preview}${message.truncated ? " [truncated]" : ""}`);
+          }
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
 
 const threadSendCommand = Command.make("send", {
   ...projectLocationFlags,
@@ -1364,6 +1536,59 @@ const makeSettlementCommand = (action: "settle" | "unsettle") =>
     ),
   );
 
+const ThreadModels = Schema.Struct({
+  providers: OrchestratorMcpCapabilitiesResult.fields.providers,
+});
+
+const threadModelsCommand = Command.make("models", {
+  ...projectLocationFlags,
+  provider: Flag.String("provider").pipe(
+    Flag.withSchema(ProviderInstanceId),
+    Flag.withDescription("Only show this exact provider instance id."),
+    Flag.optional,
+  ),
+  search: Flag.String("search").pipe(
+    Flag.withSchema(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+    Flag.withDescription("Search model ids and labels beyond the server's short list."),
+    Flag.optional,
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "List provider instances and model ids for p0 thread start on this host.",
+  ),
+  Command.withHandler((flags) =>
+    withThreadTools(
+      { ...flags, access: "read-only" },
+      Effect.fn("cli.thread.models")(function* (tools) {
+        const { providers } = yield* tools.call(
+          "orchestrator_capabilities",
+          Option.isSome(flags.search) ? { search: flags.search.value } : {},
+          ThreadModels,
+        );
+        const matches = providers.filter(
+          (provider) =>
+            (Option.isNone(flags.provider) ||
+              provider.providerInstanceId === flags.provider.value) &&
+            (Option.isNone(flags.search) || provider.models.length > 0),
+        );
+        if (flags.json) return yield* printJson(matches);
+        if (matches.length === 0) return yield* Console.log("No matching providers or models.");
+        for (const provider of matches) {
+          const { providerInstanceId, displayName, models, constraints, omittedModels } = provider;
+          const lines = [
+            displayName ? `${providerInstanceId}  (${displayName})` : providerInstanceId,
+            ...constraints.map((reason) => `  ! ${reason}`),
+            ...models.map((model) => `  ${model.id}${model.label ? `  ${model.label}` : ""}`),
+          ];
+          if (omittedModels) lines.push(`  … ${omittedModels} more. Narrow with --search.`);
+          yield* Console.log(lines.map((line) => line.replaceAll(/\p{Cc}/gu, " ")).join("\n"));
+        }
+      }),
+    ).pipe(reportThreadErrors),
+  ),
+);
+
 const ThreadConfiguration = Schema.Struct({ threadId: ThreadId, modelSelection: ModelSelection });
 
 const threadConfigCommand = Command.make("config", {
@@ -1403,10 +1628,13 @@ export const threadCommand = Command.make("thread").pipe(
   Command.withDescription("Start, message, and read threads on the running server."),
   Command.withSubcommands([
     threadListCommand,
+    threadSearchCommand,
     threadStartCommand,
+    threadQueueCommand,
     threadSendCommand,
     threadShowCommand,
     threadConfigCommand,
+    threadModelsCommand,
     makeSettlementCommand("settle"),
     makeSettlementCommand("unsettle"),
   ]),

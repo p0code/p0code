@@ -1,7 +1,7 @@
 import type { GitStatusEntry } from "@pierre/trees";
 import { FileTree, useFileTree, useFileTreeSearch } from "@pierre/trees/react";
 import { T, useGT } from "gt-react";
-import { ChevronsDownUpIcon, ChevronsUpDownIcon, SearchIcon, XIcon } from "lucide-react";
+import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -19,7 +19,7 @@ import {
   subscribeOncePerTask,
 } from "../files/fileTreeExpansion";
 import { Button } from "../ui/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
+import { DiffFileSearch } from "./DiffFileSearch";
 import {
   buildDiffFileTreeUpdates,
   compareDiffFileTreeEntries,
@@ -277,54 +277,11 @@ export function DiffFileTree({
         className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 text-xs text-muted-foreground in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent"
         data-surface-subheader
       >
-        <InputGroup variant="ghost" className="h-7 min-w-0 flex-1">
-          <InputGroupAddon>
-            <SearchIcon aria-hidden />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="text"
-            role="searchbox"
-            aria-keyshortcuts="ArrowDown ArrowUp Enter Escape"
-            size="sm"
-            aria-label={gt`Search files`}
-            placeholder={gt`Search files`}
-            spellCheck={false}
-            value={query}
-            onChange={(event) => updateQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (!query || event.nativeEvent.isComposing || event.keyCode === 229) return;
-              if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                updateQuery("");
-                return;
-              }
-              if (matches.length === 0) return;
-              const modified = event.metaKey || event.ctrlKey || event.altKey || event.shiftKey;
-              if (
-                event.key === "Enter" ||
-                (!modified && (event.key === "ArrowDown" || event.key === "ArrowUp"))
-              ) {
-                event.preventDefault();
-                event.stopPropagation();
-                openMatch(event.key);
-              }
-            }}
-          />
-          {query ? (
-            <InputGroupAddon align="inline-end">
-              <Button
-                type="button"
-                size="icon-micro"
-                variant="ghost"
-                aria-label={gt`Clear search`}
-                onClick={() => updateQuery("")}
-              >
-                <XIcon aria-hidden />
-              </Button>
-            </InputGroupAddon>
-          ) : null}
-        </InputGroup>
+        <DiffFileSearch
+          query={query}
+          onQueryChange={updateQuery}
+          onNavigate={matches.length ? openMatch : undefined}
+        />
         <span className="ml-auto tabular-nums">
           {filtering ? matches.length + "/" : ""}
           {entries.length}

@@ -45,6 +45,19 @@ the naming prompt and can specify issue IDs, namespaces, and casing.
 
 Enable automatic cleanup in **Settings → Worktrees → Cleanup** (off by default; runs on startup, on change, and hourly). Projects can set **Automatic worktree cleanup** to **Inherit**, **Off**, or **Custom**.
 
+## Scheduled tasks
+
+On the machine running p0code, use `p0 schedule list --status failed` to find
+tasks whose last run failed across all projects. Add `--project .` to check the
+current project, or pass a project ID or path. Use `--state active`, `--state paused`
+or `--state blocked` to narrow the results by current state. Tasks blocked by
+policy appear under `blocked` even when paused.
+
+The list shows the last run status, current state, schedule type, next run
+(`-` if none), title, project ID and task ID. Add `--json` for scripts, including
+the bound thread ID and timing details. Both formats omit prompts and webhook
+configuration.
+
 Under **Destination**, choose where runs go. **New thread each run** keeps every
 run separate. The two one-thread choices start a thread on the first run and post
 later runs there: one continues the same conversation, the other starts each run

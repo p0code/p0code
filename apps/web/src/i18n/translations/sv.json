@@ -1,4 +1,12 @@
 {
+  "c0d2b5c889bfab8f": "Den här datorn ingår inte i den aktiva profilen. Byt till en profil där den ingår och försök igen.",
+  "bf04bf0766da347d": [
+    "Vill du lägga till ",
+    ["machine"],
+    " i ”",
+    ["profile"],
+    "” och ansluta? Datorns projekt och trådar visas i den här profilen."
+  ],
   "a6126873cf4d5e6a": ["Lägg till lagring för ", ["target"]],
   "90d12ebd5c45513c": [
     "Bevara mappen nedan i ",
@@ -3890,6 +3898,7 @@
   "abcf000ed92b58d6": [["provider"], ": ", ["used"], " % använt"],
   "c37dddc8b3a5a072": "Förfrågningar om svar",
   "b2aa6fb05d67719f": "Misslyckade driftsättningar",
+  "a3a757da09429992": "Bakgrundsarbete",
   "2a1adc374948a52f": "Inget behöver dig",
   "1d9511ccf1bc7f39": "Driftsättningsstatus har inte lästs in",
   "1d8d992f311ad550": "Agentaktivitet",
@@ -12392,6 +12401,8 @@
   "8ff77c87ee6c689f": "Buggar och regressioner",
   "4eaa6daa3cbe4ffe": "Saknade tester",
   "60be730d7d5032dc": "Prestanda",
+  "f7e917a9014ee6ed": ["Alla träffar (", ["count"], ")"],
+  "7ef2107db6c1d6e0": "Markera endast träffar",
   "251cb6e75ce5e828": "Markera alla filer",
   "0c8875b16ec0463d": "Be agenten granska koden",
   "5bef3135920bef83": "Lägg till en begäran i utkastet om att granska koden utan att ändra den. Du kan redigera begäran innan du skickar den.",
@@ -14329,6 +14340,9 @@
     ],
     " har mergats på värden."
   ],
+  "3fb625ee9ba104cc": "Vill du kasta teckningen?",
+  "4a4e37a41d3de9da": "Blå",
+  "fbc42fda191fad27": "Rityta",
   "2dc7537ebf8980d5": "Värden nekade. Kontrollera att du har skrivåtkomst till källrepot och att grenen inte har flyttats sedan sidan lästes in.",
   "5562b950268e9d66": "Värden nekade. Kontrollera att du har skrivåtkomst till Actions och att de här arbetsflödeskörningarna fortfarande väntar på godkännande.",
   "372cde75448ab688": "Automatisk merge (merge)",
@@ -25938,5 +25952,7 @@
   "265e6161942dfa42": "Tillåt agenter att styra en app på den här datorn. Du måste fortfarande godkänna varje session.",
   "dac5505b207112f7": "Åtkomst till Hjälpmedel tillåten",
   "eec2441e146fb9c8": "Aktivera p0code under Hjälpmedel. Om appen saknas drar du den till listan eller klickar på dess symbol för att visa den i Finder.",
-  "b63a6703c6903f56": "computer_use"
+  "b63a6703c6903f56": "computer_use",
+  "dedccd81746fd341": "Tillåt åtkomst till nyckelringen för att läsa in dina sparade datorer. Vänta med att parkoppla dem igen.",
+  "994eaa4a185d513d": "Lås upp systemets nyckelring, avsluta p0code och öppna det igen. Datorer som visas i T3 Connect kan redan vara sparade. Nya anslutningar är tillfälliga."
 }

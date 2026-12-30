@@ -912,6 +912,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 />
               ) : null}
               <ComposerAttachmentButton
+                key={composerDraftKey}
+                onAttachDrawing={props.onNativePasteImages}
                 size={usesLargeControls ? "large" : "regular"}
                 disabled={isSubmissionLocked}
                 supportsFiles={props.serverConfig !== null}

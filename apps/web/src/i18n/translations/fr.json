@@ -1,4 +1,12 @@
 {
+  "c0d2b5c889bfab8f": "Cette machine ne fait pas partie du profil actif. Passez à un profil qui l’inclut et réessayez.",
+  "bf04bf0766da347d": [
+    "Ajouter ",
+    ["machine"],
+    " à « ",
+    ["profile"],
+    " » et se connecter ? Ce profil affichera les projets et les fils de discussion de cette machine."
+  ],
   "a6126873cf4d5e6a": ["Ajouter du stockage à ", ["target"]],
   "90d12ebd5c45513c": [
     "Conserver le dossier ci-dessous sur ",
@@ -3936,6 +3944,7 @@
   "abcf000ed92b58d6": [["provider"], " : ", ["used"], " % utilisé"],
   "c37dddc8b3a5a072": "Demandes de réponse",
   "b2aa6fb05d67719f": "Déploiements en échec",
+  "a3a757da09429992": "Travail en arrière-plan",
   "2a1adc374948a52f": "Rien ne requiert votre attention",
   "1d9511ccf1bc7f39": "Statut du déploiement non chargé",
   "1d8d992f311ad550": "Activité des agents",
@@ -12500,6 +12509,8 @@
   "8ff77c87ee6c689f": "Bugs et régressions",
   "4eaa6daa3cbe4ffe": "Tests manquants",
   "60be730d7d5032dc": "Performances",
+  "f7e917a9014ee6ed": ["Tous les résultats (", ["count"], ")"],
+  "7ef2107db6c1d6e0": "Sélectionner uniquement les résultats",
   "251cb6e75ce5e828": "Sélectionner tous les fichiers",
   "0c8875b16ec0463d": "Demander une revue à l’agent",
   "5bef3135920bef83": "Ajoutez à votre brouillon une demande de revue en lecture seule. Vous pouvez la modifier avant l’envoi.",
@@ -14436,6 +14447,9 @@
     ],
     " a été fusionnée sur l’hôte."
   ],
+  "3fb625ee9ba104cc": "Supprimer le dessin ?",
+  "4a4e37a41d3de9da": "Bleu",
+  "fbc42fda191fad27": "Zone de dessin",
   "2dc7537ebf8980d5": "L’hôte a refusé. Vérifiez que vous avez l’accès en écriture au dépôt source et que la branche n’a pas bougé depuis le chargement de cette page.",
   "5562b950268e9d66": "L’hôte a refusé. Vérifiez que vous avez l’accès en écriture à Actions et que ces exécutions de workflows attendent toujours une approbation.",
   "372cde75448ab688": "Fusion automatique (merge)",
@@ -26154,5 +26168,7 @@
   "265e6161942dfa42": "Autorisez les agents à contrôler une app sur ce Mac. Vous devrez toujours approuver chaque session.",
   "dac5505b207112f7": "Accès aux fonctions d’accessibilité autorisé",
   "eec2441e146fb9c8": "Activez p0code dans Accessibilité. Si l’app est absente, faites-la glisser dans la liste ou cliquez sur son icône pour l’afficher dans le Finder.",
-  "b63a6703c6903f56": "computer_use"
+  "b63a6703c6903f56": "computer_use",
+  "dedccd81746fd341": "Autorisez l’accès au trousseau pour charger les machines enregistrées. Attendez avant de les jumeler à nouveau.",
+  "994eaa4a185d513d": "Déverrouillez le trousseau système, quittez p0code puis rouvrez-le. Les machines affichées par T3 Connect sont peut-être déjà enregistrées. Les nouvelles connexions sont temporaires."
 }

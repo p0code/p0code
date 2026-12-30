@@ -1,3 +1,4 @@
+import { SavedConnectionsNotice } from "../SavedConnectionsNotice";
 import { T3ConnectBridgePanel } from "./T3ConnectBridgePanel";
 import { T3ConnectDeviceRows, T3ConnectRefreshButton } from "./T3ConnectDevices";
 import { publicOriginAdvertisedEndpoint } from "./pairingUrls";
@@ -1928,6 +1929,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           </div>
         }
       >
+        <SavedConnectionsNotice />
         {environmentsView === "map" ? (
           <EnvironmentsMap
             renderConnectMachine={() => null}

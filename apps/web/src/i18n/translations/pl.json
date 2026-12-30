@@ -1,4 +1,12 @@
 {
+  "c0d2b5c889bfab8f": "Ten komputer nie należy do aktywnego profilu. Przełącz się na profil, który go obejmuje, i spróbuj ponownie.",
+  "bf04bf0766da347d": [
+    "Dodać ",
+    ["machine"],
+    " do profilu „",
+    ["profile"],
+    "” i nawiązać połączenie? W tym profilu pojawią się projekty i wątki z tego komputera."
+  ],
   "a6126873cf4d5e6a": ["Dodaj pamięć trwałą do ", ["target"]],
   "90d12ebd5c45513c": [
     "Zachowaj poniższy folder w ",
@@ -4611,6 +4619,7 @@
   "abcf000ed92b58d6": [["provider"], ": wykorzystano ", ["used"], "%"],
   "c37dddc8b3a5a072": "Prośby o odpowiedź",
   "b2aa6fb05d67719f": "Nieudane wdrożenia",
+  "a3a757da09429992": "Praca w tle",
   "2a1adc374948a52f": "Nic nie wymaga Twojej uwagi",
   "1d9511ccf1bc7f39": "Nie wczytano stanu wdrożenia",
   "1d8d992f311ad550": "Aktywność agenta",
@@ -13497,6 +13506,8 @@
   "8ff77c87ee6c689f": "Błędy i regresje",
   "4eaa6daa3cbe4ffe": "Brakujące testy",
   "60be730d7d5032dc": "Wydajność",
+  "f7e917a9014ee6ed": ["Wszystkie wyniki (", ["count"], ")"],
+  "7ef2107db6c1d6e0": "Zaznacz tylko wyniki",
   "251cb6e75ce5e828": "Zaznacz wszystkie pliki",
   "0c8875b16ec0463d": "Poproś agenta o przegląd kodu",
   "5bef3135920bef83": "Dodaj do szkicu prośbę o przegląd kodu bez wprowadzania zmian. Możesz ją edytować przed wysłaniem.",
@@ -15576,6 +15587,9 @@
     ],
     " został scalony na hoście."
   ],
+  "3fb625ee9ba104cc": "Odrzucić rysunek?",
+  "4a4e37a41d3de9da": "Niebieski",
+  "fbc42fda191fad27": "Obszar rysowania",
   "2dc7537ebf8980d5": "Host go odrzucił. Sprawdź, czy masz dostęp do zapisu w repozytorium źródłowym i czy gałąź nie przesunęła się od wczytania tej strony.",
   "5562b950268e9d66": "Host go odrzucił. Sprawdź, czy masz dostęp do zapisu dla Actions i czy te uruchomienia przepływów pracy nadal oczekują na zatwierdzenie.",
   "372cde75448ab688": "Automatyczne scalanie (scalanie)",
@@ -27821,5 +27835,7 @@
   "265e6161942dfa42": "Zezwól agentom na sterowanie aplikacją na tym Macu. Nadal zatwierdzasz każdą sesję.",
   "dac5505b207112f7": "Przyznano uprawnienia dostępności",
   "eec2441e146fb9c8": "Włącz p0code w ustawieniach dostępności. Jeśli aplikacji nie ma na liście, przeciągnij ją na listę lub kliknij jej ikonę, aby wyświetlić ją w Finderze.",
-  "b63a6703c6903f56": "computer_use"
+  "b63a6703c6903f56": "computer_use",
+  "dedccd81746fd341": "Zezwól na dostęp do pęku kluczy, aby wczytać zapisane komputery. Zaczekaj z ponownym parowaniem.",
+  "994eaa4a185d513d": "Odblokuj systemowy pęk kluczy, zamknij p0code i otwórz ponownie. Komputery widoczne w T3 Connect mogą być już zapisane. Nowe połączenia są tymczasowe."
 }

@@ -119,6 +119,41 @@ const serving =
   () =>
     Effect.succeed({ structuredContent: { run: makeRun(status), steps: [] } });
 
+it.effect("show --step returns only the exact step and fails without JSON for a missing name", () =>
+  Effect.gen(function* () {
+    const run = { ...makeRun("completed"), result: "run output" };
+    const step = {
+      name: "review",
+      kind: "agent",
+      status: "completed",
+      attempts: 2,
+      detail: null,
+      threadId: "thread-42",
+      environmentId: "build-host",
+      result: { approved: false },
+      said: "Two checks failed.",
+      startedAt: run.startedAt,
+      endedAt: run.endedAt,
+    };
+    const read = () =>
+      Effect.succeed({
+        structuredContent: {
+          run,
+          steps: [{ ...step, name: "review docs", result: "other output" }, step],
+        },
+      });
+
+    const selected = yield* runCli(["show", run.runId, "--step", "review", "--json"], read);
+    assert.isUndefined(selected.error);
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), step);
+
+    const missing = yield* runCli(["show", run.runId, "--step", "rev", "--json"], read);
+    assert.isDefined(missing.error);
+    assert.include(String(missing.errors.at(-1)), 'no step named "rev"');
+    assert.lengthOf(yield* TestConsole.logLines, 1);
+  }),
+);
+
 it.effect("cancel sends --reason, and steers nothing when the run cannot take it", () =>
   Effect.gen(function* () {
     const cancelled = yield* runCli(
@@ -144,6 +179,34 @@ it.effect("cancel sends --reason, and steers nothing when the run cannot take it
       );
       assert.include(errors, said);
     }
+  }),
+);
+
+it.effect("questions only shows a decision for the exact run and wait name", () =>
+  Effect.gen(function* () {
+    const target = {
+      runId: "run-1",
+      name: "ship",
+      kind: "release",
+      request: { title: "Ship v1?" },
+      askedAt: "2026-11-20T00:00:00.000Z",
+      thread: null,
+    };
+    const questions = [
+      { ...target, runId: "run-10", request: { title: "Ship v10?" } },
+      { ...target, name: "ship docs" },
+      target,
+    ];
+    const read = () => Effect.succeed({ structuredContent: { questions } });
+    const args = ["questions", "--kind", "release", "--run", "run-1", "--wait"];
+    const selected = yield* runCli([...args, "ship", "--json"], read);
+    assert.isUndefined(selected.error);
+    assert.deepStrictEqual(selected.calls, [{ action: "questions", kind: "release" }]);
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), [target]);
+
+    const missing = yield* runCli([...args, "ship ", "--json"], read);
+    assert.isUndefined(missing.error);
+    assert.strictEqual((yield* TestConsole.logLines).at(-1), "[]");
   }),
 );
 
