@@ -1,4 +1,12 @@
 {
+  "c0d2b5c889bfab8f": "Esta máquina não faz parte do perfil ativo. Mude para um perfil que a inclua e tente de novo.",
+  "bf04bf0766da347d": [
+    "Adicionar ",
+    ["machine"],
+    " a “",
+    ["profile"],
+    "” e conectar? Este perfil mostrará os projetos e as conversas da máquina."
+  ],
   "a6126873cf4d5e6a": ["Adicionar armazenamento a ", ["target"]],
   "90d12ebd5c45513c": [
     "Preservar a pasta abaixo em ",

@@ -1,4 +1,11 @@
 {
+  "c0d2b5c889bfab8f": "Dieser Computer gehört nicht zum aktiven Profil. Wechsle zu einem Profil, das ihn enthält, und versuche es erneut.",
+  "bf04bf0766da347d": [
+    ["machine"],
+    " zu „",
+    ["profile"],
+    "“ hinzufügen und verbinden? Die Projekte und Threads dieses Computers werden in diesem Profil angezeigt."
+  ],
   "a6126873cf4d5e6a": ["Speicher für ", ["target"], " hinzufügen"],
   "90d12ebd5c45513c": [
     "Den folgenden Ordner in ",

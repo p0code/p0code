@@ -25,6 +25,11 @@ The list uses the accounts of the environment this app runs on, and you need per
 or view them. A machine that is off doesn't appear. Start it, then refresh the list. Relay machines
 enrolled without an account can't see each other, so add those with a pairing link.
 
+If your active profile limits which machines you can use, **Connect** asks before adding
+a missing machine to that profile. Confirm to save the change and continue pairing. Cancel
+to leave the profile unchanged. If you can’t edit the profile, switch to one that includes
+the machine. Changing the relay switch on the other machine won’t change your profile.
+
 p0code checks that the machine answering is the one you picked before it uses the pairing code.
 
 ## If your saved machines disappear after an update

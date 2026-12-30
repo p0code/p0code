@@ -1,4 +1,12 @@
 {
+  "c0d2b5c889bfab8f": "Cette machine ne fait pas partie du profil actif. Passez à un profil qui l’inclut et réessayez.",
+  "bf04bf0766da347d": [
+    "Ajouter ",
+    ["machine"],
+    " à « ",
+    ["profile"],
+    " » et se connecter ? Ce profil affichera les projets et les fils de discussion de cette machine."
+  ],
   "a6126873cf4d5e6a": ["Ajouter du stockage à ", ["target"]],
   "90d12ebd5c45513c": [
     "Conserver le dossier ci-dessous sur ",

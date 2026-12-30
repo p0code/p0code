@@ -5,6 +5,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render, stubGlobal } from "../../../test/render";
+import "~/index.css";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 
 const mocks = vi.hoisted(() => ({
@@ -18,6 +19,10 @@ const mocks = vi.hoisted(() => ({
   requestLinkedCode: vi.fn<(input: unknown) => Promise<unknown>>(),
   requestRelayCode: vi.fn<(input: unknown) => Promise<unknown>>(),
   useAddableMachines: vi.fn(),
+  read: vi.fn(),
+  save: vi.fn(),
+  canWrite: vi.fn(),
+  notify: vi.fn(),
   refresh: () => {},
 }));
 
@@ -48,12 +53,28 @@ vi.mock(import("~/state/peerLinks"), () => ({
 vi.mock(import("~/state/server"), () => ({
   primaryServerKeybindingsAtom: Atom.make([]) as never,
   serverEnvironment: {
+    updateSettings: mocks.save,
     t3ConnectPair: mocks.requestCode,
     relayPairPeer: mocks.requestRelayCode,
   } as never,
 }));
 
-import { EnvironmentId } from "@t3tools/contracts";
+vi.mock(import("../ui/toast"), async (original) => ({
+  ...(await original()),
+  toastManager: { add: mocks.notify } as never,
+}));
+vi.mock(import("~/state/environments"), async (original) => ({
+  ...(await original()),
+  readEnvironment: mocks.read as never,
+}));
+vi.mock(import("~/state/session"), async (original) => ({
+  ...(await original()),
+  readEnvironmentScope: mocks.canWrite as never,
+}));
+
+import { AccountProfileId, EnvironmentId, SelfRelayOperationError } from "@t3tools/contracts";
+import { newAccountProfile } from "@t3tools/shared/accountProfiles";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
 import type { AddableMachine } from "~/state/addableMachines";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
@@ -71,6 +92,7 @@ function Owner({ prefill = null }: { readonly prefill?: AddEnvironmentPrefill | 
   const [error, setError] = useState<string | null>(null);
   return (
     <AppAtomRegistryProvider>
+      <ConfirmDialogHost />
       <AddEnvironmentDialog
         open={open}
         prefill={prefill}
@@ -86,6 +108,10 @@ function Owner({ prefill = null }: { readonly prefill?: AddEnvironmentPrefill | 
 }
 
 function setup(machines: ReadonlyArray<AddableMachine> = []) {
+  mocks.read.mockReset().mockReturnValue(null);
+  mocks.canWrite.mockReset().mockReturnValue(true);
+  mocks.save.mockReset();
+  mocks.notify.mockClear();
   mocks.requestCode.mockReset();
   mocks.requestLinkedCode.mockReset();
   mocks.requestRelayCode.mockReset();
@@ -195,6 +221,96 @@ describe("AddEnvironmentDialog", () => {
       pairingCode: "ONETIME",
       expectedEnvironmentId: "7f3a-opaque",
     });
+  });
+
+  it("offers to add a relay machine to the active profile before requesting a code", async () => {
+    const target = machine("self-relay");
+    using _bridge = setup([target]);
+    const work = newAccountProfile(AccountProfileId.make("work"), "Work", [bridge]);
+    const home = newAccountProfile(AccountProfileId.make("home"), "Home", [bridge]);
+    const settings = { activeAccountProfileId: work.id, accountProfiles: [work, home] };
+    mocks.read.mockReturnValue({ serverConfig: { settings } });
+    const saved = Promise.withResolvers<unknown>();
+    mocks.save.mockReturnValue(saved.promise);
+    mocks.requestLinkedCode.mockResolvedValue(AsyncResult.fail(new Error("Not linked")));
+    mocks.requestRelayCode.mockResolvedValue(
+      AsyncResult.success({ host: target.host, pairingCode: "ACCOUNT" }),
+    );
+    await using _screen = await render(<Owner />);
+    await openDialog();
+    await studio().click();
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    expect(page.getByRole("alertdialog").element().textContent).toContain("Work");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.requestLinkedCode).not.toHaveBeenCalled();
+    await studio().click();
+    await page.getByRole("button", { name: "Confirm" }).click();
+    const accountProfiles = [
+      { ...work, linkedEnvironmentIds: [bridge, target.environmentId] },
+      home,
+    ];
+    await vi.waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledExactlyOnceWith({
+        environmentId: bridge,
+        input: { patch: { accountProfiles } },
+      }),
+    );
+    expect(mocks.requestRelayCode).not.toHaveBeenCalled();
+    saved.resolve(AsyncResult.success({ ...settings, accountProfiles }));
+    await vi.waitFor(() =>
+      expect(mocks.connectPairing).toHaveBeenCalledExactlyOnceWith({
+        host: target.host,
+        pairingCode: "ACCOUNT",
+        expectedEnvironmentId: target.environmentId,
+      }),
+    );
+  });
+
+  it("does not change profiles or request a code if the active profile changes during confirmation", async () => {
+    using _bridge = setup([machine("self-relay")]);
+    const work = newAccountProfile(AccountProfileId.make("work"), "Work", [bridge]);
+    const home = newAccountProfile(AccountProfileId.make("home"), "Home", [bridge]);
+    const settings = { activeAccountProfileId: work.id, accountProfiles: [work, home] };
+    mocks.read.mockReturnValue({ serverConfig: { settings } });
+    await using _screen = await render(<Owner />);
+    await openDialog();
+    await studio().click();
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    mocks.read.mockReturnValue({
+      serverConfig: { settings: { ...settings, activeAccountProfileId: home.id } },
+    });
+    await page.getByRole("button", { name: "Confirm" }).click();
+    await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalled());
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.requestLinkedCode).not.toHaveBeenCalled();
+    expect(mocks.requestRelayCode).not.toHaveBeenCalled();
+  });
+
+  it("does not send a profile denial to the manual pairing form when local settings are stale", async () => {
+    using _bridge = setup([machine("self-relay")]);
+    mocks.requestLinkedCode.mockResolvedValue(AsyncResult.fail(new Error("Not linked")));
+    mocks.requestRelayCode.mockResolvedValue(
+      AsyncResult.fail(
+        new SelfRelayOperationError({
+          message:
+            "This machine is not allowed in the active profile. Link it to the profile in Settings to use it here.",
+        }),
+      ),
+    );
+    await using _screen = await render(<Owner />);
+    await openDialog();
+    await studio().click();
+    await vi.waitFor(() =>
+      expect(mocks.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: expect.stringContaining("active profile"),
+        }),
+      ),
+    );
+    await expect.element(page.getByPlaceholder("PAIRCODE")).not.toBeInTheDocument();
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.connectPairing).not.toHaveBeenCalled();
   });
 
   it("pairs an unlinked relay machine through the account and checks who answers", async () => {

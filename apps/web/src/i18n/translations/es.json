@@ -1,4 +1,12 @@
 {
+  "c0d2b5c889bfab8f": "Este equipo no está en el perfil activo. Cambia a un perfil que lo incluya y vuelve a intentarlo.",
+  "bf04bf0766da347d": [
+    "¿Añadir ",
+    ["machine"],
+    " a «",
+    ["profile"],
+    "» y conectar? Este perfil mostrará los proyectos e hilos del equipo."
+  ],
   "a6126873cf4d5e6a": ["Añadir almacenamiento a ", ["target"]],
   "90d12ebd5c45513c": [
     "Conservar la siguiente carpeta en ",

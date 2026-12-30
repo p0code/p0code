@@ -44,6 +44,9 @@ export const AccountProfile = Schema.Struct({
 });
 export type AccountProfile = typeof AccountProfile.Type;
 
+export const ENVIRONMENT_NOT_IN_PROFILE =
+  "This machine is not allowed in the active profile. Link it to the profile in Settings to use it here.";
+
 export const DEFAULT_ACCOUNT_PROFILES: ReadonlyArray<AccountProfile> = [];
 
 export const DEFAULT_ACTIVE_ACCOUNT_PROFILE_ID: AccountProfileId | null = null;

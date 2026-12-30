@@ -988,12 +988,18 @@ const make = Effect.gen(function* () {
           return yield* new SelfRelayError({ operation: "link", reason: "host", cause: null });
         if (!/^[a-z][a-z0-9]{5,31}$/.test(enrolled.slug))
           return yield* new SelfRelayError({ operation: "link", reason: "response", cause: null });
+        // Older clients omit the switch. Default on for a new enrollment only.
+        // A saved link without a grant may be an explicit opt-out.
+        const sameLink = state?.relayUrl === relayUrl && state.slug === enrolled.slug;
+        const allowPairing =
+          input.allowAccountPairing ??
+          (!sameLink || state?.pairingAccount !== undefined || state?.pendingPairing !== undefined);
         const next: LinkState = {
           ...keys,
           relayUrl,
           slug: enrolled.slug,
           ports: [],
-          ...(input.allowAccountPairing
+          ...(allowPairing
             ? { pendingPairing: "token" in input ? true : input.username.trim().toLowerCase() }
             : {}),
           ...(enrolled.behindProxy ? { behindProxy: true } : {}),
