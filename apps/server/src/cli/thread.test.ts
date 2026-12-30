@@ -367,6 +367,63 @@ it.effect("list shows that a thread is waiting for an answer, not only that it i
   ),
 );
 
+it.effect("search uses read-only access and scopes the ranked results before limiting", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "p0-thread-search-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const project = { id: "project-1", title: "Web", workspaceRoot: baseDir };
+    const match = {
+      threadId,
+      projectId: project.id,
+      title: "Build",
+      source: "assistant",
+      snippet: "Tests passed\n\u001b[32mready",
+    };
+    using session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+      Effect.succeed({
+        call: (tool, args) => {
+          if (tool === "t3_project_list")
+            return Effect.succeed({ structuredContent: { projects: [project], nextCursor: null } });
+          if (tool !== "t3_thread_search") return Effect.die(`unexpected ${tool} call`);
+          const ranked = [{ ...match, threadId: "thread-2", projectId: "project-2" }, match];
+          const matches = ranked
+            .filter((hit) => !args.projectId || hit.projectId === args.projectId)
+            .slice(0, Number(args.limit));
+          return Effect.succeed({ structuredContent: { matches } });
+        },
+      }),
+    );
+    const run = Command.runWith(threadCommand, { version: "0.0.0" });
+    const args = ["search", "Tests", "--base-dir", baseDir, "--project", baseDir, "--limit", "1"];
+    yield* run(args);
+    assert.strictEqual(session.mock.calls[0]?.[0].authorization, "Bearer synthetic-read-only");
+    assert.deepStrictEqual((yield* TestConsole.logLines).slice(-2), [
+      "thread-1  [Web] Build",
+      "  assistant  Tests passed ready",
+    ]);
+    yield* run([...args, "--json"]);
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), [match]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
+);
+
 it.effect("send answers the question a thread waits on instead of queuing behind it", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
