@@ -12272,6 +12272,8 @@
   "8ff77c87ee6c689f": "Bugs and regressions",
   "4eaa6daa3cbe4ffe": "Missing tests",
   "60be730d7d5032dc": "Performance",
+  "f7e917a9014ee6ed": ["All matches (", ["count"], ")"],
+  "7ef2107db6c1d6e0": "Select only matches",
   "251cb6e75ce5e828": "Select all files",
   "0c8875b16ec0463d": "Ask agent to review",
   "5bef3135920bef83": "Add a read-only review request to your draft. You can edit it before sending.",

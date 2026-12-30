@@ -12442,6 +12442,8 @@
   "8ff77c87ee6c689f": "Errores y regresiones",
   "4eaa6daa3cbe4ffe": "Pruebas que faltan",
   "60be730d7d5032dc": "Rendimiento",
+  "f7e917a9014ee6ed": ["Todas las coincidencias (", ["count"], ")"],
+  "7ef2107db6c1d6e0": "Seleccionar solo coincidencias",
   "251cb6e75ce5e828": "Seleccionar todos los archivos",
   "0c8875b16ec0463d": "Pedir una revisión al agente",
   "5bef3135920bef83": "Añade al borrador una solicitud de revisión en modo de solo lectura. Puedes editarla antes de enviarla.",
