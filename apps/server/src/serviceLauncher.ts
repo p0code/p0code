@@ -703,6 +703,10 @@ async function restoreDatabaseBackup(
       await copyDatabaseFile(source, target);
       await syncFile(target);
       directories.add(NodePath.dirname(target));
+    } else if (suffix === "") {
+      throw new Error(
+        `Cannot restore ${mainTarget}. The main database is missing from ${backupDir}. Stop the service and preserve that folder, ${mainTarget}, and its -wal and -shm files. Recover the matching backup before restarting.`,
+      );
     } else {
       await NodeFSP.rm(livePath, { force: true });
     }
