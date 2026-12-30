@@ -1,5 +1,6 @@
 import {
   ModelSelection,
+  NonBlankString,
   NonNegativeInt,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
@@ -12,6 +13,7 @@ import {
   RuntimeRequestId,
   ThreadId,
   TrimmedNonEmptyString,
+  type OrchestratorMcpThreadBackgroundTask,
   type OrchestratorMcpThreadDetail,
   type OrchestratorMcpThreadListItem,
   type OrchestratorMcpThreadRun,
@@ -19,6 +21,7 @@ import {
   type OrchestratorMcpThreadTimelineItem,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -1335,6 +1338,103 @@ const threadShowCommand = Command.make("show", {
   ),
 );
 
+type ThreadTask = OrchestratorMcpThreadBackgroundTask & {
+  readonly threadId: ThreadId;
+  readonly threadTitle: string;
+  readonly projectId: ProjectId;
+  readonly blocking: boolean;
+};
+
+export const readThreadTasks = Effect.fn("cli.thread.readThreadTasks")(function* (
+  tools: ThreadTools,
+  options: { readonly projectId: ProjectId | undefined; readonly blocking: boolean },
+) {
+  const tasks: ThreadTask[] = [];
+  let cursor: number | null = 0;
+  while (cursor !== null) {
+    const page: OrchestratorMcpThreadListResult = yield* tools.call(
+      "t3_thread_list",
+      {
+        ...(options.projectId === undefined
+          ? { allProjects: true }
+          : { projectId: options.projectId }),
+        includeSubagents: true,
+        limit: 100,
+        cursor,
+      },
+      OrchestratorMcpThreadListResult,
+    );
+    for (const thread of page.threads) {
+      for (const task of thread.pendingBackgroundTasks ?? []) {
+        const blocking = backgroundWorkHoldsCompletion([task]);
+        if (options.blocking && !blocking) continue;
+        tasks.push({
+          ...task,
+          threadId: thread.threadId,
+          threadTitle: thread.title,
+          projectId: thread.projectId,
+          blocking,
+        });
+      }
+    }
+    cursor = page.nextCursor;
+  }
+  return tasks;
+});
+
+const taskText = (value: string) => value.replaceAll(/[\s\p{Cc}]+/gu, " ");
+const taskPreview = (value: string) => titleFromMessage(taskText(value));
+
+const threadTasksCommand = Command.make("tasks", {
+  ...projectLocationFlags,
+  project: Flag.String("project").pipe(
+    Flag.withSchema(NonBlankString),
+    Flag.withDescription("Only this project, by id or a path inside it."),
+    Flag.optional,
+  ),
+  blocking: Flag.Boolean("blocking").pipe(
+    Flag.withDescription("Only tasks that hold up thread completion."),
+    Flag.withDefault(false),
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("List pending background tasks across projects on this server."),
+  Command.withHandler((flags) =>
+    withThreadTools(
+      flags,
+      Effect.fn("cli.thread.tasks")(function* (tools) {
+        const project = Option.isSome(flags.project)
+          ? yield* resolveProject(tools, flags.project.value)
+          : undefined;
+        const tasks = yield* readThreadTasks(tools, {
+          projectId: project?.id,
+          blocking: flags.blocking,
+        });
+        if (flags.json) return yield* printJson(tasks);
+        if (tasks.length === 0) return;
+        const projects = project ? [project] : yield* listAllProjects(tools);
+        const titles = new Map(projects.map(({ id, title }) => [id, title]));
+        let previousThread: ThreadId | undefined;
+        for (const task of tasks) {
+          if (previousThread !== task.threadId) {
+            const title = titles.get(task.projectId) ?? task.projectId;
+            yield* Console.log(
+              `${taskText(task.threadId)}  [${taskPreview(title)}] ${taskPreview(task.threadTitle)}`,
+            );
+            previousThread = task.threadId;
+          }
+          const status = task.blocking ? "blocking" : "nonblocking";
+          const child = task.childThreadId ? `  → ${taskText(task.childThreadId)}` : "";
+          const description = task.description ? `  ${taskPreview(task.description)}` : "";
+          yield* Console.log(
+            `  ${status.padEnd(11)}  ${task.kind}  ${taskText(task.taskId)}${child}${description}`,
+          );
+        }
+      }),
+    ).pipe(reportThreadErrors),
+  ),
+);
+
 const ThreadOrganized = Schema.Struct({ sequence: NonNegativeInt });
 
 const makeSettlementCommand = (action: "settle" | "unsettle") =>
@@ -1407,6 +1507,7 @@ export const threadCommand = Command.make("thread").pipe(
     threadSendCommand,
     threadShowCommand,
     threadConfigCommand,
+    threadTasksCommand,
     makeSettlementCommand("settle"),
     makeSettlementCommand("unsettle"),
   ]),

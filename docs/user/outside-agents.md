@@ -184,6 +184,19 @@ p0 thread list
 - `p0 thread config "$id"` shows the saved provider, model and options. Add `--json` for the model selection. Change the selection in the app. The CLI connects as an outside client and cannot replace it.
 - `p0 thread show --json` includes who created each message (`createdBy`), how it arrived (`creationSource`), and the sending thread on this machine (`senderThreadId`). Unknown values are `null`.
 
+### Find background work
+
+Run `p0 thread tasks` to see pending tasks grouped by thread across projects on
+this server, including work inside subagents. To find out what is keeping
+threads in the current project from finishing, run `p0 thread tasks --project . --blocking`.
+You can also pass a project ID or path.
+
+Subagents and background jobs hold up completion. Commands and monitors do
+so only when the agent is waiting for them. The list covers tasks reported by
+unarchived threads, so it won't show every process on the machine. Add
+`--json` for one object per task with the project and thread IDs and the full
+description when available.
+
 ## View agent desktops
 
 If the optional `agent-screens` adapter is running on the environment host,

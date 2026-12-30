@@ -29,6 +29,7 @@ import {
 import {
   launchModelSelection,
   readLatestMessages,
+  readThreadTasks,
   resolveProject,
   threadCommand,
   type ThreadTools,
@@ -592,6 +593,51 @@ const scriptedTools = (script: Record<string, Array<unknown>>) => {
   }) as ThreadTools["call"];
   return { tools: { call } satisfies ThreadTools, calls };
 };
+
+it.effect(
+  "tasks --blocking keeps awaited work and delegates with the same task id across pages",
+  () =>
+    Effect.gen(function* () {
+      const { tools } = scriptedTools({
+        t3_thread_list: [
+          {
+            threads: [
+              {
+                threadId: "child",
+                relationshipToParent: "subagent",
+                projectId: "build",
+                pendingBackgroundTasks: [
+                  { kind: "monitor", taskId: "watch" },
+                  { kind: "command", taskId: "job", awaited: true },
+                ],
+              },
+            ],
+            nextCursor: 1,
+          },
+          {
+            threads: [
+              {
+                threadId: "parent",
+                projectId: "release",
+                pendingBackgroundTasks: [
+                  { kind: "subagent", taskId: "job", childThreadId: "review" },
+                ],
+              },
+            ],
+            nextCursor: null,
+          },
+        ],
+      });
+      const tasks = yield* readThreadTasks(tools, { projectId: undefined, blocking: true });
+      assert.deepStrictEqual(
+        tasks.map((task) => [task.projectId, task.threadId, task.taskId, task.childThreadId]),
+        [
+          ["build", "child", "job", undefined],
+          ["release", "parent", "job", "review"],
+        ],
+      );
+    }),
+);
 
 it.effect("--wait follows the sent run to its continuation's terminal status", () =>
   Effect.gen(function* () {
