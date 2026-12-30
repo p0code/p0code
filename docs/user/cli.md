@@ -33,7 +33,7 @@ Run `p0 thread search "slow tests"` to find a thread across projects on this hos
 | Command       | Description                                                                                                                                                                                                                                           |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `p0 thread`   | Script threads on the host (`start`, `send`, `show`, `config`, `list`, `settle`, `unsettle`; supports `--wait`, `--json`, `--worktree`, `--local`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#scripts-on-the-host). |
-| `t3 project`  | Manage projects on the host (e.g. `t3 project add <path> --track <folder>`).                                                                                                                                                                          |
+| `p0 project`  | Find project IDs, titles, and workspace paths on this host with `p0 project list`. Use `--include-archived` to include archived projects and `--json` for scripts. Manage projects with `add <path> --track <folder>`, `rename`, and `remove`.        |
 | `t3 workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                                                |
 
 ## Environments, auth, themes, and policy

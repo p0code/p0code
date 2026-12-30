@@ -1,4 +1,5 @@
 import {
+  AuthOrchestrationReadScope,
   AuthStandardClientScopes,
   CommandId,
   EnvironmentHttpCommonError,
@@ -405,8 +406,9 @@ const findActiveProjectTarget = Effect.fn("findActiveProjectTarget")(function* (
   } satisfies ProjectMutationTarget;
 });
 
-const runProjectMutation = Effect.fn("runProjectMutation")(function* (
-  flags: CliAuthLocationFlags,
+const runProjectCommand = Effect.fn("runProjectCommand")(function* (
+  flags: CliAuthLocationFlags & { readonly json?: boolean },
+  access: "read" | "write",
   run: (input: {
     readonly snapshot: ProjectSnapshot;
     readonly dispatch: (
@@ -423,12 +425,12 @@ const runProjectMutation = Effect.fn("runProjectMutation")(function* (
   >,
 ) {
   const logLevel = yield* GlobalFlag.LogLevel;
-  const config = yield* resolveCliAuthConfig(flags, logLevel);
-  const minimumLogLevel = config.logLevel;
+  const config = yield* resolveCliAuthConfig(flags, logLevel, { quietLogs: flags.json === true });
+  const minimumLogLevel = flags.json ? "Error" : config.logLevel;
 
   return yield* Effect.gen(function* () {
     const output = yield* RunningServer.changeState({
-      scopes: AuthStandardClientScopes,
+      scopes: access === "read" ? [AuthOrchestrationReadScope] : AuthStandardClientScopes,
       viaServer: Effect.fn("project.viaServer")(function* (client) {
         return yield* run({
           snapshot: yield* client.projects.snapshot({ headers: {} }),
@@ -471,6 +473,49 @@ const runProjectMutation = Effect.fn("runProjectMutation")(function* (
   );
 });
 
+const encodeProjects = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)));
+
+const projectListCommand = Command.make("list", {
+  ...projectLocationFlags,
+  includeArchived: Flag.Boolean("include-archived").pipe(
+    Flag.withDescription("Also show archived projects."),
+    Flag.withDefault(false),
+  ),
+  json: Flag.Boolean("json").pipe(
+    Flag.withDescription("Print JSON instead of text."),
+    Flag.withDefault(false),
+  ),
+}).pipe(
+  Command.withDescription("List project IDs, titles, and workspace roots on this machine."),
+  Command.withHandler((flags) =>
+    runProjectCommand(flags, "read", ({ snapshot }) => {
+      const projects = snapshot.projects
+        .filter(
+          (project) =>
+            project.deletedAt === null && (flags.includeArchived || project.archivedAt == null),
+        )
+        .map(({ id, title, workspaceRoot, archivedAt }) => ({
+          id,
+          title,
+          workspaceRoot,
+          archivedAt: archivedAt ?? null,
+        }));
+      if (flags.json) return encodeProjects(projects);
+      if (projects.length === 0)
+        return Effect.succeed(flags.includeArchived ? "No projects." : "No active projects.");
+      return Effect.succeed(
+        projects
+          .map(({ id, title, workspaceRoot, archivedAt }) =>
+            [id, archivedAt === null ? title : `${title} [archived]`, workspaceRoot]
+              .map((field) => field.replace(/\p{Cc}/gu, " "))
+              .join("\t"),
+          )
+          .join("\n"),
+      );
+    }),
+  ),
+);
+
 const projectAddCommand = Command.make("add", {
   ...projectLocationFlags,
   workspaceRoot: Argument.String("path").pipe(
@@ -493,8 +538,9 @@ const projectAddCommand = Command.make("add", {
     if (flags.track.some((folder) => folder.trim().length === 0)) {
       return Effect.fail(new ProjectTrackedFolderEmptyError({ operation: "addProject" }));
     }
-    return runProjectMutation(
+    return runProjectCommand(
       flags,
+      "write",
       Effect.fn("projectAddMutation")(function* ({
         snapshot,
         dispatch,
@@ -609,8 +655,9 @@ const projectRemoveCommand = Command.make("remove", {
 }).pipe(
   Command.withDescription("Remove a project."),
   Command.withHandler((flags) =>
-    runProjectMutation(
+    runProjectCommand(
       flags,
+      "write",
       Effect.fn("projectRemoveMutation")(function* ({
         snapshot,
         dispatch,
@@ -660,8 +707,9 @@ const projectRenameCommand = Command.make("rename", {
 }).pipe(
   Command.withDescription("Rename a project."),
   Command.withHandler((flags) =>
-    runProjectMutation(
+    runProjectCommand(
       flags,
+      "write",
       Effect.fn("projectRenameMutation")(function* ({
         snapshot,
         dispatch,
@@ -694,5 +742,10 @@ const projectRenameCommand = Command.make("rename", {
 
 export const projectCommand = Command.make("project").pipe(
   Command.withDescription("Manage projects."),
-  Command.withSubcommands([projectAddCommand, projectRemoveCommand, projectRenameCommand]),
+  Command.withSubcommands([
+    projectListCommand,
+    projectAddCommand,
+    projectRemoveCommand,
+    projectRenameCommand,
+  ]),
 );
