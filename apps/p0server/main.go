@@ -26,6 +26,7 @@ const cliHelp = `Usage: p0s [--data-dir PATH] COMMAND
 
   serve       Run the deploy service (normally managed by systemd)
   pair        Print a one-time admin sign-in code (valid for 10 minutes)
+  ports       List saved public ports and fixed loopback reservations
   connect     Print a secret connection line to paste into p0code
   token       Create, list or revoke API tokens
   config      Get configuration or set base-domain, tls, admin-subdomain, crowdsec
@@ -111,6 +112,8 @@ func cli(args []string) error {
 		return s.serve(rest[1:])
 	case "pair":
 		return s.pairCLI(rest[1:])
+	case "ports":
+		return s.portsCLI(rest[1:], os.Stdout)
 	case "connect":
 		return s.connectCLI(rest[1:])
 	case "token":
