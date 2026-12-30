@@ -171,6 +171,7 @@ id=$(p0 thread start . "Find why the tests are slow")
 p0 thread send "$id" "Now fix it" --wait
 p0 thread show "$id"
 p0 thread config "$id"
+p0 thread runs "$id" --limit 5
 p0 thread settle "$id"
 p0 thread unsettle "$id"
 p0 thread list
@@ -179,6 +180,7 @@ p0 thread list
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - Use `--local` to start in the project folder even when new threads default to a worktree. It cannot be combined with `--worktree` or `--branch`.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
+- `p0 thread runs "$id"` lists the last 10 runs, newest first. Each row shows the run ID, status, request time, provider instance and requested model. If the provider reports a different model, the row shows `(ran …)`. If no model was reported, it shows `(unconfirmed)`. Use `--limit` to request 1 to 50 runs. Add `--json` for an array of run records with start and completion times.
 - Settling removes an idle thread from the active list. If the thread is busy, the command fails. Retry once the work finishes. Unsettle it or send a message to bring it back.
 - `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn.
 - `p0 thread config "$id"` shows the saved provider, model and options. Add `--json` for the model selection. Change the selection in the app. The CLI connects as an outside client and cannot replace it.

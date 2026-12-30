@@ -260,6 +260,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     readonly baseDir: Option.Option<string>;
     readonly json: boolean;
     readonly clientLabel?: string;
+    readonly access?: "read-only" | "full-access";
   },
   run: (tools: ThreadTools) => Effect.Effect<A, E, R>,
 ) {
@@ -278,7 +279,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
         label: flags.clientLabel ?? "p0 thread cli",
         // The CLI runs as the machine's owner. New threads still start at
         // the project's default mode, never at this ceiling by default.
-        access: "full-access",
+        access: flags.access ?? "full-access",
         peerLink: false,
         client: { deviceType: "bot" },
       }),
@@ -1399,6 +1400,50 @@ const threadConfigCommand = Command.make("config", {
   ),
 );
 
+const ThreadRuns = Schema.Struct({ recentRuns: OrchestratorMcpThreadReadResult.fields.recentRuns });
+
+const threadRunsCommand = Command.make("runs", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  limit: Flag.Int("limit").pipe(
+    Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
+    Flag.withDescription("How many recent runs to list, from 1 to 50. Defaults to 10."),
+    Flag.withDefault(10),
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("List recent runs with their status, provider and model, newest first."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const threadId = yield* decodeThreadId(flags.thread);
+      yield* withThreadTools(
+        { ...flags, access: "read-only" },
+        Effect.fn("cli.thread.runs")(function* (tools) {
+          // The timeline starts at position zero. Ask for no messages alongside the runs.
+          const { recentRuns } = yield* tools.call(
+            "t3_thread_read",
+            { threadId, beforePosition: 0, limit: 1, runLimit: flags.limit },
+            ThreadRuns,
+          );
+          if (flags.json) return yield* printJson(recentRuns);
+          for (const run of recentRuns) {
+            const model = `${run.providerInstanceId}/${run.model}`;
+            const reported =
+              run.executedModel == null
+                ? " (unconfirmed)"
+                : run.executedModel === run.model
+                  ? ""
+                  : ` (ran ${run.executedModel})`;
+            yield* Console.log(
+              [run.runId, run.status.padEnd(11), run.requestedAt, model + reported].join("  "),
+            );
+          }
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
 export const threadCommand = Command.make("thread").pipe(
   Command.withDescription("Start, message, and read threads on the running server."),
   Command.withSubcommands([
@@ -1409,5 +1454,6 @@ export const threadCommand = Command.make("thread").pipe(
     threadConfigCommand,
     makeSettlementCommand("settle"),
     makeSettlementCommand("unsettle"),
+    threadRunsCommand,
   ]),
 );
