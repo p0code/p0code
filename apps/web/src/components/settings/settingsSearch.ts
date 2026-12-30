@@ -624,6 +624,13 @@ const SETTINGS_ROW_SEARCH_ITEMS = [
     searchTerms: [msg("agent persistent chat team share scheduled tasks")],
   },
   {
+    id: "thread-tree-cli",
+    title: msg("Subagent tree in the CLI"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("p0 thread tree")],
+  },
+  {
     id: "manage-bots",
     title: msg("Bots"),
     to: "/settings/bots",

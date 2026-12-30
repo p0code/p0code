@@ -16,6 +16,7 @@ import {
   LockIcon,
   AudioLinesIcon,
   PaperclipIcon,
+  PencilIcon,
   PlayIcon,
   XIcon,
 } from "lucide-react";
@@ -819,12 +820,14 @@ export function ComposerAttachInput({
 
 export function ComposerAttachButton({
   onOpenPicker,
+  onDraw,
   onPickFolder,
   onAddSecret,
   onAudioPrompt,
 }: {
   readonly onAddSecret?: (() => void) | undefined;
   readonly onAudioPrompt?: (() => void) | undefined;
+  readonly onDraw: () => void;
   readonly onOpenPicker: () => void;
   /** Present when a folder can be attached; the button then opens a Files / Folder menu. */
   readonly onPickFolder?: (() => void) | undefined;
@@ -833,29 +836,6 @@ export function ComposerAttachButton({
   const label = onPickFolder ? gt`Attach files or a folder` : gt`Attach files`;
   // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
   const icon = <PaperclipIcon className="translate-y-px" />;
-  if (onPickFolder === undefined && !onAudioPrompt && !onAddSecret) {
-    return (
-      <SharedTooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={onOpenPicker}
-            aria-label={gt`Attach files`}
-          />
-        }
-        label={
-          <>
-            <T>Attach files</T>
-          </>
-        }
-      >
-        {icon}
-      </SharedTooltipTrigger>
-    );
-  }
   return (
     <Menu>
       <SharedTooltipTrigger
@@ -879,6 +859,10 @@ export function ComposerAttachButton({
             <T context="attach menu item, opens a folder picker">Folder…</T>
           </MenuItem>
         )}
+        <MenuItem onClick={onDraw}>
+          <PencilIcon />
+          {gt({ context: "drawing tool, freehand pen" })`Draw`}
+        </MenuItem>
         {onAddSecret && (
           <MenuItem onClick={onAddSecret}>
             <LockIcon />

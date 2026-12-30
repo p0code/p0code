@@ -32,7 +32,7 @@ export function ComputerUseSettingsRow() {
         <p className="text-xs text-muted-foreground">
           <T>
             Turn on p0code in Accessibility. If it’s missing, drag the app into the list or click
-            its icon to show it in Finder.
+            its icon to show it in Finder. If it’s already on, quit and reopen p0code.
           </T>
         </p>
       ) : null}

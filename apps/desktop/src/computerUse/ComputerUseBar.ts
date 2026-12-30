@@ -1,3 +1,4 @@
+import { explainAccessibilityDenial } from "../permissions/MacAccessibility.ts";
 import { isWaylandSession } from "../snapShot/snapShot.ts";
 import { createAgentCursor } from "./AgentCursor.ts";
 import { offerComputerPreview, publishComputerSetupNeeded } from "./ComputerActivity.ts";
@@ -32,6 +33,7 @@ export function desktopComputerUse(
     setupNeeded: publishComputerSetupNeeded,
     accessibilityGranted: () =>
       platform !== "darwin" || Electron.systemPreferences.isTrustedAccessibilityClient(false),
+    explainAccessibilityDenial,
     async find(name) {
       const { App } = await import("@crowecawcaw/xa11y");
       const matches = (await App.list()).filter((app) => app.name === name);

@@ -81,6 +81,10 @@ Routes and the systemd unit are corrected when the new release starts. Two thing
 
 ## Check the service
 
+Over SSH, run `sudo -u p0server p0s apps` to see each app's address, deployment time, current image and previous image. This reads the last saved deployments even if the panel or Docker is down. It does not check which containers are running.
+
+Use `sudo -u p0server p0s apps --json` to compare servers in a script. The JSON array includes `imageId` and, when available, `previousImageId` so you can distinguish two versions with the same tag.
+
 ```sh
 sudo systemctl status p0server --no-pager
 sudo journalctl -u p0server -n 80 --no-pager
@@ -124,6 +128,12 @@ In p0code, **Settings → Deploy** manages the connection. Ask the agent to use 
 
 The generated address stays active. All domains use the same app and sign-in policy. Agents and API tokens can change these routes too. Removing a domain leaves DNS unchanged and signs visitors out of the protected app on all its addresses. Remove custom domains before disabling TLS.
 
+#### Find the app behind a hostname over SSH
+
+Run `sudo -u p0server p0s routes shop.example.org` to look up an exact hostname. Omit the hostname to list the panel, generated addresses and custom domains. For scripts, use `p0s routes --json [HOSTNAME]`. An unmatched hostname returns an empty array.
+
+The results show the saved owner and sign-in setting. **Cloudflare only** applies to custom domains, so check the generated address too. This command works with the panel stopped. It reads p0server’s saved configuration and skips live DNS, certificate and Caddy checks.
+
 #### Check that a domain works
 
 Each domain under **Custom domains** shows whether its DNS points to this server and whether HTTPS works. If something is wrong, it says what to fix. The check repeats every 30 seconds while the page is open. Choose **Check now** to repeat it sooner. New DNS records can take a few minutes to appear.
@@ -145,6 +155,19 @@ To block visitors who connect straight to your server, choose **Require Cloudfla
 
 The app keeps its address across lifecycle actions. A stopped app returns HTTP 503. If Docker briefly stops answering, running apps keep their routes for up to a minute. If an app's container was deleted outside p0server, choose **Redeploy** to recreate it, or **Remove**. Redeploy pulls the current image reference again. Rollback restores the preceding deployment using its local image and saved settings. Remove deletes the app’s container and route. Container files and anonymous volumes are discarded on replacement or removal, so add storage for anything the app must keep. p0server accepts images, runtime environment variables, storage folders and published ports, with Docker’s published port bound to loopback.
 
+### Compare saved environment variables
+
+If an app works in staging but fails in production, check for missing variable names over SSH. Replace `staging` and `production` with the app names on that server.
+
+```sh
+sudo -u p0server p0s env-keys staging
+sudo -u p0server p0s env-keys staging production
+```
+
+With one app, the command lists all its saved names. With two apps, it shows only the names unique to each. For example, `Only in staging: API_URL` means production has no saved `API_URL`. An empty value counts as present. Add `--json` before the app names to get an array of names per app.
+
+The command never prints or compares values. It reads the current saved settings without contacting Docker, so it excludes image defaults and variables injected by p0server, such as a linked database’s `DATABASE_URL`.
+
 ### Rolling deployments and rollback
 
 For a web app using an automatic port, p0server keeps the current container serving while the replacement starts on a second port. It waits for a Docker health check or HTTP response, verifies the new route and switches Caddy. Only after saving that change does it ask the old container to stop. The app has ten seconds to finish requests before Docker forces it to exit. Allow enough memory for both versions to run together.
@@ -152,6 +175,17 @@ For a web app using an automatic port, p0server keeps the current container serv
 If startup or the switch fails, p0server keeps or restores the previous route. **Roll back** recreates the preceding version from its exact local Docker image, even if a registry tag such as `latest` has moved. Redeploying the same image and settings leaves that rollback available. Avoid pruning unused tagged images with `docker image prune -a`. Rollback does not undo database migrations or changes to files.
 
 Apps with shared writable folders or direct public ports stop first to avoid two writers or a port conflict. Expect a brief interruption. If you fixed the local host port, choose another port or stop the app first.
+
+### Find recent app changes over SSH
+
+Run `sudo -u p0server p0s history` to see the 20 most recent changes across apps, newest first. Each row shows the UTC time, app, action and image. This works even when Docker or the panel is down.
+
+```sh
+sudo -u p0server p0s history --app shop --limit 5
+sudo -u p0server p0s history --action rollback --json
+```
+
+Filters apply before the limit. The JSON array contains `app`, `action`, `image` and `at`. Each existing app keeps up to 20 changes. Failed deployments and removed apps do not appear.
 
 ### Keep app files
 
@@ -177,7 +211,13 @@ Two containers never run on the same storage, because that can corrupt a databas
 
 **Roll back** restores the image and variables, not the files. If a new version changed its database before it failed or you rolled back, the older version sees those changes. Changing storage doesn't replace the deployment that **Roll back** returns to.
 
-Each folder is a Docker volume whose name is shown under **Storage**. Removing a folder or the app keeps the volume, and an app with the same name and folder gets it back. To back one up, stop the app in the panel so the files don't change, then run this with the volume's name and start the app again:
+### Find and back up app volumes
+
+Each folder is a Docker volume whose name is shown under **Storage**. Over SSH, run `sudo -u p0server p0s storage` to see the app, container path and volume for every saved folder. Add `--app orders` to show one app or `--json` for an array of `app`, `path` and `volume` fields.
+
+Use the same data directory as the service because its path determines the volume names. The command reads saved settings without checking Docker. It omits detached volumes. Removing a folder or the app keeps the volume, and an app with the same name and folder gets it back.
+
+To back one up, stop the app in the panel so the files don't change, then run this with the volume's name and start the app again:
 
 ```sh
 sudo docker run --rm -v p0code-myapp-0123456789ab:/data:ro -v "$PWD":/backup alpine tar czf /backup/myapp.tar.gz -C /data .
@@ -192,6 +232,17 @@ FROM postgres:17
 HEALTHCHECK --interval=5s CMD pg_isready -h localhost -U postgres
 ```
 
+### Check database access over SSH
+
+Run `sudo -u p0server p0s databases` to see which apps are linked to each database. **Approved only** lists apps that can link but have no current link to that database. An approval can exist before the first deployment and can remain after you unlink or remove an app.
+
+```sh
+sudo -u p0server p0s databases --app orders
+sudo -u p0server p0s databases --json
+```
+
+The app filter shows only that name's links and approvals. The JSON array includes `name`, `engine`, `kind`, `linkedApps` and `approvedOnly`. The command reads saved settings without printing credentials or checking live connections. See [Revoking access](../../apps/p0server/DATABASES.md#revoking-access) to remove an approval.
+
 ## Deploy from p0code
 
 p0code can send a project folder to p0server, which builds it on the server and runs it at `https://<app>.<base domain>`. You don't need Docker or a registry on your own machine.
@@ -203,6 +254,14 @@ p0code can send a project folder to p0server, which builds it on the server and 
 Keep the link private. Whoever redeems it receives ongoing deploy access on this server. A pairing link works once for up to ten minutes. Signing out or creating another link from that session cancels an unused link. If the exchange fails, create a fresh link. The SSH command prints a reusable API token. To revoke access, use `p0s token list` and `p0s token revoke ID` on the server.
 
 The rocket menu follows the deploy: the upload, the wait for another build, the build step it is on, the app starting, then the live address. If the build fails, the menu says which command failed and opens the build log.
+
+Over SSH, use `p0s builds` to see recent project builds, newest first. This example finds the latest failed build for `shop` and shows which stage failed.
+
+```sh
+sudo -u p0server p0s builds --app shop --state failed --limit 1
+```
+
+Omit `--app` to search all apps. Filter by `queued`, `building`, `deploying`, `ready` or `failed`. Add `--json` for a JSON array. The command reads saved records even when the panel is offline. Uploads appear once queued, and an unfinished build can still appear active after a crash until the service restarts. Open the build in the panel for logs and error details.
 
 While p0server pulls an image or waits for a replacement container to become ready, you can sign in and work on other apps. If a change to the same app is already in progress, wait for it to finish before retrying. Route changes still run one at a time. If the server configuration or hostname assignment changes during deployment, p0server can refuse the switch. Check the current settings before retrying.
 

@@ -91,6 +91,7 @@ const LABEL_SCREEN_SIZE = 20;
 const LABEL_FONT_FAMILY = "system-ui, sans-serif";
 const LABEL_FONT_WEIGHT = 600;
 const PRIMARY_COLOR = "var(--primary)";
+const PAPER_COLORS = ["#000000", "#2563eb", "#ef4444", "#f59e0b", "#22c55e"];
 const STROKE_COLORS = [PRIMARY_COLOR, "#ef4444", "#f59e0b", "#22c55e", "#ffffff", "#000000"];
 
 function resolveColor(color: string): string {
@@ -100,11 +101,11 @@ function resolveColor(color: string): string {
   );
 }
 
-function labelColors(swatch: string) {
+function labelColors(swatch: string, onPaper: boolean) {
   return {
     color: resolveColor(swatch),
     outline:
-      swatch === "#000000" || swatch === PRIMARY_COLOR
+      onPaper || swatch === "#000000" || swatch === PRIMARY_COLOR
         ? "rgba(255,255,255,0.85)"
         : "rgba(0,0,0,0.6)",
   };
@@ -214,21 +215,26 @@ function ImageTextLabel({ label }: { readonly label: TextLabel }) {
 
 /** Paints the marks over the original pixels; `null` when the browser cannot draw or encode it. */
 async function flattenAnnotatedImage(
-  target: ImageAnnotationTarget,
+  target: ImageAnnotationTarget | null,
   marks: ReadonlyArray<Mark>,
   viewSize: { width: number; height: number },
 ): Promise<File | null> {
-  const bitmap = await createImageBitmap(target.file, { imageOrientation: "from-image" }).catch(
-    () => null,
-  );
-  if (!bitmap) return null;
+  const bitmap = target
+    ? await createImageBitmap(target.file, { imageOrientation: "from-image" })
+    : null;
   try {
-    const colorSpace = await readImageColorSpace(target.file);
-    const surface = createCanvas(bitmap.width, bitmap.height, colorSpace);
+    const colorSpace = target ? await readImageColorSpace(target.file) : "srgb";
+    const { width, height } = bitmap ?? viewSize;
+    const surface = createCanvas(width, height, colorSpace);
     if (!surface) return null;
     const { context } = surface;
-    context.drawImage(bitmap, 0, 0);
-    context.scale(bitmap.width / viewSize.width, bitmap.height / viewSize.height);
+    if (bitmap) {
+      context.drawImage(bitmap, 0, 0);
+      context.scale(width / viewSize.width, height / viewSize.height);
+    } else {
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, width, height);
+    }
     context.lineCap = "round";
     context.lineJoin = "round";
     for (const mark of marks) {
@@ -248,17 +254,21 @@ async function flattenAnnotatedImage(
       }
     }
     const mimeType =
-      target.mimeType === "image/jpeg" || target.mimeType === "image/webp"
+      target?.mimeType === "image/jpeg" || target?.mimeType === "image/webp"
         ? target.mimeType
         : "image/png";
     const blob = await encodeCanvas(surface.canvas, colorSpace, 0.92, mimeType);
     if (!blob) return null;
-    return new File([blob], annotatedFileName(target.name, mimeType), {
-      type: mimeType,
-      lastModified: Date.now(),
-    });
+    return new File(
+      [blob],
+      target ? annotatedFileName(target.name, mimeType) : `drawing-${Date.now()}.png`,
+      {
+        type: mimeType,
+        lastModified: Date.now(),
+      },
+    );
   } finally {
-    bitmap.close();
+    bitmap?.close();
   }
 }
 
@@ -269,12 +279,15 @@ async function flattenAnnotatedImage(
 export function ImageAnnotationOverlay({
   target,
   onStatusChange,
-  onSaved,
+  onSave,
+  suspended = false,
   onExit,
 }: {
-  readonly target: ImageAnnotationTarget;
+  /** A null target draws on blank white paper. */
+  readonly target: ImageAnnotationTarget | null;
+  readonly suspended?: boolean;
   readonly onStatusChange: (status: ImageAnnotationStatus) => void;
-  readonly onSaved: (edited: EditedImage) => void;
+  readonly onSave: (file: File) => Promise<boolean>;
   /** Leaves edit mode without changing the image. */
   readonly onExit: () => void;
 }) {
@@ -282,7 +295,7 @@ export function ImageAnnotationOverlay({
   const ownerDocument = useOwnerWindow().document;
   const naturalSize = use(ZoomableImageNaturalSize);
   const [tool, setTool] = useState<AnnotationTool>("draw");
-  const [color, setColor] = useState(PRIMARY_COLOR);
+  const [color, setColor] = useState(target ? PRIMARY_COLOR : "#000000");
   const [marks, setMarks] = useState<ReadonlyArray<Mark>>([]);
   const [history, setHistory] = useState<ReadonlyArray<ReadonlyArray<Mark>>>([]);
   const [labelDraft, setLabelDraft] = useState<LabelDraft | null>(null);
@@ -347,25 +360,22 @@ export function ImageAnnotationOverlay({
     if (saving || activeStrokeRef.current) return;
     const next = finishLabel();
     if (next.length === 0) {
-      onExit();
+      if (target) onExit();
       return;
     }
     setSaving(true);
     setFailed(false);
     onStatusChange({ dirty: true, saving: true });
     const file = await flattenAnnotatedImage(target, next, naturalSize).catch(() => null);
-    const edited = file ? await target.save(file).catch(() => null) : null;
-    if (edited) {
-      onSaved(edited);
-      return;
-    }
+    if (file && (await onSave(file).catch(() => false))) return;
     setSaving(false);
     setFailed(true);
     onStatusChange({ dirty: true, saving: false });
   };
 
   const handleKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (suspended || saving || event.defaultPrevented || event.isComposing || event.keyCode === 229)
+      return;
     if (event.key === "Escape" && labelDraft && !isContextMenuOpen()) {
       event.preventDefault();
       event.stopPropagation();
@@ -425,18 +435,28 @@ export function ImageAnnotationOverlay({
     event.preventDefault();
     const { x, y, scale } = toViewPoint(event);
     if (tool === "erase") {
-      const arrowId =
-        event.target instanceof SVGPathElement ? event.target.dataset.arrow : undefined;
+      // Test the same curves, joins and caps we export. Allow four extra screen pixels
+      // on either side of the ink, even when the image is scaled down.
+      const hit = createCanvas(1, 1, "srgb")?.context;
+      const tolerance = 4 * scale;
       const index = marks.findLastIndex((mark) => {
-        if (mark.kind === "arrow") return arrowId === String(mark.id);
-        if (arrowId !== undefined) return false;
-        const { bounds } = mark;
-        return (
-          x >= bounds.x &&
-          x <= bounds.x + bounds.width &&
-          y >= bounds.y &&
-          y <= bounds.y + bounds.height
-        );
+        if (mark.kind !== "arrow") {
+          const { bounds } = mark;
+          const pad = mark.kind === "draw" ? tolerance : 0;
+          if (
+            x < bounds.x - pad ||
+            x > bounds.x + bounds.width + pad ||
+            y < bounds.y - pad ||
+            y > bounds.y + bounds.height + pad
+          )
+            return false;
+          if (mark.kind === "text") return true;
+        }
+        if (!hit) return false;
+        hit.lineCap = "round";
+        hit.lineJoin = "round";
+        hit.lineWidth = mark.width + 2 * tolerance;
+        return hit.isPointInStroke(new Path2D(mark.path), x, y);
       });
       if (index >= 0) commit(marks.filter((_, candidate) => candidate !== index));
       return;
@@ -445,7 +465,7 @@ export function ImageAnnotationOverlay({
       finishLabel();
       setLabelDraft({
         anchor: { x, y },
-        ...labelColors(color),
+        ...labelColors(color, !target),
         size: LABEL_SCREEN_SIZE * scale,
         input: "",
         mark: null,
@@ -498,14 +518,22 @@ export function ImageAnnotationOverlay({
   const finishStroke = (event: PointerEvent<SVGSVGElement>) => {
     const active = activeStrokeRef.current;
     if (!active || active.pointerId !== event.pointerId) return;
+    // Quick pen strokes can finish before the browser delivers a move. A tap leaves a dot.
+    if (active.kind === "draw" && event.type === "pointerup" && !target) {
+      const last = active.geometry.points.at(-1)!;
+      const end = toViewPoint(event);
+      if (last.x !== end.x || last.y !== end.y) onPointerMove(event);
+    }
     activeStrokeRef.current = null;
     active.group.remove();
     const path =
       active.kind === "arrow"
         ? event.type === "pointerup" &&
           arrowPath(active.geometry.points[0]!, toViewPoint(event), active.width, naturalSize)
-        : active.geometry.points.length >= 2 &&
-          [...active.closedPaths, openStrokePath(active.geometry)].join(" ");
+        : !target && active.geometry.points.length === 1 && event.type === "pointerup"
+          ? `${active.geometry.openPath} l0.01 0`
+          : active.geometry.points.length >= 2 &&
+            [...active.closedPaths, openStrokePath(active.geometry)].join(" ");
     if (!path) {
       onStatusChange({ dirty: marks.length > 0, saving });
       return;
@@ -527,6 +555,7 @@ export function ImageAnnotationOverlay({
 
   const colorLabels: Record<string, string> = {
     [PRIMARY_COLOR]: gt`Theme color`,
+    "#2563eb": gt({ context: "stroke color" })`Blue`,
     "#ef4444": gt({ context: "stroke color" })`Red`,
     "#f59e0b": gt({ context: "stroke color" })`Orange`,
     "#22c55e": gt({ context: "stroke color" })`Green`,
@@ -534,7 +563,7 @@ export function ImageAnnotationOverlay({
     "#000000": gt({ context: "stroke color" })`Black`,
   };
 
-  return (
+  const surface = (
     <>
       <svg
         viewBox={`0 0 ${naturalSize.width} ${naturalSize.height}`}
@@ -542,7 +571,7 @@ export function ImageAnnotationOverlay({
         fill="none"
         strokeLinecap="round"
         strokeLinejoin="round"
-        aria-label={gt`Draw on ${{ name: target.name }}`}
+        aria-label={target ? gt`Draw on ${{ name: target.name }}` : gt`Drawing canvas`}
         role="img"
         className={cn(
           "absolute inset-0 size-full touch-none rounded-lg",
@@ -564,13 +593,7 @@ export function ImageAnnotationOverlay({
           mark.kind === "text" ? (
             <ImageTextLabel key={mark.id} label={mark} />
           ) : (
-            <path
-              key={mark.id}
-              data-arrow={mark.kind === "arrow" ? mark.id : undefined}
-              d={mark.path}
-              stroke={mark.color}
-              strokeWidth={mark.width}
-            />
+            <path key={mark.id} d={mark.path} stroke={mark.color} strokeWidth={mark.width} />
           ),
         )}
         {labelDraft?.mark && <ImageTextLabel label={labelDraft.mark} />}
@@ -611,93 +634,122 @@ export function ImageAnnotationOverlay({
           />
         </div>
       ) : null}
-      {/* Floats above the image and takes no layout space, so entering edit mode moves nothing. */}
-      <div className="absolute bottom-full left-1/2 z-10 mb-2 flex w-max max-w-[calc(100vw-7rem)] -translate-x-1/2 flex-col items-center gap-1 rounded-lg border border-border bg-popover/95 p-1 text-popover-foreground shadow-lg backdrop-blur-xl">
-        <div className="flex flex-wrap items-center justify-center gap-1">
-          <ToggleGroup
-            variant="default"
-            size="sm"
-            aria-label={gt`Drawing tool`}
-            value={[tool]}
-            onValueChange={(values) => {
-              const next = values[0];
-              if (next) selectTool(next as AnnotationTool);
-            }}
-          >
-            <ToggleGroupItem value="draw" aria-label={gt`Draw freehand (D)`}>
-              <PencilIcon />
-              <span className="max-sm:sr-only">
-                {gt({ context: "drawing tool, freehand pen" })`Draw`}
-              </span>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="arrow" aria-label={gt`Draw an arrow (A)`}>
-              <MoveUpRightIcon />
-              <span className="max-lg:sr-only">{gt`Arrow`}</span>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="text" aria-label={gt`Add a text label (T)`}>
-              <TypeIcon />
-              <span className="max-lg:sr-only">{gt`Text`}</span>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="erase" aria-label={gt`Erase a stroke (E)`}>
-              <EraserIcon />
-              <span className="max-sm:sr-only">
-                {gt({ context: "drawing tool, removes a stroke" })`Erase`}
-              </span>
-            </ToggleGroupItem>
-          </ToggleGroup>
-          <div role="radiogroup" aria-label={gt`Stroke color`} className="flex items-center px-1">
-            {STROKE_COLORS.map((swatch) => (
-              <button
-                key={swatch}
-                type="button"
-                role="radio"
-                aria-checked={color === swatch}
-                aria-label={colorLabels[swatch]}
-                onClick={() => {
-                  setColor(swatch);
-                  if (tool === "erase") setTool("draw");
-                  setLabelDraft((current) => {
-                    if (!current) return null;
-                    const colors = labelColors(swatch);
-                    return {
-                      ...current,
-                      ...colors,
-                      mark: current.mark ? { ...current.mark, ...colors } : null,
-                    };
-                  });
-                }}
-                className={cn(
-                  "flex size-7 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                  color === swatch &&
-                    "bg-accent forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
-                )}
-              >
-                <span
-                  className="size-4 rounded-full ring-1 ring-foreground/20 ring-inset forced-color-adjust-none"
-                  style={{ background: swatch }}
-                />
-              </button>
-            ))}
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={undo}
-            disabled={(!labelDraft && history.length === 0) || saving}
-            aria-label={gt`Undo`}
-          >
-            <Undo2Icon />
-            <span className="max-sm:sr-only">{gt`Undo`}</span>
-          </Button>
-          <Button ref={doneButtonRef} size="sm" onClick={() => void done()} disabled={saving}>
-            {gt`Done`}
-          </Button>
+    </>
+  );
+  const toolbar = (
+    <div
+      className={
+        target
+          ? "absolute bottom-full left-1/2 z-10 mb-2 flex w-max max-w-[calc(100vw-7rem)] -translate-x-1/2 flex-col items-center gap-1 rounded-lg border border-border bg-popover/95 p-1 text-popover-foreground shadow-lg backdrop-blur-xl"
+          : "shrink-0 pe-9"
+      }
+    >
+      <div className="flex flex-wrap items-center justify-center gap-1">
+        <ToggleGroup
+          variant="default"
+          size="sm"
+          aria-label={gt`Drawing tool`}
+          value={[tool]}
+          onValueChange={(values) => {
+            const next = values[0];
+            if (next) selectTool(next as AnnotationTool);
+          }}
+        >
+          <ToggleGroupItem value="draw" aria-label={gt`Draw freehand (D)`}>
+            <PencilIcon />
+            <span className="max-sm:sr-only">
+              {gt({ context: "drawing tool, freehand pen" })`Draw`}
+            </span>
+          </ToggleGroupItem>
+          <ToggleGroupItem value="arrow" aria-label={gt`Draw an arrow (A)`}>
+            <MoveUpRightIcon />
+            <span className="max-lg:sr-only">{gt`Arrow`}</span>
+          </ToggleGroupItem>
+          <ToggleGroupItem value="text" aria-label={gt`Add a text label (T)`}>
+            <TypeIcon />
+            <span className="max-lg:sr-only">{gt`Text`}</span>
+          </ToggleGroupItem>
+          <ToggleGroupItem value="erase" aria-label={gt`Erase a stroke (E)`}>
+            <EraserIcon />
+            <span className="max-sm:sr-only">
+              {gt({ context: "drawing tool, removes a stroke" })`Erase`}
+            </span>
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <div role="radiogroup" aria-label={gt`Stroke color`} className="flex items-center px-1">
+          {(target ? STROKE_COLORS : PAPER_COLORS).map((swatch) => (
+            <button
+              key={swatch}
+              type="button"
+              role="radio"
+              aria-checked={color === swatch}
+              aria-label={colorLabels[swatch]}
+              onClick={() => {
+                setColor(swatch);
+                if (tool === "erase") setTool("draw");
+                setLabelDraft((current) => {
+                  if (!current) return null;
+                  const colors = labelColors(swatch, !target);
+                  return {
+                    ...current,
+                    ...colors,
+                    mark: current.mark ? { ...current.mark, ...colors } : null,
+                  };
+                });
+              }}
+              className={cn(
+                "flex size-7 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                color === swatch &&
+                  "bg-accent forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
+              )}
+            >
+              <span
+                className="size-4 rounded-full ring-1 ring-foreground/20 ring-inset forced-color-adjust-none"
+                style={{ background: swatch }}
+              />
+            </button>
+          ))}
         </div>
-        {failed ? (
-          <p role="alert" className="px-2 pb-1 text-xs text-destructive">
-            {gt`The drawing could not be saved. Try again or cancel.`}
-          </p>
-        ) : null}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={undo}
+          disabled={(!labelDraft && history.length === 0) || saving}
+          aria-label={gt`Undo`}
+        >
+          <Undo2Icon />
+          <span className="max-sm:sr-only">{gt`Undo`}</span>
+        </Button>
+        <Button
+          ref={doneButtonRef}
+          size="sm"
+          onClick={() => void done()}
+          disabled={saving || (!target && !marks.length && !labelDraft?.mark)}
+        >
+          {target ? gt`Done` : gt`Attach to chat`}
+        </Button>
+      </div>
+      {failed ? (
+        <p role="alert" className="px-2 pb-1 text-xs text-destructive">
+          {gt`The drawing could not be saved. Try again or cancel.`}
+        </p>
+      ) : null}
+    </div>
+  );
+
+  return target ? (
+    <>
+      {surface}
+      {toolbar}
+    </>
+  ) : (
+    <>
+      {toolbar}
+      <div
+        className="relative w-full shrink-0 overflow-hidden rounded-lg bg-white ring-1 ring-border"
+        style={{ aspectRatio: naturalSize.width / naturalSize.height }}
+      >
+        {surface}
       </div>
     </>
   );

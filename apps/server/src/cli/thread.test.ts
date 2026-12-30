@@ -40,10 +40,10 @@ vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
   return {
     ...actual,
     layerRuntime: Layer.mock(actual.EnvironmentAuth)({
-      issueMcpClientSession: () =>
+      issueMcpClientSession: ({ access }) =>
         Effect.map(DateTime.now, (expiresAt) => ({
           sessionId: AuthSessionId.make("test-session"),
-          token: "synthetic-token",
+          token: `synthetic-${access}`,
           expiresAt,
         })),
       revokeSession: () => Effect.succeed(true),
@@ -90,15 +90,24 @@ it.effect("list keeps remote delegates and tree follows local subagents across p
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
     });
-    const root = item("root");
+    const root = { ...item("root"), status: "waiting", waitingForInput: false };
     const delegated = {
       ...item("delegated"),
-      delegatedFrom: { environmentId: "env-1", threadId: "root", title: "Remote" },
+      status: "running",
+      waitingForInput: true,
+      delegatedFrom: { environmentId: "env-1", threadId: "remote", title: "Remote" },
     };
     const subagent = {
       ...item("child"),
       parentThreadId: "root",
       relationshipToParent: "subagent",
+      waitingForInput: true,
+    };
+    const other = {
+      ...item("other"),
+      projectId: ProjectId.make("project-2"),
+      status: "waiting",
+      waitingForInput: true,
     };
     const nested = {
       ...item("nested"),
@@ -128,6 +137,7 @@ it.effect("list keeps remote delegates and tree follows local subagents across p
             const all = (
               args.includeSubagents ? [nested, fork, root, subagent, delegated] : [root]
             ).filter((thread) => args.allProjects || thread.projectId === args.projectId);
+            if (args.allProjects && args.projectId === undefined) all.push(other);
             const cursor = Number(args.cursor);
             return Effect.succeed({
               structuredContent: {
@@ -143,28 +153,31 @@ it.effect("list keeps remote delegates and tree follows local subagents across p
         },
       }),
     );
-    yield* Command.runWith(threadCommand, { version: "0.0.0" })([
-      "list",
-      "--project",
-      projectId,
-      "--json",
-      "--base-dir",
-      baseDir,
-    ]);
-    const listed = JSON.parse(String((yield* TestConsole.logLines).at(-1))) as Array<{
-      threadId: string;
-    }>;
-    assert.deepStrictEqual(
-      listed.map((entry) => entry.threadId),
-      ["root", "delegated"],
+    const run = Command.runWith(threadCommand, { version: "0.0.0" });
+    for (const { flags, expected } of [
+      { flags: ["--project", projectId], expected: ["root", "delegated"] },
+      { flags: ["--project", projectId, "--needs-input"], expected: ["delegated"] },
+      { flags: ["--all-projects", "--needs-input"], expected: ["delegated", "other"] },
+    ]) {
+      yield* run(["list", ...flags, "--json", "--base-dir", baseDir]);
+      const listed = JSON.parse(String((yield* TestConsole.logLines).at(-1))) as Array<{
+        threadId: string;
+      }>;
+      assert.deepStrictEqual(
+        listed.map((entry) => entry.threadId),
+        expected,
+      );
+    }
+
+    const treeArgs = ["tree", "root", "--json", "--base-dir", baseDir];
+    const disabled = yield* Effect.flip(run(treeArgs));
+    assert.strictEqual(disabled._tag, "ThreadUsageError");
+    assert.match(disabled.message, /Labs/);
+    yield* fs.writeFileString(
+      path.join(baseDir, "userdata", "settings.json"),
+      JSON.stringify({ threadTreeEnabled: true }),
     );
-    yield* Command.runWith(threadCommand, { version: "0.0.0" })([
-      "tree",
-      "root",
-      "--json",
-      "--base-dir",
-      baseDir,
-    ]);
+    yield* run(treeArgs);
     const tree = JSON.parse(String((yield* TestConsole.logLines).at(-1))) as Array<{
       threadId: string;
       depth: number;
@@ -174,7 +187,7 @@ it.effect("list keeps remote delegates and tree follows local subagents across p
       tree.map((row) => [row.threadId, row.depth, row.waitingForInput === true]),
       [
         ["root", 0, false],
-        ["child", 1, false],
+        ["child", 1, true],
         ["nested", 2, true],
       ],
     );
@@ -393,6 +406,63 @@ it.effect("list shows that a thread is waiting for an answer, not only that it i
   ),
 );
 
+it.effect("search uses read-only access and scopes the ranked results before limiting", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "p0-thread-search-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const project = { id: "project-1", title: "Web", workspaceRoot: baseDir };
+    const match = {
+      threadId,
+      projectId: project.id,
+      title: "Build",
+      source: "assistant",
+      snippet: "Tests passed\n\u001b[32mready",
+    };
+    using session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+      Effect.succeed({
+        call: (tool, args) => {
+          if (tool === "t3_project_list")
+            return Effect.succeed({ structuredContent: { projects: [project], nextCursor: null } });
+          if (tool !== "t3_thread_search") return Effect.die(`unexpected ${tool} call`);
+          const ranked = [{ ...match, threadId: "thread-2", projectId: "project-2" }, match];
+          const matches = ranked
+            .filter((hit) => !args.projectId || hit.projectId === args.projectId)
+            .slice(0, Number(args.limit));
+          return Effect.succeed({ structuredContent: { matches } });
+        },
+      }),
+    );
+    const run = Command.runWith(threadCommand, { version: "0.0.0" });
+    const args = ["search", "Tests", "--base-dir", baseDir, "--project", baseDir, "--limit", "1"];
+    yield* run(args);
+    assert.strictEqual(session.mock.calls[0]?.[0].authorization, "Bearer synthetic-read-only");
+    assert.deepStrictEqual((yield* TestConsole.logLines).slice(-2), [
+      "thread-1  [Web] Build",
+      "  assistant  Tests passed ready",
+    ]);
+    yield* run([...args, "--json"]);
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), [match]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
+);
+
 it.effect("send answers the question a thread waits on instead of queuing behind it", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -456,6 +526,65 @@ it.effect("send answers the question a thread waits on instead of queuing behind
       threadId,
       requestId: "request-1",
     });
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
+);
+
+it.effect("queue uses read-only access and preserves delivery order across pages", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "p0-thread-queue-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const first = { queuedRunId: "run-2", text: "Review\nchanges", truncated: true };
+    const second = { queuedRunId: runId, text: "Run tests", truncated: false };
+    const detail = { ...first, text: "Review\nchanges to the CLI", truncated: false };
+    using _session = vi
+      .spyOn(McpBridge, "mcpToolSession")
+      .mockImplementation(({ authorization }) => {
+        assert.strictEqual(authorization, "Bearer synthetic-read-only");
+        return Effect.succeed({
+          call: (tool, args) => {
+            assert.strictEqual(tool, "t3_queue");
+            assert.strictEqual(args.threadId, threadId);
+            if (args.action === "read") {
+              assert.strictEqual(args.queuedRunId, first.queuedRunId);
+              return Effect.succeed({ structuredContent: detail });
+            }
+            assert.strictEqual(args.action, "list");
+            return Effect.succeed({
+              structuredContent:
+                args.cursor === 0
+                  ? { items: [first], nextCursor: 100 }
+                  : { items: [second], nextCursor: null },
+            });
+          },
+        });
+      });
+    const run = Command.runWith(threadCommand, { version: "0.0.0" });
+    const args = ["queue", threadId, "--base-dir", baseDir];
+    yield* run([...args, "--json"]);
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), [
+      first,
+      second,
+    ]);
+    yield* run([...args, "--run", first.queuedRunId]);
+    assert.strictEqual((yield* TestConsole.logLines).at(-1), detail.text);
   }).pipe(
     Effect.scoped,
     Effect.provide(
@@ -796,6 +925,63 @@ it.effect("start sends each --option as a typed model option", () =>
       ],
     });
   }),
+);
+
+it.effect("models searches with read-only access and keeps accounts on one driver separate", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "p0-thread-models-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const work = {
+      providerInstanceId: "codex-work",
+      driverKind: "codex",
+      displayName: "Work",
+      models: [{ id: "legacy", options: [{ id: "fastMode", values: [true, false] }] }],
+      canRunChildTask: true,
+      canRunCrossProviderChildTask: true,
+      constraints: [],
+    };
+    using session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+      Effect.succeed({
+        call: (tool, args) => {
+          if (tool !== "orchestrator_capabilities") return Effect.die(`unexpected ${tool} call`);
+          const providers =
+            args.search === "legacy" ? [{ ...work, providerInstanceId: "codex" }, work] : [];
+          return Effect.succeed({ structuredContent: { providers } });
+        },
+      }),
+    );
+    const run = Command.runWith(threadCommand, { version: "0.0.0" });
+    yield* run([
+      "models",
+      "--base-dir",
+      baseDir,
+      "--provider",
+      "codex-work",
+      "--search",
+      "legacy",
+      "--json",
+    ]);
+    assert.strictEqual(session.mock.calls[0]?.[0].authorization, "Bearer synthetic-read-only");
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), [work]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
 );
 
 it.effect("config reads the saved model and options without sending a change", () =>

@@ -42,6 +42,7 @@ function setup() {
   const host = {
     preview: vi.fn((_app: unknown, _threadId: string) => endPreview),
     accessibilityGranted: vi.fn(() => true),
+    explainAccessibilityDenial: vi.fn(async () => "denied" as const),
     find: async () => app,
     bar: vi.fn((_title: string, _stop: () => void, _threadId: string) => bar),
     cursor: vi.fn((_name: string) => cursor),
@@ -76,6 +77,15 @@ it("does not read the app before consent", async () => {
   expect(app.children).not.toHaveBeenCalled();
   expect(host.preview).not.toHaveBeenCalled();
 });
+it("accepts a late macOS grant only after the app rechecks it and still asks for consent", async () => {
+  const { host, start, confirm, app } = setup();
+  host.accessibilityGranted.mockReturnValueOnce(false);
+  confirm.mockResolvedValueOnce(false);
+  expect(await start()).toMatchObject({ ok: false, message: expect.stringContaining("declined") });
+  expect(host.explainAccessibilityDenial).toHaveBeenCalledOnce();
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(app.children).not.toHaveBeenCalled();
+});
 it("ends the grant if Accessibility is revoked during local approval", async () => {
   const { call, start, host, confirm, control, bar } = setup();
   await start();
@@ -88,9 +98,23 @@ it("ends the grant if Accessibility is revoked during local approval", async () 
     message: expect.stringContaining("Accessibility"),
   });
   expect(control.press).not.toHaveBeenCalled();
+  expect(host.explainAccessibilityDenial).not.toHaveBeenCalled();
   expect(bar.close).toHaveBeenCalledOnce();
   host.accessibilityGranted.mockReturnValue(true);
   expect((await call({ action: "snapshot" })).ok).toBe(false);
+});
+it("blames permissions only when the accessibility library reports a permission error", async () => {
+  const { app, start } = setup();
+  app.children.mockRejectedValueOnce(new Error("AX timeout"));
+  const failed = await start();
+  expect(failed.ok).toBe(false);
+  expect(failed.message).not.toMatch(/permission/i);
+  const denied = Object.assign(new Error("denied"), { name: "PermissionDeniedError" });
+  app.children.mockRejectedValueOnce(denied);
+  expect(await start()).toMatchObject({
+    ok: false,
+    message: expect.stringContaining("accessibility permissions"),
+  });
 });
 it("isolates provider, thread and session, filters labels and consumes each ref once", async () => {
   const { call, start, bar, control } = setup();
