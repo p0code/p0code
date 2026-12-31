@@ -329,7 +329,10 @@ export class WorkflowForge extends Context.Service<
       readonly act: (
         pullRequest: PullRequestAddress,
         action: PullRequestAction,
-        options?: { readonly mergeMethod?: PullRequestMergeMethod | undefined },
+        options?: {
+          readonly mergeMethod?: PullRequestMergeMethod | undefined;
+          readonly expectedHeadSha?: string | undefined;
+        },
       ) => Effect.Effect<void, WorkflowForgeError>;
     };
   }
@@ -610,6 +613,9 @@ export const layer = Layer.effect(
               ...ref,
               action,
               ...(options?.mergeMethod === undefined ? {} : { mergeMethod: options.mergeMethod }),
+              ...(options?.expectedHeadSha === undefined
+                ? {}
+                : { expectedHeadSha: options.expectedHeadSha }),
             })
             .pipe(
               Effect.mapError(
