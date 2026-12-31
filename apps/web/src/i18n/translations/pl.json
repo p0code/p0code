@@ -1,4 +1,9 @@
 {
+  "ad5cdccd801befec": "Naciśnij Esc, aby zakończyć sterowanie",
+  "7f71dbac32d29d54": "Steruj tym pulpitem za pomocą myszy i klawiatury",
+  "c7b56cc412ba2a1c": "Zakończ sterowanie",
+  "16c8ae36fb79d740": "Steruj",
+  "1e0d89c550e57768": "Sterowanie przerwane. Sprawdź, czy na tym komputerze są dostępne agent-screens i xdotool, i spróbuj ponownie.",
   "c0d2b5c889bfab8f": "Ten komputer nie należy do aktywnego profilu. Przełącz się na profil, który go obejmuje, i spróbuj ponownie.",
   "bf04bf0766da347d": [
     "Dodać ",

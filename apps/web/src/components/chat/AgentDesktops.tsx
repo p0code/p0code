@@ -2,13 +2,14 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { AgentDesktopInput, AgentScreenResult, ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { MessageSquare, Monitor, Pause, Play, Power, RefreshCw } from "lucide-react";
+import { MessageSquare, Monitor, MousePointer2, Pause, Play, Power, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { screenRouteAtom } from "~/state/screenRoute";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { DesktopInputSurface, type SendDesktopInput } from "./DesktopInputSurface";
 import { MacScreen } from "../screenShare/MacScreen";
 import {
   AlertDialog,
@@ -25,6 +26,7 @@ import { Spinner } from "../ui/spinner";
 type ReadScreen = (input: AgentDesktopInput, signal: AbortSignal) => Promise<AgentScreenResult>;
 type ScreenList = Extract<AgentScreenResult, { status: "ready" }>;
 type ViewerProps = { threadRef: ScopedThreadRef; visible: boolean };
+type SessionProps = ViewerProps & { read: ReadScreen; control?: SendDesktopInput };
 type Status =
   | "opening"
   | "loading"
@@ -48,6 +50,11 @@ function LinuxDesktops({ threadRef, visible }: ViewerProps) {
   const { environmentId } = threadRef;
   const allowed = useAtomValue(serverEnvironment.readAgentScreen.permissionAtom(environmentId));
   const request = useAtomCommand(serverEnvironment.readAgentScreen, { reportFailure: false });
+  const send = useAtomCommand(serverEnvironment.controlAgentDesktop, { reportFailure: false });
+  const control: SendDesktopInput = useStableCallback(async (input, signal) => {
+    const result = await send({ environmentId, input }, { signal });
+    return result._tag === "Success" && result.value;
+  });
   const read: ReadScreen = useStableCallback(
     async (input: AgentDesktopInput, signal: AbortSignal): Promise<AgentScreenResult> => {
       const result = await request({ environmentId, input }, { signal });
@@ -58,7 +65,7 @@ function LinuxDesktops({ threadRef, visible }: ViewerProps) {
     return (
       <p className="p-4 text-sm text-muted-foreground">{gt`Viewing desktops requires full access to this machine.`}</p>
     );
-  return <DesktopViewer threadRef={threadRef} read={read} visible={visible} />;
+  return <DesktopViewer threadRef={threadRef} read={read} control={control} visible={visible} />;
 }
 
 function subscribeVisibility(update: () => void) {
@@ -66,7 +73,7 @@ function subscribeVisibility(update: () => void) {
   return () => document.removeEventListener("visibilitychange", update);
 }
 
-export function DesktopViewer(props: ViewerProps & { read: ReadScreen }) {
+export function DesktopViewer(props: SessionProps) {
   const threadKey = scopedThreadKey(props.threadRef);
   const launchId = useRightPanelStore((state) =>
     state.desktopLaunch?.threadKey === threadKey ? state.desktopLaunch.id : 0,
@@ -74,17 +81,26 @@ export function DesktopViewer(props: ViewerProps & { read: ReadScreen }) {
   return <DesktopSession key={JSON.stringify([threadKey, launchId])} {...props} />;
 }
 
-function DesktopSession({ read, visible, threadRef }: ViewerProps & { read: ReadScreen }) {
+function DesktopSession({ read, control, visible, threadRef }: SessionProps) {
   const gt = useGT();
   const foreground = useSyncExternalStore(subscribeVisibility, () => !document.hidden);
   const [list, setList] = useState<ScreenList>();
   const [selection, setSelection] = useState<{ id?: string }>({});
   const [currentId, setCurrentId] = useState<string>();
-  const [frame, setFrame] = useState<string>();
+  const [frame, setFrame] = useState<Extract<AgentScreenResult, { status: "frame" }>>();
+  const image = useRef<HTMLImageElement>(null);
+  const [controlling, setControlling] = useState<string>();
+  const [inputFailed, setInputFailed] = useState(false);
+  const release = useStableCallback((failed: boolean) => {
+    setControlling(undefined);
+    setInputFailed(failed);
+  });
   const [paused, setPaused] = useState(false);
   const [status, setStatus] = useState<Status>("opening");
   const pending = useRef<AgentDesktopInput | undefined>(undefined);
   const active = visible && foreground && !paused;
+  const controlId = active && control ? frame?.controlId : undefined;
+  if (controlling && controlling !== controlId) setControlling(undefined);
   const maximized = useRightPanelStore(
     (state) => selectThreadRightPanelState(state.byThreadKey, threadRef).maximized === true,
   );
@@ -94,6 +110,7 @@ function DesktopSession({ read, visible, threadRef }: ViewerProps & { read: Read
 
   function restart(input: AgentDesktopInput, next: Status) {
     pending.current = input.screenId ? undefined : input;
+    release(false);
     setPaused(false);
     setStatus(next);
     setList(undefined);
@@ -151,7 +168,7 @@ function DesktopSession({ read, visible, threadRef }: ViewerProps & { read: Read
       if (result.status === "frame") {
         failure = undefined;
         retry = 500;
-        setFrame(result.jpeg);
+        setFrame(result);
         setStatus("live");
         timer = window.setTimeout(poll, 250);
       } else {
@@ -179,19 +196,21 @@ function DesktopSession({ read, visible, threadRef }: ViewerProps & { read: Read
   const leaseId = list?.leaseId;
   const loading = status === "opening" || status === "loading" || status === "stopping";
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-2 border-b px-3 py-2 text-xs">
+    <div className="@container/desktop flex h-full min-h-0 flex-col">
+      <div className="flex items-center gap-1 border-b px-2 py-2 text-xs @min-[420px]/desktop:gap-2 @min-[420px]/desktop:px-3">
         {maximized && (
           <Button
             variant="ghost"
+            title={gt`Return to chat`}
+            aria-label={gt`Return to chat`}
             size="sm"
             onClick={() => useRightPanelStore.getState().setMaximized(threadRef, false)}
           >
             <MessageSquare />
-            {gt`Return to chat`}
+            <span className="hidden @min-[560px]/desktop:inline">{gt`Return to chat`}</span>
           </Button>
         )}
-        <Monitor className="size-4 shrink-0 text-muted-foreground" />
+        <Monitor className="hidden size-4 shrink-0 text-muted-foreground @min-[420px]/desktop:block" />
         {current && list ? (
           <select
             aria-label={gt`Desktops`}
@@ -208,7 +227,38 @@ function DesktopSession({ read, visible, threadRef }: ViewerProps & { read: Read
         ) : (
           <span className="flex-1">{gt`Desktops`}</span>
         )}
-        <span className="shrink-0 text-muted-foreground">{gt`View only`}</span>
+        {controlId ? (
+          <Button
+            variant={controlling ? "default" : "outline"}
+            size="sm"
+            aria-label={controlling ? gt`Stop control` : gt`Control`}
+            aria-pressed={!!controlling}
+            title={
+              controlling
+                ? gt`Press Escape to stop control`
+                : gt`Control this desktop with your mouse and keyboard`
+            }
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              setInputFailed(false);
+              setControlling(controlling ? undefined : controlId);
+            }}
+          >
+            <MousePointer2 />
+            {controlling ? (
+              <span className="hidden @min-[420px]/desktop:inline">{gt`Stop control`}</span>
+            ) : (
+              gt`Control`
+            )}
+            {controlling && (
+              <kbd aria-hidden="true" className="text-xs opacity-80">
+                Esc
+              </kbd>
+            )}
+          </Button>
+        ) : (
+          <span className="shrink-0 text-muted-foreground">{gt`View only`}</span>
+        )}
         {frame && (
           <Button
             title={paused ? gt`Resume` : gt`Pause`}
@@ -227,13 +277,29 @@ function DesktopSession({ read, visible, threadRef }: ViewerProps & { read: Read
           />
         )}
       </div>
-      <div className="flex min-h-0 flex-1 items-center justify-center bg-muted/20">
+      {inputFailed && (
+        <p
+          role="alert"
+          className="border-b px-3 py-2 text-xs text-destructive"
+        >{gt`Control stopped. Check that agent-screens and xdotool are available on this machine, then try again.`}</p>
+      )}
+      <div className="relative flex min-h-0 flex-1 items-center justify-center bg-muted/20">
+        {control && controlling && controlling === controlId && current && (
+          <DesktopInputSurface
+            image={image}
+            controlId={controlling}
+            screenId={current.id}
+            send={control}
+            release={release}
+          />
+        )}
         {frame && current ? (
           <img
+            ref={image}
             alt={current.label || gt`Desktop`}
             draggable={false}
             className="size-full object-contain"
-            src={`data:image/jpeg;base64,${frame}`}
+            src={`data:image/jpeg;base64,${frame.jpeg}`}
           />
         ) : (
           <div className="flex max-w-xs flex-col items-center gap-3 p-5 text-center text-sm text-muted-foreground">

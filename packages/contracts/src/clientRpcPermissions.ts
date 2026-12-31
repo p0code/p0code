@@ -219,7 +219,11 @@ export function clientRpcRequiredScopes(
   if (method === WS_METHODS.serverSandboxOptions || method === WS_METHODS.serverRunSandboxCode)
     return AuthAdministrativeClientScopes;
   if (method === WS_METHODS.serverRelayPairPeer) return AuthStandardClientScopes;
-  if (method === WS_METHODS.serverReadAgentScreen) return AuthStandardClientScopes;
+  if (
+    method === WS_METHODS.serverReadAgentScreen ||
+    method === WS_METHODS.serverControlAgentDesktop
+  )
+    return AuthStandardClientScopes;
   if (method === WS_METHODS.cloudAgentsLaunch || method === WS_METHODS.cloudAgentsFollowUp)
     return [AuthProvidersManageScope, AuthOrchestrationOperateScope];
   if (

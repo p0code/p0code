@@ -1,4 +1,4 @@
-import { makeDesktopViewer, readAgentScreen } from "./agentScreens.ts";
+import { makeDesktopController, makeDesktopViewer, readAgentScreen } from "./agentScreens.ts";
 import { BridgeService } from "./t3Connect/BridgeService.ts";
 import * as PluginInstaller from "./plugins/installer.ts";
 import * as PluginShopService from "./plugins/shop.ts";
@@ -14,6 +14,7 @@ import { DockerDeploy } from "./deploy/docker/DockerDeploy.ts";
 import { SelfRelayOperationError } from "@t3tools/contracts";
 import { runSandboxCode, sandboxOptions } from "./sandboxes/codeRunner.ts";
 import {
+  type AgentDesktopControlInput,
   type AgentDesktopInput,
   type AgentScreenResult,
   AgentToolsListError,
@@ -1961,6 +1962,8 @@ export const layerWsRpc = (
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
   readDesktop: (input: AgentDesktopInput) => Effect.Effect<AgentScreenResult> = readAgentScreen,
+  controlDesktop: (input: AgentDesktopControlInput) => Effect.Effect<boolean> = () =>
+    Effect.succeed(false),
 ) =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -3946,6 +3949,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
         [WS_METHODS.serverGetUsageDetails]: (input) => projectCost.readDetails(input),
         [WS_METHODS.serverGetProjectCost]: (input) => projectCost.readProjectCost(input),
+        [WS_METHODS.serverControlAgentDesktop]: (input) => controlDesktop(input),
         [WS_METHODS.serverReadAgentScreen]: (input) => readDesktop(input),
         [WS_METHODS.serverGetWrappedYear]: (input) => wrapped.readYear(input),
         [WS_METHODS.serverGetWrappedHistory]: () => wrappedHistory.read(),
@@ -5065,6 +5069,7 @@ export const layer = Layer.unwrap(
   Effect.gen(function* () {
     // Keep the desktop alive across client disconnects and share one launch across viewers.
     const readDesktop = yield* makeDesktopViewer;
+    const controlDesktop = yield* makeDesktopController;
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
@@ -5136,6 +5141,7 @@ export const layer = Layer.unwrap(
             reportProfiles,
             readSettingsClient(url.value),
             readDesktop,
+            controlDesktop,
           ).pipe(
             Layer.provideMerge(RpcSerialization.layerJson),
             // Handler-context reporters see only request defects, not server-wide defects.

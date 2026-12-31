@@ -1,4 +1,9 @@
 {
+  "ad5cdccd801befec": "Appuyez sur Échap pour arrêter le contrôle",
+  "7f71dbac32d29d54": "Contrôler ce bureau avec la souris et le clavier",
+  "c7b56cc412ba2a1c": "Arrêter le contrôle",
+  "16c8ae36fb79d740": "Contrôler",
+  "1e0d89c550e57768": "Contrôle interrompu. Vérifiez que agent-screens et xdotool sont disponibles sur cette machine, puis réessayez.",
   "c0d2b5c889bfab8f": "Cette machine ne fait pas partie du profil actif. Passez à un profil qui l’inclut et réessayez.",
   "bf04bf0766da347d": [
     "Ajouter ",

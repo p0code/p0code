@@ -3,6 +3,7 @@ import {
   EnvironmentId,
   ThreadId,
   type AgentDesktopInput,
+  type AgentDesktopControlInput,
   type AgentScreenResult,
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
@@ -144,4 +145,76 @@ it("stops only an owned desktop, after confirmation, without launching it again"
     { launchIfEmpty: true },
     { stopId: "1", leaseId },
   ]);
+});
+
+it("only controls the focused desktop, maps letterboxed clicks and discards pending input on Escape", async () => {
+  const canvas = document.createElement("canvas");
+  canvas.width = 400;
+  canvas.height = 200;
+  const jpeg = canvas.toDataURL("image/jpeg").split(",")[1]!;
+  const controlId = "d".repeat(64);
+  const read = async ({ screenId }: AgentDesktopInput): Promise<AgentScreenResult> =>
+    screenId ? { status: "frame", jpeg, controlId } : { status: "ready", screens };
+  const pending = Promise.withResolvers<boolean>();
+  const control = vi.fn(async (input: AgentDesktopControlInput, _signal: AbortSignal) =>
+    input.action.type === "text" ? pending.promise : true,
+  );
+  await using ui = await render(
+    <div style={{ width: 400, height: 440 }}>
+      <DesktopViewer threadRef={threadRef} visible read={read} control={control} />
+    </div>,
+    { router: false },
+  );
+  const image = ui.container.querySelector("img")!;
+  await image.decode();
+  await userEvent.click(page.getByRole("img"));
+  expect(control).not.toHaveBeenCalled();
+  const enable = page.getByRole("button", { name: "Control", exact: true });
+  await userEvent.click(enable);
+  const surface = page.getByRole("application");
+  await userEvent.click(surface, { position: { x: 100, y: 8 } });
+  expect(control).not.toHaveBeenCalled();
+  await userEvent.click(surface);
+  expect(control.mock.calls.find(([{ action }]) => action.type === "click")?.[0]).toMatchObject({
+    screenId: "1",
+    controlId,
+    action: { type: "click", button: 1, x: expect.closeTo(0.5, 2), y: expect.closeTo(0.5, 2) },
+  });
+  await userEvent.keyboard("ab{Escape}");
+  await expect.element(enable).toBeVisible();
+  const text = control.mock.calls.filter(([{ action }]) => action.type === "text");
+  expect(text).toHaveLength(1);
+  expect(text[0]![0].action).toEqual({ type: "text", text: "a" });
+  expect(text[0]![1].aborted).toBe(true);
+  pending.resolve(true);
+  await userEvent.click(enable);
+  await userEvent.click(page.getByRole("button", { name: "Stop control" }));
+  await expect.element(surface).not.toBeInTheDocument();
+  expect(control.mock.calls.filter(([{ action }]) => action.type === "text")).toHaveLength(1);
+});
+
+it("releases control when a desktop slot is reused or input is refused", async () => {
+  using _timers = fakeTimers();
+  let controlId = "a".repeat(64);
+  const read = async ({ screenId }: AgentDesktopInput): Promise<AgentScreenResult> =>
+    screenId ? { status: "frame", jpeg: "/9j/2Q==", controlId } : { status: "ready", screens };
+  const control = vi.fn(async () => false);
+  await using ui = await render(
+    <DesktopViewer threadRef={threadRef} visible read={read} control={control} />,
+    { router: false },
+  );
+  const enable = () => ui.container.querySelector<HTMLButtonElement>("button[aria-pressed]")!;
+  await act(() => enable().click());
+  expect(enable().getAttribute("aria-pressed")).toBe("true");
+  controlId = "b".repeat(64);
+  await advance(250);
+  expect(enable().getAttribute("aria-pressed")).toBe("false");
+  await act(() => enable().click());
+  await act(async () => {
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+  });
+  expect(enable().getAttribute("aria-pressed")).toBe("false");
+  expect(ui.container.querySelector('[role="alert"]')).not.toBeNull();
 });

@@ -1,4 +1,9 @@
 {
+  "ad5cdccd801befec": "Pulsa Esc para dejar de controlar el escritorio",
+  "7f71dbac32d29d54": "Controlar este escritorio con el ratón y el teclado",
+  "c7b56cc412ba2a1c": "Dejar de controlar",
+  "16c8ae36fb79d740": "Controlar",
+  "1e0d89c550e57768": "Se detuvo el control. Comprueba que agent-screens y xdotool estén disponibles en este equipo y vuelve a intentarlo.",
   "c0d2b5c889bfab8f": "Este equipo no está en el perfil activo. Cambia a un perfil que lo incluya y vuelve a intentarlo.",
   "bf04bf0766da347d": [
     "¿Añadir ",

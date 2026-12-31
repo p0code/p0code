@@ -223,12 +223,23 @@ unarchived threads, so it won't show every process on the machine. Add
 `--json` for one object per task with the project and thread IDs and the full
 description when available.
 
-## View agent desktops
+## View and control agent desktops
 
 If the optional `agent-screens` adapter is running on the environment host,
 open **Desktops** from the right panel’s **+** menu in p0code web or desktop.
-The viewer opens the first available desktop. It pauses when hidden, requires
-full access to the environment and sends no keyboard or mouse input.
+The viewer requires full access to the environment. It opens the first desktop
+in view-only mode and pauses when hidden.
+
+On Linux, select a desktop and choose **Control** to click, drag, scroll and
+type. Drags are sent when you release the mouse. Press **Esc**, click **Stop
+control** or focus another window to release control. Pausing, losing the
+connection or switching desktops also releases control. Choose **Control**
+again to resume. The agent can still use the same desktop while you control it.
+
+The server needs the local agent-screens daemon and `xdotool` on its PATH or
+in the portable runtime beside the installed `~/.local/bin/agent-screens`
+launcher. Older servers and adapters without a matching local virtual display
+remain view-only. This does not give the MCP tool input access.
 
 If the adapter reports no desktops on Linux, opening the panel asks the local
 agent-screens daemon to start one. Run the adapter, daemon and p0code as the

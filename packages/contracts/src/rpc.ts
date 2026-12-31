@@ -873,6 +873,7 @@ export const WS_METHODS = {
   serverRefreshUsageRates: "server.refreshUsageRates",
   serverGetUsageDetails: "server.getUsageDetails",
   serverGetProjectCost: "server.getProjectCost",
+  serverControlAgentDesktop: "server.controlAgentDesktop",
   serverReadAgentScreen: "server.readAgentScreen",
   serverGetWrappedHistory: "server.getWrappedHistory",
   serverGetWrappedYear: "server.getWrappedYear",
@@ -1729,16 +1730,70 @@ export const AgentDesktopInput = Schema.Struct({
   leaseId: Schema.optionalKey(Schema.String.check(Schema.isUUID(4))),
 });
 export type AgentDesktopInput = typeof AgentDesktopInput.Type;
+const desktopCoordinate = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
+const desktopPoint = { x: desktopCoordinate, y: desktopCoordinate };
+const desktopControlId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
+export const AgentDesktopControlInput = Schema.Struct({
+  screenId: Schema.String.check(Schema.isPattern(/^(?:[1-9]|[1-3][0-9]|40)$/)),
+  controlId: desktopControlId,
+  action: Schema.Union([
+    Schema.Struct({ type: Schema.Literal("move"), ...desktopPoint }),
+    Schema.Struct({
+      type: Schema.Literal("click"),
+      ...desktopPoint,
+      button: Schema.Literals([1, 2, 3]),
+    }),
+    Schema.Struct({
+      type: Schema.Literal("drag"),
+      ...desktopPoint,
+      toX: desktopCoordinate,
+      toY: desktopCoordinate,
+    }),
+    Schema.Struct({
+      type: Schema.Literal("scroll"),
+      ...desktopPoint,
+      button: Schema.Literals([4, 5, 6, 7]),
+      steps: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 })),
+    }),
+    Schema.Struct({
+      type: Schema.Literal("key"),
+      key: Schema.String.check(
+        Schema.isPattern(
+          /^(?:ctrl\+)?(?:alt\+)?(?:shift\+)?(?:super\+)?(?:[a-z0-9]|Return|Tab|BackSpace|space|Escape|Delete|Insert|Home|End|Page_Up|Page_Down|Left|Up|Right|Down|F(?:[1-9]|1[0-2]))$/,
+        ),
+      ),
+    }),
+    Schema.Struct({
+      type: Schema.Literal("text"),
+      text: Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(256),
+        Schema.isPattern(/^[^\p{Cc}]+$/u),
+      ),
+    }),
+  ]),
+});
+export type AgentDesktopControlInput = typeof AgentDesktopControlInput.Type;
 export const AgentScreenResult = Schema.Union([
   Schema.Struct({
     ...AgentScreenList.fields,
     ownedScreenId: Schema.optionalKey(AgentScreenId),
     leaseId: Schema.optionalKey(Schema.String.check(Schema.isUUID(4))),
   }),
-  Schema.Struct({ status: Schema.Literal("frame"), jpeg: Schema.String }),
+  Schema.Struct({
+    status: Schema.Literal("frame"),
+    jpeg: Schema.String,
+    controlId: Schema.optionalKey(desktopControlId),
+  }),
   Schema.Struct({ status: Schema.Literals(["unavailable", "missing", "launchFailed"]) }),
 ]);
 export type AgentScreenResult = typeof AgentScreenResult.Type;
+
+const WsServerControlAgentDesktopRpc = Rpc.make(WS_METHODS.serverControlAgentDesktop, {
+  payload: AgentDesktopControlInput,
+  success: Schema.Boolean,
+  error: EnvironmentAuthorizationError,
+});
 
 const WsServerReadAgentScreenRpc = Rpc.make(WS_METHODS.serverReadAgentScreen, {
   payload: AgentDesktopInput,
@@ -3648,6 +3703,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetUsageSummaryRpc,
   WsServerGetUsageDetailsRpc,
   WsServerGetProjectCostRpc,
+  WsServerControlAgentDesktopRpc,
   WsServerReadAgentScreenRpc,
   WsServerGetWrappedHistoryRpc,
   WsServerGetWrappedYearRpc,
