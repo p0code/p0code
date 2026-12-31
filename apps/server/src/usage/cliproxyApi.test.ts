@@ -332,7 +332,8 @@ describe("CLIProxyAPI built-in management API", () => {
       expect(calls[0]?.body?.header?.["User-Agent"]).toBe("p0code");
       expect(result[0]?.usageLimits.unavailable).toEqual({
         reason: "probeFailed",
-        message: "The provider refused the hub request (HTTP 429).",
+        message:
+          "The provider is limiting usage checks for this account (HTTP 429). p0code will try again on the next refresh.",
       });
       expect(encodeJson(result)).not.toContain("do-not-publish");
     }),
