@@ -49,6 +49,7 @@ function makeProjection(): ProjectionCheckpointContext {
 
 function layerFor(input: {
   readonly projection: Effect.Effect<ProjectionCheckpointContext, OrchestratorProjectionError>;
+  readonly hasCheckpointRef?: CheckpointStore.CheckpointStore["Service"]["hasCheckpointRef"];
   readonly diffCheckpoints?: CheckpointStore.CheckpointStore["Service"]["diffCheckpoints"];
   readonly authoredPaths?: ReadonlySet<string>;
 }) {
@@ -59,6 +60,7 @@ function layerFor(input: {
           getCheckpointContext: () => input.projection,
         }),
         Layer.mock(CheckpointStore.CheckpointStore)({
+          hasCheckpointRef: input.hasCheckpointRef ?? (() => Effect.succeed(false)),
           diffCheckpoints: input.diffCheckpoints ?? (() => Effect.succeed("diff")),
           listAuthoredPaths: () => Effect.succeed(input.authoredPaths ?? null),
         }),
@@ -142,6 +144,22 @@ function makeProjectionAfterStoppedRun(stoppedRunCheckpoint: boolean) {
     ],
   } satisfies ProjectionCheckpointContext;
 }
+
+it.effect("uses the turn start only for a single turn when that checkpoint exists", () => {
+  const start = "refs/t3/test/ordinal/3-start";
+  const layer = layerFor({
+    projection: Effect.succeed(makeProjectionAfterStoppedRun(true)),
+    hasCheckpointRef: ({ checkpointRef }) => Effect.succeed(checkpointRef === start),
+    diffCheckpoints: ({ fromCheckpointRef }) => Effect.succeed(String(fromCheckpointRef)),
+  });
+  return Effect.gen(function* () {
+    const query = yield* CheckpointDiffQuery.CheckpointDiffQuery;
+    const single = yield* query.getTurnDiff({ threadId, fromTurnCount: 2, toTurnCount: 3 });
+    const range = yield* query.getTurnDiff({ threadId, fromTurnCount: 1, toTurnCount: 3 });
+    assert.strictEqual(single.diff, start);
+    assert.strictEqual(range.diff, "refs/t3/test/ordinal/1");
+  }).pipe(Effect.provide(layer));
+});
 
 it.effect.each([false, true])(
   "diffs a stopped run and the turn after it from their checkpoints (stopped run captured: %s)",

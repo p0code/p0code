@@ -73,6 +73,8 @@ export const layerTaskFoldersWithGit = (
         pruneWorktrees: git.pruneWorktrees,
         renameBranch: git.renameBranch,
         fetchWorktreeBaseCommit: git.fetchWorktreeBaseCommit,
+        remoteBranchExists: git.remoteBranchExists,
+        remoteExists: git.remoteExists,
         hasCommit: ({ cwd, refName }) =>
           succeeds(cwd, ["rev-parse", "--verify", "--quiet", `${refName}^{commit}`]).pipe(
             Effect.map((commit) => commit !== null),

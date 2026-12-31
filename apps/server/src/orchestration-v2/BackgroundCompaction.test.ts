@@ -20,6 +20,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -538,7 +539,7 @@ describe("BackgroundCompactionService", () => {
 
   it.effect("skips repeated checks while the head stays pinned and retries once it unpins", () =>
     Effect.gen(function* () {
-      const compactions = yield* BackgroundCompactionService.BackgroundCompactions;
+      const workers = yield* Queue.unbounded<Fiber.Fiber<unknown, unknown>>();
       const attempt = RunAttemptId.make("attempt-2");
       const counts = { runReads: 0, threadReads: 0, sessionGets: 0, prepares: 0 };
       let pinned = true;
@@ -551,12 +552,11 @@ describe("BackgroundCompactionService", () => {
       const service = yield* BackgroundCompactionService.make.pipe(
         Effect.provideService(ProjectionStoreV2, {
           getRun: (_t: ThreadId, id: RunId) =>
-            Effect.sync(
-              () => (
-                counts.runReads++,
-                run(2, { id, status: "running", activeAttemptId: attempt })
-              ),
-            ),
+            Effect.gen(function* () {
+              counts.runReads++;
+              yield* Queue.offer(workers, yield* Effect.fiber);
+              return run(2, { id, status: "running", activeAttemptId: attempt });
+            }),
           getThreadRecords: () =>
             Effect.sync(() => (counts.threadReads++, { providerThreads: [current()] })),
         } as never),
@@ -596,7 +596,6 @@ describe("BackgroundCompactionService", () => {
             event("turn-item.updated", { type: "agent_message" }),
           ]);
           yield* Deferred.await(done);
-          yield* compactions.settled(providerThreadId);
         });
       const sendUsage = (inputTokens: number) =>
         emit({
@@ -613,12 +612,16 @@ describe("BackgroundCompactionService", () => {
       const setPinned = (next: boolean) =>
         Effect.suspend(() => ((pinned = next), emit(event("provider-thread.updated", current()))));
 
-      for (let k = 0; k < 5; k++) yield* sendUsage(70_000 + k);
+      // Let the first worker record the pinned head before sending the next usage update.
+      yield* sendUsage(70_000);
+      expect((yield* Fiber.await(yield* Queue.take(workers)))._tag).toBe("Success");
+      for (let k = 1; k < 5; k++) yield* sendUsage(70_000 + k);
       yield* setPinned(true);
       yield* sendUsage(70_010);
       expect(counts).toEqual({ runReads: 1, threadReads: 2, sessionGets: 2, prepares: 0 });
       yield* setPinned(false);
       yield* sendUsage(70_020);
+      expect((yield* Fiber.await(yield* Queue.take(workers)))._tag).toBe("Success");
       expect(counts).toEqual({ runReads: 2, threadReads: 4, sessionGets: 4, prepares: 1 });
     }).pipe(Effect.provide(BackgroundCompactionService.layer), Effect.scoped),
   );
