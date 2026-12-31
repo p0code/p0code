@@ -1522,12 +1522,19 @@ export const make = Effect.gen(function* () {
       return rows[0];
     }),
     waitsOn: Effect.fn("WorkflowStore.waitsOn")(function* (key, workflow) {
-      return yield* sql<WaitRow>`
-        SELECT ${waitColumns} FROM workflow_waits
-        WHERE key = ${key} AND signalled_at IS NULL
-          AND (${workflow ?? null} IS NULL OR workflow = ${workflow ?? null})
-        ORDER BY opened_at
-      `.pipe(Effect.orDie);
+      return yield* (
+        workflow === undefined
+          ? sql<WaitRow>`
+              SELECT ${waitColumns} FROM workflow_waits
+              WHERE key = ${key} AND signalled_at IS NULL
+              ORDER BY opened_at
+            `
+          : sql<WaitRow>`
+              SELECT ${waitColumns} FROM workflow_waits
+              WHERE workflow = ${workflow} AND key = ${key} AND signalled_at IS NULL
+              ORDER BY opened_at
+            `
+      ).pipe(Effect.orDie);
     }),
     waitsPastDeadline: Effect.flatMap(now, (at) =>
       sql<WaitRow>`
@@ -1568,18 +1575,24 @@ export const make = Effect.gen(function* () {
         done: number;
         failed: number;
       }>`
-        SELECT run_id, name, kind, status, started_at, done, failed FROM (
-          SELECT run_id, name, kind, status, started_at,
-            SUM(status = 'completed') OVER (PARTITION BY run_id) AS done,
-            SUM(status = 'failed') OVER (PARTITION BY run_id) AS failed,
-            -- With steps in parallel, one still running is the current one, not the last started.
-            ROW_NUMBER() OVER (
-              PARTITION BY run_id ORDER BY status = 'running' DESC, started_at DESC, rowid DESC
-            ) AS latest
+        WITH counts AS (
+          SELECT run_id, SUM(status = 'completed') AS done, SUM(status = 'failed') AS failed
           FROM workflow_steps
           WHERE run_id IN (SELECT value FROM json_each(${jsonText([...new Set(runIds)])}))
             AND kind != 'queue'
-        ) WHERE latest = 1
+          GROUP BY run_id
+        )
+        SELECT s.run_id, s.name, s.kind, s.status, s.started_at, counts.done, counts.failed
+        FROM counts CROSS JOIN workflow_steps s
+        WHERE s.rowid = COALESCE(
+          -- With steps in parallel, one still running is the current one, not the last started.
+          (SELECT rowid FROM workflow_steps
+            WHERE run_id = counts.run_id AND kind != 'queue' AND status = 'running'
+            ORDER BY started_at DESC, rowid DESC LIMIT 1),
+          (SELECT rowid FROM workflow_steps
+            WHERE run_id = counts.run_id AND kind != 'queue'
+            ORDER BY started_at DESC, rowid DESC LIMIT 1)
+        )
       `.pipe(Effect.orDie);
       return new Map(
         rows.map((row) => [
@@ -1693,6 +1706,7 @@ export const make = Effect.gen(function* () {
     mailNext: Effect.fn("WorkflowStore.mailNext")(function* (addresses, passed = new Set()) {
       const at = yield* now;
       // One query, so a newer signal to one address does not go before an older one to another.
+      // The first `passed.size + 1` rows hold at least one that was not passed.
       const rows = yield* sql<{
         signal_id: string;
         address: string;
@@ -1701,7 +1715,7 @@ export const make = Effect.gen(function* () {
       }>`
         SELECT signal_id, address, value_json, sender_json FROM workflow_mail
         WHERE ${sql.in("address", addresses.map(mailAddress))} AND expires_at > ${at}
-        ORDER BY rowid
+        ORDER BY rowid LIMIT ${passed.size + 1}
       `.pipe(Effect.orDie);
       const mail = rows.find((row) => !passed.has(row.signal_id));
       const address = addresses.find((each) => mailAddress(each) === mail?.address);
