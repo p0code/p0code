@@ -925,6 +925,7 @@ describe("EnvironmentSupervisor", () => {
 
   const makeSilentSocketHarness = (options?: {
     readonly probe?: (attempt: number) => Effect.Effect<void, ConnectionAttemptError>;
+    readonly hostLatencyMs?: number;
     readonly checkHost?: (check: number) => ConnectionDriver.RouteCheck;
     readonly awaitingReply?: (attempt: number) => boolean;
     readonly replacement?: "fails";
@@ -943,6 +944,9 @@ describe("EnvironmentSupervisor", () => {
           Effect.succeed(options?.awaitingReply?.(attempt) ?? attempt === 1),
         checkHost: (prepared) =>
           Ref.updateAndGet(hostChecks, (checks) => [...checks, prepared.target._tag]).pipe(
+            Effect.tap(() =>
+              options?.hostLatencyMs ? Effect.sleep(options.hostLatencyMs) : Effect.void,
+            ),
             Effect.map((checks) => options?.checkHost?.(checks.length) ?? "answered"),
           ),
       });
@@ -1079,28 +1083,37 @@ describe("EnvironmentSupervisor", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
-  it.effect("replaces a remote socket only after 2.5 seconds of silence", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeSilentSocketHarness({ replacement: "fails" });
-      const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
-        initiallyDesired: true,
-      }).pipe(Effect.provide(harness.dependencies));
+  it.effect.each([
+    { latency: 0, deadline: 1000, checks: 2 },
+    { latency: 100, deadline: 1500, checks: 2 },
+    // The replacement starts a second host probe after 300 ms.
+    { latency: 400, deadline: 2500, checks: 3 },
+  ])(
+    "replaces a silent remote socket after $deadline ms with a $latency ms host check",
+    ({ latency, deadline, checks }) =>
+      Effect.gen(function* () {
+        const harness = yield* makeSilentSocketHarness({
+          replacement: "fails",
+          hostLatencyMs: latency,
+        });
+        const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
+          initiallyDesired: true,
+        }).pipe(Effect.provide(harness.dependencies));
 
-      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
-      yield* harness.wake("application-active-probe");
-      yield* TestClock.adjust("2499 millis");
-      expect(yield* Ref.get(harness.sessionCount)).toBe(1);
+        yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+        yield* harness.wake("application-active-probe");
+        yield* TestClock.adjust(deadline - 1);
+        expect(yield* Ref.get(harness.sessionCount)).toBe(1);
 
-      yield* TestClock.adjust("1 millis");
-      yield* awaitState(
-        supervisor.state,
-        (state) => state.phase === "connected" && state.generation === 2,
-      );
-      expect(yield* Ref.get(harness.hostChecks)).toEqual([
-        "RelayConnectionTarget",
-        "RelayConnectionTarget",
-      ]);
-    }).pipe(Effect.provide(TestClock.layer())),
+        yield* TestClock.adjust("1 millis");
+        yield* awaitState(
+          supervisor.state,
+          (state) => state.phase === "connected" && state.generation === 2,
+        );
+        expect(yield* Ref.get(harness.hostChecks)).toEqual(
+          Array.from({ length: checks }, () => "RelayConnectionTarget"),
+        );
+      }).pipe(Effect.provide(TestClock.layer())),
   );
 
   // A socket stalls in the foreground (no wakeup, retry or network
