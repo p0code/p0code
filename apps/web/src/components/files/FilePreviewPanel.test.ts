@@ -719,6 +719,17 @@ describe("document preview contents", () => {
     }
   });
 
+  it("leaves Impress slide comments out of the ODP slide", async () => {
+    // Impress saves a slide comment as officeooo:annotation and shows it only as a marker.
+    const archive = new JSZip().file(
+      "content.xml",
+      `<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:officeooo="http://openoffice.org/2009/office"><office:body><office:presentation><draw:page draw:name="page1"><draw:frame><draw:text-box><text:p>Slide text</text:p></draw:text-box></draw:frame><officeooo:annotation><dc:creator>Alice</dc:creator><dc:date>2026-12-01T10:00:00</dc:date><text:p>Fix this slide</text:p></officeooo:annotation></draw:page></office:presentation></office:body></office:document-content>`,
+    );
+    const result = await openDocument(archive, "odp");
+    if (result.type !== "document") throw new Error("Expected document");
+    expect(result.pages[0]!.html).toBe("<p>Slide text</p>");
+  });
+
   it("keeps text formatting from the drawing style of an ODP shape", async () => {
     // Impress's Filled and Outlined drawing styles inherit bold text from its Shapes style.
     const ns =
@@ -755,6 +766,17 @@ describe("document preview contents", () => {
     const result = await openDocument(archive, "odp");
     if (result.type !== "document") throw new Error("Expected document");
     expect(result.pages[0]!.html).toBe("<strong><p>Quarterly results</p></strong>");
+  });
+
+  it("leaves the code of an ODT script field out of the preview", async () => {
+    // Writer saves Insert > Field > Script with its code inline, and shows only a field mark, not the code.
+    const archive = new JSZip().file(
+      "content.xml",
+      '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:script="urn:oasis:names:tc:opendocument:xmlns:script:1.0"><office:body><office:text><text:p>Total <text:script script:language="JavaScript">alert(1)</text:script>end.</text:p><text:p><text:script script:language="JavaScript">alert(2)</text:script></text:p><text:p>Below</text:p></office:text></office:body></office:document-content>',
+    );
+    const result = await openDocument(archive, "odt");
+    if (result.type !== "document") throw new Error("Expected document");
+    expect(result.pages[0]!.html).toBe("<p>Total end.</p><p><br></p><p>Below</p>");
   });
 
   it("keeps the prefix and suffix of ODT list numbers, as in 1) and (i)", async () => {
