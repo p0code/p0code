@@ -83,7 +83,6 @@ export function observeSelectionActions({
   let dismissed = false;
   let restorable = false;
   let restoreOnFocus = false;
-  let release: SelectionPoint | null = null;
   let timer: number | null = null;
   let frame: number | null = null;
 
@@ -111,7 +110,6 @@ export function observeSelectionActions({
   };
   const schedule = (delay: number) => {
     restorable = true;
-    release = point;
     cancelPending();
     timer = view.setTimeout(() => {
       timer = null;
@@ -183,11 +181,10 @@ export function observeSelectionActions({
   const onFocus = () => {
     if (!restoreOnFocus) return;
     restoreOnFocus = dismissed = false;
-    schedule(0, release);
+    schedule(0);
   };
   const onScroll = () => {
     cancelPending();
-    release = null;
     // Autoscroll during a drag must not cancel that gesture's eventual release.
     if (!pointerDown) {
       if (restoreAfterScroll && !dismissed && restorable) schedule(SELECTION_SCROLL_SETTLE_MS);
