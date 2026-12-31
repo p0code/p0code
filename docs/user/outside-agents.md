@@ -191,6 +191,7 @@ p0 thread list --all-projects --needs-input
 - Enable **Settings → Labs → Agents → Subagent tree in the CLI** on the target server first. This option is off by default. Then `p0 thread tree "$id"` shows the thread and its nested subagents across projects on this server. Look for `needs input` beside a child ID, then use `p0 thread show` with that ID to read the conversation. The tree follows unarchived subagents only. It skips forks, side chats and work delegated to other machines. Add `--json` for a flat list with each thread’s depth, parent ID, project ID, status and model.
 - `p0 thread config "$id"` shows the saved provider, model and options. Add `--json` for the model selection. Change the selection in the app. The CLI connects as an outside client and cannot replace it.
 - `p0 thread show --json` includes who created each message (`createdBy`), how it arrived (`creationSource`), and the sending thread on this machine (`senderThreadId`). Unknown values are `null`.
+- Use `p0 thread show "$id" --role assistant --messages 1` to read the latest assistant message even if newer prompts have arrived. Choose `user`, `assistant`, or `system` to match the displayed role. The limit counts matching messages, printed oldest first.
 
 To find a thread when you only remember a branch, pull request or phrase, run
 `p0 thread search "slow tests"`. It searches active threads across projects on

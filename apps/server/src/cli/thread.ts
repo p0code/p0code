@@ -570,15 +570,24 @@ const readTimeline = Effect.fn("cli.thread.readTimeline")(function* (
   return { thread: page.thread, items };
 });
 
+const messageRoles = ["user", "assistant", "system"] as const;
+type MessageRole = (typeof messageRoles)[number];
+
+const messageRole = (item: OrchestratorMcpThreadTimelineItem): MessageRole => {
+  if (item.type === "assistant_message") return "assistant";
+  return item.createdBy === "system" ? "system" : "user";
+};
+
 /**
- * The latest `count` user and assistant messages, oldest first. Positions
+ * The latest `count` matching messages, oldest first. Positions
  * count every timeline item, so the read starts near the end and widens
- * backward only while tool and plan items leave too few messages.
+ * backward only while there are too few matches.
  */
 export const readLatestMessages = Effect.fn("cli.thread.readLatestMessages")(function* (
   tools: ThreadTools,
   threadId: ThreadId,
   count: number,
+  role?: MessageRole,
 ) {
   let { thread } = yield* tools.call(
     "t3_thread_read",
@@ -615,6 +624,7 @@ export const readLatestMessages = Effect.fn("cli.thread.readLatestMessages")(fun
         ...page.items.filter(
           (item) =>
             (item.type === "user_message" || item.type === "assistant_message") &&
+            (role === undefined || messageRole(item) === role) &&
             (end === undefined || item.position < end),
         ),
       );
@@ -1440,6 +1450,10 @@ const threadSendCommand = Command.make("send", {
 const threadShowCommand = Command.make("show", {
   ...projectLocationFlags,
   thread: threadArgument,
+  role: Flag.Literals("role", messageRoles).pipe(
+    Flag.withDescription("Only show messages with this role. --messages counts matching messages."),
+    Flag.optional,
+  ),
   messages: Flag.Int("messages").pipe(
     Flag.withSchema(NonNegativeInt),
     Flag.withDescription("How many of the latest messages to print."),
@@ -1458,16 +1472,12 @@ const threadShowCommand = Command.make("show", {
             tools,
             threadId,
             flags.messages,
+            Option.getOrUndefined(flags.role),
           );
           const messages = yield* Effect.forEach(latest, (item) =>
             readFullText(tools, threadId, item).pipe(
               Effect.map((text) => ({
-                role:
-                  item.type === "assistant_message"
-                    ? "assistant"
-                    : item.createdBy === "system"
-                      ? "system"
-                      : "user",
+                role: messageRole(item),
                 runId: item.runId,
                 createdBy: item.createdBy,
                 creationSource: item.creationSource,
