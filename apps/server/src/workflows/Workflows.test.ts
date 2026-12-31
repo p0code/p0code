@@ -1147,6 +1147,10 @@ const harness = Effect.fnUntraced(function* (
     Effect.raceFirst(
       Effect.scoped(Effect.provide(use, engineOf(registered))),
       Effect.forever(Effect.andThen(clock.await, TestClock.adjust("1 second"))),
+    ).pipe(
+      // A fresh in-memory runner reuses the same machine ID and resets its sequence.
+      // Start the next boot in a new millisecond so its message IDs cannot collide.
+      Effect.tap(() => TestClock.adjust("1 millis")),
     );
   return { counts, failures, latch, boot, agents, forge, clock, database };
 });
