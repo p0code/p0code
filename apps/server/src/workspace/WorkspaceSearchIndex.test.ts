@@ -856,11 +856,8 @@ it.live("restricts warmup regex ranges to matched literal paths and skips empty 
       watchAsync: async () => ({ ok: true, value: () => undefined }),
     } as unknown as FileFinder;
     const calls: Array<ReadonlyArray<string>> = [];
+    vi.spyOn(FileFinder, "create").mockReturnValueOnce({ ok: true, value: finder });
     const index = yield* WorkspaceSearchIndex.make(cwd, "content").pipe(
-      Effect.provideService(WorkspaceSearchIndex.FileFinderCreate, () => ({
-        ok: true,
-        value: finder,
-      })),
       Effect.provideService(
         VcsProcess.VcsProcess,
         VcsProcess.VcsProcess.of({
