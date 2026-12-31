@@ -52,7 +52,6 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { knownProviderFailureMessage } from "@t3tools/provider-core/server/failure";
 import { resolveProviderCompatibility } from "../providerCompatibility.ts";
-import { writeProviderStatusCache } from "../providerStatusCache.ts";
 import { AntigravityDriver } from "./AntigravityDriver.ts";
 import * as ProviderHostLive from "../ProviderHostLive.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
@@ -386,6 +385,7 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     signedOut,
     controls,
     installState,
+    layerInstallation,
     updateChecked,
     updateCheckInvalidations: () => updateCheckInvalidations,
     acquisitions,
@@ -855,15 +855,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           enabled: false,
           config: AntigravityDriver.defaultConfig(),
           environment: [],
-        }).pipe(
-          Effect.provideService(
-            AntigravityInstallation.AntigravityInstallation,
-            makeTestInstallation(config.stateDir, {
-              state: Effect.succeed(managedBehind),
-              latestVersion: Effect.succeed("1.6.0"),
-            }),
-          ),
-        );
+        }).pipe(Effect.provide(h.layerInstallation));
         const snapshot = yield* disabled.snapshot.getSnapshot;
         // The provider card draws the update arrow beside `snapshot.version`, so both must
         // describe the same installation.
