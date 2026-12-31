@@ -809,7 +809,7 @@ export function UsageLimitsPooled({
   const quotaSources = search
     ? sources.flatMap((source) => {
         const quotaAccounts = source.quotaAccounts?.filter((account) =>
-          matches(source.label, account.label),
+          matches(source.label, account.label, ...source.environmentLabels),
         );
         return quotaAccounts?.length ? [{ ...source, quotaAccounts }] : [];
       })

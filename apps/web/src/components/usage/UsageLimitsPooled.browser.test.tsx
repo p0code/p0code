@@ -5,6 +5,7 @@ import {
   ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageLimits,
+  UsageLimitSourceId,
 } from "@t3tools/contracts";
 import { CHATGPT_USAGE_URL } from "@t3tools/shared/usageLimits";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -72,6 +73,45 @@ describe("UsageLimitsPooled ChatGPT usage card", () => {
       .element(screen.getByText("ChatGPT Personal on Desk", { exact: true }))
       .toBeVisible();
   });
+});
+
+it("finds a shared HTTP quota by either machine without matching account IDs or endpoints", async () => {
+  const source = {
+    id: UsageLimitSourceId.make("gateway"),
+    kind: "http" as const,
+    label: "Gateway",
+    endpoint: "https://private.example.org/quota",
+    checkedAt,
+    accounts: [],
+    quotaAccounts: [
+      { id: "sensitive@example.org", label: "Work", windows: [] },
+      { id: "second", label: "Personal", windows: [] },
+    ],
+  };
+  const presentations = new Map(
+    ["Laptop", "Studio"].map(
+      (label) =>
+        [
+          EnvironmentId.make(label),
+          {
+            entry: { target: { label } },
+            serverConfig: { providers: [], usageLimitSources: [source] },
+          },
+        ] as const,
+    ),
+  );
+  await using screen = await render(
+    <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />,
+  );
+  const search = screen.getByRole("searchbox");
+  for (const machine of ["Laptop", "Studio"]) {
+    await search.fill(machine + " work");
+    await expect.element(screen.getByText("Gateway", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Work")).toBeVisible();
+    await expect.element(screen.getByText("Personal")).not.toBeInTheDocument();
+  }
+  await search.fill("example.org");
+  await expect.element(screen.getByText("No matching accounts.")).toBeVisible();
 });
 
 describe("UsageLimitsPooled next refill", () => {
