@@ -49,6 +49,13 @@ export function hasUnseenCompletion(thread: ThreadUnseenCompletionInput): boolea
   return completedAtMs > lastVisitedAtMs;
 }
 
+/** A command may outlive the turn without being marked as awaited by the agent. */
+export function hasPendingBackgroundCommand(
+  thread: Pick<ThreadListStatusInput, "pendingBackgroundTasks">,
+): boolean {
+  return thread.pendingBackgroundTasks?.some((task) => task.kind === "command") ?? false;
+}
+
 export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadListStatus {
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
     return "approval";
@@ -81,7 +88,7 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
-  return "ready";
+  return hasPendingBackgroundCommand(thread) ? "waiting" : "ready";
 }
 
 /** Row status: a failure the user has already opened settles to ready, like Done. */

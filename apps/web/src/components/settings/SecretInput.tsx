@@ -8,12 +8,14 @@ import { Input, type InputProps } from "../ui/input";
 type SecretInputProps = Omit<InputProps, "type" | "autoComplete" | "defaultValue" | "value"> & {
   /** Pass only the replacement draft as `value`. */
   readonly configured?: boolean;
+  readonly revealed?: boolean;
   readonly value: string;
   readonly onCommit?: DraftInputProps["onCommit"];
 };
 
 export function SecretInput({
   configured = false,
+  revealed = false,
   placeholder,
   onCommit,
   ...props
@@ -32,7 +34,8 @@ export function SecretInput({
     "data-lpignore": "true",
     "data-bwignore": true,
     className: cn(
-      "[&:has(input:not(:placeholder-shown))]:[-webkit-text-security:disc] [&:has(input:not(:placeholder-shown))]:[text-security:disc]",
+      !revealed &&
+        "[&:has(input:not(:placeholder-shown))]:[-webkit-text-security:disc] [&:has(input:not(:placeholder-shown))]:[text-security:disc]",
       props.className,
     ),
     placeholder: configured

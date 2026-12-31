@@ -2,8 +2,8 @@ import {
   OrchestratorMcpEnvironmentTarget,
   ScheduledTaskId,
   ScheduledTask,
-  OrchestrationSearchThreadsInput,
-  OrchestrationThreadSearchMatch,
+  OrchestratorMcpThreadSearchInput,
+  OrchestratorMcpThreadSearchResult,
   OrchestrationV2ThreadForkSourcePoint,
   OrchestrationV2ContextTransfer,
   TrimmedNonEmptyString,
@@ -19,7 +19,6 @@ import {
   ThreadId,
   RunId,
   NonNegativeInt,
-  ProjectId,
   clampedPositiveInt,
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -215,25 +214,8 @@ const ThreadSearchTool = Tool.make("t3_thread_search", {
   ...commandTool,
   description:
     "Search active threads by title, branch, PR, project, then message text. Skips subagent threads. `projectId`: one project, else yours, else all outside a thread. Not exhaustive.",
-  parameters: Schema.Struct({
-    environmentId: OrchestratorMcpEnvironmentTarget,
-    ...OrchestrationSearchThreadsInput.fields,
-    projectId: Schema.optional(ProjectId),
-  }),
-  success: Schema.Struct({
-    currentThreadId: Schema.optional(Schema.NullOr(ThreadId)),
-    matches: Schema.Array(
-      Schema.Struct({
-        threadId: OrchestrationThreadSearchMatch.fields.threadId,
-        projectId: OrchestrationThreadSearchMatch.fields.projectId,
-        title: Schema.String,
-        link: Schema.optional(Schema.String),
-        source: Schema.Literals(["title", "user", "assistant"]),
-        snippet: Schema.optional(OrchestrationThreadSearchMatch.fields.snippet),
-        messageCreatedAt: Schema.optional(OrchestrationThreadSearchMatch.fields.messageCreatedAt),
-      }),
-    ),
-  }),
+  parameters: OrchestratorMcpThreadSearchInput,
+  success: OrchestratorMcpThreadSearchResult,
   dependencies: [...commandTool.dependencies, ThreadSearch.ThreadSearch],
 })
   .annotate(Tool.Readonly, true)

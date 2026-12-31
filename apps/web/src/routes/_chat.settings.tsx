@@ -29,7 +29,6 @@ import {
   isSettingsSearchScopeAvailable,
   movedSettingsPath,
 } from "../components/settings/settingsSearch";
-import { useEnvironments } from "../state/environments";
 
 function RestoreDeviceDefaultsButton({ onRestored }: { onRestored: () => void }) {
   const { changedSettingLabels, restoreDefaults } = useSettingsRestore(onRestored);
@@ -49,8 +48,7 @@ function RestoreDeviceDefaultsButton({ onRestored }: { onRestored: () => void })
 }
 
 function SettingsScopeBoundary({ pathname, children }: { pathname: string; children: ReactNode }) {
-  const { scope, connectedEnvironments } = useSettingsScope();
-  const { environments } = useEnvironments();
+  const { scope, connectedEnvironments, visibleEnvironments } = useSettingsScope();
   const gt = useGT();
   const m = useMessages();
   // A pending navigation's hash targets the page still loading, not the one on screen.
@@ -59,7 +57,7 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
   });
   const searchTarget = getSettingsSearchTargetScope(hash);
   const targetAvailability = searchTarget?.requiresThreadAutoSettlement
-    ? getThreadAutoSettlementSearchAvailability(environments, scope)
+    ? getThreadAutoSettlementSearchAvailability(visibleEnvironments, scope)
     : null;
   if (
     scope.kind !== "unavailable" &&

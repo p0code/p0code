@@ -1,4 +1,27 @@
 {
+  "c0d2b5c889bfab8f": "Ten komputer nie należy do aktywnego profilu. Przełącz się na profil, który go obejmuje, i spróbuj ponownie.",
+  "bf04bf0766da347d": [
+    "Dodać ",
+    ["machine"],
+    " do profilu „",
+    ["profile"],
+    "” i nawiązać połączenie? W tym profilu pojawią się projekty i wątki z tego komputera."
+  ],
+  "a6126873cf4d5e6a": ["Dodaj pamięć trwałą do ", ["target"]],
+  "90d12ebd5c45513c": [
+    "Zachowaj poniższy folder w ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " za pomocą konta ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Aplikacja uruchomi się ponownie. Inne pliki poza zamontowanymi folderami mogą zostać utracone."
+  ],
+  "09a77eec6cf7514e": "Zatwierdź i uruchom ponownie",
   "77f78f66018de43b": "Wpisz kod parowania lub sprawdź na drugim urządzeniu Ustawienia → Udostępnianie i dostęp → Własny przekaźnik → Zezwól na parowanie przez konto.",
   "9f95b609ef3341cf": "Tylko sesja z uprawnieniami do konfiguracji przekaźnika może zmienić to ustawienie.",
   "55164220969829bc": "Połącz ponownie przekaźnik, aby sprawdzić parowanie przez konto.",
@@ -4596,6 +4619,7 @@
   "abcf000ed92b58d6": [["provider"], ": wykorzystano ", ["used"], "%"],
   "c37dddc8b3a5a072": "Prośby o odpowiedź",
   "b2aa6fb05d67719f": "Nieudane wdrożenia",
+  "a3a757da09429992": "Praca w tle",
   "2a1adc374948a52f": "Nic nie wymaga Twojej uwagi",
   "1d9511ccf1bc7f39": "Nie wczytano stanu wdrożenia",
   "1d8d992f311ad550": "Aktywność agenta",
@@ -8517,6 +8541,7 @@
   "c09ae2eda0c0bdb5": "To połączenie nie może zmieniać jednego lub więcej wybranych wątków.",
   "b80b9f86f2172c46": "Wszystkie projekty",
   "7f1ecb85ce32596b": "Nie udało się skopiować gałęzi",
+  "f5e67330f1884c88": "Nie udało się skopiować linków do wątków",
   "373e4ba119612e4e": "Nie udało się skopiować identyfikatora wątku",
   "98fc8937fe327596": "Tytuł wątku nie może być pusty",
   "44d341907571bd4f": "Nie udało się zmienić nazwy wątku",
@@ -8546,6 +8571,7 @@
   "09c559484f1464e3": ["Uśpij (", ["count"], ")"],
   "bc5ec5a92e253965": "Niestandardowe…",
   "fa42b012b8ca6b25": ["Move to project… (", ["count"], ")"],
+  "5bb7efbccefcf2b7": ["Kopiuj linki do wątków (", ["count"], ")"],
   "0dd9c50df357f591": ["Oznacz jako nieprzeczytane (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Usuń (", ["count"], ")"],
   "67b15904fced4288": [
@@ -12568,6 +12594,7 @@
     }
   ],
   "55b936e3014e16c8": "Otwórz diff",
+  "0a669d9783403000": "Otwórz diff",
   "61ec59d311a6d89f": "W kolejce",
   "faafe7a671300409": "W toku",
   "38d6f9a6c39ef905": "Oczekiwanie",
@@ -13480,6 +13507,8 @@
   "8ff77c87ee6c689f": "Błędy i regresje",
   "4eaa6daa3cbe4ffe": "Brakujące testy",
   "60be730d7d5032dc": "Wydajność",
+  "f7e917a9014ee6ed": ["Wszystkie wyniki (", ["count"], ")"],
+  "7ef2107db6c1d6e0": "Zaznacz tylko wyniki",
   "251cb6e75ce5e828": "Zaznacz wszystkie pliki",
   "0c8875b16ec0463d": "Poproś agenta o przegląd kodu",
   "5bef3135920bef83": "Dodaj do szkicu prośbę o przegląd kodu bez wprowadzania zmian. Możesz ją edytować przed wysłaniem.",
@@ -19944,6 +19973,8 @@
   "4461664e77ac57f6": "Agent account switching for outside clients",
   "450a2adc716f74ab": "Trzymaj powiązane wątki tego komputera razem na pasku bocznym, z wątkami z innych projektów i komputerów. Jego agenci mogą odczytywać i zmieniać grupy. Włącz to dla każdego komputera. Gdy jest wyłączone, jego wątki zachowują grupy, ale nic ich nie pokazuje.",
   "2f50aa20dc2b1bf0": "Grupy wątków",
+  "7f40166cb70b290f": "Użyj p0 thread tree, aby zobaczyć hierarchię podagentów na tym serwerze i sprawdzić, którzy czekają na odpowiedź.",
+  "e957373dca64c1ad": "Drzewo podagentów w CLI",
   "6ed23386edd76d2f": "Pokazuj otwarte alerty Dependabot na stronie zgłoszeń dla projektów GitHub wdrożonych przez ten komputer.",
   "b5232e82fd015c9d": "Alerty dla wdrożonych projektów",
   "d15c3375b72fa1de": "Pokazuj wątki w folderach w dwóch wierszach: tytuł, a pod nim elementy, które umieścisz na karcie wątku na pasku bocznym w sekcji Wygląd.",
@@ -22195,164 +22226,6 @@
   "acceecbca182eb36": "Szukaj checkoutów",
   "5e169fb3b957638c": "Zakres projektów",
   "3a062e698b951ddc": "Niedostępny projekt",
-  "4621c679ba854397": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        {
-          "t": "span",
-          "i": 2,
-          "c": "Stosowanie ustawień dla"
-        },
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 4,
-      "c": [
-        {
-          "t": "span",
-          "i": 5,
-          "c": "na"
-        },
-        {
-          "i": 6,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 7,
-      "c": [
-        {
-          "t": "span",
-          "i": 8,
-          "c": "w"
-        },
-        {
-          "i": 9,
-          "v": "v"
-        }
-      ]
-    }
-  ],
-  "351f6930c132a3fc": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        {
-          "t": "span",
-          "i": 2,
-          "c": "Stosowanie ustawień dla"
-        },
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 4,
-      "c": [
-        {
-          "t": "span",
-          "i": 5,
-          "c": "na"
-        },
-        {
-          "i": 6,
-          "v": "v"
-        }
-      ]
-    }
-  ],
-  "c67257a88f8de917": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        {
-          "t": "span",
-          "i": 2,
-          "c": "Stosowanie ustawień dla"
-        },
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 4,
-      "c": [
-        {
-          "t": "span",
-          "i": 5,
-          "c": "na"
-        },
-        {
-          "i": 6,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 7,
-      "c": [
-        {
-          "t": "span",
-          "i": 8,
-          "c": "w"
-        },
-        {
-          "i": 9,
-          "v": "v"
-        }
-      ]
-    }
-  ],
-  "f657b90c8abb7649": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        {
-          "t": "span",
-          "i": 2,
-          "c": "Stosowanie ustawień dla"
-        },
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 4,
-      "c": [
-        {
-          "t": "span",
-          "i": 5,
-          "c": "na"
-        },
-        {
-          "i": 6,
-          "v": "v"
-        }
-      ]
-    }
-  ],
   "a8c2b705bbb43a80": "Nie znaleziono dopasowań.",
   "9918143fb25b59c9": "Sekcje ustawień",
   "776b57ff6b80a04d": "Szukaj w ustawieniach",
@@ -24173,6 +24046,7 @@
   "97159b8f9c3349a4": "użycie limit limit zapytań reset odzyskaj kontynuuj",
   "cac7d70a0cd22347": "ukryj zwiń uruchomione monitorowane wątki skrzynka panel boczny półka",
   "d35074611f0cec40": "agent stały czat zespół udostępnianie zaplanowane zadania",
+  "6295e6e739bd7128": "p0 thread tree",
   "743dda5e37bdd614": "beta foldery drzewo projektu klasyczny panel boczny",
   "148c5d5e18620c17": "limity użycia wygasające zgromadzone kredyty resetu przepustki",
   "671fa3d081648757": "beta MCP dostawca konto uprawnienia",
@@ -25313,6 +25187,7 @@
   "0d709badaca36087": [["name"], ": ", ["usage"]],
   "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "Limit $0",
+  "3da5b37c0ca3a403": "Sortuj według",
   "9840df5b75b814b7": "Balance",
   "809a44f7d19a7a67": "Zarządzaj użyciem",
   "79dc57b3b1a40f91": [
@@ -27964,6 +27839,8 @@
   "f948a19c5ed8ab10": "Sterowanie komputerem wymaga uprawnień dostępności",
   "265e6161942dfa42": "Zezwól agentom na sterowanie aplikacją na tym Macu. Nadal zatwierdzasz każdą sesję.",
   "dac5505b207112f7": "Przyznano uprawnienia dostępności",
-  "eec2441e146fb9c8": "Włącz p0code w ustawieniach dostępności. Jeśli aplikacji nie ma na liście, przeciągnij ją na listę lub kliknij jej ikonę, aby wyświetlić ją w Finderze.",
-  "b63a6703c6903f56": "computer_use"
+  "a4504e6b2016131b": "Włącz p0code w ustawieniach dostępności. Jeśli aplikacji nie ma na liście, przeciągnij ją na listę lub kliknij jej ikonę, aby wyświetlić ją w Finderze. Jeśli p0code jest już włączone, zamknij aplikację i otwórz ją ponownie.",
+  "b63a6703c6903f56": "computer_use",
+  "dedccd81746fd341": "Zezwól na dostęp do pęku kluczy, aby wczytać zapisane komputery. Zaczekaj z ponownym parowaniem.",
+  "994eaa4a185d513d": "Odblokuj systemowy pęk kluczy, zamknij p0code i otwórz ponownie. Komputery widoczne w T3 Connect mogą być już zapisane. Nowe połączenia są tymczasowe."
 }

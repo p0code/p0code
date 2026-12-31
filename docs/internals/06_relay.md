@@ -9,8 +9,9 @@ links) is the only authority. Setup lives in the [relay runbook](../operations/0
 
 **Allow account pairing** lets a machine trust its relay as a pairing authority,
 including in TLS passthrough mode. The relay can request access on its own.
-New link forms default to allowing this, and the CLI offers `--manual-pairing`.
-Existing links and clients that omit the choice grant no new access. On the first
+New enrollments default to allowing this even when the client omits the switch.
+The CLI offers `--manual-pairing`. Re-enrolling the same relay URL and slug without
+a choice preserves manual pairing. An upgrade alone grants no access. On the first
 authenticated connection after enrollment, the machine pins the account reported
 by the relay. A password login must also match the submitted username. A missing
 or mismatched account leaves pairing disabled.

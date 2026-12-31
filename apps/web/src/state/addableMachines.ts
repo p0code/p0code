@@ -49,18 +49,29 @@ export const relayPeersAtom = Atom.family((key: string) =>
 );
 
 /**
- * The reachable machines this app has not saved, one row each. T3 Connect wins over the relay for
- * a machine on both, since it can also fetch the pairing code.
+ * The reachable machines this app has not saved, one row each. Prefer an approved relay route
+ * because a T3 Connect device sign-in can list machines without being able to pair them.
  */
 export function addableMachines(input: {
   readonly savedIds: ReadonlySet<EnvironmentId>;
+  readonly pairableOrigins?: ReadonlyArray<string>;
   readonly devices: ReadonlyArray<BridgeDevice>;
   /** Null for an address that did not answer. */
   readonly peers: ReadonlyArray<RelayPeer | null>;
 }): { readonly machines: ReadonlyArray<AddableMachine>; readonly someUnreachable: boolean } {
   const machines = new Map<EnvironmentId, AddableMachine>();
   const add = (machine: AddableMachine) => {
-    if (input.savedIds.has(machine.environmentId) || machines.has(machine.environmentId)) return;
+    if (input.savedIds.has(machine.environmentId)) return;
+    const previous = machines.get(machine.environmentId);
+    if (
+      previous &&
+      !(
+        previous.source === "t3-connect" &&
+        machine.source === "self-relay" &&
+        input.pairableOrigins?.includes(machine.host)
+      )
+    )
+      return;
     const label = machine.label?.trim();
     machines.set(machine.environmentId, {
       ...machine,
@@ -132,6 +143,9 @@ export function useAddableMachines(relayEnvironmentId: EnvironmentId | null, ena
     savedIds: new Set(saved.map((environment) => environment.environmentId)),
     devices: connect.devices,
     peers: peers.data ?? [],
+    ...(relayConnected && !relay.data?.tlsModeChanged && relay.data?.pairablePeerOrigins
+      ? { pairableOrigins: relay.data.pairablePeerOrigins }
+      : {}),
   });
   const offline: Array<{ host: string; label: string | null }> = connect.devices
     .filter(

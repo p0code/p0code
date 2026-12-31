@@ -1,4 +1,4 @@
-import type { SidebarRowToken } from "@t3tools/client-runtime/thread-row-layout";
+import type { SidebarRowLayout, SidebarRowToken } from "@t3tools/client-runtime/thread-row-layout";
 
 export * from "@t3tools/client-runtime/thread-row-layout";
 
@@ -25,4 +25,21 @@ export function sidebarRowItemFlexClassName(token: SidebarRowToken, titleStretch
     default:
       return "shrink-0";
   }
+}
+
+// Bots lead with identity and availability. Keep visible work badges in the user's order.
+export function botCardLayout(layout: SidebarRowLayout): SidebarRowLayout {
+  const items = [...layout.top, ...layout.middle, ...layout.bottom];
+  return {
+    top: items.filter((item) => item.id === "title"),
+    middle: [
+      { id: "time", key: "time", form: null },
+      ...items.filter((item) => item.id === "environment"),
+    ],
+    bottom: items.filter((item) =>
+      ["branch", "terminals", "subagents", "pullRequest", "issues"].includes(item.id),
+    ),
+    hidden: layout.hidden.filter((item) => item.id !== "time"),
+    keepLines: layout.keepLines,
+  };
 }

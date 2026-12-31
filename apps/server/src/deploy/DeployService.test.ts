@@ -2802,6 +2802,7 @@ describe("DeployService", () => {
     setEnv: () => Effect.void,
   };
   const domainTargets: string[] = [];
+  const storageCopies: string[] = [];
   const p0serverBuiltin: BuiltinDeployProvider = {
     info: P0SERVER_PROVIDER_INFO,
     provider: fakeP0Server,
@@ -2812,6 +2813,7 @@ describe("DeployService", () => {
       }),
     addStorage: (_account, app, path) => {
       assert.strictEqual(app, "gb10");
+      storageCopies.push(path);
       return Effect.succeed([path]);
     },
     ports: (_accountId, app, _change, trusted) =>
@@ -2822,6 +2824,7 @@ describe("DeployService", () => {
       }),
   };
   const resetP0Server = Effect.sync(() => {
+    storageCopies.length = 0;
     domainTargets.length = 0;
     p0serverApps.length = 0;
     p0serverDeploys.length = 0;
@@ -2829,6 +2832,62 @@ describe("DeployService", () => {
   });
 
   it.layer(layerFor([], Layer.succeed(BuiltinDeployProviders, [p0serverBuiltin])))((it) => {
+    it.effect("binds a storage approval to one folder and app without running a deploy", () =>
+      Effect.gen(function* () {
+        const deploy = yield* DeployService;
+        const store = yield* DeployStore.DeployStore;
+        const { accountId } = yield* deploy.link({ pluginId: "p0server", token: "connect-line" });
+        const mapping = {
+          projectId: PROJECT,
+          accountId,
+          targetKind: "docker-app" as const,
+          targetId: "gb10",
+          targetName: "Friendly label",
+          defaultEnvironment: "production" as const,
+        };
+        yield* store.setMapping(mapping);
+        const request = {
+          projectId: PROJECT,
+          threadId: ASKING,
+          app: "gb10",
+          path: "/data",
+          requireApproval: false,
+        };
+        const ask = () => deploy.addStorage(request);
+        const [held, retry] = yield* Effect.all([ask(), ask()], { concurrency: 2 });
+        assert.ok("approvalId" in held);
+        assert.deepStrictEqual(retry, held);
+        const [card] = (yield* deploy.overview).approvals;
+        assert.strictEqual(card?.operation, "add-storage");
+        assert.strictEqual(card?.targetName, request.app);
+        assert.strictEqual(card?.directory, request.path);
+        yield* deploy.decideApproval({ approvalId: held.approvalId, approve: false });
+        assert.deepStrictEqual(storageCopies, []);
+        const stale = yield* ask();
+        assert.ok("approvalId" in stale);
+        yield* store.setMapping({ ...mapping, targetId: "another" });
+        assert.strictEqual(
+          yield* reasonOf(deploy.decideApproval({ approvalId: stale.approvalId, approve: true })),
+          "not-mapped",
+        );
+        assert.deepStrictEqual(storageCopies, []);
+        yield* store.setMapping(mapping);
+        const approved = yield* deploy.addStorage({
+          ...request,
+          threadId: FULL,
+          requireApproval: true,
+        });
+        assert.ok("approvalId" in approved);
+        const accept = () =>
+          deploy.decideApproval({ approvalId: approved.approvalId, approve: true });
+        assert.deepStrictEqual(storageCopies, []);
+        yield* accept();
+        assert.strictEqual(yield* reasonOf(accept()), "unknown-approval");
+        assert.deepStrictEqual(storageCopies, ["/data"]);
+        assert.deepStrictEqual(p0serverDeploys, []);
+      }).pipe(Effect.ensuring(resetP0Server)),
+    );
+
     it.effect("shows and preserves persistent folders through deployment approval", () =>
       Effect.gen(function* () {
         const deploy = yield* DeployService;
@@ -2948,7 +3007,13 @@ describe("DeployService", () => {
             change: { action: "open" as const, hostPort: 1883 },
           };
           const persist = (threadId: ThreadId, app: string) =>
-            deploy.addStorage({ projectId: SCRATCH_PROJECT, threadId, app, path: "/data" });
+            deploy.addStorage({
+              projectId: SCRATCH_PROJECT,
+              threadId,
+              app,
+              path: "/data",
+              requireApproval: false,
+            });
           assert.deepStrictEqual(yield* persist(SCRATCH_A, "gb10"), ["/data"]);
           assert.strictEqual(yield* reasonOf(persist(SCRATCH_A, "scratch")), "not-mapped");
           assert.strictEqual(yield* reasonOf(persist(SCRATCH_B, "gb10")), "not-mapped");

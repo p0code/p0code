@@ -1,4 +1,27 @@
 {
+  "c0d2b5c889bfab8f": "Cette machine ne fait pas partie du profil actif. Passez à un profil qui l’inclut et réessayez.",
+  "bf04bf0766da347d": [
+    "Ajouter ",
+    ["machine"],
+    " à « ",
+    ["profile"],
+    " » et se connecter ? Ce profil affichera les projets et les fils de discussion de cette machine."
+  ],
+  "a6126873cf4d5e6a": ["Ajouter du stockage à ", ["target"]],
+  "90d12ebd5c45513c": [
+    "Conserver le dossier ci-dessous sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". L’application redémarrera. Les autres fichiers hors des dossiers montés risquent d’être perdus."
+  ],
+  "09a77eec6cf7514e": "Approuver et redémarrer",
   "77f78f66018de43b": "Saisissez un code de jumelage ou vérifiez Réglages → Partage et accès → Relais auto-hébergé → Autoriser le jumelage par compte sur l’autre appareil.",
   "9f95b609ef3341cf": "Seules les sessions autorisées à configurer le relais peuvent modifier ce réglage.",
   "55164220969829bc": "Reconnectez le relais pour vérifier le jumelage par compte.",
@@ -3921,6 +3944,7 @@
   "abcf000ed92b58d6": [["provider"], " : ", ["used"], " % utilisé"],
   "c37dddc8b3a5a072": "Demandes de réponse",
   "b2aa6fb05d67719f": "Déploiements en échec",
+  "a3a757da09429992": "Travail en arrière-plan",
   "2a1adc374948a52f": "Rien ne requiert votre attention",
   "1d9511ccf1bc7f39": "Statut du déploiement non chargé",
   "1d8d992f311ad550": "Activité des agents",
@@ -7790,6 +7814,7 @@
   "c09ae2eda0c0bdb5": "Cette connexion ne peut pas modifier un ou plusieurs des fils sélectionnés.",
   "b80b9f86f2172c46": "Tous les projets",
   "7f1ecb85ce32596b": "Échec de la copie de la branche",
+  "f5e67330f1884c88": "Impossible de copier les liens des fils",
   "373e4ba119612e4e": "Échec de la copie de l’ID du fil",
   "98fc8937fe327596": "Le titre du fil ne peut pas être vide",
   "44d341907571bd4f": "Échec du renommage du fil",
@@ -7817,6 +7842,7 @@
   "09c559484f1464e3": ["Reporter (", ["count"], ")"],
   "bc5ec5a92e253965": "Personnalisé…",
   "fa42b012b8ca6b25": ["Déplacer vers un projet… (", ["count"], ")"],
+  "5bb7efbccefcf2b7": ["Copier les liens des fils (", ["count"], ")"],
   "0dd9c50df357f591": ["Marquer comme non lu (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Supprimer (", ["count"], ")"],
   "67b15904fced4288": [
@@ -11615,6 +11641,7 @@
     }
   ],
   "55b936e3014e16c8": "Ouvrir le diff",
+  "0a669d9783403000": "Ouvrir le diff",
   "61ec59d311a6d89f": "En file d’attente",
   "faafe7a671300409": "En cours",
   "38d6f9a6c39ef905": "En attente",
@@ -12483,6 +12510,8 @@
   "8ff77c87ee6c689f": "Bugs et régressions",
   "4eaa6daa3cbe4ffe": "Tests manquants",
   "60be730d7d5032dc": "Performances",
+  "f7e917a9014ee6ed": ["Tous les résultats (", ["count"], ")"],
+  "7ef2107db6c1d6e0": "Sélectionner uniquement les résultats",
   "251cb6e75ce5e828": "Sélectionner tous les fichiers",
   "0c8875b16ec0463d": "Demander une revue à l’agent",
   "5bef3135920bef83": "Ajoutez à votre brouillon une demande de revue en lecture seule. Vous pouvez la modifier avant l’envoi.",
@@ -18577,6 +18606,8 @@
   "4461664e77ac57f6": "Agent account switching for outside clients",
   "450a2adc716f74ab": "Garde ensemble dans la barre latérale les fils liés de cette machine, avec des fils d'autres projets et machines. Ses agents peuvent lire et modifier les groupes. Activez-le pour chaque machine. Tant qu'il est désactivé, ses fils gardent leurs groupes, mais rien ne les affiche.",
   "2f50aa20dc2b1bf0": "Groupes de fils",
+  "7f40166cb70b290f": "Utilisez p0 thread tree pour voir la hiérarchie des sous-agents sur ce serveur et repérer ceux qui attendent une réponse.",
+  "e957373dca64c1ad": "Arborescence des sous-agents en ligne de commande",
   "6ed23386edd76d2f": "Afficher les alertes Dependabot ouvertes sur la page Tickets pour les projets GitHub déployés par cette machine.",
   "b5232e82fd015c9d": "Alertes des projets déployés",
   "d15c3375b72fa1de": "Afficher les fils des dossiers sur deux lignes : le titre, puis les éléments que vous placez sur la carte de fil de la barre latérale dans Apparence.",
@@ -20818,164 +20849,6 @@
   "acceecbca182eb36": "Rechercher des checkouts",
   "5e169fb3b957638c": "Portée des projets",
   "3a062e698b951ddc": "Projet indisponible",
-  "4621c679ba854397": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        {
-          "t": "span",
-          "i": 2,
-          "c": "Paramètres appliqués à"
-        },
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 4,
-      "c": [
-        {
-          "t": "span",
-          "i": 5,
-          "c": "sur"
-        },
-        {
-          "i": 6,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 7,
-      "c": [
-        {
-          "t": "span",
-          "i": 8,
-          "c": "dans"
-        },
-        {
-          "i": 9,
-          "v": "v"
-        }
-      ]
-    }
-  ],
-  "351f6930c132a3fc": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        {
-          "t": "span",
-          "i": 2,
-          "c": "Paramètres appliqués à"
-        },
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 4,
-      "c": [
-        {
-          "t": "span",
-          "i": 5,
-          "c": "sur"
-        },
-        {
-          "i": 6,
-          "v": "v"
-        }
-      ]
-    }
-  ],
-  "c67257a88f8de917": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        {
-          "t": "span",
-          "i": 2,
-          "c": "Paramètres appliqués à"
-        },
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 4,
-      "c": [
-        {
-          "t": "span",
-          "i": 5,
-          "c": "sur"
-        },
-        {
-          "i": 6,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 7,
-      "c": [
-        {
-          "t": "span",
-          "i": 8,
-          "c": "dans"
-        },
-        {
-          "i": 9,
-          "v": "v"
-        }
-      ]
-    }
-  ],
-  "f657b90c8abb7649": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        {
-          "t": "span",
-          "i": 2,
-          "c": "Paramètres appliqués à"
-        },
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 4,
-      "c": [
-        {
-          "t": "span",
-          "i": 5,
-          "c": "sur"
-        },
-        {
-          "i": 6,
-          "v": "v"
-        }
-      ]
-    }
-  ],
   "a8c2b705bbb43a80": "Aucun résultat trouvé.",
   "9918143fb25b59c9": "Sections des paramètres",
   "776b57ff6b80a04d": "Rechercher dans les paramètres",
@@ -22753,6 +22626,7 @@
   "97159b8f9c3349a4": "utilisation quota limite de débit réinitialisation récupérer continuer",
   "cac7d70a0cd22347": "masquer regrouper en cours surveillance fils boîte de réception barre latérale étagère",
   "d35074611f0cec40": "agent discussion persistante équipe partager tâches planifiées",
+  "6295e6e739bd7128": "p0 thread tree",
   "743dda5e37bdd614": "bêta dossiers arborescence de projets barre latérale classique",
   "148c5d5e18620c17": "utilisation limites expiration crédits de réinitialisation en réserve passes",
   "671fa3d081648757": "bêta MCP fournisseur compte autorisation",
@@ -23757,6 +23631,7 @@
   "0d709badaca36087": [["name"], " : ", ["usage"]],
   "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "Plafond de 0 $",
+  "3da5b37c0ca3a403": "Trier par",
   "9840df5b75b814b7": "Solde",
   "809a44f7d19a7a67": "Gérer l’utilisation",
   "79dc57b3b1a40f91": [
@@ -26297,6 +26172,8 @@
   "f948a19c5ed8ab10": "Le contrôle de l’ordinateur nécessite l’accès aux fonctions d’accessibilité",
   "265e6161942dfa42": "Autorisez les agents à contrôler une app sur ce Mac. Vous devrez toujours approuver chaque session.",
   "dac5505b207112f7": "Accès aux fonctions d’accessibilité autorisé",
-  "eec2441e146fb9c8": "Activez p0code dans Accessibilité. Si l’app est absente, faites-la glisser dans la liste ou cliquez sur son icône pour l’afficher dans le Finder.",
-  "b63a6703c6903f56": "computer_use"
+  "a4504e6b2016131b": "Activez p0code dans Accessibilité. Si l’app est absente, faites-la glisser dans la liste ou cliquez sur son icône pour l’afficher dans le Finder. Si p0code est déjà activé, quittez l’app et rouvrez-la.",
+  "b63a6703c6903f56": "computer_use",
+  "dedccd81746fd341": "Autorisez l’accès au trousseau pour charger les machines enregistrées. Attendez avant de les jumeler à nouveau.",
+  "994eaa4a185d513d": "Déverrouillez le trousseau système, quittez p0code puis rouvrez-le. Les machines affichées par T3 Connect sont peut-être déjà enregistrées. Les nouvelles connexions sont temporaires."
 }

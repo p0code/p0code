@@ -3,8 +3,7 @@ import * as Effect from "effect/Effect";
 
 import type * as ServerSettings from "./serverSettings.ts";
 
-export const ENVIRONMENT_NOT_IN_PROFILE =
-  "This machine is not allowed in the active profile. Link it to the profile in Settings to use it here.";
+export { ENVIRONMENT_NOT_IN_PROFILE } from "@t3tools/contracts";
 
 /** Read the synced server copy on each operation, including after a profile switch. */
 export const environmentAllowedInActiveProfile = (

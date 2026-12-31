@@ -822,8 +822,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     incomingPendingApproval && !heldRequestIds.has(incomingPendingApproval.requestId)
       ? incomingPendingApproval
       : null;
+  const [drawingTarget, setDrawingTarget] = useState<string | null>(null);
+  // Keep the original draft active through drawing and PNG staging. A question
+  // that arrives meanwhile can take the composer once the dialog closes.
   const holdingUserInput = incomingPendingUserInputs[0]
-    ? heldRequestIds.has(incomingPendingUserInputs[0].requestId)
+    ? drawingTarget === composerDraftTargetKey ||
+      heldRequestIds.has(incomingPendingUserInputs[0].requestId)
     : false;
   const pendingUserInputs = holdingUserInput ? [] : incomingPendingUserInputs;
   const activePendingProgress = holdingUserInput ? null : incomingPendingProgress;
@@ -3648,7 +3652,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       insertLocalFileFallbackPaths: insertLocalFileFallbackPathsStable,
     });
 
-  const [drawingTarget, setDrawingTarget] = useState<string | null>(null);
   if (
     drawingTarget !== null &&
     (drawingTarget !== attachmentTargetKey || !showComposerAttachAction)

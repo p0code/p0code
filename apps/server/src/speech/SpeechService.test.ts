@@ -14,9 +14,11 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
 import * as SpeechService from "./SpeechService.ts";
 import { SILERO_VAD } from "./silero.ts";
+import { TINY_ASR_RUNTIME, TINY_ASR_VAD } from "./tinyAsr.ts";
 
 const native = vi.hoisted(() => ({
   backend: "Vulkan0",
+  builtInVad: false,
   supportsStreaming: true,
   supportsLongForm: false,
   supportsTranslation: true,
@@ -76,6 +78,20 @@ const modelDefinitions = vi.hoisted(() => [
     supportsStreaming: false,
     supportsLanguageDetection: false,
     supportsTranslation: true,
+  },
+  {
+    id: "tiny-model",
+    engine: "tinyasr",
+    name: "TinyASR",
+    description: "test",
+    size: 4,
+    languages: ["en"],
+    speed: 0,
+    accuracy: 0,
+    recommended: false,
+    supportsStreaming: true,
+    supportsLanguageDetection: false,
+    supportsTranslation: false,
   },
 ]);
 vi.mock("./native.ts", () => ({
@@ -392,6 +408,29 @@ it.effect("transcribes with an installed model while another model downloads", (
       ]),
     });
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "requires the TinyASR runtime and VAD before selection and stays offline during dictation",
+  () =>
+    Effect.gen(function* () {
+      const speech = yield* SpeechService.SpeechService;
+      readyModels.add("tiny-model");
+      readyModels.add(TINY_ASR_RUNTIME.id);
+      const available = yield* speech.models(true);
+      expect(available.models.find((m) => m.id === "tiny-model")?.state).toBe("downloadable");
+      expect(yield* Effect.result(speech.selectModel("tiny-model"))).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "SpeechModelNotFoundError" },
+      });
+      readyModels.add(TINY_ASR_VAD.id);
+      yield* speech.selectModel("tiny-model");
+      loadNative.mockResolvedValueOnce({ ...native, backend: "cpu", builtInVad: true });
+      expect(yield* speech.transcribe(pcm(), DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS)).toBe("hello");
+      expect(download).not.toHaveBeenCalled();
+      readyModels.delete(TINY_ASR_RUNTIME.id);
+      expect(yield* speech.status).toMatchObject({ state: "missing-model" });
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("keeps the installed speech model usable when optional Silero acquisition fails", () =>

@@ -5,10 +5,12 @@ const mocks = vi.hoisted(() => ({
   trusted: vi.fn(() => false),
   setupNeeded: vi.fn(),
   list: vi.fn(),
+  execFile: vi.fn(),
   approve: vi.fn(async () => true),
   cursor: vi.fn(),
   show: vi.fn(),
 }));
+vi.mock("node:child_process", () => ({ execFile: mocks.execFile }));
 vi.mock("@crowecawcaw/xa11y", () => ({ App: { list: mocks.list } }));
 vi.mock("./ComputerActivity.ts", () => ({
   publishComputerSetupNeeded: mocks.setupNeeded,
@@ -37,7 +39,17 @@ vi.mock("electron", () => ({
   },
 }));
 
-it("explains missing macOS Accessibility access without prompting or enumerating apps", async () => {
+it.each([
+  { fresh: "false\n", message: "System Settings → Privacy & Security → Accessibility", setup: 1 },
+  { fresh: "true\n", message: "quit and reopen p0code", setup: 0 },
+  { fresh: new Error("timed out"), message: "If p0code is already on there", setup: 1 },
+])("refuses an untrusted Mac app and explains a fresh answer of $fresh", async (row) => {
+  mocks.setupNeeded.mockClear();
+  mocks.trusted.mockClear();
+  mocks.execFile.mockImplementationOnce(
+    (_file, _args, _options, done: (error: Error | null, stdout: string) => void) =>
+      typeof row.fresh === "string" ? done(null, row.fresh) : done(row.fresh, ""),
+  );
   const client = desktopComputerUse("darwin");
   const result = await client.handle(
     {
@@ -50,12 +62,9 @@ it("explains missing macOS Accessibility access without prompting or enumerating
     },
     vi.fn(),
   );
-  expect(result).toMatchObject({
-    ok: false,
-    message: expect.stringContaining("System Settings → Privacy & Security → Accessibility"),
-  });
-  expect(mocks.trusted).toHaveBeenCalledExactlyOnceWith(false);
-  expect(mocks.setupNeeded).toHaveBeenCalledExactlyOnceWith("t");
+  expect(result).toMatchObject({ ok: false, message: expect.stringContaining(row.message) });
+  expect(mocks.trusted.mock.calls).toEqual([[false], [false]]);
+  expect(mocks.setupNeeded).toHaveBeenCalledTimes(row.setup);
   expect(mocks.list).not.toHaveBeenCalled();
   expect(mocks.approve).not.toHaveBeenCalled();
 });

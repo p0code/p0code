@@ -161,9 +161,18 @@ const DeployDomainsTool = Tool.make("deploy_domains", {
 const DeployAddStorageTool = Tool.make("deploy_add_storage", {
   ...shared,
   description:
-    "Full access. Only on request, persist one p0server container folder (e.g. /data) on deploy_status target.targetName. Recreates and starts the app, interrupting service. Keeps mounts and copies only this folder. Back up other data first or it can be lost. Existing mount is a no-op. Stop on error.",
+    "Only on request. Persist one existing p0server folder (/data) on deploy_status target.targetName. Restarts app, preserves mounts, copies only this folder. Back up other data first. Full access/default applies directly. Otherwise report pending approval and stop. Verify live.storage before deploying.",
   parameters: Schema.Struct({ app: TrimmedNonEmptyString, path: DeployStoragePath }),
-  success: Schema.Struct({ app: Schema.String, storage: DeployStorage }),
+  success: Schema.Union([
+    Schema.Struct({ app: Schema.String, storage: DeployStorage }),
+    Schema.Struct({
+      app: Schema.String,
+      path: DeployStoragePath,
+      status: Schema.Literal("pending"),
+      approvalId: Schema.String,
+      next: Schema.String,
+    }),
+  ]),
 })
   .annotate(Tool.Title, "Add persistent storage")
   .annotate(Tool.Readonly, false)

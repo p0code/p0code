@@ -415,3 +415,38 @@ func TestMcpPortRequestIgnoresGrant(t *testing.T) {
 		t.Fatal("MCP opened a port")
 	}
 }
+
+func TestPortsCLIShowsSavedReservationsWithoutPrivateState(t *testing.T) {
+	s := service{store: store{dir: t.TempDir()}}
+	st := state{
+		Apps: map[string]app{
+			"web": {
+				Current:     revision{Port: 8080, Env: map[string]string{"PASSWORD": "private-env"}},
+				Previous:    &revision{HostPort: 8080, Port: 80, Env: map[string]string{"KEY": "private-key"}},
+				PublicPorts: []publicPort{{Host: 8883, Container: 1883}},
+				SignInKey:   "private-sign-in",
+			},
+			"api": {Current: revision{HostPort: 9000, Port: 8080}},
+		},
+		PortRequests: []portRequest{{App: "api", Host: 8080, Status: portPending, Reason: "private-reason"}},
+	}
+	if err := s.store.save(&st); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := s.portsCLI(nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	want := "HOST PORT APP SCOPE SOURCE CONTAINER PORT " +
+		"8080 web loopback rollback 80 8883 web public app 1883 9000 api loopback current 8080"
+	if got := strings.Join(strings.Fields(out.String()), " "); got != want {
+		t.Fatalf("unexpected saved ports: %s", got)
+	}
+	out.Reset()
+	if err := s.portsCLI([]string{"--host-port", "8080", "--json"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(out.String()); got != `[{"hostPort":8080,"app":"web","scope":"loopback","source":"rollback","containerPort":80}]` {
+		t.Fatalf("unexpected host port lookup: %s", got)
+	}
+}

@@ -4,9 +4,9 @@ T3 Code separates **device preferences** (saved locally per browser/device, like
 
 ## Scope and inheritance
 
-Use the **"Applying settings for …"** selector at the top of Settings (web/desktop) or the header filter (mobile) to choose which **environment(s)** and **project** you are editing:
+On web and desktop, choose **Project** and **Environment** at the top of Settings. The environment picker shows machines in your active profile. If a project has several checkouts, **Checkout path** lets you choose one. On mobile, use the header filter.
 
-- **All environments**: Bulk-edits every currently connected environment (offline environments keep their values). Controls show **Mixed** where environments disagree. A model is saved only on the environments that have it.
+- **All environments**: Applies changes to connected machines in the current scope. Offline machines keep their values. Controls show **Mixed** where environments disagree. A model is saved only on the environments that have it.
 - **Project scope**: Creates a project override for that setting without changing environment defaults. Settings that cannot be overridden appear read-only.
 - **Inheritance order**: `Project override` → `Environment setting` → `t3.json` in the repo → `Built-in default`. Leave a setting on **Inherit** to defer to the next tier.
 - Click the **layers icon** beside a server setting to inspect its inheritance chain, jump to overriding projects, or **Reset all** back to the environment default.
@@ -44,6 +44,19 @@ the naming prompt and can specify issue IDs, namespaces, and casing.
 ### Storage cleanup
 
 Enable automatic cleanup in **Settings → Worktrees → Cleanup** (off by default; runs on startup, on change, and hourly). Projects can set **Automatic worktree cleanup** to **Inherit**, **Off**, or **Custom**.
+
+## Scheduled tasks
+
+On the machine running p0code, use `p0 schedule list --status failed` to find
+tasks whose last run failed across all projects. Add `--project .` to check the
+current project, or pass a project ID or path. Use `--state active`, `--state paused`
+or `--state blocked` to narrow the results by current state. Tasks blocked by
+policy appear under `blocked` even when paused.
+
+The list shows the last run status, current state, schedule type, next run
+(`-` if none), title, project ID and task ID. Add `--json` for scripts, including
+the bound thread ID and timing details. Both formats omit prompts and webhook
+configuration.
 
 Under **Destination**, choose where runs go. **New thread each run** keeps every
 run separate. The two one-thread choices start a thread on the first run and post

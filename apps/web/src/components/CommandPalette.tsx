@@ -3258,8 +3258,8 @@ function OpenCommandPaletteDialog(props: {
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
-    if (event.key === "Enter" && (event.nativeEvent.isComposing || event.keyCode === 229)) {
-      // Confirming an IME candidate must not submit a path or select a row.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+      // Leave navigation, candidate shortcuts and confirmation to the input method.
       (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
       return;
     }
@@ -3284,11 +3284,7 @@ function OpenCommandPaletteDialog(props: {
     // Global new-thread handlers ignore shortcuts while the palette is open.
     const isJump = threadJumpIndexFromCommand(command ?? "") !== null;
     const isNewThread =
-      !event.nativeEvent.isComposing &&
-      event.keyCode !== 229 &&
-      (command === "chat.new" ||
-        command === "chat.newLocal" ||
-        command === "chat.newWithoutProject");
+      command === "chat.new" || command === "chat.newLocal" || command === "chat.newWithoutProject";
     const matchingItem =
       isJump || isNewThread
         ? displayedGroups
@@ -3313,7 +3309,7 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
     // ChatView ignores shortcuts while the palette is open, so intercept find here.
-    if (command === "chat.find" && activeThreadKey !== null && !event.nativeEvent.isComposing) {
+    if (command === "chat.find" && activeThreadKey !== null) {
       event.preventDefault();
       event.stopPropagation();
       setOpen(false);
@@ -3336,10 +3332,7 @@ function OpenCommandPaletteDialog(props: {
     if (
       newProjectFlow !== null &&
       event.key === "Enter" &&
-      (!hasHighlightedNewProjectItem || isPrimaryModifierPressed(event)) &&
-      // Enter that confirms an IME composition is part of typing the name.
-      !event.nativeEvent.isComposing &&
-      event.keyCode !== 229
+      (!hasHighlightedNewProjectItem || isPrimaryModifierPressed(event))
     ) {
       // Base UI would otherwise also click the highlighted row.
       (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
@@ -3371,21 +3364,13 @@ function OpenCommandPaletteDialog(props: {
 
     if (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
 
-    if (
-      event.key === "Backspace" &&
-      query === "" &&
-      isSubmenu &&
-      !event.repeat &&
-      !event.nativeEvent.isComposing &&
-      event.keyCode !== 229
-    ) {
+    if (event.key === "Backspace" && query === "" && isSubmenu && !event.repeat) {
       event.preventDefault();
       popView();
       return;
     }
 
     if (event.key === "Tab" && isBrowsing && !relativePathNeedsActiveProject) {
-      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
       const claimTab = () => {
         (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
         event.preventDefault();
@@ -3416,12 +3401,7 @@ function OpenCommandPaletteDialog(props: {
     }
 
     const firstItemValue = autoHighlightsFirstRow ? resultRows.itemValues[0] : undefined;
-    if (
-      event.key === "ArrowDown" &&
-      highlightClearedRef.current &&
-      firstItemValue &&
-      !event.nativeEvent.isComposing
-    ) {
+    if (event.key === "ArrowDown" && highlightClearedRef.current && firstItemValue) {
       (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
       event.preventDefault();
       highlightClearedRef.current = false;
@@ -3438,7 +3418,7 @@ function OpenCommandPaletteDialog(props: {
     }
 
     // Virtualization may unmount the highlighted row; handle Enter directly instead of Base UI's click.
-    if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+    if (event.key === "Enter") {
       const highlightedItem = findHighlightedCommandPaletteItem(
         displayedGroups,
         highlightedItemValue ?? firstItemValue ?? null,

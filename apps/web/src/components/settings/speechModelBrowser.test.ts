@@ -95,4 +95,8 @@ it("matches a supported language by its localized name", () => {
     3,
   );
   expect(filterSpeechModels(english, { ...options, search: "French", locale: "en" })).toEqual([]);
+  const chinese = [{ ...model, languages: ["zh-Hant"] }];
+  const filter = { ...options, search: "", locale: "zh-TW" };
+  expect(filterSpeechModels(chinese, { ...filter, languages: ["zh"] })).toEqual(chinese);
+  expect(filterSpeechModels(chinese, { ...filter, languages: ["zh-Hans"] })).toEqual([]);
 });

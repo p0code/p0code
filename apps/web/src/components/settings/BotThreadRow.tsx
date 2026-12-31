@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { botIdentity } from "../botTitles";
+import { BotAvatar } from "../BotAvatar";
+import { useSettingsSearchTarget, useSettingsSearchTargetId } from "./settingsLayout";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { AuthProvidersManageScope } from "@t3tools/contracts";
 import type { AccountProfile, ServerSettings, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
@@ -54,6 +57,11 @@ export function BotThreadRow({
   const router = useRouter();
   const { environmentId, id: threadId } = bot;
   const threadRef = scopeThreadRef(environmentId, threadId);
+  const identity = botIdentity(bot.title);
+  const rowId = `bot-${scopedThreadKey(threadRef)}`;
+  const targetRef = useSettingsSearchTarget<HTMLDivElement>(rowId);
+  const targetId = useSettingsSearchTargetId();
+  const [expanded, setExpanded] = useState(targetId === rowId);
   const target = {
     to: "/$environmentId/$threadId" as const,
     params: buildThreadRouteParams(threadRef),
@@ -107,6 +115,9 @@ export function BotThreadRow({
 
   return (
     <div
+      ref={targetRef}
+      id={rowId}
+      tabIndex={-1}
       className="mt-3 space-y-2 rounded-lg border border-border/60 p-3 data-[dragging=true]:border-primary data-[dragging=true]:bg-primary/10"
       data-dragging={dragging}
       onDragOver={(event) => {
@@ -132,18 +143,21 @@ export function BotThreadRow({
       }}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <Link {...target} className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium hover:underline">{bot.title}</div>
-          <div className="truncate text-xs text-muted-foreground">
-            {[
-              profile?.name,
-              bot.modelSelection.model,
-              project,
-              host,
-              !connected ? gt`Offline` : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+        <Link {...target} className="flex min-w-0 flex-1 items-center gap-2">
+          <BotAvatar avatar={identity.avatar} />
+          <div className="min-w-0">
+            <div className="truncate text-sm font-medium hover:underline">{identity.name}</div>
+            <div className="truncate text-xs text-muted-foreground">
+              {[
+                profile?.name,
+                bot.modelSelection.model,
+                project,
+                host,
+                !connected ? gt`Offline` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </div>
           </div>
         </Link>
         {canOperate && (
@@ -206,7 +220,7 @@ export function BotThreadRow({
         </div>
       )}
       {canManage && registration && (
-        <details>
+        <details open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
           <summary className="cursor-pointer text-xs font-medium">
             <T>Manage bot</T>
           </summary>

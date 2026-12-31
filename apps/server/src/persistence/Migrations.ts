@@ -160,6 +160,7 @@ import Migration0141 from "./Migrations/141_DeployThreadTargets.ts";
 import Migration0142 from "./Migrations/142_TurnHistoryReadIndexes.ts";
 import Migration0143 from "./Migrations/143_LimitRecoveryWakeIndex.ts";
 import Migration0144 from "./Migrations/144_GitHubActionWatchIndex.ts";
+import Migration0145 from "./Migrations/145_TimelineHistoryReadIndexes.ts";
 
 export { migrationManifest, skippedV2Migrations };
 
@@ -308,6 +309,7 @@ const migrationsById = {
   142: Migration0142,
   143: Migration0143,
   144: Migration0144,
+  145: Migration0145,
 } as const;
 
 type KnownMigration = (typeof migrationsById)[keyof typeof migrationsById];

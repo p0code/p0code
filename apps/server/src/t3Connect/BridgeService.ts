@@ -255,7 +255,11 @@ const make = Effect.gen(function* () {
       return bridge
         ? bridge.actions.pair(environmentId)
         : Effect.fail(new BridgeError({ message: "Turn on T3 Connect first." }));
-    }).pipe(Effect.mapError((error) => new BridgeError({ message: error.message })));
+    }).pipe(
+      Effect.mapError(
+        ({ message, reason }) => new BridgeError({ message, ...(reason ? { reason } : {}) }),
+      ),
+    );
 
   return {
     changes: SubscriptionRef.changes(changed).pipe(

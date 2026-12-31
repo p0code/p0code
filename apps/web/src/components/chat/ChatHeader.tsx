@@ -5,7 +5,10 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "~/contextMenuSource";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { Link } from "@tanstack/react-router";
+import { BotAvatar } from "../BotAvatar";
+import { botIdentity, legacyBotPrefix } from "../botTitles";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   resolveProjectDisplayTitle,
   selectProjectGroupingSettings,
@@ -56,6 +59,7 @@ interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   activeThreadTitle: string;
+  registeredBot?: boolean;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
@@ -80,7 +84,8 @@ function resolveRenameCommit(input: {
 export const ChatHeader = memo(function ChatHeader({
   activeThreadEnvironmentId,
   activeThreadId,
-  activeThreadTitle,
+  activeThreadTitle: storedTitle,
+  registeredBot,
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
@@ -92,6 +97,10 @@ export const ChatHeader = memo(function ChatHeader({
   onFindInThread,
 }: ChatHeaderProps) {
   const gt = useGT();
+  const botsEnabled = useClientSettings((settings) => settings.botsEnabled);
+  const prefix = legacyBotPrefix(storedTitle);
+  const bot = isServerThread && (registeredBot || prefix) ? botIdentity(storedTitle) : null;
+  const activeThreadTitle = bot?.name ?? storedTitle;
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const activeProjectName = activeProject
@@ -205,7 +214,7 @@ export const ChatHeader = memo(function ChatHeader({
     if (resolution.action === "noop") return;
     void updateThreadMetadata({
       environmentId: activeThreadEnvironmentId,
-      input: { threadId: activeThreadId, title: resolution.title },
+      input: { threadId: activeThreadId, title: (prefix ?? "") + resolution.title },
     }).then((result) => {
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
@@ -282,7 +291,7 @@ export const ChatHeader = memo(function ChatHeader({
         ariaLabel={gt`Thread breadcrumb`}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
       >
-        {activeProject ? (
+        {activeProject && !(bot && activeProject.isScratch) ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
               <SharedTooltipTrigger
@@ -347,6 +356,30 @@ export const ChatHeader = memo(function ChatHeader({
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbSeparator>
           </>
+        ) : null}
+        {bot ? (
+          <WorkspaceBreadcrumbItem className="shrink-0">
+            {botsEnabled ? (
+              <SharedTooltipTrigger
+                label={<T>Manage bot</T>}
+                render={
+                  <Link
+                    to="/settings/bots"
+                    hash={`bot-${scopedThreadKey(activeThreadRef)}`}
+                    hashScrollIntoView={false}
+                    className="flex rounded-full focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  />
+                }
+              >
+                <BotAvatar avatar={bot.avatar} compact />
+                <span className="sr-only">
+                  <T>Manage bot</T>
+                </span>
+              </SharedTooltipTrigger>
+            ) : (
+              <BotAvatar avatar={bot.avatar} compact />
+            )}
+          </WorkspaceBreadcrumbItem>
         ) : null}
         <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
           {renamingTitle !== null ? (
