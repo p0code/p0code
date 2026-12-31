@@ -762,6 +762,7 @@ it.effect("retains an unavailable host's summary when it is the only queried hos
         ],
         providers: [
           fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+            unavailableRequirement: { missing: "Install github CLI." },
             getViewer: () =>
               Effect.fail(unusable(SourceControlProviderKind.make("github"), reason)),
           }),
@@ -774,6 +775,10 @@ it.effect("retains an unavailable host's summary when it is the only queried hos
         assert.strictEqual(
           error._tag === "PullRequestUnavailableError" ? error.reason : null,
           reason === "missing-tool" ? "cli-missing" : "cli-unauthenticated",
+        );
+        assert.strictEqual(
+          error._tag === "PullRequestUnavailableError" ? error.requirement : null,
+          reason === "missing-tool" ? "Install github CLI." : "github is not usable.",
         );
         assert.isDefined(error.listResult);
         const result = error.listResult!;

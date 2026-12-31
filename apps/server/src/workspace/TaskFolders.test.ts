@@ -1155,6 +1155,48 @@ it.live("fails a plain folder whose every found repository fails", () =>
   ),
 );
 
+it.live("leaves out a discovered repository that becomes unreadable after planning", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, tmp, repository } = yield* fixture;
+      const taskFolders = yield* TaskFolders.TaskFolders;
+      const store = yield* TaskFolderStore.TaskFolderStore;
+      state.workspaceRoot = path.join(tmp, "shop");
+      const tools = yield* repository("shop/tools");
+      const alone = yield* taskFolders.plan({ projectId });
+      const api = yield* repository("shop/api");
+      const found = yield* taskFolders.plan({ projectId });
+      const chosen = yield* taskFolders.plan({
+        projectId,
+        repositories: [{ path: api }, { path: tools }],
+      });
+      yield* fileSystem.remove(path.join(tools, ".git"), { recursive: true });
+
+      const start = {
+        branch: "feature",
+        projectStart: { refName: "main", baseRefName: "main" },
+        startFromOrigin: false,
+        projectCommands: "permitted",
+      } as const;
+      for (const plan of [alone, chosen]) {
+        const refused = yield* taskFolders.create({ ...start, plan: plan! }).pipe(Effect.flip);
+        assert.include(refused.detail, "branches in tools");
+        assert.deepEqual(yield* store.list, []);
+      }
+
+      const result = yield* taskFolders.create({ ...start, plan: found! });
+      assert.deepEqual(
+        result.taskFolder.repositories.map((checkout) => checkout.repositoryPath),
+        [api],
+      );
+      assert.deepEqual(
+        result.skippedRepositories.map((skipped) => skipped.path),
+        [tools],
+      );
+    }),
+  ),
+);
+
 it.live("selects every tracked repository up to eight and none beyond", () =>
   withState((state) =>
     Effect.gen(function* () {
