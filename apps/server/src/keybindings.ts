@@ -391,7 +391,7 @@ const make = Effect.gen(function* () {
         decodedRule._tag === "Success" &&
         decodeResolvedKeybindingFromConfigExit(decodedRule.value)._tag === "Success"
       ) {
-        return { value: decodedRule.value, rule: decodedRule.value };
+        return { value: entry, rule: decodedRule.value };
       }
       return { value: entry, rule: null };
     });
@@ -401,11 +401,12 @@ const make = Effect.gen(function* () {
     {
       readonly keybindings: readonly KeybindingRule[];
       readonly issues: readonly ServerConfigIssue[];
+      readonly entries: ReadonlyArray<unknown>;
     },
     KeybindingsConfigError
   > {
     if (!(yield* readConfigExists)) {
-      return { keybindings: [], issues: [] };
+      return { keybindings: [], issues: [], entries: [] };
     }
 
     const rawConfig = yield* readRawConfig;
@@ -415,6 +416,7 @@ const make = Effect.gen(function* () {
       return {
         keybindings: [],
         issues: [malformedConfigIssue(detail)],
+        entries: [],
       };
     }
 
@@ -450,7 +452,7 @@ const make = Effect.gen(function* () {
       keybindings.push(decodedRule.value);
     }
 
-    return { keybindings, issues };
+    return { keybindings, issues, entries: decodedEntries.value };
   });
 
   const appliedMigrationsPath = path.join(
@@ -624,7 +626,8 @@ const make = Effect.gen(function* () {
         });
       }
       if (defaultsToAppend.length > 0) {
-        yield* writeConfigAtomically([...defaultsToAppend, ...customConfig]);
+        // With no issues every entry decoded, so the raw entries keep any extra fields.
+        yield* writeConfigAtomically([...defaultsToAppend, ...runtimeConfig.entries]);
       }
       const settledLateDefaults = pendingLateDefaults.filter(
         (late) => !skippedDefaults.includes(late.rule),
