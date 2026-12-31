@@ -84,6 +84,10 @@ function ThreadServersList(props: ThreadServersPanelProps) {
     presentationAtom,
     (presentation) => presentation?.serverConfig?.environment.capabilities.localServerStop === true,
   );
+  const supportsRelay = useAtomValue(
+    presentationAtom,
+    (presentation) => presentation?.serverConfig?.environment.capabilities.selfRelay === true,
+  );
   const canForwardEnv = useAtomValue(
     presentationAtom,
     (presentation) =>
@@ -258,7 +262,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                   </T>
                 </TooltipPopup>
               </Tooltip>
-              {environment?.serverConfig?.environment.capabilities.selfRelay ? (
+              {supportsRelay ? (
                 <RelayPortAction environmentId={props.environmentId} port={server.port} />
               ) : null}
               {actionCount > 0 ? (

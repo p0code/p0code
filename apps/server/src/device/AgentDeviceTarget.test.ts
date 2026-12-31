@@ -316,12 +316,12 @@ if (process.env.AGENT_DEVICE_DAEMON_BASE_URL) process.exit(2);`,
       const file = yield* agentDeviceConfigPath(stateDir, "mini", path);
       const entries = fs.readDirectory(path.dirname(file));
       const endpoint = (port: number) => ({ baseUrl: `http://127.0.0.1:${port}`, token: "t" });
-      yield* writeAgentDeviceConfig(stateDir, file, endpoint(1001));
-      yield* writeAgentDeviceConfig(stateDir, file, endpoint(1002));
+      yield* writeAgentDeviceConfig(file, endpoint(1001));
+      yield* writeAgentDeviceConfig(file, endpoint(1002));
       expect(yield* entries).toEqual([path.basename(file)]);
       if (HostProcess.Platform.defaultValue() !== "win32")
         expect((yield* fs.stat(file)).mode & 0o777).toBe(0o600);
-      const failed = yield* writeAgentDeviceConfig(stateDir, file, endpoint(1003)).pipe(
+      const failed = yield* writeAgentDeviceConfig(file, endpoint(1003)).pipe(
         Effect.provideService(FileSystem.FileSystem, {
           ...fs,
           rename: () =>

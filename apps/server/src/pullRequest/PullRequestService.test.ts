@@ -2632,7 +2632,7 @@ const makePartialViewedFixture = (omitted: ReadonlySet<string> = new Set()) =>
       ],
       providers: [
         {
-          ...environmentViewedProvider(revisions, omitted),
+          ...environmentViewedProvider(revisions, [], omitted),
           getFileRevisions: (input) =>
             Effect.sync(() => {
               apiCalls += 1;
