@@ -482,7 +482,14 @@ it.effect("send answers the question a thread waits on instead of queuing behind
       question: "Which color?",
       options: [{ label: "Blue", description: "Ocean", value: "blue" }],
     };
-    const size = { id: "size", header: "Size", question: "Which size?", options: [] };
+    const size = {
+      id: "size",
+      header: "Size",
+      question: "Which sizes?",
+      multiSelect: true,
+      minSelections: 2,
+      options: ["S", "M", "L"].map((label) => ({ label, description: "" })),
+    };
     let questions = [color, size];
     using session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
       Effect.succeed({
@@ -517,6 +524,9 @@ it.effect("send answers the question a thread waits on instead of queuing behind
         { action: "read", threadId, requestId: "request-1" },
       ],
     );
+
+    yield* run(["questions", threadId, "--base-dir", baseDir]);
+    assert.match((yield* TestConsole.logLines).join("\n"), /select at least 2/);
 
     questions = [color];
     yield* run(["send", threadId, "blue", "--base-dir", baseDir]);

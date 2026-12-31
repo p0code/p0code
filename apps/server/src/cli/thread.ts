@@ -3,6 +3,7 @@ import * as NodeUtil from "node:util";
 import {
   ModelSelection,
   NonNegativeInt,
+  PositiveInt,
   OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
@@ -1264,6 +1265,7 @@ const PendingQuestionDetails = Schema.Struct({
       header: Schema.String,
       question: Schema.String,
       multiSelect: Schema.optional(Schema.Boolean),
+      minSelections: Schema.optional(PositiveInt),
       allowCustomAnswer: Schema.optional(Schema.Boolean),
       required: Schema.optional(Schema.Boolean),
       options: Schema.Array(
@@ -1287,6 +1289,7 @@ function formatPendingRequest(request: typeof PendingQuestionDetails.Type) {
   for (const question of request.questions) {
     const hints = [
       question.multiSelect && "multiple choices allowed",
+      question.minSelections !== undefined && `select at least ${question.minSelections}`,
       question.required === false && "optional",
       question.options.length > 0 && question.allowCustomAnswer === false && "listed choices only",
     ].filter(Boolean);
