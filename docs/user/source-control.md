@@ -245,7 +245,8 @@ the thread, including the checks it ran.
 On web and desktop, choose **Select pull requests**, check open changes from one repository and
 choose **Review selection**. **Draft judge review** prepares a read-only request for the configured
 judges to recommend which changes to pick, hold or skip. It works even with failing checks or
-conflicts. **Draft merge** prepares a separate request to merge once checks pass. Both open an
+conflicts, and can include drafts and stacks. Review-only is an instruction to the agent. Panel permissions still follow your Judges settings.
+**Draft merge** prepares a separate request to merge once checks pass. Drafts and stack layers cannot be merged this way. Both open an
 editable message. Nothing starts until you send it. Reselect a change after a new commit.
 
 ### Review guides (beta)

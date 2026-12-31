@@ -23,9 +23,6 @@ export function mergeSelectionBlockedReason(
   resolve: MessageResolver = m,
 ): string | null {
   if (entry.state !== "open") return resolve(msg("Not open"));
-  if (entry.isDraft) return resolve(msg({ context: "pull request state" })`Draft`);
-  // A layer's merge takes the layers below it along, which nobody picked.
-  if (entry.stack !== undefined) return resolve(msg("Part of a stack"));
   const first = selection.values().next().value;
   // One draft works in one project, so it can only merge in that project's repository.
   if (
@@ -65,6 +62,17 @@ export function pinMergeHeads(
   const unchanged =
     next.size === pins.size && [...next].every(([key, sha]) => pins.get(key) === sha);
   return unchanged ? pins : next;
+}
+
+/** Drafts and stacks can be reviewed without authorizing a merge. */
+export function mergeOnlyBlockedReason(
+  entry: EnvironmentPullRequestEntry,
+  resolve: MessageResolver = m,
+): string | null {
+  if (entry.isDraft) return resolve(msg({ context: "pull request state" })`Draft`);
+  // A layer's merge takes the layers below it along, which nobody picked.
+  if (entry.stack !== undefined) return resolve(msg("Part of a stack"));
+  return null;
 }
 
 /** Why a picked pull request cannot be handed over as it stands, or null when it can. */

@@ -29,6 +29,7 @@ import { toastManager } from "../ui/toast";
 import type { EnvironmentPullRequestEntry } from "./pullRequestList.logic";
 import {
   judgeSelectionPrompt,
+  mergeOnlyBlockedReason,
   mergeReviewBlockedReason,
   mergeSelectionPrompt,
   pinMergeHeads,
@@ -175,7 +176,7 @@ function MergeReview({
   const gt = useGT();
   const resolve = useMessages();
   const newThread = useNewThreadHandler();
-  const [opening, setOpening] = useState(false);
+  const [opening, setOpening] = useState<"judges" | "merge" | null>(null);
   const first = selection.values().next().value;
   const canStartThread = useEnvironmentScope(
     first?.environmentId ?? null,
@@ -190,7 +191,8 @@ function MergeReview({
       ? null
       : read.failed || detail === null
         ? gt`Could not be read`
-        : mergeReviewBlockedReason(detail, pins.get(key), details, resolve);
+        : (mergeOnlyBlockedReason(entry, resolve) ??
+          mergeReviewBlockedReason(detail, pins.get(key), details, resolve));
     return { key, entry, detail, pending, blocked };
   });
   const ready =
@@ -210,9 +212,10 @@ function MergeReview({
       ? judgeSelectionPrompt(details)
       : null;
 
-  const openDraft = async (prompt: string | null) => {
+  const openDraft = async (kind: "judges" | "merge") => {
+    const prompt = kind === "judges" ? judgePrompt : ready ? mergeSelectionPrompt(details) : null;
     if (prompt === null || opening || first === undefined) return;
-    setOpening(true);
+    setOpening(kind);
     // A draft that already holds text is left alone and a fresh one opens, so an earlier
     // selection never ends up in the same message.
     const opened = await newThread(scopeProjectRef(first.environmentId, first.projectId), {
@@ -221,7 +224,7 @@ function MergeReview({
       (session) => session,
       () => null,
     );
-    setOpening(false);
+    setOpening(null);
     if (opened !== null) return;
     toastManager.add({
       type: "error",
@@ -298,17 +301,18 @@ function MergeReview({
         <Button
           size="sm"
           variant="outline"
-          disabled={judgePrompt === null || opening}
-          onClick={() => void openDraft(judgePrompt)}
+          disabled={judgePrompt === null || opening !== null}
+          onClick={() => void openDraft("judges")}
         >
+          {opening === "judges" ? <Spinner size="xs" /> : null}
           <T>Draft judge review</T>
         </Button>
         <Button
           size="sm"
-          disabled={!ready || opening}
-          onClick={() => void openDraft(ready ? mergeSelectionPrompt(details) : null)}
+          disabled={!ready || opening !== null}
+          onClick={() => void openDraft("merge")}
         >
-          {opening ? <Spinner size="xs" /> : null}
+          {opening === "merge" ? <Spinner size="xs" /> : null}
           <T>Draft merge</T>
         </Button>
       </DialogFooter>

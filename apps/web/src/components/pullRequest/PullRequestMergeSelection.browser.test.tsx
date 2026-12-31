@@ -149,7 +149,7 @@ it("drafts a merge of exactly the picked pull requests at the commits first read
   await userEvent.click(screen.getByRole("button", { name: "Select pull requests" }));
   const review = screen.getByRole("button", { name: "Review selection" });
   await expect.element(review).toBeDisabled();
-  await expect.element(screen.getByRole("checkbox", { name: "Select #14" })).toBeDisabled();
+  await expect.element(screen.getByRole("checkbox", { name: "Select #14" })).toBeEnabled();
   await userEvent.click(screen.getByRole("checkbox", { name: "Select #12" }));
   await userEvent.click(screen.getByRole("checkbox", { name: "Select #13" }));
   await userEvent.click(screen.getByRole("checkbox", { name: "Select #15" }));
@@ -182,14 +182,15 @@ it("drafts a merge of exactly the picked pull requests at the commits first read
   ]);
 });
 
-it("drafts a read-only judge request for selected heads even if CI failed", async () => {
+it("drafts a read-only judge request for selected heads including drafts and failed CI", async () => {
   state.details.clear();
   state.newThread.mockReset().mockResolvedValue({ draftId: "draft", threadId: "thread" });
   publishDetail(12, "a".repeat(40), "failure");
   publishDetail(13, "b".repeat(40), "pending");
   await using screen = await render(<List onPreview={vi.fn()} />);
   await userEvent.click(screen.getByRole("button", { name: "Select pull requests" }));
-  for (const number of [12, 13]) {
+  await act(() => publishDetail(14, "c".repeat(40), "success"));
+  for (const number of [12, 13, 14]) {
     await userEvent.click(screen.getByRole("checkbox", { name: `Select #${number}` }));
   }
   await userEvent.click(screen.getByRole("button", { name: "Review selection" }));
@@ -204,5 +205,6 @@ it("drafts a read-only judge request for selected heads even if CI failed", asyn
   expect(options.prompt.match(/https:\S+ at commit \w+/gu)).toEqual([
     `https://github.com/acme/app/pull/12 at commit ${"a".repeat(40)}`,
     `https://github.com/acme/app/pull/13 at commit ${"b".repeat(40)}`,
+    `https://github.com/acme/app/pull/14 at commit ${"c".repeat(40)}`,
   ]);
 });
