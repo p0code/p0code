@@ -124,6 +124,7 @@ describe("V2 preview upgrade", () => {
         [143, "LimitRecoveryWakeIndex"],
         [144, "GitHubActionWatchIndex"],
         [145, "TimelineHistoryReadIndexes"],
+        [146, "ProviderThreadNativeIdIndex"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);

@@ -468,11 +468,13 @@ export function SettingsRow({
         ? inertControl(gt`Managed by ${{ organization: managedBy }}.`)
         : unavailable && control
           ? inertControl(
-              !canWriteSettings
-                ? lackingPermissionMessage()
-                : context
-                  ? gt`Reconnect the selected environment to change this setting.`
-                  : PRIMARY_SETTINGS_UNAVAILABLE_MESSAGE,
+              context?.configPending
+                ? gt`Loading…`
+                : !canWriteSettings
+                  ? lackingPermissionMessage()
+                  : context
+                    ? gt`Reconnect the selected environment to change this setting.`
+                    : PRIMARY_SETTINGS_UNAVAILABLE_MESSAGE,
             )
           : environmentWide && control
             ? inertControl(gt`Environment-wide setting. Select an environment to change it.`)

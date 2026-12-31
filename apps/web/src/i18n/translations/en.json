@@ -20128,6 +20128,7 @@
     " to manage its secret providers."
   ],
   "13d4f258e93f1dc1": "Connect an environment to manage the secret providers its provider variables read from.",
+  "613ad09677b05c45": "Environment-wide setting. Select All projects to change it.",
   "88466f5a03be2419": "Environment-wide setting. Select an environment to change it.",
   "0d5b3b39f92c04e4": "Remove provider",
   "7702fc857b2ebb7c": [
