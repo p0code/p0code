@@ -4,7 +4,6 @@ import {
   splitsSurrogatePair,
 } from "@t3tools/shared/assistantCitations";
 import { GITHUB_ALERT_MARKER } from "@t3tools/shared/markdownGithubAlerts";
-import { scriptNumber } from "@t3tools/shared/markdownClipboard";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import {
   isAttachmentOnlyBootstrapPrompt,
@@ -12,7 +11,7 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import type { Nodes } from "hast";
 
-import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
+import { renderCodexDirectivesForCopy, scriptNumber } from "~/markdown/markdownText";
 import { markdownTree } from "~/markdown/wordsHast";
 
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";

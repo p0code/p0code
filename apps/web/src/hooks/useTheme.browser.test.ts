@@ -41,6 +41,7 @@ describe("system appearance before the first subscriber", () => {
       const { mq, theme } = system;
       expect(document.documentElement.classList.contains("dark")).toBe(from);
 
+      expect(theme.getRenderedAppearance()).toBe(from ? "dark" : "light");
       mq.flip(to);
       const unsubscribe = theme.subscribeRenderedAppearance(() => {});
 

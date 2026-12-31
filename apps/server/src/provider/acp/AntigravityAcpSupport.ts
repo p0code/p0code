@@ -556,11 +556,7 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
       continue;
     }
     // The prompt text already lists the path, so media past agy's budget stays path-only.
-    if (
-      (image || audio) &&
-      size <= limit &&
-      inlineMediaBytes + size > ANTIGRAVITY_MAX_INLINE_MEDIA_BYTES
-    ) {
+    if (image && size <= limit && inlineMediaBytes + size > ANTIGRAVITY_MAX_INLINE_MEDIA_BYTES) {
       continue;
     }
     totalBytes += size;
@@ -589,7 +585,7 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
       ),
     );
     totalBytes += bytes.length - size;
-    if (image || audio) inlineMediaBytes += bytes.length;
+    if (image) inlineMediaBytes += bytes.length;
     if (
       bytes.length > limit ||
       totalBytes > MAX_TOTAL_ATTACHMENT_BYTES ||

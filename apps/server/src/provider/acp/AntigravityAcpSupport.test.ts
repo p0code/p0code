@@ -594,20 +594,15 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
         attachments: images,
         resolveAttachmentPath: fixture.resolve,
         promptCapabilities: { image: true, audio: true, embeddedContext: true },
-      }).pipe(Effect.result);
-
-      if (result._tag === "Failure") {
-        expect(result.failure.message).toContain("30 MiB");
-        return;
-      }
-      const inlineBytes = result.success.reduce(
-        (total, block) =>
-          block.type === "image" || block.type === "audio"
-            ? total + Buffer.from(block.data, "base64").length
-            : total,
-        0,
-      );
-      expect(inlineBytes).toBeLessThanOrEqual(30 * 1024 * 1024);
+      });
+      // Keep the three images that fit. The fourth stays available by path in the prompt.
+      const inline = result.filter((block) => block.type === "image");
+      expect(inline).toHaveLength(3);
+      expect(inline.map((block) => Buffer.byteLength(block.data, "base64"))).toEqual([
+        imageBytes,
+        imageBytes,
+        imageBytes,
+      ]);
     }),
   );
 
