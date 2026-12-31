@@ -10,14 +10,15 @@ import * as GitLabCli from "./GitLabCli.ts";
 import * as GitLabPullRequestCli from "./GitLabPullRequestCli.ts";
 import { make } from "./GitLabPullRequestProvider.ts";
 
-it.effect.each(["merge"] as const)(
-  "keeps reads and %s on the selected host when glab prefers another remote",
-  (action) =>
+it.effect.each([false, true])(
+  "keeps reads and merge on the selected host with merge trains enabled: %s",
+  (trainsEnabled) =>
     Effect.gen(function* () {
       const selectedHost = "gitlab.example.test:8443";
       const otherHost = "other.gitlab.example.test";
       const readHosts: string[] = [];
       const mergedHosts: string[] = [];
+      let mergeArgs: readonly string[] = [];
       const native = yield* GitLabCli.make.pipe(
         Effect.provide(
           TestSourceControlHost.layer({
@@ -29,8 +30,19 @@ it.effect.each(["merge"] as const)(
                 const path = input.args[1];
                 const mutation =
                   input.args[0] === "mr" || (input.args.includes("POST") && path !== "graphql");
+                if (input.args[0] === "mr") mergeArgs = input.args;
                 if (mutation) mergedHosts.push(host);
                 else readHosts.push(host);
+                if (path?.includes("/merge_trains/main?")) {
+                  return Effect.succeed(
+                    TestSourceControlHost.processOutput(
+                      JSON.stringify([
+                        { merge_request: { iid: 6 }, status: "merging" },
+                        { merge_request: { iid: 7 }, status: "idle" },
+                      ]),
+                    ),
+                  );
+                }
                 const response = mutation
                   ? {}
                   : path === "graphql"
@@ -53,6 +65,7 @@ it.effect.each(["merge"] as const)(
                     : path?.includes("merge_requests/")
                       ? {
                           iid: 7,
+                          auto_merge_enabled: mergedHosts.length > 0,
                           title: "Merge request 7",
                           web_url: `https://${host}/acme/web/-/merge_requests/7`,
                           source_branch: "feature",
@@ -70,7 +83,11 @@ it.effect.each(["merge"] as const)(
                         ? { username: "reviewer" }
                         : path?.includes("/labels?") || path?.includes("/users?")
                           ? []
-                          : { merge_method: "merge", squash_option: "default_off" };
+                          : {
+                              merge_method: "merge",
+                              squash_option: "default_off",
+                              merge_trains_enabled: trainsEnabled,
+                            };
                 return Effect.succeed(
                   TestSourceControlHost.processOutput(JSON.stringify(response)),
                 );
@@ -112,9 +129,13 @@ it.effect.each(["merge"] as const)(
       yield* provider.listRepositoryLabels(reference);
       assert.isDefined(provider.searchRepositoryAuthors);
       yield* provider.searchRepositoryAuthors(reference);
-      yield* provider.runAction({ ...reference, action });
+      const result = yield* provider.runAction({ ...reference, action: "merge" });
 
-      expect(readHosts).toEqual(Array(action === "merge" ? 15 : 13).fill(selectedHost));
+      expect(mergeArgs).toContain(`--auto-merge=${trainsEnabled}`);
+      expect(result?.mergeQueue).toEqual(
+        trainsEnabled ? { state: "queued", position: 2 } : undefined,
+      );
+      expect(readHosts).toEqual(Array(trainsEnabled ? 18 : 15).fill(selectedHost));
       expect({ url: detail.url, mutatedHosts: mergedHosts }).toEqual({
         url: `https://${selectedHost}/acme/web/-/merge_requests/7`,
         mutatedHosts: [selectedHost],
