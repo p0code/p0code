@@ -202,7 +202,14 @@ it("folds a finished judge panel and keeps slot order when expanded or searched"
   const rows = [parent, ...members];
   const folded = arrangeJudges(rows, new Map(), false);
   expect(folded.visible).toEqual([parent]);
-  expect(folded.panels.get(parent.key)).toEqual({ completed: 3, total: 3, expanded: false });
+  expect(folded.panels.get(parent.key)).toEqual({
+    completed: 3,
+    total: 3,
+    expanded: false,
+    failed: 0,
+    waiting: 0,
+    stopped: 0,
+  });
   for (const open of [
     arrangeJudges(rows, new Map([[parent.key, true]]), false),
     arrangeJudges(rows, new Map(), true),
@@ -210,10 +217,22 @@ it("folds a finished judge panel and keeps slot order when expanded or searched"
     expect(open.visible.slice(1).map((r) => open.members.get(r.key)?.slot)).toEqual([1, 2, 3]);
   }
   const failed = arrangeJudges(
-    [parent, { ...members[0]!, status: "failed" }, ...members.slice(1)],
+    [
+      parent,
+      { ...members[0]!, status: "failed" },
+      { ...members[1]!, status: "waiting" },
+      { ...members[2]!, status: "interrupted" },
+    ],
     new Map(),
     false,
   );
-  expect(failed.panels.get(parent.key)).toEqual({ completed: 2, total: 3, expanded: true });
+  expect(failed.panels.get(parent.key)).toEqual({
+    completed: 0,
+    total: 3,
+    expanded: true,
+    failed: 1,
+    waiting: 1,
+    stopped: 1,
+  });
   expect(arrangeJudges([parent, ...members.slice(1)], new Map(), false).panels.size).toBe(0);
 });

@@ -547,6 +547,7 @@ function SubagentRowItem(props: {
   const depth = props.depthOverride ?? row.depth;
   const panel = ctx.judges.panels.get(row.key);
   const judge = ctx.judges.members.get(row.key);
+  const showJudgeIssues = panel && (panel.failed > 0 || panel.waiting > 0 || panel.stopped > 0);
   const workflowKey = row.key;
   const workflowExpanded =
     panel?.expanded ?? ctx.expanded.get(workflowKey) ?? (ctx.matches !== null || row.subtreeActive);
@@ -778,9 +779,14 @@ function SubagentRowItem(props: {
             {openDot(childThreadId)}
             {panel ? (
               <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
-                <T>
-                  <Var>{panel.completed}</Var> of <Var>{panel.total}</Var> done
-                </T>
+                <span aria-hidden>
+                  {panel.completed}/{panel.total}
+                </span>
+                <span className="sr-only">
+                  <T>
+                    <Var>{panel.completed}</Var> of <Var>{panel.total}</Var> done
+                  </T>
+                </span>
               </span>
             ) : row.childCount > 0 ? (
               <span className="inline-flex shrink-0 items-center gap-0.5 text-2xs text-muted-foreground">
@@ -799,7 +805,19 @@ function SubagentRowItem(props: {
           />
         }
         meta={
-          judge ? (
+          showJudgeIssues ? (
+            <span className="truncate tabular-nums">
+              {panel.failed > 0 ? (
+                <span className="text-destructive">{gt`${{ count: panel.failed }} failed`}</span>
+              ) : null}
+              {panel.failed > 0 && (panel.waiting > 0 || panel.stopped > 0) ? " · " : null}
+              {panel.waiting > 0 ? (
+                <span className="text-info">{gt`${{ count: panel.waiting }} waiting`}</span>
+              ) : null}
+              {panel.waiting > 0 && panel.stopped > 0 ? " · " : null}
+              {panel.stopped > 0 ? gt`${{ count: panel.stopped }} stopped` : null}
+            </span>
+          ) : judge ? (
             <span className="truncate text-foreground/80">{modelLabel}</span>
           ) : modelLabel || branchLabel || preview ? (
             <>
