@@ -3232,7 +3232,7 @@ const make = Effect.gen(function* () {
             start.request.agentSessionId === request.agentSessionId &&
             (!request.tabIdExplicit || start.request.tabId === request.tabId),
         );
-        for (const start of earlierStarts) await start.found.catch(Function.constVoid);
+        for (const start of earlierStarts) await start.found.catch(constVoid);
         const recordings = [...tabs.values()].filter(
           (candidate) =>
             candidate.threadId === request.threadId &&

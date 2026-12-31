@@ -20,7 +20,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's realPath keeps the requested letter case on macOS.
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's realPath keeps the requested letter case on macOS.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeUtil from "node:util";
 import {
