@@ -1,4 +1,5 @@
 import type { ThreadSubagentOverviewRow } from "@t3tools/client-runtime/state/thread-subagents";
+import { subagentRequest } from "@t3tools/client-runtime/state/threads";
 
 type Row = ThreadSubagentOverviewRow;
 type Panel = {
@@ -50,7 +51,7 @@ export function arrangeJudges(
     if (!filtering) {
       const counts = { completed: 0, failed: 0, waiting: 0, stopped: 0 };
       for (const { row } of entries) {
-        const { status } = row;
+        const status = row.childShell && subagentRequest(row.childShell) ? "waiting" : row.status;
         if (status === "completed" || status === "failed" || status === "waiting") counts[status]++;
         else if (status === "cancelled" || status === "interrupted") counts.stopped++;
       }

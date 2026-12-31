@@ -236,3 +236,46 @@ it("folds a finished judge panel and keeps slot order when expanded or searched"
   });
   expect(arrangeJudges([parent, ...members.slice(1)], new Map(), false).panels.size).toBe(0);
 });
+
+it("counts a live judge request once even while its run continues", () => {
+  const parent = agent("panel", local(17, 8), { title: "Judges panel" });
+  const judge = (
+    slot: number,
+    status: "running" | "waiting" | "completed",
+    kind: "command" | "user_input",
+  ): OrchestrationV2ThreadShell => ({
+    ...makeThreadFixture({
+      id: ThreadId.make(`reviewer-${slot}`),
+      title: `Judge ${slot}: reviewer`,
+      lineage: {
+        rootThreadId: projection.thread.id,
+        parentThreadId: parent.childThreadId,
+        relationshipToParent: "subagent",
+      },
+    }).source,
+    status,
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make(`question-${slot}`),
+      kind,
+      createdAt: local(17, 10),
+    },
+  });
+  const { rows } = deriveThreadSubagentsOverview({
+    currentThreadId: projection.thread.id,
+    projection: { runs: [], subagents: [parent] },
+    shells: [
+      judge(1, "running", "user_input"),
+      judge(2, "running", "command"),
+      judge(3, "waiting", "user_input"),
+      judge(4, "completed", "command"),
+    ],
+  });
+  const key = rows[0]!.key;
+  const folded = arrangeJudges(rows, new Map([[key, false]]), false);
+  expect(folded.panels.get(key)).toMatchObject({
+    completed: 1,
+    total: 4,
+    expanded: false,
+    waiting: 3,
+  });
+});
