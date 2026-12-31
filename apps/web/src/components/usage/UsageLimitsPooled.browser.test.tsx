@@ -7,7 +7,8 @@ import {
   type ServerProviderUsageLimits,
 } from "@t3tools/contracts";
 import { CHATGPT_USAGE_URL } from "@t3tools/shared/usageLimits";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -65,6 +66,10 @@ describe("UsageLimitsPooled ChatGPT usage card", () => {
       .toBeVisible();
     await expect
       .element(screen.getByText("View usage in ChatGPT with your connected account."))
+      .toBeVisible();
+    await screen.getByRole("searchbox").fill("personal");
+    await expect
+      .element(screen.getByText("ChatGPT Personal on Desk", { exact: true }))
       .toBeVisible();
   });
 });
@@ -156,6 +161,50 @@ describe("UsageLimitsPooled Antigravity attribution", () => {
     usedPercent: 0,
     resetsAt: "2026-10-25T21:00:00.000Z",
   }));
+
+  it("recomputes pooled totals for matching names and machines without searching private email", async () => {
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    const work = {
+      ...antigravity("work", "Work", [{ ...rolling, usedPercent: 20 }]),
+      auth: { status: "authenticated" as const, email: "sensitive@example.org" },
+    };
+    const presentations = new Map([
+      [
+        EnvironmentId.make("desk"),
+        {
+          entry: { target: { label: "Desk" } },
+          serverConfig: {
+            providers: [work, antigravity("school", "School", [{ ...rolling, usedPercent: 60 }])],
+          },
+        },
+      ],
+      [
+        EnvironmentId.make("mobile"),
+        { entry: { target: { label: "Laptop" } }, serverConfig: { providers: [work] } },
+      ],
+    ]);
+    await using screen = await render(
+      <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />,
+    );
+    const search = screen.getByRole("searchbox", { name: "Search by account or machine" });
+    const total = screen.getByText("60%", { exact: true });
+    await expect.element(total).toBeVisible();
+    await userEvent.keyboard("{Control>}f{/Control}");
+    await expect.element(search).toHaveFocus();
+    await search.fill(" LAPtop  wor ");
+    await expect.element(screen.getByText("80%", { exact: true })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: /^School:/ })).not.toBeInTheDocument();
+    await search.fill("sensitive");
+    await expect.element(screen.getByText("No matching accounts.")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(search).toHaveValue("");
+    await expect.element(total).toBeVisible();
+    await search.fill("school");
+    await expect.element(screen.getByText("40%", { exact: true })).toBeVisible();
+    await screen.getByRole("button", { name: "Clear search" }).click();
+    await expect.element(search).toHaveFocus();
+    await expect.element(total).toBeVisible();
+  });
 
   it("orders accounts across windows by the selected quota and restores the original order", async () => {
     using _resetSettings = {
@@ -375,6 +424,7 @@ describe("UsageLimitsPooled usageDisplayMode", () => {
     await using screen = await render(
       <UsageLimitsPooled presentations={presentations} now={now} />,
     );
+    await expect.element(screen.getByRole("searchbox")).not.toBeInTheDocument();
     await expect.element(screen.getByText("59%", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("left", { exact: true })).toBeVisible();
     await expect

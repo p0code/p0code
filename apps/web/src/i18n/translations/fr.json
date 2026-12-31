@@ -23631,6 +23631,7 @@
   "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "Plafond de 0 $",
   "3da5b37c0ca3a403": "Trier par",
+  "78559fb351093d3c": "Rechercher par compte ou machine",
   "9840df5b75b814b7": "Solde",
   "809a44f7d19a7a67": "Gérer l’utilisation",
   "79dc57b3b1a40f91": [
@@ -23653,6 +23654,7 @@
       "v": "v"
     }
   ],
+  "1d6bc629e48f898d": "Aucun compte correspondant.",
   "8bd6f07136317c8f": "Aucun fournisseur des environnements sélectionnés ne signale de limites d’abonnement.",
   "87f5d0c61b335f38": "Consultez l’utilisation dans ChatGPT avec votre compte connecté.",
   "f22f04439026c7a9": "Jetons",

@@ -23435,6 +23435,7 @@
   "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "Tak på 0 $",
   "3da5b37c0ca3a403": "Sortera efter",
+  "78559fb351093d3c": "Sök efter konto eller dator",
   "9840df5b75b814b7": "Saldo",
   "809a44f7d19a7a67": "Hantera användning",
   "79dc57b3b1a40f91": [
@@ -23457,6 +23458,7 @@
       "v": "v"
     }
   ],
+  "1d6bc629e48f898d": "Inga matchande konton.",
   "8bd6f07136317c8f": "Ingen leverantör i de valda miljöerna rapporterar abonnemangsgränser.",
   "87f5d0c61b335f38": "Visa användning i ChatGPT med ditt anslutna konto.",
   "f22f04439026c7a9": "Token",

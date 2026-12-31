@@ -25187,6 +25187,7 @@
   "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "Limit $0",
   "3da5b37c0ca3a403": "Sortuj według",
+  "78559fb351093d3c": "Szukaj według konta lub maszyny",
   "9840df5b75b814b7": "Balance",
   "809a44f7d19a7a67": "Zarządzaj użyciem",
   "79dc57b3b1a40f91": [
@@ -25209,6 +25210,7 @@
       "v": "v"
     }
   ],
+  "1d6bc629e48f898d": "Brak pasujących kont.",
   "8bd6f07136317c8f": "Żaden dostawca w wybranych środowiskach nie raportuje limitów subskrypcji.",
   "87f5d0c61b335f38": "Zobacz użycie w ChatGPT na swoim połączonym koncie.",
   "f22f04439026c7a9": "Tokeny",

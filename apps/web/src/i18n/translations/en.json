@@ -23280,6 +23280,7 @@
   "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "$0 cap",
   "3da5b37c0ca3a403": "Sort by",
+  "78559fb351093d3c": "Search by account or machine",
   "9840df5b75b814b7": "Balance",
   "809a44f7d19a7a67": "Manage usage",
   "79dc57b3b1a40f91": [
@@ -23302,6 +23303,7 @@
       "v": "v"
     }
   ],
+  "1d6bc629e48f898d": "No matching accounts.",
   "8bd6f07136317c8f": "No provider on the selected environments reports subscription limits.",
   "87f5d0c61b335f38": "View usage in ChatGPT with your connected account.",
   "f22f04439026c7a9": "Tokens",
