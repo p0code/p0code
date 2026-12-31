@@ -1,6 +1,7 @@
 import * as GitNetworkCredentials from "@t3tools/source-control-core/server/GitNetworkCredentials";
 import * as Redacted from "effect/Redacted";
 // @effect-diagnostics nodeBuiltinImport:off - the index swap holds Git's lock, so it runs synchronously
+import * as NodeBuffer from "node:buffer";
 import * as NodeFS from "node:fs";
 
 import * as Cache from "effect/Cache";
@@ -1126,6 +1127,17 @@ const decodeStrictUtf8 = (bytes: Uint8Array, truncated: boolean): string => {
   }
 };
 
+const isUtf8Line = (line: Uint8Array, truncated: boolean): boolean => {
+  if (!truncated) return NodeBuffer.isUtf8(line);
+  // A cut inside the final code point is valid for a truncated preview.
+  try {
+    decodeStrictUtf8(line, true);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const decodeUtf8OrLegacy = (
   bytes: Uint8Array,
   truncated: boolean,
@@ -1180,6 +1192,10 @@ const decodeGitText = (bytes: Uint8Array, truncated = false): string => {
     for (const [groupIndex, lines] of groups.entries()) {
       const isTruncated = (index: number) =>
         truncated && groupIndex === groups.length - 1 && index === lines.length - 1;
+      if (lines.length === 1 && isUtf8Line(lines[0]!, isTruncated(0))) {
+        text += decodeStrictUtf8(lines[0]!, isTruncated(0));
+        continue;
+      }
       // The old and new file versions in a diff section may use different encodings.
       const isDiff = startsWithDiffFileHeader(lines[0]!);
       const sideOf = (line: Uint8Array) =>
@@ -1190,9 +1206,7 @@ const decodeGitText = (bytes: Uint8Array, truncated = false): string => {
         new: createLegacyTextEncodingDetector(),
       };
       for (const [index, line] of lines.entries()) {
-        try {
-          decodeStrictUtf8(line, isTruncated(index));
-        } catch {
+        if (!isUtf8Line(line, isTruncated(index))) {
           const side = sideOf(line);
           if (side !== "new") detectors.old.push(line);
           if (side !== "old") detectors.new.push(line);
@@ -4829,8 +4843,17 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       }
       if (line.startsWith("# branch.head ")) {
         const value = trimAsciiWhitespace(line.slice("# branch.head ".length));
-        // `(unknown)` is printed while HEAD names no resolvable branch, e.g. mid-`git clone`.
-        refName = value === "(detached)" || value === "(unknown)" ? null : value;
+        if (value === "(detached)" || value === "(unknown)") {
+          // Git uses these markers for detached and not-yet-checked-out HEAD, but also accepts
+          // them as branch names. Only a symbolic HEAD naming the same branch disambiguates it.
+          const branch = yield* readCurrentBranch(
+            "GitVcsDriver.statusDetails.markerBranch",
+            cwd,
+          ).pipe(Effect.orElseSucceed(() => null));
+          refName = branch === value ? value : null;
+        } else {
+          refName = value;
+        }
         continue;
       }
       if (line.startsWith("# branch.upstream ")) {

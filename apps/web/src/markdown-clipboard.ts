@@ -1,6 +1,7 @@
 import { UNFINISHED_DRIVE_PATH } from "@t3tools/shared/markdownLinks";
 import { parseUrl } from "@t3tools/shared/url";
 
+import { scriptNumber } from "./markdown/markdownText";
 import { markdownMathRanges, markdownTree } from "./markdown/wordsHast";
 
 const SKIPPED_TAGS = new Set(["BUTTON", "SCRIPT", "STYLE", "TEMPLATE"]);
@@ -469,8 +470,17 @@ function serializeAnchor(anchor: Element, inTableCell: boolean, following: strin
   const bare = !/&#?[A-Za-z0-9]+;/.test(href) && autolinksBare(shown, href, () => following);
   if (bare) return escapeTablePipes(shown, inTableCell);
   // GFM autolinks a bare address only when it fits this shape.
-  if (href === `mailto:${shown}` && /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+(?<=[a-zA-Z])$/.test(shown))
-    return shown;
+  if (href === `mailto:${shown}` && /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+(?<=[a-zA-Z])$/.test(shown)) {
+    if (!inTableCell) return shown;
+    // Copy as Markdown has no HTML fallback. A neighboring "+" can become part of
+    // the local name, and a trailing word can extend the domain.
+    let start = anchor;
+    while (!start.previousSibling && start.parentElement?.tagName === "SPAN") {
+      start = start.parentElement;
+    }
+    const before = start.previousSibling?.textContent ?? "";
+    if (!/[\w.+-]$/.test(before) && !/^(?:[\w-]|\.[\w-])/.test(following)) return shown;
+  }
   return markdownAnchor(label, href, inTableCell);
 }
 
@@ -613,15 +623,7 @@ function serializeNode(node: Node, inTableCell: boolean, following: string): str
     case "SUP":
     case "SUB": {
       const content = serializeChildren(element, inTableCell, following);
-      // User messages show raw HTML literally. Keep 10<sup>9</sup> distinct from 109
-      // without changing linked footnotes or other markup.
-      if (element.children.length || !/^[+−-]?\d+$/.test(content)) return content;
-      const [digits, plus, minus] =
-        element.tagName === "SUP" ? ["⁰¹²³⁴⁵⁶⁷⁸⁹", "⁺", "⁻"] : ["₀₁₂₃₄₅₆₇₈₉", "₊", "₋"];
-      return content
-        .replace("+", plus)
-        .replace(/[−-]/, minus)
-        .replace(/\d/g, (digit) => digits[Number(digit)]!);
+      return elementScriptNumber(element, content) ?? content;
     }
     case "STRONG":
     case "B":
@@ -948,6 +950,11 @@ const CELL_NBSP = "\u0003";
 // HTML's collapsible whitespace; a nonbreaking space is content.
 const COLLAPSIBLE_WHITESPACE = /[ \t\n\r\f]+/g;
 
+/** Linked footnotes and other markup inside <sup> or <sub> are left alone. */
+function elementScriptNumber(element: Element, text: string): string | null {
+  return element.children.length ? null : scriptNumber(element.tagName, text);
+}
+
 /** Preformatted text keeps its lines and spacing as breaks and nonbreaking spaces. */
 function preformattedCellText(text: string): string {
   return text
@@ -971,8 +978,20 @@ function collectHtmlCellText(node: Node, parts: string[], preformatted: boolean)
       parts.push(checkboxMarker(element));
       continue;
     }
+    if (element.hasAttribute("data-footnote-ref")) {
+      // Bracketed so a reference after a number ("12" + "1") does not copy as "121".
+      parts.push("[");
+      collectHtmlCellText(element, parts, preformatted);
+      parts.push("]");
+      continue;
+    }
     if (element.hasAttribute("data-markdown-math")) {
       parts.push(element.getAttribute("data-markdown-copy")?.trim() ?? "");
+      continue;
+    }
+    const scripted = elementScriptNumber(element, element.textContent ?? "");
+    if (scripted !== null) {
+      parts.push(scripted);
       continue;
     }
     if (element.tagName === "BR") {

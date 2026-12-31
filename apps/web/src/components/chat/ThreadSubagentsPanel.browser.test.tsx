@@ -37,7 +37,7 @@ vi.mock(import("../../state/environments"), async (original) => ({
   useEnvironments: (() => []) as never,
   usePrimaryEnvironment: (() => null) as never,
   useEnvironment: (() => null) as never,
-  useEnvironmentProviders: () => new Map(),
+  useEnvironmentProvidersIgnoringCheckedAt: () => new Map(),
 }));
 vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),

@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
+import type { ServerClientSessionRecord } from "~/environments/primary";
 import {
   isServerNetworkAccessible,
   resolveCurrentOriginPairingUrl,
   resolvePublicOrigin,
   selectQrEndpointOption,
+  sortDesktopClientSessions,
   togglePairingScopeSelection,
 } from "./ConnectionsSettings.logic";
 
@@ -118,5 +120,19 @@ describe("resolvePublicOrigin", () => {
         cached: "https://cached.example.com",
       }),
     ).toBe("https://live.example.com");
+  });
+});
+
+describe("sortDesktopClientSessions", () => {
+  it("puts the current session first, then connected ones, then newest issued", () => {
+    const session = (sessionId: string, issuedAt: string, current = false, connected = false) =>
+      ({ sessionId, issuedAt, current, connected }) as unknown as ServerClientSessionRecord;
+    const sorted = sortDesktopClientSessions([
+      session("old", "2026-01-01T00:00:00.000Z"),
+      session("connected", "2026-01-02T00:00:00.000Z", false, true),
+      session("new", "2026-01-03T00:00:00.000Z"),
+      session("current", "2025-12-01T00:00:00.000Z", true),
+    ]);
+    expect(sorted.map((entry) => entry.sessionId)).toEqual(["current", "connected", "new", "old"]);
   });
 });
