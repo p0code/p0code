@@ -492,8 +492,14 @@ it.effect.each(
       }
       assert.equal(started.length, 2);
       assert.equal(started[1]?.message.messageId, messageId);
-      if (mailbox) assert.include(started[1]?.message.text ?? "", String(taskId));
-      else assert.equal(started[1]?.message.text, "fix the popover");
+      if (mailbox) {
+        assert.equal(
+          started[1]?.message.text,
+          `Delegated task "Background test" [completed] (…${taskId.slice(-4)}):\ndone`,
+        );
+      } else {
+        assert.equal(started[1]?.message.text, "fix the popover");
+      }
       assert.deepEqual(started[1]?.message.attachments, [
         {
           type: "image",
@@ -518,10 +524,9 @@ it.effect.each(
         );
       }
       assert.equal(final.messages.filter((message) => message.id === messageId).length, 1);
-      assert.equal(
-        final.messages.find((message) => message.id === messageId)?.runId,
-        started[1]?.runId,
-      );
+      const delivered = final.messages.find((message) => message.id === messageId);
+      assert.equal(delivered?.runId, started[1]?.runId);
+      if (mailbox) assert.deepEqual(delivered?.delegatedCompletion?.taskIds, [taskId]);
       assert.equal(
         final.turnItems.filter((item) =>
           mailbox || question

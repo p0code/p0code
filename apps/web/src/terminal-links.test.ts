@@ -78,6 +78,10 @@ describe("extractTerminalLinks", () => {
     expect(extractTerminalLinks(`see ${quote}${atText}${quote}.`)).toEqual([
       { kind: "path", text: atText, start: 5, end: 5 + atText.length },
     ]);
+    const copy = "C++/main.cpp copy.cpp";
+    expect(extractTerminalLinks(`${quote}${copy}${quote}`)).toEqual([
+      { kind: "path", text: copy, start: 1, end: 1 + copy.length },
+    ]);
   });
 
   it.each([
@@ -488,6 +492,7 @@ describe("extractTerminalLinks", () => {
   it.each([
     ["compilation error: file bad.xsl line 4 element bogus", "bad.xsl:4", 24, 31],
     ["runtime error: file bad.xsl line 3 element value-of", "bad.xsl:3", 20, 27],
+    ["compilation error: file my dir/bad.xsl line 4 element bogus", "my dir/bad.xsl:4", 24, 38],
   ])("opens the stylesheet of the xsltproc error %j at its line", (line, text, start, end) => {
     expect(extractTerminalLinks(line)).toEqual([{ kind: "path", text, start, end }]);
   });
@@ -549,6 +554,11 @@ describe("extractTerminalLinks", () => {
     ],
     ["Error 26 in doc.tex line 3: You ought to remove spaces in front of punctuation.", "doc.tex"],
     ["Message 46 in doc.tex line 3: Use \\( ... \\) instead of $ ... $.", "doc.tex"],
+    [
+      "Warning 26 in my dir/doc.tex line 3: You ought to remove spaces in front of punctuation.",
+      "my dir/doc.tex",
+    ],
+    ["Warning 1 in /w/my dir/doc.tex line 4: Command terminated with space.", "/w/my dir/doc.tex"],
   ])("opens the LaTeX file of the ChkTeX message %j at its line", (line, path) => {
     const row = /line (\d+)/u.exec(line)?.[1];
     expect(extractTerminalLinks(line)).toEqual([
@@ -994,6 +1004,7 @@ describe("extractTerminalLinks", () => {
       [["Bad config, config/app.yaml:12 and src/a.ts", ["config/app.yaml:12", "src/a.ts"]]],
     ],
     ['sh -c "cd app && ./run.sh"', [["cd app && ./run.sh", ["./run.sh"]]]],
+    ['sh -c "$ cat src/a.ts"', [["$ cat src/a.ts", ["src/a.ts"]]]],
     [
       'echo "Bad config, a/b redis://host/0 src/a.ts"',
       [

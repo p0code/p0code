@@ -45,8 +45,10 @@ const LINK_CHAR = /(?:[^\s"'`<>“”‘’«»„‟‹›]|(?<=[\p{L}\p{N}])�
 const URL_PATTERN = new RegExp(String.raw`https?://${LINK_CHAR}+`, "giu");
 // The default PowerShell prompt delimits its unquoted path with `PS ` and `>`.
 const POWERSHELL_PROMPT_PATH_PATTERN = /^PS ((?:[A-Za-z]:[\\/]|\\\\|\/)[^>\r\n]*)>/u;
-// Windows PowerShell prints unquoted script locations as `At C:\My Repo\build.ps1:3 char:5`.
-const POWERSHELL_LOCATION_PATTERN = /^At ([A-Za-z]:[\\/][^:"<>|?*\r\n]+:\d+) char:(\d+)$/u;
+// PowerShell prints unquoted script locations as `At C:\My Repo\build.ps1:3 char:5`, or with a
+// POSIX path on macOS and Linux.
+const POWERSHELL_LOCATION_PATTERN =
+  /^At ((?:[A-Za-z]:[\\/]|\/(?!\/))[^:"<>|?*\r\n]+:\d+) char:(\d+)$/u;
 // Node prints unquoted locations as `at fn (path:line:col)` or `at path:line:col`. Only the
 // complete frame tells us that spaces, apostrophes and colons belong to the path. A colon before
 // a space ends a diagnostic's path and one before `//` belongs to a URL, so neither is in a path.
@@ -112,7 +114,7 @@ const XMLLINT_LOCATION_PATTERN = new RegExp(
 );
 // libxslt's xsltproc names a stylesheet as given, e.g. `compilation error: file bad.xsl line 4 element bogus`.
 const XSLTPROC_FILE_PATTERN = new RegExp(
-  String.raw`(?<=^(?:compilation|runtime) error: file )${BARE_CHAR}+\.\p{L}[\p{L}\p{M}\p{N}_-]*(?= line \d+ element )`,
+  String.raw`(?<=^(?:compilation|runtime) error: file )(?! )(?:${BARE_CHAR}|[ /])+\.\p{L}[\p{L}\p{M}\p{N}_-]*(?= line \d+ element )`,
   "u",
 );
 // hadolint names a Dockerfile as given, with the rule after the line, e.g. `Dockerfile:2 DL3014 warning: ...`.
@@ -132,8 +134,9 @@ const ROFF_LOCATION_PATTERN = new RegExp(
   "u",
 );
 // ChkTeX names a LaTeX file as given, after the message number, e.g. `Warning 26 in doc.tex line 3: ...`.
+// The path runs to the line, spaces included.
 const CHKTEX_FILE_PATTERN = new RegExp(
-  String.raw`(?<=^(?:Warning|Error|Message) \d+ in )${BARE_CHAR}+\.\p{L}[\p{L}\p{M}\p{N}_-]*(?= line \d+: )`,
+  String.raw`(?<=^(?:Warning|Error|Message) \d+ in )(?!\s)(?:${BARE_CHAR}|[ /])+?\.\p{L}[\p{L}\p{M}\p{N}_-]*(?= line \d+: )`,
   "u",
 );
 // cpplint names a C or C++ file as given, with the category and confidence at the end, e.g.
@@ -250,12 +253,15 @@ const FILE_PATH_PATTERN = new RegExp(
 // `[draft]` that makes ls quote it, as in `'Project (1)/Report.pdf'`.
 const QUOTED_CHAR = String.raw`(?:[\p{L}\p{M}\p{N}._ ,&!-]|(?<=[\p{L}\p{N}])['’](?=[\p{L}\p{N}])|${JOINER})`;
 const QUOTED_SUFFIX = /(?:\([\p{L}\p{M}\p{N} _-]*\)|\[[\p{L}\p{M}\p{N} _-]*\])/u.source;
+// A first folder can hold the same symbols as a bare path without treating an email as a file.
+const QUOTED_FOLDER = String.raw`(?:${QUOTED_CHAR}|[$+@])+${QUOTED_SUFFIX}?`;
 const QUOTED_PATH_CONTENT_PATTERN = new RegExp(
-  String.raw`^(?:(?:~[\\/]|\.{1,2}[\\/]|\/|[A-Za-z]:[\\/]|\\\\|${QUOTED_CHAR}+${QUOTED_SUFFIX}?[\\/])[^\r\n]*|${QUOTED_CHAR}+(?:${QUOTED_SUFFIX}(?:\.[\p{L}\p{M}\p{N}_-]+)*)?\.[\p{L}\p{M}\p{N}_-]+(?::\d+){0,2})$`,
+  String.raw`^(?:(?:~[\\/]|\.{1,2}[\\/]|\/|[A-Za-z]:[\\/]|\\\\|${QUOTED_FOLDER}[\\/])[^\r\n]*|${QUOTED_CHAR}+(?:${QUOTED_SUFFIX}(?:\.[\p{L}\p{M}\p{N}_-]+)*)?\.[\p{L}\p{M}\p{N}_-]+(?::\d+){0,2})$`,
   "u",
 );
-// A first segment with `,&!` may as well be prose, as in `"cd app && ./run.sh"`.
-const QUOTED_PROSE_PATTERN = /^[^\\/]*[,&!]/u;
+// Keep inner paths in commands like `"cd app && ./run.sh"` and `"$ cat src/a.ts"`, but not
+// a shorter prefix of `"C++/main.cpp copy.cpp"` where the first folder has no space.
+const QUOTED_PROSE_PATTERN = /^(?:[^\\/]*[,&!]|(?=[^\\/]* )[^\\/]*[$+@])/u;
 const POSITION_AFTER_QUOTE_PATTERN = /(?::\d+){0,2}/uy;
 const LATIN_WORD_CHARACTER_PATTERN = /^[\p{Script=Latin}\p{N}]$/u;
 // The prefix of a string literal, as in Python's `b'my dir/a.txt'`.

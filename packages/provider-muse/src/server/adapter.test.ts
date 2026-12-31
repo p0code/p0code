@@ -1512,4 +1512,59 @@ describe("MuseAdapterV2", () => {
       ]);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
+
+  it.effect(
+    "settles an unlaunched subagent without childSessionId as failed when its turn completes",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakeMuse();
+        const harness = yield* makeHarness(fake);
+        const { nativeId } = yield* startConversation(harness, fake);
+        yield* fake.emit("item/started", {
+          turnId: nativeId,
+          item: {
+            itemId: "failed-spawn-subagent",
+            kind: "subagent",
+            revision: 1,
+            status: "inProgress",
+            turnId: nativeId,
+            subagentId: "subagent-57",
+            objective: "Failed spawn task",
+          },
+        });
+        yield* harness.takeEvent(
+          "subagent.updated",
+          (event) =>
+            event.subagent.nativeTaskRef?.nativeId === "subagent-57" &&
+            event.subagent.status === "running",
+        );
+        assert.isTrue(yield* harness.runtime.hasPendingBackgroundWork!);
+
+        yield* fake.emit("turn/completed", { turnId: nativeId, terminal: "completed" });
+        assert.strictEqual((yield* harness.takeEvent("turn.terminal")).status, "completed");
+
+        const settledSubagent = harness.allEvents
+          .filter((event) => event.type === "subagent.updated")
+          .map((event) => event.subagent)
+          .findLast((sub) => sub.nativeTaskRef?.nativeId === "subagent-57");
+        assert.strictEqual(settledSubagent?.status, "failed");
+        assert.isNotNull(settledSubagent?.completedAt);
+        assert.strictEqual(settledSubagent?.childThreadId, null);
+
+        const settledItem = harness.allEvents
+          .filter((event) => event.type === "turn_item.updated")
+          .findLast(
+            (event) =>
+              event.turnItem.type === "subagent" &&
+              event.turnItem.nativeItemRef?.nativeId === "subagent-57",
+          );
+        assert.strictEqual(settledItem?.turnItem.status, "failed");
+
+        const latestThread = harness.allEvents.findLast(
+          (event) => event.type === "provider_thread.updated",
+        )?.providerThread;
+        assert.deepStrictEqual(latestThread?.pendingBackgroundTasks ?? [], []);
+        assert.isFalse(yield* harness.runtime.hasPendingBackgroundWork!);
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
 });
