@@ -5,6 +5,7 @@ import {
 } from "@pierre/trees";
 import { VIDEO_FILE_EXTENSIONS } from "@t3tools/shared/video";
 import { fileIconPathForMimeType } from "@t3tools/shared/mediaPreview";
+import { fileBasename } from "@t3tools/shared/path";
 
 import type { ContextChipAccentKind } from "~/lib/contextChipAccents";
 
@@ -300,8 +301,9 @@ export function resolvePierreIconForEntry(
 }
 
 function resolveFileIcon(pathValue: string) {
-  const icon = completeIconResolver.resolveIcon("file-tree-icon-file", pathValue);
-  // @pierre/trees reads extensions from plain objects, so `.constructor` resolves to Object.prototype.
+  // @pierre/trees only splits paths on `/` and reads extensions from plain objects
+  // (so `.constructor` resolves to Object.prototype).
+  const icon = completeIconResolver.resolveIcon("file-tree-icon-file", fileBasename(pathValue));
   const token: unknown = icon?.token;
   return token === undefined || typeof token === "string"
     ? icon

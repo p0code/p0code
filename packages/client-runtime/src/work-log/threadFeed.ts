@@ -1168,7 +1168,9 @@ function singleToolCallLabel(activity: ThreadFeedActivity, expanded: boolean, re
   const presentation = resolveWorkEntryToolPresentation(activity.workEntry, "completed", resolve);
   if (presentation) return presentation.displayName;
   const command = activity.workEntry.command?.trim();
-  return command ? truncate(command, WORK_LOG_LABEL_MAX_LENGTH) : activity.summary;
+  return command
+    ? truncate(commandDisplayText(command), WORK_LOG_LABEL_MAX_LENGTH)
+    : activity.summary;
 }
 
 function isEmptyMessage(entry: RawThreadFeedEntry): boolean {
