@@ -1285,7 +1285,7 @@ effectIt.effect("finds an agent's macOS server whose process.title hides its env
         layerNoProc,
         Layer.succeed(ProcessRunner.ProcessRunner, {
           run: (input) => {
-            if (isLsofProbe(input)) {
+            if (input.command === "lsof") {
               return Effect.succeed(processOutput("p4600\ncnode\nn127.0.0.1:47101\n"));
             }
             const pidsAt = input.args.indexOf("-p");
@@ -1340,7 +1340,7 @@ effectIt.effect("finds a renamed macOS server that was reparented to launchd", (
           run: (input) =>
             Effect.succeed(
               processOutput(
-                isLsofProbe(input)
+                input.command === "lsof"
                   ? "p4600\ncnode\nn127.0.0.1:47101\n"
                   : "4600 1 4400 next-server  \n",
               ),
