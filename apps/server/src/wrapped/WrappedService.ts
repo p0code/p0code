@@ -264,7 +264,7 @@ const make = Effect.gen(function* () {
       const uncached = Math.max(0, inputTokens - cachedTokens - cacheWrite);
       const usd =
         uncached * rate.inputCostPerToken +
-        cachedTokens * rate.cacheReadCostPerToken +
+        cachedTokens * (rate.cacheReadCostPerToken ?? rate.inputCostPerToken) +
         cacheWrite * rate.cacheCreationCostPerToken +
         outputTokens * rate.outputCostPerToken;
       if (!(usd > 0) || !Number.isFinite(usd)) continue;

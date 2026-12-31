@@ -22,7 +22,11 @@ import {
 } from "@t3tools/contracts";
 import { isNetworkPath, isSameOrInsideProjectPath, isWslSharePath } from "@t3tools/shared/path";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { flattenTemporaryWorktreeBranchName, isTemporaryWorktreeBranch } from "@t3tools/shared/git";
+import {
+  flattenTemporaryWorktreeBranchName,
+  isTemporaryWorktreeBranch,
+  resolveBranchNameSuffix,
+} from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -63,7 +67,6 @@ import { withWorkspaceLease } from "./workspaceLease.ts";
 // to leave Git's server-wide process slots to running threads.
 const REPOSITORY_CONCURRENCY = 4;
 const LAYOUT_COMMAND_TIMEOUT_MS = 600_000;
-const BRANCH_NAME_ATTEMPTS = 50;
 
 /** What a new task folder will hold, decided before anything is created. */
 export interface TaskFolderPlan {
@@ -180,6 +183,8 @@ export class TaskFolders extends Context.Service<
         readonly branch: string;
         /** The project's own command made the checkouts, from whatever start it chose. */
         readonly laidOutByProject: boolean;
+        /** Repositories that already had the branch before the layout command ran. */
+        readonly existingBranchIn?: ReadonlySet<string>;
         /** A repository's worktree starts from the commit just fetched from its remote. */
         readonly repositoriesStartedFromOrigin: boolean;
         /** Optional repositories of the plan that could not get a worktree, and why. */
@@ -223,6 +228,7 @@ export class TaskFolders extends Context.Service<
       /** Anything but permitted leaves the project's teardown command out. */
       readonly projectCommands: ProjectCommandsNow;
       readonly deleteBranch?: string | undefined;
+      readonly deleteBranchIn?: ReadonlySet<string> | undefined;
       readonly inspect?: (
         checkout: TaskFolderCheckout,
         phase: "teardown" | "remove",
@@ -826,26 +832,12 @@ const make = Effect.gen(function* () {
     existing.startsWith(`${candidate}/`) ||
     candidate.startsWith(`${existing}/`);
 
-  const freeBranchName = (
-    operation: TaskFolderError["operation"],
-    branch: string,
-    names: ReadonlyArray<ReadonlyArray<string>>,
-  ) => {
+  const freeBranchName = (branch: string, names: ReadonlyArray<ReadonlyArray<string>>) => {
     // A branch named like a parent path blocks every suffix beneath it, so flatten to a sibling.
     const desired = names.some((list) => list.some((existing) => branch.startsWith(`${existing}/`)))
       ? branch.replaceAll("/", "-")
       : branch;
-    for (let attempt = 1; attempt <= BRANCH_NAME_ATTEMPTS; attempt++) {
-      const candidate = attempt === 1 ? desired : `${desired}-${attempt}`;
-      if (!names.some((list) => list.some((existing) => collides(existing, candidate))))
-        return Effect.succeed(candidate);
-    }
-    return Effect.fail(
-      new TaskFolderError({
-        operation,
-        detail: `No branch name based on "${branch}" is free in every repository.`,
-      }),
-    );
+    return resolveBranchNameSuffix(new Set(names.flat()), desired);
   };
 
   /**
@@ -1115,7 +1107,10 @@ const make = Effect.gen(function* () {
       return yield* removeCheckout(
         checkout,
         force,
-        keepBranchIn.has(checkout.repositoryPath) ? undefined : input.deleteBranch,
+        keepBranchIn.has(checkout.repositoryPath) ||
+          input.deleteBranchIn?.has(checkout.repositoryPath) === false
+          ? undefined
+          : input.deleteBranch,
         allowUntracked,
       ).pipe(
         Effect.as(true),
@@ -1317,7 +1312,7 @@ const make = Effect.gen(function* () {
       // A name the project folder already has is Git's to refuse, as for a single worktree.
       const branch = projectNames.some((existing) => collides(existing, requested))
         ? requested
-        : yield* freeBranchName("create", requested, [...names, projectNames]);
+        : freeBranchName(requested, [...names, projectNames]);
       const root = yield* allocateRoot(taskPlan, branch);
       const empty: TaskFolder = {
         root,
@@ -1442,6 +1437,7 @@ const make = Effect.gen(function* () {
             taskFolder,
             branch,
             laidOutByProject: true,
+            existingBranchIn: hadBranch,
             repositoriesStartedFromOrigin: false,
             skippedRepositories: [],
           };
@@ -1898,8 +1894,7 @@ const make = Effect.gen(function* () {
     const branch =
       input.exactName === true
         ? input.newBranch
-        : yield* freeBranchName(
-            "create",
+        : freeBranchName(
             input.newBranch,
             (yield* branchNames(cwds).pipe(Effect.mapError(renameFailed))).map((list) =>
               list.filter((existing) => existing !== input.oldBranch),
