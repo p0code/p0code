@@ -726,7 +726,6 @@ describe("DesktopUpdates", () => {
   it.effect("keeps a track switch's older release offered through later polls", () => {
     const harness = makeHarness({
       appVersion: "1.2.4-nightly.20261027.1",
-      alwaysOn: false,
       beforeSetUpdateChannel: Effect.void,
       // The updater offers an older release only while downgrades are allowed.
       checkForUpdates: Effect.sync(() => {
@@ -745,7 +744,7 @@ describe("DesktopUpdates", () => {
         assert.equal((yield* updates.getState).availableVersion, "1.2.3");
 
         const checks = harness.checkCount();
-        yield* TestClock.adjust("1 hour");
+        yield* TestClock.adjust("24 hours");
         assert.equal(harness.checkCount(), checks + 1);
         const state = yield* updates.getState;
         assert.equal(state.status, "available");

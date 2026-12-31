@@ -75,6 +75,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.workflowsSubscribe
   | typeof WS_METHODS.dataRestorePending
   | typeof WS_METHODS.pluginsSubscribe
+  | typeof WS_METHODS.tunnelsSubscribe
   | typeof WS_METHODS.t3ConnectSubscribe
   | typeof WS_METHODS.deployProviderChanges
   | typeof WS_METHODS.deployLogs
