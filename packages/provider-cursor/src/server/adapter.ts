@@ -44,6 +44,7 @@ import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -2978,6 +2979,8 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               providerSessionId: input.providerSessionId,
             })
             .pipe(
+              // The SDK session lives until this session closes it, not until the caller's scope ends.
+              Scope.provide(sessionScope),
               Effect.mapError(classifyCursorModelRejection(openInput.modelSelection)),
               Effect.onError(() => emitStartupPhase(undefined)),
             );

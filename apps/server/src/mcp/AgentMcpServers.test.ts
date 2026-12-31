@@ -26,6 +26,7 @@ it("brings references along and leaves written secrets for the user", () => {
             Authorization: "Bearer sk-live-123",
             "X-Team": "${TEAM_ID}",
             "X-Key": "${KEY:-sk-live-456}",
+            "X-Debug": "",
           },
         },
       },
@@ -38,6 +39,7 @@ it("brings references along and leaves written secrets for the user", () => {
       { name: "Authorization", value: "", sensitive: true },
       { name: "X-Team", value: "${TEAM_ID}", sensitive: false },
       { name: "X-Key", value: "", sensitive: true },
+      { name: "X-Debug", value: "", sensitive: false },
     ],
   });
   assert.deepStrictEqual(server?.valuesToEnter, ["Authorization header", "X-Key header"]);
@@ -48,7 +50,7 @@ it("reads Codex's passed-through variables and bearer token as references", () =
 [mcp_servers.notes]
 command = "notes-mcp"
 args = ["--stdio"]
-env_vars = ["NOTES_HOME", "NOTES_TEAM"]
+env_vars = ["NOTES_HOME", "NOTES_TEAM", { name = "NOTES_LOG", source = "local" }]
 cwd = "/srv"
 
 [mcp_servers.notes.env]
@@ -77,6 +79,7 @@ enabled = false
           env: [
             { name: "NOTES_TEAM", value: "${TEAM}", sensitive: false },
             { name: "NOTES_HOME", value: "${NOTES_HOME:-}", sensitive: false },
+            { name: "NOTES_LOG", value: "${NOTES_LOG:-}", sensitive: false },
           ],
         },
         dropped: ["cwd"],
@@ -104,7 +107,13 @@ it.effect("lists a server several agents share once, with each file", () =>
     const notes = { command: "notes-mcp", args: [] };
     yield* fs.writeFileString(
       path.join(home, ".claude.json"),
-      JSON.stringify({ mcpServers: { notes, old: { type: "sse", url: "https://old.example" } } }),
+      JSON.stringify({
+        mcpServers: {
+          notes,
+          old: { type: "sse", url: "https://old.example" },
+          live: { type: "ws", url: "wss://live.example" },
+        },
+      }),
     );
     yield* fs.makeDirectory(path.join(home, ".cursor"));
     // Cursor allows comments.
