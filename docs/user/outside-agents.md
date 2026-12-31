@@ -163,6 +163,11 @@ plain `http`.
 
 ## Scripts on the host
 
+When a thread shows `needs input`, run `p0 thread questions "$id"` on its host
+to read the questions and choices without answering. Add `--json` to get an
+array grouped by request ID. An empty array means there are no pending
+questions. Check the app for permission approvals and to answer multi-part forms.
+
 On the machine that runs the environment, `p0 thread` uses the same tools
 without a sign-in:
 

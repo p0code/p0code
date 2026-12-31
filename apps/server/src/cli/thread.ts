@@ -3,6 +3,7 @@ import * as NodeUtil from "node:util";
 import {
   ModelSelection,
   NonNegativeInt,
+  PositiveInt,
   OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
@@ -1256,6 +1257,85 @@ const PendingQuestions = Schema.Struct({
 });
 const PendingRequestAnswered = Schema.Struct({ sequence: NonNegativeInt });
 
+const PendingQuestionDetails = Schema.Struct({
+  requestId: RuntimeRequestId,
+  questions: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      header: Schema.String,
+      question: Schema.String,
+      multiSelect: Schema.optional(Schema.Boolean),
+      minSelections: Schema.optional(PositiveInt),
+      allowCustomAnswer: Schema.optional(Schema.Boolean),
+      required: Schema.optional(Schema.Boolean),
+      options: Schema.Array(
+        Schema.Struct({
+          label: Schema.String,
+          description: Schema.String,
+          value: Schema.optional(Schema.String),
+        }),
+      ),
+    }),
+  ),
+});
+
+function formatPendingRequest(request: typeof PendingQuestionDetails.Type) {
+  const inline = (text: string) =>
+    NodeUtil.stripVTControlCharacters(text)
+      .replaceAll(/[\s\p{Cc}]+/gu, " ")
+      .trim();
+  const lines = [`Request ${inline(request.requestId)}`];
+  if (request.questions.length === 0) lines.push("  Open p0code to review this request.");
+  for (const question of request.questions) {
+    const hints = [
+      question.multiSelect && "multiple choices allowed",
+      question.minSelections !== undefined && `select at least ${question.minSelections}`,
+      question.required === false && "optional",
+      question.options.length > 0 && question.allowCustomAnswer === false && "listed choices only",
+    ].filter(Boolean);
+    const suffix = hints.length > 0 ? ` (${hints.join(", ")})` : "";
+    lines.push(`  [${inline(question.header)}] ${inline(question.question)}${suffix}`);
+    for (const { label, description } of question.options) {
+      const detail = description && description !== label ? ` (${inline(description)})` : "";
+      lines.push(`    - ${inline(label)}${detail}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+const threadQuestionsCommand = Command.make("questions", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Show pending questions and choices in a thread. Excludes approvals."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const threadId = yield* decodeThreadId(flags.thread);
+      yield* withThreadTools(
+        { ...flags, access: "read-only" },
+        Effect.fn("cli.thread.questions")(function* (tools) {
+          const { requestIds } = yield* tools.call(
+            "t3_pending_request",
+            { action: "list", threadId },
+            PendingRequestList,
+          );
+          const requests = yield* Effect.forEach(requestIds, (requestId) =>
+            tools.call(
+              "t3_pending_request",
+              { action: "read", threadId, requestId },
+              PendingQuestionDetails,
+            ),
+          );
+          if (flags.json) return yield* printJson(requests);
+          if (requests.length === 0) return yield* Console.log("No pending questions.");
+          yield* Console.log(requests.map(formatPendingRequest).join("\n\n"));
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
 /**
  * A run waiting on a question never reaches a message queued behind it, so the
  * message answers the question instead, as the app's composer does.
@@ -1760,6 +1840,7 @@ const threadRunsCommand = Command.make("runs", {
 export const threadCommand = Command.make("thread").pipe(
   Command.withDescription("Start, message, and read threads on the running server."),
   Command.withSubcommands([
+    threadQuestionsCommand,
     threadListCommand,
     threadSearchCommand,
     threadTreeCommand,
