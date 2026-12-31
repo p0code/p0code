@@ -10,11 +10,12 @@ import type * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import type * as EffectAcpErrors from "effect-acp/errors";
+import * as EffectAcpErrors from "effect-acp/errors";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
 import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import type * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeLogging";
 import {
   applyFxEffortDefault,
@@ -81,6 +82,7 @@ const FxProviderCapabilitiesV2 = {
   },
 } satisfies OrchestrationV2ProviderCapabilities;
 
+const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
 const decodeFxSteeringCapability = Schema.decodeUnknownOption(
   Schema.Struct({ fx: Schema.Struct({ steering: Schema.Literal(true) }) }),
 );
@@ -239,6 +241,14 @@ function makeFxAcpAdapterFlavor(options: FxAdapterV2Options): AcpAdapterV2Flavor
     lockSessionModeToPolicy: true,
     sessionModeForPolicy: fxSessionModeForPolicy,
     permissionDisposition: fxPermissionDisposition,
+    promptFailure: (cause) =>
+      isAcpRequestError(cause) && cause.code === -32602
+        ? makeProviderFailure({
+            class: "provider_error",
+            message: cause.errorMessage,
+            code: String(cause.code),
+          })
+        : undefined,
     extractSubagentUpdate: extractFxSubagentUpdate,
     isCancelledToolCall: fxToolCallWasCancelled,
     steersWithPrompt: fxSteersWithPrompt,

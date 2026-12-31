@@ -125,6 +125,21 @@ describe("extractTerminalLinks", () => {
     ).toEqual(["/Users/jane/My", "Apps/a.ts"]);
   });
 
+  it("keeps Nim's spaced position on a path under the terminal's spaced folder", () => {
+    const text = "/Users/jane/My App/t.nim(1, 14)";
+    expect(
+      extractTerminalLinks(`${text} Error: type mismatch: got 'string'`, "/Users/jane/My App"),
+    ).toEqual([
+      {
+        kind: "path",
+        text,
+        start: 0,
+        end: text.length,
+        fallback: { text: "/Users/jane/My App/t.nim:1:14", end: text.length },
+      },
+    ]);
+  });
+
   it.each(["see README.md, Node.js v22 on 127.0.0.1:3000", "  notes.txt 3:10  saved"])(
     "does not treat prose or unsupported locations as a path: %s",
     (line) => {
@@ -366,6 +381,7 @@ describe("extractTerminalLinks", () => {
     ["==12==    at 0x4018D5: g (w.c:2)", "w.c:2", 26],
     ["==12==    by 0x4018FA: main (w.c:3)", "w.c:3", 29],
     ["==12==    at 0x401136: Shape::area() const (shape.cpp:14)", "shape.cpp:14", 44],
+    ["==12==    at 0x4018FA: main (/Users/dev/My App/main.c:7)", "/Users/dev/My App/main.c:7", 29],
   ])("opens the source of a valgrind frame in %j at its line", (line, text, start) => {
     expect(extractTerminalLinks(line)).toEqual([
       { kind: "path", text, start, end: start + text.length },
@@ -1122,6 +1138,16 @@ describe("extractTerminalLinks", () => {
       { kind: "path", text: target, start: prefix.length, end: prefix.length + frame.length },
     ]);
     expect(resolveTerminalLinkTarget(links[0]?.text ?? "", "/repo")).toBe(target);
+  });
+
+  it.each([
+    "file:///tmp/report.html#chapter:2",
+    "file:///tmp/asset.png?size=large:2",
+    "file:///tmp/asset.png?size=large",
+  ])("keeps an ordinary file URL's query and fragment in %s", (url) => {
+    const links = extractTerminalLinks(`open ${url}`);
+    expect(links).toEqual([{ kind: "path", text: url, start: 5, end: 5 + url.length }]);
+    expect(resolveTerminalLinkTarget(url, "/repo")).toBe(url);
   });
 
   it.each([

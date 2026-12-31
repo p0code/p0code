@@ -45,6 +45,8 @@ const LINK_CHAR = /(?:[^\s"'`<>“”‘’«»„‟‹›]|(?<=[\p{L}\p{N}])�
 const URL_PATTERN = new RegExp(String.raw`https?://${LINK_CHAR}+`, "giu");
 // The default PowerShell prompt delimits its unquoted path with `PS ` and `>`.
 const POWERSHELL_PROMPT_PATH_PATTERN = /^PS ((?:[A-Za-z]:[\\/]|\\\\|\/)[^>\r\n]*)>/u;
+// Windows PowerShell prints unquoted script locations as `At C:\My Repo\build.ps1:3 char:5`.
+const POWERSHELL_LOCATION_PATTERN = /^At ([A-Za-z]:[\\/][^:"<>|?*\r\n]+:\d+) char:(\d+)$/u;
 // Node prints unquoted locations as `at fn (path:line:col)` or `at path:line:col`. Only the
 // complete frame tells us that spaces, apostrophes and colons belong to the path. A colon before
 // a space ends a diagnostic's path and one before `//` belongs to a URL, so neither is in a path.
@@ -91,8 +93,9 @@ const GDB_FRAME_LOCATION_PATTERN = new RegExp(
   "u",
 );
 // valgrind names a frame's source file after its function, e.g. `==12==    by 0x4018FA: main (m.c:3)`.
+// The path runs to the line, spaces included.
 const VALGRIND_FRAME_LOCATION_PATTERN = new RegExp(
-  String.raw`^==\d+== +(?:at|by) 0x[\dA-F]+: .+ \((${BARE_CHAR}+\.\p{L}[\p{L}\p{M}\p{N}_-]*:\d+)\)$`,
+  String.raw`^==\d+== +(?:at|by) 0x[\dA-F]+: .+ \((?! )((?:${BARE_CHAR}|[ /])+\.\p{L}[\p{L}\p{M}\p{N}_-]*:\d+)\)$`,
   "du",
 );
 // psql names a `-f` or `\i` script as given, e.g. `psql:setup.sql:2: ERROR:  syntax error`.
@@ -760,6 +763,13 @@ function endAtMarkdownLabel(path: string, separated: string): string {
   return path;
 }
 
+// The rest of a path under the terminal's folder runs to the next space, but Nim's
+// `(12, 5) Error:` keeps its space, as the absolute path pattern reads it.
+const FOLDER_TAIL_PATTERN = new RegExp(
+  String.raw`^(?:[\\/](?:(?<=\(\d+), (?=\d+\)${D_PASCAL_SEVERITY})|[^\s"'\x60<>])*)?`,
+  "u",
+);
+
 // A folder whose name has a space would end at it, so an unquoted path under the terminal's own
 // folder is read from that folder on. Each match starts where a bare path could and runs to the
 // next space, as other paths do.
@@ -773,7 +783,7 @@ function* spacedFolderCandidates(line: string, separatedLine: string, folder: st
   for (const { 0: root, index } of line.matchAll(new RegExp(separatorsAsEither, "gu"))) {
     if (/[^\s"'`<>(=:[{*]/u.test(line.charAt(index - 1))) continue;
     const start = index + root.length;
-    const tail = /^(?:[\\/][^\s"'`<>]*)?/u.exec(line.slice(start))?.[0] ?? "";
+    const tail = FOLDER_TAIL_PATTERN.exec(line.slice(start))?.[0] ?? "";
     const unlabelled = endAtMarkdownLabel(tail, separatedLine.slice(start, start + tail.length));
     // A path that is ASCII up to a full-width mark ends there, as other paths do; the folder's
     // space is ASCII too, and a mark in the folder's own name stays.
@@ -795,6 +805,12 @@ export function extractTerminalLinks(
 ): TerminalLinkMatch[] {
   // No supported path, URL or diagnostic has only plain text and spaces.
   if (!/[.:/\\(]/u.test(line) && !(folder && /\s/u.test(folder))) return [];
+  const script = continues ? null : POWERSHELL_LOCATION_PATTERN.exec(line);
+  if (script?.[1]) {
+    return [
+      { kind: "path", text: `${script[1]}:${script[2]}`, start: 3, end: 3 + script[1].length },
+    ];
+  }
   const frame = continues ? undefined : NODE_FRAME_PATTERN.exec(line)?.indices;
   const location = frame?.[1] ?? frame?.[2];
   if (!location || line.startsWith("file:", location[0])) {
@@ -845,10 +861,22 @@ function extractUnframedLinks(
     const text = trimClosingDelimiters(raw, emphasis);
     const uri = new URL(text);
     const position = /:(\d+)(?::(\d+))?$/u.exec(uri.pathname + uri.search + uri.hash);
-    const filename = uri.pathname.slice(0, position?.index).replace(/^\/([a-z])%3a\//iu, "/$1:/");
+    // Only a Node stack frame reads a line and column after its query or fragment; an ordinary
+    // file URL keeps its own query and fragment, including a literal trailing `:number`.
+    const filePosition =
+      position && (location !== undefined || position.index < uri.pathname.length)
+        ? position
+        : null;
+    const filename = uri.pathname
+      .slice(0, filePosition?.index)
+      .replace(/^\/([a-z])%3a\//iu, "/$1:/");
     if (filename === "/" || /%00|^\/(?:\/|%2f|%5c)/iu.test(filename)) return [];
-    const hash = position ? `#L${position[1]}${position[2] ? `C${position[2]}` : ""}` : uri.hash;
-    return [{ kind: "path", text: `file://${filename}${hash}`, start, end: start + text.length }];
+    const trailing = filePosition
+      ? `#L${filePosition[1]}${filePosition[2] ? `C${filePosition[2]}` : ""}`
+      : `${uri.search}${uri.hash}`;
+    return [
+      { kind: "path", text: `file://${filename}${trailing}`, start, end: start + text.length },
+    ];
   });
   const urlMatches = collectMatches(
     line,
