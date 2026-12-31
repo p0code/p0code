@@ -30,6 +30,7 @@ import {
   finishRun,
   launchModelSelection,
   readLatestMessages,
+  readThreadTasks,
   resolveProject,
   threadCommand,
   type ThreadTools,
@@ -1020,6 +1021,96 @@ it.effect("start sends each --option as a typed model option", () =>
       ],
     });
   }),
+);
+
+it.effect(
+  "tasks --blocking keeps awaited work and delegates with the same task id across pages",
+  () =>
+    Effect.gen(function* () {
+      const { tools } = scriptedTools({
+        t3_thread_list: [
+          {
+            threads: [
+              {
+                threadId: "child",
+                relationshipToParent: "subagent",
+                projectId: "build",
+                pendingBackgroundTasks: [
+                  { kind: "monitor", taskId: "watch" },
+                  { kind: "command", taskId: "job", awaited: true },
+                ],
+              },
+            ],
+            nextCursor: 1,
+          },
+          {
+            threads: [
+              {
+                threadId: "parent",
+                projectId: "release",
+                pendingBackgroundTasks: [
+                  { kind: "subagent", taskId: "job", childThreadId: "review" },
+                ],
+              },
+            ],
+            nextCursor: null,
+          },
+        ],
+      });
+      const tasks = yield* readThreadTasks(tools, { projectId: undefined, blocking: true });
+      assert.deepStrictEqual(
+        tasks.map((task) => [task.projectId, task.threadId, task.taskId, task.childThreadId]),
+        [
+          ["build", "child", "job", undefined],
+          ["release", "parent", "job", "review"],
+        ],
+      );
+    }),
+);
+
+it.effect("tasks uses a read-only session to list work across projects", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "p0-thread-tasks-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    using session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+      Effect.succeed({
+        call: (tool) => {
+          assert.strictEqual(tool, "t3_thread_list");
+          return Effect.succeed({
+            structuredContent: {
+              projectId: null,
+              currentThreadId: null,
+              threads: [],
+              nextCursor: null,
+              total: 0,
+            },
+          });
+        },
+      }),
+    );
+    const run = Command.runWith(threadCommand, { version: "0.0.0" });
+    yield* run(["tasks", "--json", "--base-dir", baseDir]);
+    assert.strictEqual((yield* TestConsole.logLines).at(-1), "[]");
+    assert.strictEqual(session.mock.calls[0]?.[0].authorization, "Bearer synthetic-read-only");
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
 );
 
 it.effect("models searches with read-only access and keeps accounts on one driver separate", () =>

@@ -210,6 +210,19 @@ path. For scripts, `p0 thread search "slow tests" --limit 25 --json` returns an
 array with thread IDs, project IDs and links when available. Search returns up
 to 50 matches and can miss older messages.
 
+### Find background work
+
+Run `p0 thread tasks` to see pending tasks grouped by thread across projects on
+this server, including work inside subagents. To find out what is keeping
+threads in the current project from finishing, run `p0 thread tasks --project . --blocking`.
+You can also pass a project ID or path.
+
+Subagents and background jobs hold up completion. Commands and monitors do
+so only when the agent is waiting for them. The list covers tasks reported by
+unarchived threads, so it won't show every process on the machine. Add
+`--json` for one object per task with the project and thread IDs and the full
+description when available.
+
 ## View agent desktops
 
 If the optional `agent-screens` adapter is running on the environment host,
