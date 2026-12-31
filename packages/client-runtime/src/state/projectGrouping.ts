@@ -286,7 +286,7 @@ export function resolveScratchProjectScopeKey(
   return owner === undefined ? key : keyFor(owner);
 }
 
-function isSubfolderOfRepositoryGroup(
+export function isSubfolderOfRepositoryGroup(
   groupKey: string,
   member: Pick<EnvironmentProject, "repositoryIdentity" | "workspaceRoot">,
 ): boolean {

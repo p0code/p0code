@@ -381,7 +381,7 @@ it("highlights and seeks words on either side of raw <br> tags", async () => {
       ref={readAloudHighlightRoot("reply")}
       onClick={(event) => void jumpReadAloudOnClick("reply", markdown, event.nativeEvent)}
     >
-      <ChatMarkdown cwd={undefined} text={markdown} speechOffsets />
+      <ChatMarkdown cwd={undefined} text={markdown} />
     </div>,
   );
   const reading = readAloudController.start("reply", markdown, {
