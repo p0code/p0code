@@ -449,9 +449,12 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                     <ImageAnnotationOverlay
                       target={editTarget}
                       onStatusChange={setEditStatus}
-                      onSaved={(edited) => {
+                      onSave={async (file) => {
+                        const edited = await editTarget.save(file);
+                        if (!edited) return false;
                         setEditedImages((current) => ({ ...current, [index]: edited }));
                         exitEdit();
+                        return true;
                       }}
                       onExit={exitEdit}
                     />

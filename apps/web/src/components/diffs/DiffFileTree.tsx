@@ -1,7 +1,7 @@
 import type { GitStatusEntry } from "@pierre/trees";
 import { FileTree, useFileTree, useFileTreeSearch } from "@pierre/trees/react";
 import { T, useGT } from "gt-react";
-import { ChevronsDownUpIcon, ChevronsUpDownIcon, SearchIcon, XIcon } from "lucide-react";
+import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -19,7 +19,7 @@ import {
   subscribeOncePerTask,
 } from "../files/fileTreeExpansion";
 import { Button } from "../ui/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
+import { DiffFileSearch } from "./DiffFileSearch";
 import {
   buildDiffFileTreeUpdates,
   compareDiffFileTreeEntries,
@@ -219,7 +219,17 @@ export function DiffFileTree({
     if (activeSearch) model.setSearch(activeSearch);
   }, [directoryPaths, expansionKey, gitStatus, model, modelPaths, ordering, positions, presented]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expands ancestors, selects and scrolls to the requested file in the Pierre tree model
+  const revealTreePath = useStableCallback((modelPath: string) => {
+    let ancestor = "";
+    for (const segment of modelPath.split("/").slice(0, -1)) {
+      ancestor += `${segment}/`;
+      const directory = model.getItem(ancestor);
+      if (directory !== null && "expand" in directory) directory.expand();
+    }
+    model.scrollToPath(modelPath, { offset: "nearest" });
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveals externally requested files in the Pierre tree model
   useEffect(() => {
     if (selectedPath === null) {
       handledRevealRef.current = null;
@@ -243,18 +253,23 @@ export function DiffFileTree({
     for (const path of model.getSelectedPaths()) {
       if (path !== modelPath) model.getItem(path)?.deselect();
     }
-    let ancestor = "";
-    for (const segment of modelPath.split("/").slice(0, -1)) {
-      ancestor += `${segment}/`;
-      const directory = model.getItem(ancestor);
-      if (directory !== null && "expand" in directory) directory.expand();
-    }
     item.select();
-    model.scrollToPath(modelPath, { offset: "nearest" });
+    revealTreePath(modelPath);
     queueMicrotask(() => {
       syncingSelectionRef.current = false;
     });
-  }, [model, presented, revealRequestId, selectedPath]);
+  }, [model, presented, revealRequestId, selectedPath, revealTreePath]);
+
+  const openMatch = (key: "Enter" | "ArrowDown" | "ArrowUp") => {
+    const current = matches.indexOf(model.getFocusedPath() ?? "");
+    let path = matches[current] ?? matches[0];
+    if (key === "ArrowDown") path = matches[current + 1] ?? matches[0];
+    if (key === "ArrowUp") path = current > 0 ? matches[current - 1] : matches.at(-1);
+    if (!path) return;
+    // Selecting a search hit would keep its ancestors expanded after Escape.
+    revealTreePath(path);
+    onSelectFile(presented.selectionPath(path));
+  };
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col bg-background", className)}>
@@ -262,46 +277,11 @@ export function DiffFileTree({
         className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 text-xs text-muted-foreground in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent"
         data-surface-subheader
       >
-        <InputGroup variant="ghost" className="h-7 min-w-0 flex-1">
-          <InputGroupAddon>
-            <SearchIcon aria-hidden />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="text"
-            role="searchbox"
-            size="sm"
-            aria-label={gt`Search files`}
-            placeholder={gt`Search files`}
-            spellCheck={false}
-            value={query}
-            onChange={(event) => updateQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (!query || event.nativeEvent.isComposing || event.keyCode === 229) return;
-              if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                updateQuery("");
-              } else if (event.key === "Enter" && matches[0]) {
-                event.preventDefault();
-                event.stopPropagation();
-                onSelectFile(presented.selectionPath(matches[0]));
-              }
-            }}
-          />
-          {query ? (
-            <InputGroupAddon align="inline-end">
-              <Button
-                type="button"
-                size="icon-micro"
-                variant="ghost"
-                aria-label={gt`Clear search`}
-                onClick={() => updateQuery("")}
-              >
-                <XIcon aria-hidden />
-              </Button>
-            </InputGroupAddon>
-          ) : null}
-        </InputGroup>
+        <DiffFileSearch
+          query={query}
+          onQueryChange={updateQuery}
+          onNavigate={matches.length ? openMatch : undefined}
+        />
         <span className="ml-auto tabular-nums">
           {filtering ? matches.length + "/" : ""}
           {entries.length}

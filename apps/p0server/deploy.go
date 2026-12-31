@@ -62,7 +62,11 @@ func (i deployInput) validate() error {
 }
 
 func validDomain(domain string) bool {
-	if len(domain) > 125 || !strings.Contains(domain, ".") {
+	return len(domain) <= 125 && validHostname(domain)
+}
+
+func validHostname(domain string) bool {
+	if len(domain) > 253 || !strings.Contains(domain, ".") {
 		return false
 	}
 	for _, label := range strings.Split(domain, ".") {

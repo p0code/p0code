@@ -70,6 +70,30 @@ describe("collectThreadActivity", () => {
     ]);
   });
 
+  it("lists each running command thread once and keeps requests ahead of background work", () => {
+    const running = {
+      pendingBackgroundTasks: [
+        { kind: "command", taskId: "compress" },
+        { kind: "command", taskId: "upload" },
+      ],
+    } as const;
+    expect(
+      collect([
+        thread("same", running),
+        thread("same", { ...running, environmentId: remote, hasPendingApprovals: true }),
+        thread("monitor", { pendingBackgroundTasks: [{ kind: "monitor", taskId: "watch" }] }),
+        thread("parked", { ...running, snoozedUntil: "2999-01-01T00:00:00.000Z" }),
+        thread("viewer", { ...running, environmentId: EnvironmentId.make("viewer") }),
+        thread("parent", { settledOverride: "settled" }),
+        thread("child", { ...running, lineage: subagentOf("parent") }),
+      ]).toSorted(),
+    ).toEqual([
+      ["approval", "remote:same", null],
+      ["command", "local:same", null],
+    ]);
+    expect(collect([thread("same", { pendingBackgroundTasks: [] })])).toEqual([]);
+  });
+
   it("drops a subagent failure once its parent has started a newer turn", () => {
     const child = thread("child", {
       latestRun: run("failed", failedAt),
@@ -80,6 +104,16 @@ describe("collectThreadActivity", () => {
       ["failure", "local:child", "parent"],
     ]);
     expect(collect([parent("2026-03-02T11:00:00.000Z"), child])).toEqual([]);
+    const stillRunning = {
+      ...child,
+      pendingBackgroundTasks: [{ kind: "command", taskId: "compress" }],
+    } as const;
+    expect(collect([parent("2026-03-02T09:00:00.000Z"), stillRunning])).toEqual([
+      ["failure", "local:child", "parent"],
+    ]);
+    expect(collect([parent("2026-03-02T11:00:00.000Z"), stillRunning])).toEqual([
+      ["command", "local:child", "parent"],
+    ]);
   });
 });
 

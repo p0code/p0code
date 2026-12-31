@@ -46,7 +46,7 @@ p0 workflow list [--status paused] [--tag <tag>]
 p0 workflow show <run>
 p0 workflow resume <run>
 p0 workflow cancel <run> [--reason '<why>']
-p0 workflow questions [--kind <kind>]
+p0 workflow questions [--run <run>] [--wait <name>] [--kind <kind>]
 p0 workflow signal '{"choice":"yes"}' --run <run> --wait <name>
 p0 workflow signal '<json>' --workflow <name> --channel <channel>
 p0 workflow withdraw --run <run> --wait <name> [--reason '<why>']
@@ -58,6 +58,8 @@ p0 workflow store set <key> '<json>'
 Every start needs a `--key`: starting twice with the same key returns the same run — even after a version bump — so retries do not duplicate work. Use `signal` with `--run` and `--wait` to answer a question or wake a run, or with `--workflow` and `--channel` to wake whichever run waits on that channel. A signal for a question that is no longer open is kept for a later wait rather than refused, so check `p0 workflow questions` first. Use `withdraw` when a question no longer needs an answer: its `ask` returns `None`, as on a timeout, and the run goes on; the step records who withdrew it and why. A workflow does the same from a step with `withdraw({ run, name, reason })`. Use `store` to read or change state kept between runs.
 
 ## Questions, tags, and subjects
+
+Before answering the release example, run `p0 workflow questions --run <run> --wait ship`. Use `--run` alone to see all open questions for that run, or `--wait ship` alone to find that exact name across runs. You can combine either filter with `--kind`. With `--json`, an empty array means no open question matched at the time of the check.
 
 - **Question kinds & tags**: Declare `asks: { kindKey: "Label" }` in workflow options and pass `kind` to `ask(...)` to filter open questions under **Needs you** (and `t3 workflow questions --kind <kind>`). Use `tags([...])` to label runs for filtering.
 - **Rich choices & links**: Pass `links: [{ label, url }]` and choice objects `{ value, description, requireReason }` to require an explanation before answering. Answers record `answeredAt` and `answeredBy`.
@@ -131,6 +133,8 @@ To cap whole runs, give the workflow `concurrency: 4` in its options: its runs s
 - **Issues and pull requests:** workflows can start on new issues or pull requests and read, comment on, or update them via **Settings → Source control & issues** — no webhook needed. p0code checks roughly once a minute, and only items opened after the workflow was first loaded start runs.
 
 ## Follow runs, agent threads, and failures
+
+Run `p0 workflow show <run>` to find the step names. To inspect one step, pass its exact name, for example `p0 workflow show <run> --step notes` for the release workflow above. This prints the step’s status and any result or failure details. For an agent step it also shows the thread ID, linked environment and closing reply when available. Add `--json` to get just the step object. If the run has no step with that name, the command exits with an error and prints no JSON.
 
 Open **Open workflows** from the command palette (web/desktop). **Needs you** lists the questions waiting on you and moves to the next one once you answer; **All runs** lists recent runs, along with any older ones that still need you. Either way, pick a run to answer its question right there (press a number, then Enter), open its linked issue or pull request with L, read its steps and agent threads, or resume or cancel it. J and K move through the list.
 
