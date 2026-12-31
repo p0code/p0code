@@ -78,7 +78,7 @@ const ENTRIES = [
   entry(15, "Update the docs"),
 ];
 
-function publishDetail(number: number, headSha: string, status: "success" | "pending") {
+function publishDetail(number: number, headSha: string, status: "success" | "pending" | "failure") {
   const listed = ENTRIES.find((candidate) => candidate.number === number)!;
   const value = AsyncResult.success({
     ...listed,
@@ -146,8 +146,8 @@ it("drafts a merge of exactly the picked pull requests at the commits first read
 
   await expect.element(screen.getByText("Update the docs")).toBeVisible();
   expect(screen.getByRole("checkbox").elements()).toHaveLength(0);
-  await userEvent.click(screen.getByRole("button", { name: "Select pull requests to merge" }));
-  const review = screen.getByRole("button", { name: "Review merge" });
+  await userEvent.click(screen.getByRole("button", { name: "Select pull requests" }));
+  const review = screen.getByRole("button", { name: "Review selection" });
   await expect.element(review).toBeDisabled();
   await expect.element(screen.getByRole("checkbox", { name: "Select #14" })).toBeDisabled();
   await userEvent.click(screen.getByRole("checkbox", { name: "Select #12" }));
@@ -160,21 +160,47 @@ it("drafts a merge of exactly the picked pull requests at the commits first read
   await expect.element(screen.getByRole("status")).toHaveTextContent("3 selected");
 
   await userEvent.click(review);
-  const dialog = page.getByRole("dialog", { name: "Merge 3 pull requests" });
-  const open = dialog.getByRole("button", { name: "Open agent draft" });
+  const dialog = page.getByRole("dialog", { name: "Selected pull requests" });
+  const open = dialog.getByRole("button", { name: "Draft merge" });
   await expect.element(open).toBeEnabled();
 
   // A push while the dialog is open stops the handoff until that row is taken out.
   await act(() => publishDetail(15, "d".repeat(40), "success"));
   await expect.element(dialog.getByText("New commits since you selected it")).toBeVisible();
   await expect.element(open).toBeDisabled();
+  await expect.element(dialog.getByRole("button", { name: "Draft judge review" })).toBeDisabled();
   await userEvent.click(dialog.getByRole("button", { name: "Remove #15" }));
   expect(state.newThread).not.toHaveBeenCalled();
-  await userEvent.click(page.getByRole("button", { name: "Open agent draft" }));
+  await userEvent.click(page.getByRole("button", { name: "Draft merge" }));
 
   expect(state.newThread).toHaveBeenCalledTimes(1);
   const [project, options] = state.newThread.mock.calls[0]!;
   expect(project).toEqual({ environmentId: "local", projectId: "app" });
+  expect(options.prompt.match(/https:\S+ at commit \w+/gu)).toEqual([
+    `https://github.com/acme/app/pull/12 at commit ${"a".repeat(40)}`,
+    `https://github.com/acme/app/pull/13 at commit ${"b".repeat(40)}`,
+  ]);
+});
+
+it("drafts a read-only judge request for selected heads even if CI failed", async () => {
+  state.details.clear();
+  state.newThread.mockReset().mockResolvedValue({ draftId: "draft", threadId: "thread" });
+  publishDetail(12, "a".repeat(40), "failure");
+  publishDetail(13, "b".repeat(40), "pending");
+  await using screen = await render(<List onPreview={vi.fn()} />);
+  await userEvent.click(screen.getByRole("button", { name: "Select pull requests" }));
+  for (const number of [12, 13]) {
+    await userEvent.click(screen.getByRole("checkbox", { name: `Select #${number}` }));
+  }
+  await userEvent.click(screen.getByRole("button", { name: "Review selection" }));
+  const dialog = page.getByRole("dialog", { name: "Selected pull requests" });
+  await expect.element(dialog.getByRole("button", { name: "Draft merge" })).toBeDisabled();
+  await userEvent.click(dialog.getByRole("button", { name: "Draft judge review" }));
+  expect(state.newThread).toHaveBeenCalledTimes(1);
+  const [, options] = state.newThread.mock.calls[0]!;
+  expect(options.prompt).toContain("convene_judges");
+  expect(options.prompt).toContain("read-only");
+  expect(options.prompt).not.toContain(ENTRIES[0]!.title);
   expect(options.prompt.match(/https:\S+ at commit \w+/gu)).toEqual([
     `https://github.com/acme/app/pull/12 at commit ${"a".repeat(40)}`,
     `https://github.com/acme/app/pull/13 at commit ${"b".repeat(40)}`,

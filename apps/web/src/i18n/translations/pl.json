@@ -12047,77 +12047,13 @@
   "6984eaf8ef935d1e": "Przenieś wątek",
   "66e4b3e778f6dc5b": ["Przenieś na ", ["machine"]],
   "5c22704c8f35eb62": "Kontynuuj na innym komputerze",
-  "35a1e7011bb1d820": "Wybierz pull requesty do scalenia",
+  "c781511aee0c204c": "Wybierz pull requesty",
   "328a20e633edc308": "Wybrane pull requesty",
   "3d4100a88648be13": ["Wybrano: ", ["count"]],
   "80573729671bc914": "Anuluj zaznaczenie",
   "310586b81f8214e9": "Nie udało się odczytać",
-  "b0e5c62a64e1a9b7": [
-    "Scal ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          ["count"],
-          " ",
-          [
-            "term",
-            "select",
-            {
-              "cr": "zgłoszenie zmian",
-              "mr": "merge requesta",
-              "other": "pull requesta"
-            }
-          ]
-        ],
-        "few": [
-          ["count"],
-          " ",
-          [
-            "term",
-            "select",
-            {
-              "cr": "zgłoszenia zmian",
-              "mr": "merge requesty",
-              "other": "pull requesty"
-            }
-          ]
-        ],
-        "many": [
-          ["count"],
-          " ",
-          [
-            "term",
-            "select",
-            {
-              "cr": "zgłoszeń zmian",
-              "mr": "merge requestów",
-              "other": "pull requestów"
-            }
-          ]
-        ],
-        "other": [
-          ["count"],
-          " ",
-          [
-            "term",
-            "select",
-            {
-              "cr": "zgłoszenia zmian",
-              "mr": "merge requesta",
-              "other": "pull requesta"
-            }
-          ]
-        ]
-      }
-    ]
-  ],
   "234fac2ecd5c6c22": "Nie zgłoszono commita",
   "d2c246e37330e119": ["Usuń #", ["number"]],
-  "a06584f643a66a85": "Sprawdź scalanie",
-  "feb947df13f0cde0": "Agent scali je, gdy przejdą kontrole. Zacznie, gdy wyślesz przygotowaną dla niego wiadomość.",
-  "bfd11814782d03e6": "Otwórz szkic dla agenta",
   "4f45e7200e7318c0": ["Wybierz #", ["number"]],
   "4fcb0b52495d93a4": "Nie jest otwarty",
   "220414497ac0ac97": "Część stosu",
@@ -16051,6 +15987,11 @@
   "2533fb04e87ded96": "Przeszukiwanie...",
   "abfc2d0b78393de8": "Nie udało się przeszukać hosta",
   "c697fb7652f28276": "Brak pasujących zgłoszeń lub change requestów",
+  "9ec7cf2b349df8e2": "Sprawdź wybór",
+  "0000bc17e6bd068f": "Wybrane pull requesty",
+  "7e4fda8a777eac61": "Poproś panel o rekomendacje lub o scalenie po pomyślnym zakończeniu kontroli. Sprawdź treść przed wysłaniem.",
+  "5a4c8d9712b8242e": "Przygotuj prośbę o ocenę",
+  "7068e3106080e2e3": "Przygotuj prośbę o scalenie",
   "0637345f4c31d918": [
     [
       "count",
