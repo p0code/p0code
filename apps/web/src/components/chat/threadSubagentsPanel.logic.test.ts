@@ -202,7 +202,14 @@ it("folds a finished judge panel and keeps slot order when expanded or searched"
   const rows = [parent, ...members];
   const folded = arrangeJudges(rows, new Map(), false);
   expect(folded.visible).toEqual([parent]);
-  expect(folded.panels.get(parent.key)).toEqual({ completed: 3, total: 3, expanded: false });
+  expect(folded.panels.get(parent.key)).toEqual({
+    completed: 3,
+    total: 3,
+    expanded: false,
+    failed: 0,
+    waiting: 0,
+    stopped: 0,
+  });
   for (const open of [
     arrangeJudges(rows, new Map([[parent.key, true]]), false),
     arrangeJudges(rows, new Map(), true),
@@ -210,10 +217,65 @@ it("folds a finished judge panel and keeps slot order when expanded or searched"
     expect(open.visible.slice(1).map((r) => open.members.get(r.key)?.slot)).toEqual([1, 2, 3]);
   }
   const failed = arrangeJudges(
-    [parent, { ...members[0]!, status: "failed" }, ...members.slice(1)],
+    [
+      parent,
+      { ...members[0]!, status: "failed" },
+      { ...members[1]!, status: "waiting" },
+      { ...members[2]!, status: "interrupted" },
+    ],
     new Map(),
     false,
   );
-  expect(failed.panels.get(parent.key)).toEqual({ completed: 2, total: 3, expanded: true });
+  expect(failed.panels.get(parent.key)).toEqual({
+    completed: 0,
+    total: 3,
+    expanded: true,
+    failed: 1,
+    waiting: 1,
+    stopped: 1,
+  });
   expect(arrangeJudges([parent, ...members.slice(1)], new Map(), false).panels.size).toBe(0);
+});
+
+it("counts a live judge request once even while its run continues", () => {
+  const parent = agent("panel", local(17, 8), { title: "Judges panel" });
+  const judge = (
+    slot: number,
+    status: "running" | "waiting" | "completed",
+    kind: "command" | "user_input",
+  ): OrchestrationV2ThreadShell => ({
+    ...makeThreadFixture({
+      id: ThreadId.make(`reviewer-${slot}`),
+      title: `Judge ${slot}: reviewer`,
+      lineage: {
+        rootThreadId: projection.thread.id,
+        parentThreadId: parent.childThreadId,
+        relationshipToParent: "subagent",
+      },
+    }).source,
+    status,
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make(`question-${slot}`),
+      kind,
+      createdAt: local(17, 10),
+    },
+  });
+  const { rows } = deriveThreadSubagentsOverview({
+    currentThreadId: projection.thread.id,
+    projection: { runs: [], subagents: [parent] },
+    shells: [
+      judge(1, "running", "user_input"),
+      judge(2, "running", "command"),
+      judge(3, "waiting", "user_input"),
+      judge(4, "completed", "command"),
+    ],
+  });
+  const key = rows[0]!.key;
+  const folded = arrangeJudges(rows, new Map([[key, false]]), false);
+  expect(folded.panels.get(key)).toMatchObject({
+    completed: 1,
+    total: 4,
+    expanded: false,
+    waiting: 3,
+  });
 });

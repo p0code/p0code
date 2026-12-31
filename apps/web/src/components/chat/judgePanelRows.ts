@@ -1,7 +1,15 @@
 import type { ThreadSubagentOverviewRow } from "@t3tools/client-runtime/state/thread-subagents";
+import { subagentRequest } from "@t3tools/client-runtime/state/threads";
 
 type Row = ThreadSubagentOverviewRow;
-type Panel = { completed: number; total: number; expanded: boolean };
+type Panel = {
+  completed: number;
+  total: number;
+  expanded: boolean;
+  failed: number;
+  waiting: number;
+  stopped: number;
+};
 type Judge = { slot: number; model: string };
 const label = (row: Row) => row.rawSubagent?.title ?? row.subagent?.title ?? row.childShell?.title;
 
@@ -39,10 +47,19 @@ export function arrangeJudges(
       new Set(entries.map((e) => e.judge.slot)).size !== entries.length
     )
       continue;
-    const completed = entries.filter((entry) => entry.row.status === "completed").length;
-    const open = expanded.get(parent.key) ?? (parent.subtreeActive || completed !== entries.length);
-    if (!filtering) panels.set(parent.key, { completed, total: entries.length, expanded: open });
-    if (filtering || open) {
+    let open = filtering;
+    if (!filtering) {
+      const counts = { completed: 0, failed: 0, waiting: 0, stopped: 0 };
+      for (const { row } of entries) {
+        const status = row.childShell && subagentRequest(row.childShell) ? "waiting" : row.status;
+        if (status === "completed" || status === "failed" || status === "waiting") counts[status]++;
+        else if (status === "cancelled" || status === "interrupted") counts.stopped++;
+      }
+      open =
+        expanded.get(parent.key) ?? (parent.subtreeActive || counts.completed !== entries.length);
+      panels.set(parent.key, { ...counts, total: entries.length, expanded: open });
+    }
+    if (open) {
       for (const { row, judge } of entries.sort((a, b) => a.judge.slot - b.judge.slot)) {
         members.set(row.key, judge);
         visible.push(row);
