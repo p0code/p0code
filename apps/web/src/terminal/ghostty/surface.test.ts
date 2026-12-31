@@ -339,6 +339,18 @@ describe("GhosttyTerminalSurface visibility", () => {
     expect(harness.onData).not.toHaveBeenCalled();
   });
 
+  it("sends Ctrl+Alt+C to the terminal program even with a selection", async () => {
+    vi.stubGlobal("navigator", { platform: "Linux x86_64" });
+    const harness = createHarness();
+    const surface = await harness.create({ beforeKey: () => true });
+    Object.assign(surface.input, { select() {} });
+    surface.write("selected");
+    surface.selectAll();
+    key(surface, "c", "KeyC", { ctrlKey: true, altKey: true });
+    expect(harness.onData.mock.calls).toEqual([["\x1b\x03"]]);
+    expect(surface.getSelection()).toBe("selected");
+  });
+
   it("sends nothing for Ctrl+Shift+C or Ctrl+Insert without a selection but keeps Ctrl+C", async () => {
     vi.stubGlobal("navigator", { platform: "Linux x86_64" });
     const harness = createHarness();
@@ -378,6 +390,17 @@ describe("GhosttyTerminalSurface visibility", () => {
       "\x1b[57442;5u",
       "\x1b[57442;1:3u",
     ]);
+  });
+
+  it("keeps mouse clicks in the shared grid when the local pane is wider", async () => {
+    const harness = createHarness();
+    const surface = await harness.create();
+    surface.setSharedGrid({ cols: 10, rows: 4 });
+    surface.write("\x1b[?1000h\x1b[?1006h");
+    harness.flushFrame();
+    harness.pointer("pointerdown", 125, 1);
+    harness.pointer("pointerup", 125, 0);
+    expect(harness.onData.mock.calls).toEqual([["\x1b[<0;10;1M"], ["\x1b[<0;10;1m"]]);
   });
 
   it("reports focus transitions only while DEC 1004 is enabled", async () => {
@@ -450,6 +473,17 @@ describe("GhosttyTerminalSurface visibility", () => {
     },
   );
 
+  it("does not send a pending paste into the next prompt after Ctrl+C", async () => {
+    vi.stubGlobal("navigator", { platform: "Linux x86_64" });
+    const harness = createHarness();
+    const surface = await harness.create({ beforeKey: () => true });
+    const pending = surface.pasteFromClipboard(() => Promise.resolve("stale"));
+    key(surface, "c", "KeyC", { ctrlKey: true });
+    await pending;
+    await surface.pasteFromClipboard(() => Promise.resolve("fresh"));
+    expect(harness.onData.mock.calls).toEqual([["\x03"], ["fresh"]]);
+  });
+
   it.each(["hidden", "blurred"])(
     "drops an unfinished paste shortcut when the terminal is %s",
     async (leave) => {
@@ -479,6 +513,18 @@ describe("GhosttyTerminalSurface visibility", () => {
       expect(harness.onData.mock.calls).toEqual([["new clipboard"]]);
     },
   );
+
+  it("keeps the selection drag local after releasing Shift in DEC 1003 mode", async () => {
+    const harness = createHarness();
+    const surface = await harness.create();
+    surface.write("\x1b[?1003h\x1b[?1006hhello world");
+    harness.flushFrame();
+    harness.pointer("pointerdown", 5, 1, true);
+    harness.pointer("pointermove", 37, 1, false);
+    harness.pointer("pointerup", 37, 0, false);
+    expect(harness.onData).not.toHaveBeenCalled();
+    expect(surface.getSelection()).toBe("hello");
+  });
 
   it("keeps a selection through redraws until the selected text changes", async () => {
     const harness = createHarness();
@@ -611,6 +657,23 @@ describe("GhosttyTerminalSurface visibility", () => {
     surface.scrollbar.dispatchEvent(wheel);
     expect(wheel.defaultPrevented).toBe(true);
     expect(harness.onData).toHaveBeenCalledWith(expect.stringContaining("\x1b[B"));
+  });
+
+  it("reports browser Back and Forward as side buttons rather than scrolls", async () => {
+    const harness = createHarness();
+    const surface = await harness.create();
+    surface.write("\x1b[?1000h\x1b[?1006h");
+    harness.flushFrame();
+    harness.pointer("pointerdown", 5, 8, {}, 3);
+    harness.pointer("pointerup", 5, 0, {}, 3);
+    harness.pointer("pointerdown", 5, 16, {}, 4);
+    harness.pointer("pointerup", 5, 0, {}, 4);
+    expect(harness.onData.mock.calls).toEqual([
+      ["\x1b[<128;1;1M"],
+      ["\x1b[<128;1;1m"],
+      ["\x1b[<129;1;1M"],
+      ["\x1b[<129;1;1m"],
+    ]);
   });
 
   it.each([
