@@ -27,6 +27,7 @@ import {
   persistServerRuntimeState,
 } from "../serverRuntimeState.ts";
 import {
+  finishRun,
   launchModelSelection,
   readLatestMessages,
   resolveProject,
@@ -782,6 +783,79 @@ const scriptedTools = (script: Record<string, Array<unknown>>) => {
   }) as ThreadTools["call"];
   return { tools: { call } satisfies ThreadTools, calls };
 };
+
+it.effect("wait on an empty thread uses a read-only session and reports no run", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "p0-thread-wait-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    using session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+      Effect.succeed({
+        call: (tool) => {
+          assert.strictEqual(tool, "t3_thread_wait");
+          return Effect.succeed({
+            structuredContent: { threadId, runId: null, status: "idle", timedOut: false },
+          });
+        },
+      }),
+    );
+    const run = Command.runWith(threadCommand, { version: "0.0.0" });
+    const error = yield* Effect.flip(run(["wait", threadId, "--base-dir", baseDir]));
+    assert.match(error.message, /has no run to wait for/);
+    assert.strictEqual(session.mock.calls[0]?.[0].authorization, "Bearer synthetic-read-only");
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
+);
+
+it.effect("wait keeps the selected run's reply when another client sends a message", () =>
+  Effect.gen(function* () {
+    const later = RunId.make("later");
+    const { tools, calls } = scriptedTools({
+      t3_thread_wait: [
+        { threadId, runId, status: "running", timedOut: true },
+        { threadId, runId, status: "completed", timedOut: false, output: { count: 3 } },
+      ],
+      t3_thread_read: [
+        {
+          thread: { latestRunId: later },
+          items: [
+            { type: "assistant_message", runId, text: "Three matches." },
+            { type: "assistant_message", runId: later, text: "Another reply." },
+          ],
+          hasMore: false,
+          nextPosition: null,
+        },
+      ],
+    });
+
+    yield* finishRun(tools, { threadId, runId: undefined, json: true, followWakes: false });
+    assert.deepStrictEqual(calls[1]?.args, { threadId, runId, timeoutMs: 15_000 });
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), {
+      threadId,
+      runId,
+      status: "completed",
+      reply: "Three matches.",
+      error: null,
+      output: { count: 3 },
+    });
+  }),
+);
 
 it.effect("--wait follows the sent run to its continuation's terminal status", () =>
   Effect.gen(function* () {

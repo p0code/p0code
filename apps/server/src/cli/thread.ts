@@ -840,17 +840,35 @@ export const waitForRun = Effect.fn("cli.thread.waitForRun")(function* (
  * With --json the result always reaches stdout, so a script keeps the thread
  * id even when the run fails.
  */
-const finishRun = Effect.fn("cli.thread.finishRun")(function* (
+export const finishRun = Effect.fn("cli.thread.finishRun")(function* (
   tools: ThreadTools,
   input: {
     readonly threadId: ThreadId;
-    readonly runId: RunId;
+    readonly runId: RunId | undefined;
     readonly json: boolean;
     readonly followWakes: boolean;
   },
 ) {
-  const outcome = yield* waitForRun(tools, input.threadId, input.runId, input.followWakes);
-  const runId = outcome.type === "ended" ? (outcome.runId ?? input.runId) : input.runId;
+  // Let the server skip held messages, then pin the run across wait slices even if another client sends.
+  const latest =
+    input.runId === undefined
+      ? yield* tools.call(
+          "t3_thread_wait",
+          { threadId: input.threadId, timeoutMs: 1 },
+          OrchestratorMcpThreadWaitResult,
+        )
+      : undefined;
+  const target = input.runId ?? latest?.runId;
+  if (target == null) {
+    return yield* new ThreadUsageError({
+      detail: `Thread ${input.threadId} has no run to wait for. Held messages are skipped.`,
+    });
+  }
+  const outcome =
+    latest && !latest.timedOut
+      ? { type: "ended" as const, ...latest }
+      : yield* waitForRun(tools, input.threadId, target, input.followWakes);
+  const runId = outcome.type === "ended" ? (outcome.runId ?? target) : target;
   const status = outcome.type === "ended" ? outcome.status : "waiting";
   const reply =
     status === "completed"
@@ -1517,6 +1535,36 @@ const threadSendCommand = Command.make("send", {
   ),
 );
 
+const threadWaitCommand = Command.make("wait", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  run: Flag.String("run").pipe(
+    Flag.withSchema(RunId),
+    Flag.withDescription(
+      "Run id from start --json or send --json. Defaults to the latest run that isn't held.",
+    ),
+    Flag.optional,
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "Wait for an existing run and print its reply. Exits 1 on failure or stop and 2 when input is needed.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const threadId = yield* decodeThreadId(flags.thread);
+      yield* withThreadTools({ ...flags, access: "read-only" }, (tools) =>
+        finishRun(tools, {
+          threadId,
+          runId: Option.getOrUndefined(flags.run),
+          json: flags.json,
+          followWakes: false,
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
 const threadShowCommand = Command.make("show", {
   ...projectLocationFlags,
   thread: threadArgument,
@@ -1847,6 +1895,7 @@ export const threadCommand = Command.make("thread").pipe(
     threadStartCommand,
     threadQueueCommand,
     threadSendCommand,
+    threadWaitCommand,
     threadShowCommand,
     threadConfigCommand,
     threadModelsCommand,
