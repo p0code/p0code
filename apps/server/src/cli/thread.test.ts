@@ -989,7 +989,15 @@ it.effect("tasks uses a read-only session to list work across projects", () =>
       Effect.succeed({
         call: (tool) => {
           assert.strictEqual(tool, "t3_thread_list");
-          return Effect.succeed({ structuredContent: { threads: [], nextCursor: null } });
+          return Effect.succeed({
+            structuredContent: {
+              projectId: null,
+              currentThreadId: null,
+              threads: [],
+              nextCursor: null,
+              total: 0,
+            },
+          });
         },
       }),
     );
