@@ -28,7 +28,9 @@ To see open Dependabot alerts for projects you have deployed, turn on [Alerts fo
 
 ## Keep files when a p0server app updates
 
-For a new app, tell the agent which container folders should persist on the first deployment. For an existing app, ask a Full access agent to check `deploy_status` and use `deploy_add_storage` before deploying again. For example, “Keep the current files in /data across deployments. Confirm the mount before publishing.”
+For a new app, tell the agent which container folders should persist on the first deployment. For an existing app, ask the agent to check `deploy_status` and use `deploy_add_storage` before deploying again. For example, “Keep the current files in /data across deployments. Confirm the mount before publishing.”
+
+In Default mode, a Full access thread can add one folder per request. Other modes wait for your approval in **Settings → Deploy**. Check the account, app and path before choosing **Approve and restart**. You can decline without changing the app. Approval does not publish a new build. Have the agent verify the folder in `deploy_status` under `live.storage` before deploying. If `deploy_add_storage` is missing, update p0code on the machine running the thread.
 
 p0server briefly takes the app offline, copies only the requested folder and recreates the container. This also starts a stopped app. Other persistent folders stay attached, but files elsewhere in the container can be lost. Back up any other files you need first. Asking for a folder already attached leaves the app alone. If the server needs an update or the copy fails, resolve the error before deploying. Adding storage cannot recover files lost in a previous deployment.
 

@@ -42,6 +42,10 @@ const COLUMNS = [
   ...FIGURE_COLUMNS,
 ] as const;
 
+type Order = Pick<UsageDetailsInput, "sort" | "descending">;
+type TableOrder = Order & { readonly onSort: (sort: Order["sort"]) => void };
+const DEFAULT_ORDER: Order = { sort: "day", descending: true };
+
 export function UsageDetails({
   environments,
   window,
@@ -50,6 +54,10 @@ export function UsageDetails({
   readonly window: UsageSummaryInput;
 }) {
   const gt = useGT();
+  const [order, setOrder] = useState(DEFAULT_ORDER);
+  const onSort = (sort: Order["sort"]) => {
+    setOrder({ sort, descending: sort === order.sort ? !order.descending : true });
+  };
   const [draft, setDraft] = useState({
     project: "",
     provider: "",
@@ -150,6 +158,7 @@ export function UsageDetails({
               };
               setDraft(next);
               setFilters(next);
+              setOrder(DEFAULT_ORDER);
             }}
           >
             <T>Reset filters</T>
@@ -162,9 +171,10 @@ export function UsageDetails({
           <div key={environment.environmentId} className="flex flex-col gap-2">
             <h2 className="text-sm font-medium">{environment.label}</h2>
             <UsageDetailsQuery
-              key={JSON.stringify(filters)}
+              key={JSON.stringify([filters, order])}
               environmentId={environment.environmentId}
               filters={filters}
+              table={{ ...order, onSort }}
             />
           </div>
         ))}
@@ -183,20 +193,22 @@ type Filters = Pick<
 function UsageDetailsQuery({
   environmentId,
   filters,
+  table,
 }: {
   readonly environmentId: EnvironmentId;
   readonly filters: Filters;
+  readonly table?: TableOrder;
 }) {
-  const [paging, setPaging] = useState({
-    offset: 0,
-    sort: "day" as UsageDetailsInput["sort"],
-    descending: true,
-  });
+  const [offset, setOffset] = useState(0);
+  const { sort, descending } = table ?? DEFAULT_ORDER;
   const [selected, setSelected] = useState<UsageDetailsRow | null>(null);
   const separatingSettings = useAtomValue(profileSeparatingSettingsAtom);
   const primarySeparating = useAtomValue(primarySeparatingAccountProfileSettingsAtom);
   const query = useEnvironmentQuery(
-    serverEnvironment.usageDetails({ environmentId, input: { ...filters, ...paging, limit: 50 } }),
+    serverEnvironment.usageDetails({
+      environmentId,
+      input: { ...filters, sort, descending, offset, limit: 50 },
+    }),
   );
   const data =
     query.data === null
@@ -216,38 +228,30 @@ function UsageDetailsQuery({
         </p>
       ) : (
         <>
-          {filters.threadId ? (
-            <ThreadUsageSummary data={data} environmentId={environmentId} />
-          ) : (
+          {table ? (
             <UsageDetailsTable
               data={data}
               environmentId={environmentId}
-              sort={paging.sort}
-              descending={paging.descending}
-              onSort={(sort) =>
-                setPaging({
-                  offset: 0,
-                  sort,
-                  descending: sort === paging.sort ? !paging.descending : true,
-                })
-              }
+              {...table}
               onSelect={setSelected}
             />
+          ) : (
+            <ThreadUsageSummary data={data} environmentId={environmentId} />
           )}
           <div className="flex flex-wrap items-center gap-3">
             <Button
               size="sm"
               variant="outline"
-              disabled={paging.offset === 0}
-              onClick={() => setPaging({ ...paging, offset: Math.max(0, paging.offset - 50) })}
+              disabled={offset === 0}
+              onClick={() => setOffset(Math.max(0, offset - 50))}
             >
               <T>Previous page</T>
             </Button>
             <Button
               size="sm"
               variant="outline"
-              disabled={paging.offset + 50 >= data.totalRows}
-              onClick={() => setPaging({ ...paging, offset: paging.offset + 50 })}
+              disabled={offset + 50 >= data.totalRows}
+              onClick={() => setOffset(offset + 50)}
             >
               <T>Next page</T>
             </Button>
@@ -257,7 +261,7 @@ function UsageDetailsQuery({
           </div>
         </>
       )}
-      {filters.threadId === undefined ? (
+      {table ? (
         <Sheet
           open={selected !== null}
           onOpenChange={(open) => {
@@ -298,12 +302,9 @@ function UsageDetailsTable({
   descending,
   onSort,
   onSelect,
-}: {
+}: TableOrder & {
   readonly data: UsageDetailsResult;
   readonly environmentId: EnvironmentId;
-  readonly sort: UsageDetailsInput["sort"];
-  readonly descending: boolean;
-  readonly onSort: (sort: UsageDetailsInput["sort"]) => void;
   readonly onSelect: (row: UsageDetailsRow) => void;
 }) {
   const gt = useGT();
@@ -341,6 +342,7 @@ function UsageDetailsTable({
             {COLUMNS.map(([key, label]) => (
               <th
                 key={key}
+                scope="col"
                 className={key === "cost" ? "sticky end-0 bg-background" : undefined}
                 aria-sort={sort === key ? (descending ? "descending" : "ascending") : "none"}
               >

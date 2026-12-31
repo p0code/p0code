@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { DiffFileTree } from "./DiffFileTree";
@@ -73,4 +74,75 @@ it("keeps a collapsed folder from a later page collapsed when that page loads ag
   await screen.rerender(paged(allPages));
   await vi.waitFor(() => expect(findTreeRow("late/")).not.toBeNull());
   expect(findTreeRow("late/a.ts")).toBeNull();
+});
+
+it("navigates matching files and restores folder state on Escape", async () => {
+  const select = vi.fn();
+  await using screen = await render(
+    <div className="flex h-[400px] w-[300px]">
+      <DiffFileTree
+        ariaLabel="Files"
+        expansionKey="search-files"
+        entries={[
+          { path: "src/web/index.ts", status: "modified" },
+          { path: "src/server/index.ts", status: "modified" },
+        ]}
+        onSelectFile={select}
+      />
+    </div>,
+  );
+  const search = screen.getByRole("searchbox", { name: "Search files" });
+  await vi.waitFor(() => expect(findTreeRow("src/web/index.ts")).not.toBeNull());
+  findTreeRow("src/web/")!.click();
+  await vi.waitFor(() => expect(findTreeRow("src/web/index.ts")).toBeNull());
+
+  await search.fill("WEB/");
+  await vi.waitFor(() => expect(findTreeRow("src/web/index.ts")).not.toBeNull());
+  expect(findTreeRow("src/server/index.ts")).toBeNull();
+  await expect.element(screen.getByText("1/2")).toBeVisible();
+  expect(select).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Enter}");
+  expect(select).toHaveBeenCalledExactlyOnceWith("src/web/index.ts");
+
+  select.mockClear();
+  await search.fill("src/");
+  await userEvent.keyboard("{ArrowUp}{Enter}{ArrowDown}");
+  expect(select.mock.calls).toEqual([
+    ["src/server/index.ts"],
+    ["src/server/index.ts"],
+    ["src/web/index.ts"],
+  ]);
+  await expect.element(search).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(findTreeRow("src/web/index.ts")).toBeNull());
+  expect(findTreeRow("src/server/index.ts")).not.toBeNull();
+});
+
+it("keeps filtering as more changes load and reveals files outside the search", async () => {
+  const paged = (more: boolean, selectedPath: string | null = null) => (
+    <div className="flex h-[400px] w-[300px]">
+      <DiffFileTree
+        ariaLabel="Files"
+        entries={[
+          { path: "one.ts", status: "modified" },
+          ...(more ? [{ path: "two.ts", status: "added" as const }] : []),
+        ]}
+        selectedPath={selectedPath}
+        onSelectFile={() => {}}
+        footer={<button type="button">Load more files</button>}
+      />
+    </div>
+  );
+  await using screen = await render(paged(false));
+  const search = screen.getByRole("searchbox", { name: "Search files" });
+  await search.fill("two");
+  await expect.element(screen.getByText("No matching files.")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Load more files" })).toBeVisible();
+  expect(findTreeRow("one.ts")).toBeNull();
+  await screen.rerender(paged(true));
+  await vi.waitFor(() => expect(findTreeRow("two.ts")).not.toBeNull());
+  expect(findTreeRow("one.ts")).toBeNull();
+  await screen.rerender(paged(true, "one.ts"));
+  await vi.waitFor(() => expect(findTreeRow("one.ts")).not.toBeNull());
+  await expect.element(search).toHaveValue("");
 });

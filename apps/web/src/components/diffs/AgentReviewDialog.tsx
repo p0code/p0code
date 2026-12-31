@@ -16,6 +16,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../ui/dialog";
+import { DiffFileSearch } from "./DiffFileSearch";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface AgentReviewProps {
@@ -61,7 +62,21 @@ function AgentReviewForm({ target, cwd, source, files, ignoreWhitespace }: Agent
   // A live refresh may remove files or introduce new ones while the dialog is open.
   const [selection, setSelection] = useState(() => new Set(paths));
   const selected = paths.filter((path) => selection.has(path));
-  const allSelected = selected.length === paths.length;
+  const [query, setQuery] = useState("");
+  const filter = query.trim().toLowerCase();
+  const shown = filter ? paths.filter((path) => path.toLowerCase().includes(filter)) : paths;
+  const shownSelected = filter
+    ? shown.filter((path) => selection.has(path)).length
+    : selected.length;
+  const allShownSelected = shown.length > 0 && shownSelected === shown.length;
+  const toggleShown = (checked: boolean) => {
+    const next = new Set(selected);
+    for (const path of shown) {
+      if (checked) next.add(path);
+      else next.delete(path);
+    }
+    setSelection(next);
+  };
   const comparison =
     source.kind === "commit"
       ? gt`Commit ${{ sha: (source.headRef ?? source.id).slice(0, 12) }}`
@@ -132,19 +147,40 @@ function AgentReviewForm({ target, cwd, source, files, ignoreWhitespace }: Agent
           </div>
         </fieldset>
         <div className="overflow-hidden rounded-lg border">
-          <label className="flex cursor-pointer items-center gap-2 border-b bg-muted/50 px-3 py-2 text-sm font-medium">
-            <Checkbox
-              aria-label={gt`Select all files`}
-              checked={allSelected}
-              indeterminate={!allSelected && selected.length > 0}
-              onCheckedChange={(checked) => setSelection(new Set(checked ? paths : []))}
-            />
-            <T>
-              <Var>{selected.length}</Var> of <Var>{paths.length}</Var> files selected
-            </T>
-          </label>
+          {(paths.length > 1 || query) && (
+            <div className="border-b p-1">
+              <DiffFileSearch query={query} onQueryChange={setQuery} />
+            </div>
+          )}
+          {shown.length > 0 ? (
+            <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b bg-muted/50 px-3 py-1">
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+                <Checkbox
+                  checked={allShownSelected}
+                  indeterminate={!allShownSelected && shownSelected > 0}
+                  onCheckedChange={toggleShown}
+                />
+                {filter ? gt`All matches (${{ count: shown.length }})` : gt`Select all files`}
+              </label>
+              {filter && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={allShownSelected && selected.length === shown.length}
+                  onClick={() => setSelection(new Set(shown))}
+                >
+                  <T>Select only matches</T>
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div role="status" className="px-3 py-4 text-sm text-muted-foreground">
+              <T>No matching files.</T>
+            </div>
+          )}
           <div className="max-h-[35dvh] overflow-y-auto overscroll-contain">
-            {paths.map((path) => (
+            {shown.map((path) => (
               <label
                 key={path}
                 className="flex cursor-pointer items-center gap-2 px-3 py-2 hover:bg-accent"
@@ -162,6 +198,14 @@ function AgentReviewForm({ target, cwd, source, files, ignoreWhitespace }: Agent
         </div>
       </DialogPanel>
       <DialogFooter>
+        <span
+          role="status"
+          className="self-center text-xs text-muted-foreground max-sm:order-last sm:me-auto"
+        >
+          <T>
+            <Var>{selected.length}</Var> of <Var>{paths.length}</Var> files selected
+          </T>
+        </span>
         <DialogClose render={<Button variant="outline" />}>
           <T>Cancel</T>
         </DialogClose>

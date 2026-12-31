@@ -1,4 +1,27 @@
 {
+  "c0d2b5c889bfab8f": "Esta máquina não faz parte do perfil ativo. Mude para um perfil que a inclua e tente de novo.",
+  "bf04bf0766da347d": [
+    "Adicionar ",
+    ["machine"],
+    " a “",
+    ["profile"],
+    "” e conectar? Este perfil mostrará os projetos e as conversas da máquina."
+  ],
+  "a6126873cf4d5e6a": ["Adicionar armazenamento a ", ["target"]],
+  "90d12ebd5c45513c": [
+    "Preservar a pasta abaixo em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". O aplicativo será reiniciado. Outros arquivos fora das pastas montadas podem ser perdidos."
+  ],
+  "09a77eec6cf7514e": "Aprovar e reiniciar",
   "77f78f66018de43b": "Insira um código de pareamento ou confira Configurações → Compartilhamento e acesso → Relay auto-hospedado → Permitir pareamento pela conta na outra máquina.",
   "9f95b609ef3341cf": "Somente sessões com permissão para configurar o relay podem alterar esta opção.",
   "55164220969829bc": "Reconecte o relay para verificar o pareamento pela conta.",
@@ -3906,6 +3929,7 @@
   "abcf000ed92b58d6": [["provider"], ": ", ["used"], "% usado"],
   "c37dddc8b3a5a072": "Solicitações de resposta",
   "b2aa6fb05d67719f": "Implantações com falha",
+  "a3a757da09429992": "Trabalho em segundo plano",
   "2a1adc374948a52f": "Nada precisa da sua atenção",
   "1d9511ccf1bc7f39": "Status da implantação não carregado",
   "1d8d992f311ad550": "Atividade dos agentes",
@@ -7758,6 +7782,7 @@
   "c09ae2eda0c0bdb5": "Esta conexão não pode alterar uma ou mais das threads selecionadas.",
   "b80b9f86f2172c46": "Todos os projetos",
   "7f1ecb85ce32596b": "Falha ao copiar o branch",
+  "f5e67330f1884c88": "Não foi possível copiar os links das conversas",
   "373e4ba119612e4e": "Falha ao copiar o ID da thread",
   "98fc8937fe327596": "O título da thread não pode ficar vazio",
   "44d341907571bd4f": "Falha ao renomear a thread",
@@ -7785,6 +7810,7 @@
   "09c559484f1464e3": ["Adiar (", ["count"], ")"],
   "bc5ec5a92e253965": "Personalizado…",
   "fa42b012b8ca6b25": ["Mover para projeto… (", ["count"], ")"],
+  "5bb7efbccefcf2b7": ["Copiar links das conversas (", ["count"], ")"],
   "0dd9c50df357f591": ["Marcar como não lida (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Excluir (", ["count"], ")"],
   "67b15904fced4288": [
@@ -11593,6 +11619,7 @@
     }
   ],
   "55b936e3014e16c8": "Abrir diff",
+  "0a669d9783403000": "Abrir diff",
   "61ec59d311a6d89f": "Na fila",
   "faafe7a671300409": "Executando",
   "38d6f9a6c39ef905": "Aguardando",
@@ -12448,6 +12475,8 @@
   "8ff77c87ee6c689f": "Bugs e regressões",
   "4eaa6daa3cbe4ffe": "Testes que faltam",
   "60be730d7d5032dc": "Desempenho",
+  "f7e917a9014ee6ed": ["Todos os resultados (", ["count"], ")"],
+  "7ef2107db6c1d6e0": "Selecionar apenas os resultados",
   "251cb6e75ce5e828": "Selecionar todos os arquivos",
   "0c8875b16ec0463d": "Pedir uma revisão ao agente",
   "5bef3135920bef83": "Adicione ao rascunho um pedido de revisão em modo somente leitura. Você pode editá-lo antes de enviar.",
@@ -14395,6 +14424,9 @@
     ],
     " no host."
   ],
+  "3fb625ee9ba104cc": "Descartar desenho?",
+  "4a4e37a41d3de9da": "Azul",
+  "fbc42fda191fad27": "Área de desenho",
   "2dc7537ebf8980d5": "O host recusou. Verifique se você tem acesso de gravação ao repositório de origem e se o branch não mudou desde que esta página carregou.",
   "5562b950268e9d66": "O host recusou. Verifique se você tem acesso de gravação ao Actions e se estas execuções de workflow ainda aguardam aprovação.",
   "372cde75448ab688": "Merge automático (merge)",
@@ -18536,6 +18568,8 @@
   "4461664e77ac57f6": "Agent account switching for outside clients",
   "450a2adc716f74ab": "Mantém threads relacionadas desta máquina juntas na barra lateral, com threads de outros projetos e máquinas. Os agentes dela podem ler e alterar grupos. Ative em cada máquina. Enquanto estiver desativado, as threads mantêm seus grupos, mas nada os mostra.",
   "2f50aa20dc2b1bf0": "Grupos de threads",
+  "7f40166cb70b290f": "Use p0 thread tree para ver a hierarquia de subagentes neste servidor e quais aguardam sua resposta.",
+  "e957373dca64c1ad": "Árvore de subagentes na CLI",
   "6ed23386edd76d2f": "Mostra os alertas abertos do Dependabot na página Issues para os projetos do GitHub que esta máquina implantou.",
   "b5232e82fd015c9d": "Alertas de projetos implantados",
   "d15c3375b72fa1de": "Mostra as threads das pastas em duas linhas: o título e, abaixo, os itens que você coloca no cartão de thread da barra lateral em Aparência.",
@@ -22514,6 +22548,7 @@
   "97159b8f9c3349a4": "uso cota limite de taxa redefinir recuperar continuar",
   "cac7d70a0cd22347": "ocultar agrupar em execução monitoramento threads caixa de entrada barra lateral prateleira",
   "d35074611f0cec40": "agente chat persistente equipe compartilhar tarefas agendadas",
+  "6295e6e739bd7128": "p0 thread tree",
   "743dda5e37bdd614": "beta pastas projeto árvore barra lateral clássica",
   "148c5d5e18620c17": "uso limites expiração créditos de redefinição guardados passes",
   "671fa3d081648757": "beta MCP provedor conta permissão",
@@ -23515,6 +23550,7 @@
   "0d709badaca36087": [["name"], ": ", ["usage"]],
   "a8a79aa2f38c0d46": "Segmento",
   "6bbf019322d4310a": "Limite de $0",
+  "3da5b37c0ca3a403": "Ordenar por",
   "9840df5b75b814b7": "Saldo",
   "809a44f7d19a7a67": "Gerenciar uso",
   "79dc57b3b1a40f91": [
@@ -26052,6 +26088,8 @@
   "f948a19c5ed8ab10": "O controle do computador precisa de permissão de Acessibilidade",
   "265e6161942dfa42": "Permita que agentes controlem um app neste Mac. Você ainda precisa aprovar cada sessão.",
   "dac5505b207112f7": "Acessibilidade permitida",
-  "eec2441e146fb9c8": "Ative o p0code em Acessibilidade. Se ele não aparecer, arraste o app para a lista ou clique no ícone para mostrá-lo no Finder.",
-  "b63a6703c6903f56": "computer_use"
+  "a4504e6b2016131b": "Ative o p0code em Acessibilidade. Se ele não aparecer, arraste o app para a lista ou clique no ícone para mostrá-lo no Finder. Se já estiver ativado, encerre o p0code e abra-o novamente.",
+  "b63a6703c6903f56": "computer_use",
+  "dedccd81746fd341": "Permita o acesso às chaves para carregar as máquinas salvas. Aguarde antes de emparelhá-las novamente.",
+  "994eaa4a185d513d": "Desbloqueie as chaves do sistema, encerre o p0code e abra-o novamente. As máquinas exibidas pelo T3 Connect talvez já estejam salvas. As novas conexões são temporárias."
 }

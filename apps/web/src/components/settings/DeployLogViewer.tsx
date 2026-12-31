@@ -1,6 +1,13 @@
 import type { DeployRecord, DeploymentState, EnvironmentId } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon, CopyIcon, RefreshCwIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  CopyIcon,
+  RefreshCwIcon,
+} from "lucide-react";
 import { type RefObject, useId, useRef, useState } from "react";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { deployEnvironment } from "../../state/deploy";
@@ -105,11 +112,18 @@ export function DeployLogViewer({
   const state = status.data?.state ?? deployment.state;
   const [filter, setFilter] = useState("");
   const query = filter.trim();
-  const fullLog = logs.data?.join("\n") ?? "";
+  // Freeze the log while reading older lines, even if the live buffer rolls over.
+  const [pausedLog, setPausedLog] = useState<string | null>(null);
+  const fullLog = pausedLog ?? logs.data?.join("\n") ?? "";
   const { output, offsets } = findLogMatches(fullLog, query);
   const [selected, setSelected] = useState<number | null>(null);
   const current = Math.min(selected ?? offsets.length - 1, offsets.length - 1);
   const start = offsets[current];
+  const jumpToLatest = () => {
+    setPausedLog(null);
+    setSelected(null);
+    outputRef.current?.scrollTo({ top: 0 });
+  };
   const step = (delta: 1 | -1) => {
     if (offsets.length) setSelected((current + delta + offsets.length) % offsets.length);
   };
@@ -127,7 +141,7 @@ export function DeployLogViewer({
       finalFocus={triggerRef}
     >
       <div className="flex max-h-[50dvh] shrink-0 flex-wrap items-center gap-x-4 gap-y-2 overflow-y-auto border-b px-4 py-3 sm:px-6 sm:py-4 sm:pe-14">
-        <div className="min-w-0 flex-1 max-sm:basis-full max-sm:pe-10">
+        <div className="relative min-w-0 flex-1 pe-10 max-sm:basis-full max-sm:pe-20">
           <DialogTitle id={titleId}>
             <span className="line-clamp-2">
               <T>
@@ -145,6 +159,22 @@ export function DeployLogViewer({
               <span className="truncate">{accountName}</span>
             </span>
           </DialogDescription>
+          {pausedLog !== null ? (
+            <div className="absolute end-0 top-1/2 -translate-y-1/2 max-sm:end-10">
+              <Button
+                variant="outline"
+                size="icon-sm-pill"
+                aria-label={gt`Jump to latest`}
+                title={gt`Jump to latest`}
+                onClick={() => {
+                  jumpToLatest();
+                  outputRef.current?.focus({ preventScroll: true });
+                }}
+              >
+                <ArrowDownIcon aria-hidden />
+              </Button>
+            </div>
+          ) : null}
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
           <InputGroup className="flex-1 basis-44 sm:basis-56">
@@ -155,9 +185,8 @@ export function DeployLogViewer({
               maxLength={4096}
               value={filter}
               onChange={(event) => {
-                if (!event.target.value.trim()) outputRef.current?.scrollTo({ top: 0 });
                 setFilter(event.target.value);
-                setSelected(null);
+                jumpToLatest();
               }}
               onKeyDown={(event) => {
                 if (
@@ -204,6 +233,7 @@ export function DeployLogViewer({
           <Button
             variant="outline"
             onClick={() => {
+              jumpToLatest();
               logs.refresh();
               status.refresh();
             }}
@@ -230,6 +260,10 @@ export function DeployLogViewer({
       {/* Anchor at the newest line without changing the order of selected or copied text. */}
       <div
         ref={outputRef}
+        onScroll={(event) => {
+          // In a reverse column, the bottom is zero and scrolling up makes scrollTop negative.
+          setPausedLog(event.currentTarget.scrollTop < -1 ? fullLog : null);
+        }}
         role="region"
         aria-labelledby={titleId}
         tabIndex={0}

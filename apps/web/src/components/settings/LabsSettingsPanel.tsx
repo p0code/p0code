@@ -49,6 +49,7 @@ export function LabsSettingsPanel() {
       </SettingsSection>
       <SettingsSection title={gt`Agents`}>
         <BotsRow />
+        <ThreadTreeRow />
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
         <BackgroundCompactionRow />
@@ -238,6 +239,29 @@ function AgentScreensRow() {
           checked={settings.agentScreensEnabled}
           onCheckedChange={(checked) => updateSettings({ agentScreensEnabled: Boolean(checked) })}
           aria-label={gt`Agent desktop access`}
+        />
+      }
+    />
+  );
+}
+
+function ThreadTreeRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("thread-tree-cli")}
+      settingKeys={["threadTreeEnabled"]}
+      description={gt`Use p0 thread tree to see nested subagents and which ones need input on this server.`}
+      control={
+        <ScopedSwitch
+          settingKeys={["threadTreeEnabled"]}
+          checked={settings.threadTreeEnabled}
+          onCheckedChange={(checked) => updateSettings({ threadTreeEnabled: Boolean(checked) })}
+          aria-label={gt`Subagent tree in the CLI`}
         />
       }
     />

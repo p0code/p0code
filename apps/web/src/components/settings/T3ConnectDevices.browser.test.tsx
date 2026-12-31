@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { BridgeError, EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -95,4 +95,39 @@ it("offers manual pairing directly when the bridge is unavailable", async () => 
   await screen.getByRole("button", { name: "Pair with code" }).click();
   expect(screen.onPair).toHaveBeenCalledExactlyOnceWith(prefill);
   expect(request).not.toHaveBeenCalled();
+});
+
+it("uses the full-access link's own address when an older bridge rejects a device sign-in", async () => {
+  await using screen = await setup();
+  const host = "https://trusted.example";
+  request
+    .mockResolvedValueOnce({
+      _tag: "Failure",
+      cause: Cause.fail(
+        new BridgeError({
+          message:
+            "T3 Connect rejected this sign-in for automatic pairing. Choose Pair with code and enter a code from the other machine.",
+        }),
+      ),
+    })
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: {
+        type: "credential",
+        environmentId: device.environmentId,
+        urls: [host],
+        credential: "LINK",
+      },
+    })
+    .mockResolvedValueOnce({ _tag: "Success", value: true })
+    .mockResolvedValueOnce({ _tag: "Success", value: device.environmentId });
+  await screen.getByRole("button", { name: "Connect" }).click();
+  await vi.waitFor(() =>
+    expect(request).toHaveBeenLastCalledWith({
+      host,
+      pairingCode: "LINK",
+      expectedEnvironmentId: device.environmentId,
+    }),
+  );
+  expect(screen.onPair).not.toHaveBeenCalled();
 });

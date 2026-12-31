@@ -1,3 +1,4 @@
+import { SavedConnectionsNotice } from "../SavedConnectionsNotice";
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -762,6 +763,7 @@ export function AddEnvironmentDialog({
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-4">
+            <SavedConnectionsNotice />
             {listsMachines ? (
               <AddableMachineList
                 {...addable}

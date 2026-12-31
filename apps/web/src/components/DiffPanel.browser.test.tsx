@@ -463,7 +463,7 @@ it("appends an agent review of only the chosen diff files to the current draft a
         },
       ],
     });
-  const data = Atom.make(changed(["src/new.ts", "skip.ts", "gone.ts", "hidden.test.ts"]));
+  const data = Atom.make(changed(["src/new.ts", "skip.ts", "src/gone.ts", "hidden.test.ts"]));
   state.previews.set("main", data);
   useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
   const drafts = useComposerDraftStore.getState();
@@ -484,15 +484,27 @@ it("appends an agent review of only the chosen diff files to the current draft a
   await userEvent.click(checkbox("Select all files"));
   await expect.element(add).toBeDisabled();
   await userEvent.click(checkbox("Select all files"));
-  await userEvent.click(checkbox("skip.ts"));
+  const search = dialog.getByRole("searchbox", { name: "Search files" });
+  await search.fill("SRC/");
+  await userEvent.click(dialog.getByRole("button", { name: "Select only matches" }));
+  await search.fill("skip");
+  await userEvent.click(checkbox("All matches (1)"));
+  await expect.element(dialog.getByText("3 of 3 files selected")).toBeVisible();
+  await userEvent.click(checkbox("All matches (1)"));
+  await search.fill("src/");
   await userEvent.click(checkbox("Missing tests"));
   await userEvent.click(checkbox("Bugs and regressions"));
   await expect.element(add).toBeDisabled();
   await userEvent.click(checkbox("Performance"));
   await act(() =>
-    context.registry.set(data, changed(["src/new.ts", "skip.ts", "late.ts", "hidden.test.ts"])),
+    context.registry.set(data, changed(["src/new.ts", "skip.ts", "src/late.ts", "hidden.test.ts"])),
   );
-  await expect.element(checkbox("late.ts")).not.toBeChecked();
+  await expect.element(checkbox("src/late.ts")).not.toBeChecked();
+  await expect.element(checkbox("All matches (2)")).toHaveAttribute("aria-checked", "mixed");
+  await search.fill("nothing");
+  await expect.element(dialog.getByText("No matching files.")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(checkbox("skip.ts")).not.toBeChecked();
   await userEvent.click(add);
   await userEvent.click(hide);
   const prompt = drafts.getComposerDraft(context.threadRef)?.prompt;

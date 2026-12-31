@@ -12,6 +12,7 @@ import {
   DeployProjectRollbackInput,
   DeployRecord,
   DeployStartInput,
+  DeployStoragePath,
   type DeploymentState,
   type ProjectId,
   type ThreadId,
@@ -30,6 +31,7 @@ export const MAX_APPROVALS_PER_PROJECT = 20;
 const MAX_LISTED_RECORDS = 200;
 
 export type HeldDeploy =
+  | { readonly approval: DeployPendingApproval; readonly storagePath: string }
   | { readonly approval: DeployPendingApproval; readonly request: DeployStartInput }
   | { readonly approval: DeployPendingApproval; readonly rollback: DeployProjectRollbackInput };
 
@@ -96,8 +98,9 @@ const decodeMapping = Schema.decodeUnknownEffect(DeployProjectMapping);
 const decodeRecord = Schema.decodeUnknownEffect(DeployRecord);
 const ProfileIdsJson = Schema.fromJsonString(Schema.Array(AccountProfileId));
 const ApprovalJson = Schema.fromJsonString(DeployPendingApproval);
-/** Rolls back only when the stored row carries the rollback wrapper; legacy rows are a deploy. */
+/** Legacy rows are unwrapped deploy requests. */
 const StoredRequest = Schema.Union([
+  Schema.Struct({ operation: Schema.Literal("add-storage"), path: DeployStoragePath }),
   Schema.Struct({
     operation: Schema.Literal("rollback"),
     input: DeployProjectRollbackInput,
@@ -111,12 +114,11 @@ const decodeApproval = Schema.decodeUnknownEffect(ApprovalJson);
 const encodeApproval = Schema.encodeEffect(ApprovalJson);
 const decodeRequest = Schema.decodeUnknownEffect(RequestJson);
 const encodeRequest = Schema.encodeEffect(RequestJson);
-const isRollbackRequest = Schema.is(
-  Schema.Struct({
-    operation: Schema.Literal("rollback"),
-    input: DeployProjectRollbackInput,
-  }),
-);
+const storedRequest = (held: HeldDeploy, accountId?: string): typeof StoredRequest.Type => {
+  if ("storagePath" in held) return { operation: "add-storage", path: held.storagePath };
+  if ("rollback" in held) return { operation: "rollback", input: held.rollback };
+  return accountId === undefined ? held.request : { ...held.request, accountId };
+};
 
 interface AccountRow {
   readonly id: string;
@@ -204,9 +206,12 @@ const heldOf = (row: ApprovalRow) =>
     approval: decodeApproval(row.approval_json),
     request: decodeRequest(row.request_json),
   }).pipe(
-    Effect.map(({ approval, request }): HeldDeploy =>
-      isRollbackRequest(request) ? { approval, rollback: request.input } : { approval, request },
-    ),
+    Effect.map(({ approval, request }): HeldDeploy => {
+      if (!("operation" in request)) return { approval, request };
+      return request.operation === "rollback"
+        ? { approval, rollback: request.input }
+        : { approval, storagePath: request.path };
+    }),
   );
 
 /** Every store failure (SQL or a row that no longer decodes) is a `storage-failed` DeployError. */
@@ -309,7 +314,8 @@ const make = Effect.gen(function* () {
                 ),
               );
               if (held === null || held.approval.accountId !== fromId) continue;
-              if (targetProjects.has(held.approval.projectId)) {
+              // A storage decision is bound to the account shown on its original card.
+              if ("storagePath" in held || targetProjects.has(held.approval.projectId)) {
                 yield* sql`DELETE FROM deploy_approvals WHERE id = ${held.approval.id}`;
                 continue;
               }
@@ -317,13 +323,7 @@ const make = Effect.gen(function* () {
                 encodeApproval({ ...held.approval, accountId: toId }),
               );
               // The held request names its account too, and approving runs it as-is.
-              const request = yield* stored(
-                encodeRequest(
-                  "rollback" in held
-                    ? { operation: "rollback" as const, input: held.rollback }
-                    : { ...held.request, accountId: toId },
-                ),
-              );
+              const request = yield* stored(encodeRequest(storedRequest(held, toId)));
               yield* sql`
                 UPDATE deploy_approvals
                 SET account_id = ${toId}, approval_json = ${approvalJson}, request_json = ${request}
@@ -445,13 +445,7 @@ const make = Effect.gen(function* () {
     insertApproval: Effect.fn("DeployStore.insertApproval")(function* (held) {
       const approval = held.approval;
       const approvalJson = yield* stored(encodeApproval(approval));
-      const requestJson = yield* stored(
-        encodeRequest(
-          "rollback" in held
-            ? { operation: "rollback" as const, input: held.rollback }
-            : held.request,
-        ),
-      );
+      const requestJson = yield* stored(encodeRequest(storedRequest(held)));
       yield* stored(
         sql.withTransaction(
           Effect.gen(function* () {

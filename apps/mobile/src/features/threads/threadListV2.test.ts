@@ -215,9 +215,9 @@ describe("resolveThreadListV2Status", () => {
   });
 
   it.each([
-    { roster: "dev server", task: { kind: "command" }, status: "working" },
+    { roster: "background command", task: { kind: "command" }, status: "waiting" },
     { roster: "dev server watchdog", task: { kind: "monitor" }, status: "working" },
-    { roster: "awaited command", task: { kind: "command", awaited: true }, status: "working" },
+    { roster: "awaited command", task: { kind: "command", awaited: true }, status: "waiting" },
   ] as const)(
     "presents an unseen completion with a $roster roster as $status",
     ({ task, status }) => {
@@ -233,6 +233,7 @@ describe("resolveThreadListV2Status", () => {
       );
 
       expect(resolveThreadListV2Status(thread)).toBe(status);
+      expect(resolveThreadListV2RowStatus(thread)).toBe(status);
       expect(threadHasUnseenCompletion(thread)).toBe(true);
     },
   );

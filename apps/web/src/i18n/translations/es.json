@@ -1,4 +1,27 @@
 {
+  "c0d2b5c889bfab8f": "Este equipo no está en el perfil activo. Cambia a un perfil que lo incluya y vuelve a intentarlo.",
+  "bf04bf0766da347d": [
+    "¿Añadir ",
+    ["machine"],
+    " a «",
+    ["profile"],
+    "» y conectar? Este perfil mostrará los proyectos e hilos del equipo."
+  ],
+  "a6126873cf4d5e6a": ["Añadir almacenamiento a ", ["target"]],
+  "90d12ebd5c45513c": [
+    "Conservar la siguiente carpeta en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " mediante ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". La aplicación se reiniciará. Se pueden perder otros archivos fuera de las carpetas montadas."
+  ],
+  "09a77eec6cf7514e": "Aprobar y reiniciar",
   "77f78f66018de43b": "Introduce un código de vinculación o revisa Ajustes → Uso compartido y acceso → Relay autoalojado → Permitir vinculación de cuenta en el otro equipo.",
   "9f95b609ef3341cf": "Solo las sesiones con permiso para configurar el relay pueden cambiar este ajuste.",
   "55164220969829bc": "Vuelve a conectar el relay para comprobar la vinculación de cuenta.",
@@ -3904,6 +3927,7 @@
   "abcf000ed92b58d6": [["provider"], ": ", ["used"], "% usado"],
   "c37dddc8b3a5a072": "Solicitudes de respuesta",
   "b2aa6fb05d67719f": "Despliegues fallidos",
+  "a3a757da09429992": "Trabajo en segundo plano",
   "2a1adc374948a52f": "Nada necesita tu atención",
   "1d9511ccf1bc7f39": "Estado del despliegue no cargado",
   "1d8d992f311ad550": "Actividad de agentes",
@@ -7757,6 +7781,7 @@
   "c09ae2eda0c0bdb5": "Esta conexión no puede cambiar uno o más de los hilos seleccionados.",
   "b80b9f86f2172c46": "Todos los proyectos",
   "7f1ecb85ce32596b": "No se pudo copiar la rama",
+  "f5e67330f1884c88": "No se pudieron copiar los enlaces de los hilos",
   "373e4ba119612e4e": "No se pudo copiar el ID del hilo",
   "98fc8937fe327596": "El título del hilo no puede estar vacío",
   "44d341907571bd4f": "No se pudo cambiar el nombre del hilo",
@@ -7784,6 +7809,7 @@
   "09c559484f1464e3": ["Posponer (", ["count"], ")"],
   "bc5ec5a92e253965": "Personalizado…",
   "fa42b012b8ca6b25": ["Mover a proyecto… (", ["count"], ")"],
+  "5bb7efbccefcf2b7": ["Copiar enlaces de los hilos (", ["count"], ")"],
   "0dd9c50df357f591": ["Marcar como no leídos (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Eliminar (", ["count"], ")"],
   "67b15904fced4288": [
@@ -11552,6 +11578,7 @@
     }
   ],
   "55b936e3014e16c8": "Abrir diff",
+  "0a669d9783403000": "Abrir diff",
   "61ec59d311a6d89f": "En cola",
   "faafe7a671300409": "En ejecución",
   "38d6f9a6c39ef905": "Esperando",
@@ -12417,6 +12444,8 @@
   "8ff77c87ee6c689f": "Errores y regresiones",
   "4eaa6daa3cbe4ffe": "Pruebas que faltan",
   "60be730d7d5032dc": "Rendimiento",
+  "f7e917a9014ee6ed": ["Todas las coincidencias (", ["count"], ")"],
+  "7ef2107db6c1d6e0": "Seleccionar solo coincidencias",
   "251cb6e75ce5e828": "Seleccionar todos los archivos",
   "0c8875b16ec0463d": "Pedir una revisión al agente",
   "5bef3135920bef83": "Añade al borrador una solicitud de revisión en modo de solo lectura. Puedes editarla antes de enviarla.",
@@ -14361,6 +14390,9 @@
     ],
     " se fusionó en el host."
   ],
+  "3fb625ee9ba104cc": "¿Descartar el dibujo?",
+  "4a4e37a41d3de9da": "Azul",
+  "fbc42fda191fad27": "Lienzo de dibujo",
   "2dc7537ebf8980d5": "El host lo rechazó. Comprueba que tienes acceso de escritura al repositorio de origen y que la rama no se ha movido desde que se cargó esta página.",
   "5562b950268e9d66": "El host lo rechazó. Comprueba que tienes acceso de escritura a Actions y que estas ejecuciones de flujos de trabajo siguen esperando aprobación.",
   "372cde75448ab688": "Fusión automática (merge)",
@@ -18500,6 +18532,8 @@
   "4461664e77ac57f6": "Agent account switching for outside clients",
   "450a2adc716f74ab": "Mantén juntos en la barra lateral los hilos relacionados de esta máquina, con hilos de otros proyectos y máquinas. Sus agentes pueden leer y cambiar los grupos. Actívalo en cada máquina. Mientras está desactivado, sus hilos conservan sus grupos, pero nada los muestra.",
   "2f50aa20dc2b1bf0": "Grupos de hilos",
+  "7f40166cb70b290f": "Usa p0 thread tree para ver los subagentes anidados de este servidor y cuáles necesitan una respuesta.",
+  "e957373dca64c1ad": "Árbol de subagentes en la CLI",
   "6ed23386edd76d2f": "Muestra las alertas abiertas de Dependabot en la página Incidencias para los proyectos de GitHub que esta máquina ha desplegado.",
   "b5232e82fd015c9d": "Alertas de proyectos desplegados",
   "d15c3375b72fa1de": "Muestra los hilos de las carpetas en dos líneas: el título y, debajo, los elementos que colocas en la tarjeta de hilo de la barra lateral en Apariencia.",
@@ -22479,6 +22513,7 @@
   "97159b8f9c3349a4": "uso cuota límite de uso restablecer recuperar continuar",
   "cac7d70a0cd22347": "ocultar agrupar en ejecución seguimiento hilos bandeja de entrada barra lateral estante en curso",
   "d35074611f0cec40": "agente chat persistente equipo compartir tareas programadas",
+  "6295e6e739bd7128": "p0 thread tree",
   "743dda5e37bdd614": "beta carpetas proyecto árbol barra lateral clásica",
   "148c5d5e18620c17": "uso límites caducidad créditos de restablecimiento acumulados pases",
   "671fa3d081648757": "beta MCP proveedor cuenta permiso",
@@ -23492,6 +23527,7 @@
   "0d709badaca36087": [["name"], ": ", ["usage"]],
   "a8a79aa2f38c0d46": "Segmento",
   "6bbf019322d4310a": "Límite de 0 $",
+  "3da5b37c0ca3a403": "Ordenar por",
   "9840df5b75b814b7": "Saldo",
   "809a44f7d19a7a67": "Gestionar uso",
   "79dc57b3b1a40f91": [
@@ -26047,6 +26083,8 @@
   "f948a19c5ed8ab10": "El control del ordenador requiere acceso a Accesibilidad",
   "265e6161942dfa42": "Permite que los agentes controlen una app en este Mac. Seguirás aprobando cada sesión.",
   "dac5505b207112f7": "Acceso a Accesibilidad permitido",
-  "eec2441e146fb9c8": "Activa p0code en Accesibilidad. Si no aparece, arrastra la app a la lista o haz clic en su icono para mostrarla en el Finder.",
-  "b63a6703c6903f56": "computer_use"
+  "a4504e6b2016131b": "Activa p0code en Accesibilidad. Si no aparece, arrastra la app a la lista o haz clic en su icono para mostrarla en el Finder. Si ya está activado, cierra p0code y vuelve a abrirlo.",
+  "b63a6703c6903f56": "computer_use",
+  "dedccd81746fd341": "Permite el acceso al llavero para cargar tus equipos guardados. Espera antes de volver a vincularlos.",
+  "994eaa4a185d513d": "Desbloquea el llavero del sistema, cierra p0code y vuelve a abrirlo. Puede que los equipos de T3 Connect ya estén guardados. Las conexiones nuevas son temporales."
 }

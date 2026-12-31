@@ -5,9 +5,9 @@ import {
   terminalOutputPlainText,
   terminalOutputSpans,
 } from "@t3tools/shared/terminalOutput";
-import { T, Var, useGT } from "gt-react";
-import { CheckIcon, CopyIcon } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { T, Var, msg, useGT, useMessages } from "gt-react";
+import { ArrowDownIcon, CheckIcon, CopyIcon } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useTheme } from "../../hooks/useTheme";
@@ -48,18 +48,7 @@ export function CommandOutputPanel(props: {
       ? props.source(input)
       : orchestrationEnvironment.v2.commandOutput({ environmentId: props.environmentId, input }),
   );
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const followRef = useRef(true);
-  const text = data?.output.text ?? "";
-  const { resolvedTheme } = useTheme();
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pins the output scroller's scrollTop to the bottom after each commit while the user follows
-  useLayoutEffect(() => {
-    const element = scrollRef.current;
-    if (element && followRef.current) element.scrollTop = element.scrollHeight;
-  });
-
-  if (text.length === 0) {
+  if (!data?.output.text) {
     if (error) {
       return (
         <div className="text-destructive">
@@ -82,6 +71,29 @@ export function CommandOutputPanel(props: {
       </div>
     );
   }
+  return (
+    <CommandOutputBody
+      key={JSON.stringify([props.environmentId, props.threadId, props.itemId])}
+      live={data.output}
+    />
+  );
+}
+
+function CommandOutputBody({ live }: { live: CommandOutputView["output"] }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // A streaming replacement can discard older lines. Keep the user's view and Copy in sync.
+  const [paused, setPaused] = useState<CommandOutputView["output"] | null>(null);
+  const { text, truncated } = paused ?? live;
+  const { resolvedTheme } = useTheme();
+  const m = useMessages();
+  const jump = m(msg("Jump to latest"));
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pins the output scroller's scrollTop to the bottom after each commit while the user follows
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    if (element && !paused) element.scrollTop = element.scrollHeight;
+  });
+
   // Parse after all hooks to preserve the text/theme compiler cache.
   const spans = terminalOutputSpans(text, TERMINAL_PALETTES[resolvedTheme]);
   return (
@@ -90,12 +102,13 @@ export function CommandOutputPanel(props: {
         ref={scrollRef}
         onScroll={(event) => {
           const element = event.currentTarget;
-          followRef.current =
+          const following =
             element.scrollHeight - element.scrollTop - element.clientHeight <= FOLLOW_SLACK_PX;
+          setPaused(following ? null : (paused ?? live));
         }}
         className="max-h-80 min-w-0 flex-1 overflow-auto text-muted-foreground"
       >
-        {data?.output.truncated ? (
+        {truncated ? (
           <div className="italic">
             <T>Earlier output not shown</T>
           </div>
@@ -112,7 +125,27 @@ export function CommandOutputPanel(props: {
           ),
         )}
       </div>
-      <CopyCommandOutput text={text} />
+      <div className="flex shrink-0 flex-col gap-1 pointer-coarse:gap-5">
+        <CopyCommandOutput text={text} />
+        {paused ? (
+          <SharedTooltipTrigger
+            label={jump}
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={jump}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setPaused(null);
+                }}
+              />
+            }
+          >
+            <ArrowDownIcon className="size-3" />
+          </SharedTooltipTrigger>
+        ) : null}
+      </div>
     </div>
   );
 }

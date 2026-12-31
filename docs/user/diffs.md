@@ -13,13 +13,17 @@ Open the Diff pane in the right panel (web and desktop) and choose a source from
 
 In [multi-repo projects](./multi-repo-projects.md), use the repository picker beside the source picker to filter by repository.
 
+To jump between files in the Diff pane or a pull request's **Code** tab, open the file tree and type part of a path in **Search files**. Press `Enter` to open the highlighted file. `↑` and `↓` open the previous or next matching file and wrap at either end. Press `Escape` to clear the filter.
+
 - **Find in diff**: Click into a diff and press `mod+f` to search across all loaded files (automatically unfolds matching files; `Enter` / `Shift+Enter` navigates matches).
 
 ## Ask an agent to review files
 
 On web and desktop, open **Changes**, **Uncommitted**, or a commit in the Diff pane. Select **Ask agent to review** in the toolbar. Choose files and what to check, then select **Add to draft**.
 
-The list starts with the files shown in the pane, including collapsed files. Hidden test files stay out of the request. The request includes the selected repository, comparison, and file paths. It asks for findings in chat with severity, file and line, impact, and a suggested fix.
+The list starts with the files shown in the pane, including collapsed files. Hidden test files stay out of the request. Search for part of a path such as `src/api/` and choose **Select only matches** to narrow the review to those files. To add or remove a group while keeping your other choices, toggle **All matches**. Clear the search to see the full selection.
+
+The request includes the selected repository, comparison, and file paths. It asks for findings in chat with severity, file and line, impact, and a suggested fix.
 
 The request appears after your existing draft. You can edit it before sending. Nothing is sent or posted automatically. For a working tree review, the agent reads the files as they exist when it runs.
 

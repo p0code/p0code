@@ -153,6 +153,7 @@ export const migrationManifest: Array<readonly [number, string]> = [
   [142, "TurnHistoryReadIndexes"],
   [143, "LimitRecoveryWakeIndex"],
   [144, "GitHubActionWatchIndex"],
+  [145, "TimelineHistoryReadIndexes"],
 ];
 
 export const FIRST_V2_MIGRATION_ID = 55;

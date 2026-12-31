@@ -2,7 +2,7 @@ import "~/index.css";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { AddSecretDialog } from "./AddSecretDialog";
 
@@ -56,4 +56,32 @@ it("sends a secret only to its server and inserts only the file reference after 
   expect(onAdd.mock.calls.flat().join(" ")).toContain(file);
   expect(onAdd.mock.calls.flat().join(" ")).not.toContain("private-test-value");
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+it("masks the value until the reveal button is pressed", async () => {
+  await using _screen = await render(
+    <AddSecretDialog
+      environmentId={EnvironmentId.make("env-1")}
+      threadId={ThreadId.make("thread")}
+      takenNames={[]}
+      onAdd={vi.fn()}
+      close={vi.fn()}
+    />,
+  );
+  const value = page.getByRole("textbox", { name: "Value" });
+  const toggle = page.getByRole("button", { name: "Show Value" });
+  const masking = () => getComputedStyle(value.element()).getPropertyValue("-webkit-text-security");
+
+  await userEvent.type(value, "demo_only");
+  expect(masking()).toBe("disc");
+
+  await userEvent.click(toggle);
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+  expect(masking()).toBe("none");
+  await expect.element(value).toHaveFocus();
+
+  await userEvent.click(toggle);
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+  expect(masking()).toBe("disc");
+  await expect.element(value).toHaveValue("demo_only");
 });

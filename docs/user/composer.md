@@ -23,6 +23,11 @@ Attach up to **100 files** per message:
 - **Images**: Up to 10 MiB each, 80 MiB total per message. HEIC/HEIF photos are converted to JPEG, and oversized photos are resized automatically.
 - **Other files (including videos)**: Up to 50 MiB each (subject to environment limits). Video attachments pass a file path; only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos natively to Gemini models.
 
+To sketch an idea, open the paperclip menu on web or desktop, or tap **+** on mobile.
+Choose **Draw**, sketch with your mouse, finger, or pen, then choose **Attach to chat**.
+The drawing appears as a PNG in your draft. Add any instructions before you send it
+to a model that accepts images.
+
 You can drag or paste images into the web or desktop composer. HEIC and HEIF
 photos are converted to JPEG there and when selected from the mobile photo
 library; photos over the image limit are also resized to fit. On mobile, you can

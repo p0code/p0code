@@ -38,6 +38,7 @@ vi.mock(import("../../state/orchestration"), async (importOriginal) => {
 
 import { render } from "../../../test/render";
 import { backgroundWorkNowItem } from "./ThreadActivityBanners";
+import { CommandOutputPanel } from "./CommandOutputPanel";
 import { ThreadNow } from "./ThreadNow";
 
 it("offers to open a subagent running in a linked environment", async () => {
@@ -178,4 +179,39 @@ it("offers Details for a task the line already shows only when the line is cut o
   await copy.click();
   expect(write).toHaveBeenCalledWith("Building…\nPackaging: 75%\n");
   await expect.element(dialog).toBeVisible();
+});
+
+it("keeps the visible command output while reading earlier lines and returns to live output", async () => {
+  const content = (phase: string) =>
+    Array.from({ length: 70 }, (_, index) => `${phase}: packaging chunk ${index + 1}`).join("\n");
+  const view = (atom: ReturnType<typeof commandOutput>) => (
+    <div className="font-mono text-xs whitespace-pre-wrap">
+      <CommandOutputPanel
+        source={() => atom}
+        environmentId={EnvironmentId.make("test")}
+        threadId={ThreadId.make("thread")}
+        itemId={TurnItemId.make("shell-item")}
+      />
+    </div>
+  );
+  await using screen = await render(view(commandOutput(content("Build"))));
+  const output = screen.getByText(/Build: packaging chunk 1/).element();
+  expect(output.scrollTop).toBeGreaterThan(0);
+  output.scrollTop = 0;
+  const jump = screen.getByRole("button", { name: "Jump to latest" });
+  await expect.element(jump).toBeVisible();
+  await screen.rerender(view(commandOutput(content("Deploy"), true)));
+  expect(output.scrollTop).toBe(0);
+  expect(output.textContent).toContain("Build: packaging chunk 1");
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await screen.getByRole("button", { name: "Copy to clipboard" }).click();
+  expect(write).toHaveBeenCalledWith(content("Build"));
+  await jump.click();
+  await expect.element(jump).not.toBeInTheDocument();
+  expect(output.textContent).toContain("Deploy: packaging chunk 70");
+  expect(output.scrollTop).toBeGreaterThan(0);
+  output.scrollTop = 0;
+  await expect.element(jump).toBeVisible();
+  output.scrollTop = output.scrollHeight;
+  await expect.element(jump).not.toBeInTheDocument();
 });

@@ -31,7 +31,21 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-const first = threadWithHistory("search-first", 1);
+const first = {
+  ...threadWithHistory("search-first", 1),
+  pullRequests: [
+    {
+      host: "github.com",
+      repository: "p0code/p0code",
+      number: 4242,
+      url: "https://github.com/p0code/p0code/pull/4242",
+      source: "manual" as const,
+      linkedAt: "2026-01-01T00:00:00.000Z",
+      snapshot: null,
+      stack: null,
+    },
+  ],
+};
 const second = threadWithHistory("search-second", 1);
 const storageKey = "t3code:thread-search-history:v1";
 
@@ -170,4 +184,32 @@ it("widens the header icon buttons' touch targets without covering each other", 
   expect(hit(box.left + box.width / 2, box.bottom + 8)).toBe(newThread);
   const edge = projects.getBoundingClientRect();
   expect(hit(edge.right - 2, edge.top + edge.height / 2)).toBe(projects);
+});
+
+it("narrows thread search by linked PR and clears the filter with Escape", async () => {
+  const { app, search, results } = await openSearchApp();
+  await using _app = app;
+  const filter = page.getByRole("button", { name: /Filter by status/ });
+  await filter.click();
+  const prs = page.getByRole("menuitemradio", { name: "Pull requests" });
+  await expect.element(prs).toBeVisible();
+  await prs.click();
+  await expect.element(results.getByRole("option")).toHaveLength(1);
+  await expect
+    .element(results.getByRole("option", { name: new RegExp(first.title) }))
+    .toBeVisible();
+  await expect.element(search).toHaveFocus();
+  await userEvent.fill(search, "search-second");
+  await expect.element(results).not.toBeInTheDocument();
+  await filter.click();
+  await page.getByRole("menuitemradio", { name: "All", exact: true }).click();
+  await expect
+    .element(results.getByRole("option", { name: new RegExp(second.title) }))
+    .toBeVisible();
+  await filter.click();
+  await prs.click();
+  await expect.element(search).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(search).toHaveValue("");
+  await expect.element(filter).toHaveAccessibleName("Filter by status");
 });

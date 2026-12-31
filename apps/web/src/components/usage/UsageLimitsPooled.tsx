@@ -18,7 +18,14 @@ import {
 import { T, Var, useGT, useMessages, plural, part } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import { AlertTriangleIcon, ExternalLinkIcon, TicketIcon } from "lucide-react";
+import {
+  AlertTriangleIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ChevronsUpDownIcon,
+  ExternalLinkIcon,
+  TicketIcon,
+} from "lucide-react";
 import {
   createContext,
   Fragment,
@@ -41,6 +48,7 @@ import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
 import { ExpiredCredentialNotices } from "./ExpiredCredentialNotices";
 import { collectExpiredCredentialAccounts } from "./expiredCredentials";
@@ -525,10 +533,12 @@ function SegmentTrigger({
 
 function PoolBar({
   pool,
+  order,
   color,
   now,
 }: {
   readonly pool: LimitPoolWindow;
+  readonly order: readonly number[];
   readonly color: string;
   readonly now: number;
 }) {
@@ -536,7 +546,8 @@ function PoolBar({
   const gt = useGT();
   return (
     <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-x-3 gap-y-1.5">
-      {pool.columns.map((member, position) => {
+      {order.map((position) => {
+        const member = pool.columns[position]!;
         // Use the same number across windows, even when an account only reports some of them.
         const index = pool.columns.length > 1 ? position + 1 : null;
         return member.window ? (
@@ -566,15 +577,17 @@ function PoolBar({
 
 function PoolWindowCard({
   pool,
+  order,
   color,
   now,
   label,
   description,
 }: {
   readonly pool: LimitPoolWindow;
+  readonly order: readonly number[];
   readonly color: string;
   readonly now: number;
-  readonly label?: string | null | undefined;
+  readonly label?: ReactNode;
   readonly description?: string | undefined;
 }) {
   const m = useMessages();
@@ -632,11 +645,47 @@ function PoolWindowCard({
           </span>
         ) : null}
       </div>
-      <PoolBar pool={pool} color={color} now={now} />
+      <PoolBar pool={pool} order={order} color={color} now={now} />
       {description ? (
         <p className="text-xs text-muted-foreground @xl/limits:col-span-2">{description}</p>
       ) : null}
     </div>
+  );
+}
+
+function QuotaSortButton({
+  label,
+  direction,
+  onClick,
+}: {
+  readonly label: string;
+  readonly direction: "ascending" | "descending" | undefined;
+  readonly onClick: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const mode = useClientSettings((settings) => settings.usageDisplayMode);
+  const action = `${gt`Sort by`} ${label} (% ${formatUsageModeWord(mode, m)})`;
+  const Icon =
+    direction === undefined
+      ? ChevronsUpDownIcon
+      : direction === "descending"
+        ? ArrowDownIcon
+        : ArrowUpIcon;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<button type="button" />}
+        aria-label={direction ? `${action} ${direction === "descending" ? "↓" : "↑"}` : action}
+        aria-pressed={direction !== undefined}
+        className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded text-start hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:text-primary"
+        onClick={onClick}
+      >
+        {label}
+        <Icon aria-hidden className="size-3.5 shrink-0 opacity-70" />
+      </TooltipTrigger>
+      <TooltipPopup>{action}</TooltipPopup>
+    </Tooltip>
   );
 }
 
@@ -645,6 +694,31 @@ function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: nu
   const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
   const windows = displayLimitWindows(pool);
   const m = useMessages();
+  const mode = useClientSettings((settings) => settings.usageDisplayMode);
+  const [sort, setSort] = useState<{ key: string; direction: "ascending" | "descending" } | null>(
+    null,
+  );
+  function cycleSort(key: string) {
+    if (sort?.key !== key) setSort({ key, direction: "descending" });
+    else if (sort.direction === "descending") setSort({ key, direction: "ascending" });
+    else setSort(null);
+  }
+  const sortedWindow = windows.find(
+    (window) => window.members.length > 1 && `${window.kind}:${window.id}` === sort?.key,
+  );
+  // Keep the same account numbers across windows. Missing readings always come last.
+  const order = pool.accounts.map((_, index) => index);
+  if (sortedWindow && sort) {
+    order.sort((a, b) => {
+      const left = sortedWindow.columns[a]!.window;
+      const right = sortedWindow.columns[b]!.window;
+      if (!left || !right) return Number(!left) - Number(!right);
+      return (
+        (displayUsagePercent(left, mode) - displayUsagePercent(right, mode)) *
+        (sort.direction === "descending" ? -1 : 1)
+      );
+    });
+  }
   return (
     <section className="@container/limits flex min-w-0 flex-col gap-3">
       <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
@@ -660,13 +734,25 @@ function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: nu
       {windows.map((window) => {
         const details =
           pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
+        const key = `${window.kind}:${window.id}`;
         return (
           <PoolWindowCard
-            key={`${window.kind}:${window.id}`}
+            key={key}
             pool={window}
+            order={order}
             color={color}
             now={now}
-            label={details?.label}
+            label={
+              window.members.length > 1 ? (
+                <QuotaSortButton
+                  label={details?.label ?? window.label}
+                  direction={sortedWindow === window ? sort?.direction : undefined}
+                  onClick={() => cycleSort(key)}
+                />
+              ) : (
+                details?.label
+              )
+            }
             description={details?.description}
           />
         );

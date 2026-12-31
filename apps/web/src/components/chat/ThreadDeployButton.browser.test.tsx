@@ -412,6 +412,19 @@ describe("ThreadDeployButton", () => {
       expect(
         output.element().querySelector("mark")!.getBoundingClientRect().top,
       ).toBeGreaterThanOrEqual(output.element().getBoundingClientRect().top);
+      // A live buffer rollover must not replace the snapshot while stepping through it.
+      const latest = dialog.getByRole("button", { name: "Jump to latest" });
+      await expect.element(latest).toBeVisible();
+      mocks.logLines = ["after rollover [Err]"];
+      await userEvent.keyboard("{Enter}");
+      expect(active()).toBe("[err]");
+      await userEvent.click(latest);
+      await expect.element(dialog.getByText("1/1")).toBeVisible();
+      expect(output.element().textContent).toBe("after rollover [Err]");
+      mocks.logLines = ["unrelated text", ...matching];
+      await filter.fill("");
+      await filter.fill("[err]");
+      await userEvent.keyboard("{Enter}");
       await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
       expect(active()).toBe("[Err]");
       await userEvent.click(dialog.getByRole("button", { name: "Previous match" }));
