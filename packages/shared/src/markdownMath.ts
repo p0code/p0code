@@ -64,7 +64,7 @@ export function mayContainMath(text: string): boolean {
     mayContainDollarMath(text) ||
     text.includes("\\(") ||
     text.includes("\\[") ||
-    /(?:`{3,}|~{3,})[ \t]*math\b/.test(text)
+    /(?:(?<!`)`{3,}|(?<!~)~{3,})[ \t]*math\b/.test(text)
   );
 }
 

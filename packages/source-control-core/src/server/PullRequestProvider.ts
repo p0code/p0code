@@ -22,6 +22,7 @@ import type {
   PullRequestListState,
   PullRequestMergeCapabilities,
   PullRequestMergeMethod,
+  PullRequestMergeQueueEntry,
   PullRequestMergeQueueRemoval,
   PullRequestMergeability,
   PullRequestOmittedFileStat,
@@ -137,6 +138,7 @@ export interface ProviderChangeRequestSummary {
   readonly headSha?: string | undefined;
   /** Absent means the read did not report auto-merge state, not that it is off. */
   readonly autoMergeEnabled?: boolean | undefined;
+  readonly mergeQueue?: PullRequestMergeQueueEntry | undefined;
   readonly autoMergeMethod?: PullRequestMergeMethod | undefined;
 }
 
@@ -285,6 +287,7 @@ export interface ProviderChangeRequestDetail extends ProviderChangeRequest {
   readonly baseComparison?: PullRequestBaseComparison;
   readonly behindBy?: number;
   readonly autoMergeEnabled?: boolean;
+  readonly mergeQueue?: PullRequestMergeQueueEntry;
   readonly autoMergeMethod?: PullRequestMergeMethod;
   readonly workflowApprovalsRequired?: number;
   readonly mergeQueueRemoval?: PullRequestMergeQueueRemoval;
