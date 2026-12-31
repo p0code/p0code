@@ -186,6 +186,15 @@ describe("document preview contents", () => {
     );
   });
 
+  it("keeps unescaped high bytes in RTF list markers and text", () => {
+    const source = String.raw`{\rtf1\ansi{\fonttbl{\f0 Arial;}{\f3\fcharset2 Symbol;}}{\listtext\f3 ${"\xb7"}\tab}one\par{\listtext\f0 ${"\x95"}\tab}two ${"\x80\xe9"}}`;
+    const result = openRtf(Uint8Array.from(source, (char) => char.charCodeAt(0)).buffer);
+    if (result.type !== "document") throw new Error("Expected document");
+    expect(result.pages[0]!.html).toBe(
+      "<p data-rtf-whitespace>\u2022\tone<br>\u2022\ttwo \u20ac\u00e9</p>",
+    );
+  });
+
   it("shows characters LibreOffice saved in the Symbol font as the symbols, not private-use boxes", () => {
     const result = openRtf(
       bytes(
@@ -333,6 +342,18 @@ describe("document preview contents", () => {
                   text: ["\r 10%|#         |", "\r100%|##########|\n", "done\r\n", "🚀 ready\rX\n"],
                 },
                 { data: { "text/html": ["<b>Results</b>"], "text/plain": ["Results"] } },
+                {
+                  data: {
+                    "image/svg+xml": ['<svg xmlns="http://www.w3.org/2000/svg">', "<g/></svg>"],
+                    "text/plain": "<graphviz.graphs.Digraph>",
+                  },
+                },
+                {
+                  data: {
+                    "image/svg+xml": '<svg xmlns="http://www.w3.org/2000/svg"><g>',
+                    "text/plain": "cut-off SVG label",
+                  },
+                },
                 { output_type: "display_data", data: { "text/markdown": ["| a |\n", "|---|"] } },
                 { data: { "text/plain": "plain wins", "text/markdown": "**markdown**" } },
                 {
@@ -401,6 +422,12 @@ describe("document preview contents", () => {
             { kind: "text", text: "42\n" },
             { kind: "text", text: "100%|##########|\ndone\nX  ready\n" },
             { kind: "html", text: "<b>Results</b>" },
+            {
+              kind: "image",
+              text: `data:image/svg+xml;charset=utf-8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>')}`,
+              fallback: "<graphviz.graphs.Digraph>",
+            },
+            { kind: "text", text: "cut-off SVG label" },
             { kind: "text", text: "| a |\n|---|" },
             { kind: "text", text: "plain wins" },
             { kind: "text", text: "**saved markdown**" },

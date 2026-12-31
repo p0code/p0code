@@ -330,34 +330,35 @@ it.effect("shares the turn and full-thread diff budget across real Git batches",
   }).pipe(Effect.provide(layerTest)),
 );
 
+function repository(
+  name: string,
+  cwd: string,
+  entries: ReadonlyArray<readonly [ordinal: number, runId: RunId | null]>,
+) {
+  const id = CheckpointScopeId.make(`scope:checkpoint-diff-v2:${name}`);
+  return {
+    scope: {
+      id,
+      runId: firstRunId,
+      kind: "manual" as const,
+      cwd,
+      label: name,
+      repositoryPath: cwd,
+    },
+    checkpoints: entries.map(([ordinalWithinScope, runId]) => ({
+      scopeId: id,
+      runId,
+      ordinalWithinScope,
+      appRunOrdinal: null,
+      status: "ready" as const,
+      ref: CheckpointRef.make(`refs/t3/test/${name}/${ordinalWithinScope}`),
+    })),
+  };
+}
+
 it.effect("adds a patch for each tracked repository that changed in the range", () => {
   const projection = makeProjection();
   const thirdRunId = RunId.make("run:checkpoint-diff-v2:3");
-  const repository = (
-    name: string,
-    cwd: string,
-    entries: ReadonlyArray<readonly [ordinal: number, runId: RunId | null]>,
-  ) => {
-    const id = CheckpointScopeId.make(`scope:checkpoint-diff-v2:${name}`);
-    return {
-      scope: {
-        id,
-        runId: firstRunId,
-        kind: "manual" as const,
-        cwd,
-        label: name,
-        repositoryPath: cwd,
-      },
-      checkpoints: entries.map(([ordinalWithinScope, runId]) => ({
-        scopeId: id,
-        runId,
-        ordinalWithinScope,
-        appRunOrdinal: null,
-        status: "ready" as const,
-        ref: CheckpointRef.make(`refs/t3/test/${name}/${ordinalWithinScope}`),
-      })),
-    };
-  };
   const sibling = repository("shared", "/work/shared", [
     [1, null],
     [2, secondRunId],
@@ -442,6 +443,117 @@ it.effect("adds a patch for each tracked repository that changed in the range", 
       turnTwo.repositories?.map((entry) => entry.name),
       ["shared"],
     );
+  }).pipe(Effect.provide(layer));
+});
+
+const OWN_PATCH = "diff --git a/own.ts b/own.ts\n";
+const MARKER = "\n\n[truncated]";
+
+it.effect.each([
+  {
+    name: "the thread patch was cut",
+    threadBytes: 10_000_005,
+    repositories: { first: "own" },
+    threadDiffBytes: 10_000_000,
+    threadDiffMarked: true,
+    expected: [],
+    repositoryCalls: [],
+  },
+  {
+    name: "the thread patch fits exactly",
+    threadBytes: 10_000_000,
+    repositories: { first: "own", second: "own" },
+    threadDiffBytes: 10_000_000 + MARKER.length,
+    threadDiffMarked: true,
+    expected: [],
+    repositoryCalls: ["first numstat", "second numstat", "first numstat"],
+  },
+  {
+    name: "the only repository left holds nothing but a pull",
+    threadBytes: 10_000_000,
+    repositories: { first: "imported" },
+    threadDiffBytes: 10_000_000,
+    threadDiffMarked: false,
+    expected: [],
+    repositoryCalls: ["first numstat", "first numstat"],
+  },
+  {
+    name: "an earlier repository used the rest",
+    threadBytes: 10_000_000 - OWN_PATCH.length,
+    repositories: { first: "own", second: "own" },
+    threadDiffBytes: 10_000_000 - OWN_PATCH.length,
+    threadDiffMarked: false,
+    expected: [{ name: "first", diff: `${OWN_PATCH}${MARKER}` }],
+    repositoryCalls: [
+      "first numstat",
+      "second numstat",
+      "first numstat",
+      "first patch",
+      "second numstat",
+    ],
+  },
+] as const)("reads no repository patch once the diff budget is spent: $name", (testCase) => {
+  const projection = makeProjection();
+  const header = "diff --git a/file.ts b/file.ts\n";
+  const threadPatch = header + "x".repeat(testCase.threadBytes - header.length);
+  const tracked = Object.entries(testCase.repositories).map(([name, kind]) => {
+    const cwd = `/work/${name}`;
+    return {
+      name,
+      kind,
+      cwd,
+      ...repository(name, cwd, [
+        [0, null],
+        [1, firstRunId],
+      ]),
+    };
+  });
+  const repositoryCalls: string[] = [];
+  const layer = layerFor({
+    projection: Effect.succeed({
+      ...projection,
+      checkpointScopes: [
+        ...projection.checkpointScopes.map((scope) => ({ ...scope, cwd: "/work/app" })),
+        ...tracked.map((entry) => entry.scope),
+      ],
+      checkpoints: [
+        {
+          ...projection.checkpoints[0]!,
+          scopeId: firstScopeId,
+          runId: firstRunId,
+          appRunOrdinal: 1,
+          ref: CheckpointRef.make("refs/t3/test/first"),
+        },
+        ...projection.checkpoints,
+        ...tracked.flatMap((entry) => entry.checkpoints),
+      ],
+    }),
+    authoredPaths: new Set(["file.ts", "own.ts"]),
+    diffCheckpoints: (input) =>
+      Effect.sync(() => {
+        const repository = tracked.find((entry) => entry.cwd === input.cwd);
+        const format = input.format === "numstat" ? "numstat" : "patch";
+        if (repository !== undefined) repositoryCalls.push(`${repository.name} ${format}`);
+        if (format === "numstat") {
+          const file = repository === undefined ? "file.ts" : `${repository.kind}.ts`;
+          return `1\t0\t${file === "imported.ts" ? "upstream.ts" : file}\0`;
+        }
+        const patch = repository === undefined ? threadPatch : OWN_PATCH;
+        return patch.slice(0, input.maxOutputBytes);
+      }),
+  });
+
+  return Effect.gen(function* () {
+    const query = yield* CheckpointDiffQuery.CheckpointDiffQuery;
+    const result = yield* query.getTurnDiff({ threadId, fromTurnCount: 0, toTurnCount: 2 });
+
+    assert.strictEqual(result.diff.length, testCase.threadDiffBytes);
+    assert.strictEqual(result.diff.endsWith(MARKER), testCase.threadDiffMarked);
+    assert.deepEqual(
+      result.repositories?.map(({ name, diff }) => ({ name, diff })),
+      [...testCase.expected],
+    );
+    assert.deepEqual(repositoryCalls, [...testCase.repositoryCalls]);
   }).pipe(Effect.provide(layer));
 });
 

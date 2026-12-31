@@ -13638,6 +13638,18 @@
       }
     ]
   ],
+  "09f1f528b665c4e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["[blob: ", ["count"], " bajt]"],
+        "few": ["[blob: ", ["count"], " bajty]"],
+        "many": ["[blob: ", ["count"], " bajtów]"],
+        "other": ["[blob: ", ["count"], " bajta]"]
+      }
+    ]
+  ],
   "9d4119a99c21a0ed": "Podgląd ograniczony do pierwszego 1 MB.",
   "ebd8fcabd21bedb9": "Tylko do odczytu. Do 50 kolumn i 1024 znaków na komórkę. Zawartość obiektów blob jest pomijana.",
   "8962eefd148dc310": "Nazwa",
@@ -14176,7 +14188,18 @@
   "9d82ebf35bfb4043": "Nic się tutaj jeszcze nie stało.",
   "72676bb6ee0259c2": "Stan",
   "b41dac24853bef0c": "Udział",
-  "5bcb1854d06fdb27": [["hidden"], " ukrytych"],
+  "eeb78eea8e8a26a5": [
+    [
+      "hidden",
+      "plural",
+      {
+        "few": [["hidden"], " ukryte"],
+        "many": [["hidden"], " ukrytych"],
+        "one": [["hidden"], " ukryty"],
+        "other": [["hidden"], " ukrytych"]
+      }
+    ]
+  ],
   "e339f34bb2e4ad66": "Dowolny",
   "2b234896c0ffea22": [
     [
@@ -15236,7 +15259,18 @@
       }
     ]
   ],
-  "ddadb39f4b251309": [["count"], "+ plików"],
+  "4b385e7de73cb88a": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], "+ pliki"],
+        "many": [["count"], "+ plików"],
+        "one": [["count"], "+ plik"],
+        "other": [["count"], "+ plików"]
+      }
+    ]
+  ],
   "f192df1431dc553d": ["przeglągnięto w ", ["app"]],
   "b220feac2662ad6e": "przeglągnięto",
   "5ed25b84783d8069": "Te znaczniki są przechowywane tutaj, a nie na hoście",
@@ -20945,6 +20979,7 @@
       {
         "few": [["count"], " ukryte"],
         "many": [["count"], " ukrytych"],
+        "one": [["count"], " ukryty"],
         "other": [["count"], " ukrytych"]
       }
     ]
@@ -23850,9 +23885,9 @@
       "sessions",
       "plural",
       {
-        "few": [["sessions"], " sesje"],
+        "few": [["sessions"], " sesji"],
         "many": [["sessions"], " sesji"],
-        "one": [["sessions"], " sesja"],
+        "one": [["sessions"], " sesji"],
         "other": [["sessions"], " sesji"]
       }
     ],
