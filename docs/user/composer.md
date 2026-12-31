@@ -335,7 +335,7 @@ When a preview asks for a file password, enter it and select **Unlock**. p0code 
 
 Select an image or video attachment or link to preview it.
 
-- **Web and desktop**: Right-click media to save it or copy its path/URL.
+- **Web and desktop**: Right-click media to save it or copy its path/URL. To mark up an image for a reply, choose **Draw a copy and add to chat** in the preview, then **Done**. The copy goes into your draft and the original message stays unchanged.
 - **Desktop**: Right-click media or any file link and choose **Copy file** to paste the file itself into Finder, Explorer, or another app. A file on a remote environment is downloaded first. On Linux with Wayland, return to p0code if you switched away during the download; the copy finishes then.
 - **Mobile**: Long-press a thumbnail and choose **Save or share**.
 

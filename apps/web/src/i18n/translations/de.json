@@ -19475,6 +19475,7 @@
   "8b7c490563b1d818": ["Umgebungsvariable ", ["name"], " entfernen"],
   "cf7fe486f775ae12": ["Umgebungsvariable ", ["name"], " als sensibel markieren"],
   "478a8ec798376936": "Sensibel, separat gespeichert",
+  "1c18b45e2c18d161": "Auf einer Kopie zeichnen und sie zum Chat hinzufügen",
   "f8104fd35fd5272a": "Wert",
   "448ccd6e59d4ea70": ["Wert der Umgebungsvariable ", ["number"]],
   "b41cbbf5a30e12b5": "Sensible Werte werden separat gespeichert und nie an die App zurückgegeben. Gib einen neuen Wert ein, um einen gespeicherten umzubenennen oder als Klartext zu speichern.",

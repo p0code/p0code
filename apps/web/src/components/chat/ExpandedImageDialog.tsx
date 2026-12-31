@@ -1,4 +1,4 @@
-import { memo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { useGT } from "gt-react";
 import {
@@ -6,11 +6,13 @@ import {
   ChevronRightIcon,
   ImageIcon,
   MessageSquarePlusIcon,
+  LoaderCircleIcon,
   PencilIcon,
   TextIcon,
   XIcon,
 } from "lucide-react";
 import { cn } from "~/lib/utils";
+import { useStableCallback } from "../../hooks/useStableCallback";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import type { ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -18,6 +20,7 @@ import { resolveExternalWebLinkHost } from "./externalLinkContextMenu";
 import { useAssetUrlRefresh, useAssetUrlState } from "../../assets/assetUrls";
 import { OpenMediaLink } from "../media/OpenMediaLink";
 import { MediaActions, type MediaActionSource, useMediaActions } from "../media/MediaActions";
+import { toastManager } from "../ui/toast";
 import type { AttachPreviewFile } from "../media/mediaContent";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import { isContextMenuOpen } from "../../contextMenuFallback";
@@ -50,14 +53,13 @@ interface ExpandedImageDialogProps {
 }
 
 function AttachPreviewFileButton(props: {
-  readonly source: MediaActionSource;
+  readonly readAttachmentFile: () => Promise<File>;
   readonly disabled: boolean;
   readonly onAttach: AttachPreviewFile;
 }) {
   const gt = useGT();
-  const { readAttachmentFile, canReadMedia } = useMediaActions(props.source);
   const [attaching, setAttaching] = useState(false);
-  const disabled = props.disabled || !canReadMedia || attaching;
+  const disabled = props.disabled || attaching;
   const label = gt`Add to chat`;
   return (
     <SharedTooltipTrigger
@@ -69,7 +71,7 @@ function AttachPreviewFileButton(props: {
           onClick={() => {
             if (disabled) return;
             setAttaching(true);
-            void props.onAttach(readAttachmentFile).finally(() => setAttaching(false));
+            void props.onAttach(props.readAttachmentFile).finally(() => setAttaching(false));
           }}
           size="icon-micro"
           variant="overlay"
@@ -140,6 +142,15 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const zoomableImageRef = useRef<ZoomableImageHandle>(null);
   // Drawing happens in place over the current image, so the preview around it never moves.
   const [editing, setEditing] = useState(false);
+  const [drawingCopy, setDrawingCopy] = useState<EditedImage | null>(null);
+  const [preparingCopy, setPreparingCopy] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the editing session owns this URL until cancellation or dismissal
+  useEffect(
+    () => () => {
+      if (drawingCopy) URL.revokeObjectURL(drawingCopy.src);
+    },
+    [drawingCopy],
+  );
   const [editStatus, setEditStatus] = useState<ImageAnnotationStatus>({
     dirty: false,
     saving: false,
@@ -202,9 +213,39 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
       }
     : source;
 
+  const { readAttachmentFile, canReadMedia, assertCanReadMedia } = useMediaActions(actionsSource);
+  const beginDrawingCopy = async () => {
+    const button = editButtonRef.current;
+    if (!button || preparingCopy) return;
+    setPreparingCopy(true);
+    const prepare = async () => {
+      const file = await readAttachmentFile();
+      if (editButtonRef.current !== button) return;
+      // Confirm this format can be flattened before inviting the user to mark it up.
+      const bitmap = await createImageBitmap(file);
+      bitmap.close();
+      if (editButtonRef.current !== button) return;
+      assertCanReadMedia();
+      // Draw on the exact bytes being flattened, even when a file or URL changes.
+      setDrawingCopy({ file, src: URL.createObjectURL(file) });
+      setEditing(true);
+    };
+    await prepare().catch(() => {
+      if (editButtonRef.current === button)
+        toastManager.add({ type: "error", title: gt`Unable to load image.` });
+    });
+    setPreparingCopy(false);
+  };
+  const saveDrawingCopy = useStableCallback(async (file: File) => {
+    if (!editButtonRef.current || !onAttachFile || !drawingCopy) return null;
+    assertCanReadMedia();
+    const attached = await onAttachFile(async () => file);
+    return attached ? { file, src: drawingCopy.src } : null;
+  });
   const exitEdit = () => {
     // Commit the exit before focusing so the hidden header and its draw button show again.
     flushSync(() => {
+      setDrawingCopy(null);
       setEditing(false);
       setEditStatus({ dirty: false, saving: false });
     });
@@ -245,7 +286,17 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
 
   if (!item) return null;
   const isVideo = item.type === "video";
-  const editTarget = editing && !isVideo ? item.edit : undefined;
+  const drawLabel = item.edit ? gt`Draw on image` : gt`Draw a copy and add to chat`;
+  const editTarget = drawingCopy
+    ? {
+        file: drawingCopy.file,
+        name: drawingCopy.file.name,
+        mimeType: drawingCopy.file.type,
+        save: saveDrawingCopy,
+      }
+    : editing && !isVideo
+      ? item.edit
+      : undefined;
   const imageUnavailable = item.src === null || failedImageSrc === item.src;
   const openOriginalLink =
     item.originalUrl && resolveExternalWebLinkHost(item.originalUrl) !== null ? (
@@ -373,8 +424,10 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
               ) : null}
               {onAttachFile ? (
                 <AttachPreviewFileButton
-                  source={actionsSource}
+                  readAttachmentFile={readAttachmentFile}
                   disabled={
+                    !canReadMedia ||
+                    preparingCopy ||
                     (item.src === null && actionsSource.asset === undefined) ||
                     (!isVideo && failedImageSrc === item.src)
                   }
@@ -386,21 +439,31 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                   <SnapShotCopyButton onCopy={item.onCopySnapshot} />
                 </div>
               )}
-              {item.edit && !isVideo ? (
+              {(item.edit || onAttachFile) && !isVideo ? (
                 <SharedTooltipTrigger
+                  key={index}
                   render={
                     <Button
                       ref={editButtonRef}
-                      aria-label={gt`Draw on image`}
-                      disabled={showingAccessibilityDetails || imageUnavailable}
-                      onClick={() => setEditing(true)}
+                      aria-label={drawLabel}
+                      disabled={
+                        showingAccessibilityDetails ||
+                        imageUnavailable ||
+                        !canReadMedia ||
+                        preparingCopy
+                      }
+                      onClick={() => (item.edit ? setEditing(true) : void beginDrawingCopy())}
                       size="icon"
                       variant="media-close"
                     />
                   }
-                  label={gt`Draw on image`}
+                  label={drawLabel}
                 >
-                  <PencilIcon aria-hidden="true" />
+                  {preparingCopy ? (
+                    <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <PencilIcon aria-hidden="true" />
+                  )}
                 </SharedTooltipTrigger>
               ) : null}
               <Button
@@ -435,12 +498,15 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
             ) : (
               <ZoomableImage
                 ref={zoomableImageRef}
-                key={`${index}:${item.src}`}
-                src={item.src}
+                key={`${index}:${drawingCopy?.src ?? item.src}`}
+                src={drawingCopy?.src ?? item.src}
                 name={item.name}
                 mimeType={itemMimeType(item)}
                 onError={() => {
-                  setFailedImageSrc(item.src);
+                  if (drawingCopy)
+                    toastManager.add({ type: "error", title: gt`Unable to load image.` });
+                  else setFailedImageSrc(item.src);
+                  setDrawingCopy(null);
                   setEditing(false);
                   setEditStatus({ dirty: false, saving: false });
                 }}
@@ -452,6 +518,10 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                       onSave={async (file) => {
                         const edited = await editTarget.save(file);
                         if (!edited) return false;
+                        if (drawingCopy) {
+                          if (editButtonRef.current) close();
+                          return true;
+                        }
                         setEditedImages((current) => ({ ...current, [index]: edited }));
                         exitEdit();
                         return true;

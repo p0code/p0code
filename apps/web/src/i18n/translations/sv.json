@@ -19329,6 +19329,7 @@
   "8b7c490563b1d818": ["Ta bort miljövariabeln ", ["name"]],
   "cf7fe486f775ae12": ["Markera miljövariabeln ", ["name"], " som känslig"],
   "478a8ec798376936": "Känslig, lagras separat",
+  "1c18b45e2c18d161": "Rita på en kopia och lägg till den i chatten",
   "f8104fd35fd5272a": "värde",
   "448ccd6e59d4ea70": ["Värde för miljövariabel ", ["number"]],
   "b41cbbf5a30e12b5": "Känsliga värden lagras separat och skickas aldrig tillbaka till appen. Ange ett nytt värde för att byta namn på ett sparat värde eller göra det till klartext.",

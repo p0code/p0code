@@ -19222,6 +19222,7 @@
   "8b7c490563b1d818": ["Remove environment variable ", ["name"]],
   "cf7fe486f775ae12": ["Mark environment variable ", ["name"], " as sensitive"],
   "478a8ec798376936": "Sensitive, stored separately",
+  "1c18b45e2c18d161": "Draw a copy and add to chat",
   "f8104fd35fd5272a": "value",
   "448ccd6e59d4ea70": ["Environment variable value ", ["number"]],
   "b41cbbf5a30e12b5": "Sensitive values are stored separately and never returned to the app. Enter a new value to rename a saved one or make it plain text.",

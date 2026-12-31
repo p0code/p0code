@@ -19442,6 +19442,7 @@
   "8b7c490563b1d818": ["Remover a variável de ambiente ", ["name"]],
   "cf7fe486f775ae12": ["Marcar a variável de ambiente ", ["name"], " como sensível"],
   "478a8ec798376936": "Sensível, armazenado separadamente",
+  "1c18b45e2c18d161": "Desenhar em uma cópia e adicioná-la ao chat",
   "f8104fd35fd5272a": "valor",
   "448ccd6e59d4ea70": ["Valor da variável de ambiente ", ["number"]],
   "b41cbbf5a30e12b5": "Valores sensíveis são armazenados separadamente e nunca são devolvidos ao app. Informe um novo valor para renomear um valor salvo ou torná-lo texto simples.",

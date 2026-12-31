@@ -80,6 +80,57 @@ describe("ExpandedImageDialog", () => {
     await expect.element(screen.getByRole("button", { name: "Draw on image" })).toBeDisabled();
   });
 
+  it("adds a marked-up copy to a draft only after intake succeeds, without replacing the sent image", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 480;
+    canvas.height = 260;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    const item = { src: canvas.toDataURL(), name: "sent.png", mimeType: "image/png" };
+    const original = item.src;
+    const onClose = vi.fn();
+    const copies: File[] = [];
+    await using screen = await render(
+      <ExpandedImageDialog
+        preview={{ images: [item], index: 0 }}
+        onClose={onClose}
+        onAttachFile={async (readFile) => {
+          copies.push(await readFile());
+          return copies.length === 2;
+        }}
+      />,
+      { router: false },
+    );
+    const draw = screen.getByRole("button", { name: "Draw a copy and add to chat" });
+    await draw.click();
+    const overlay = screen.getByRole("img", { name: "Draw on sent.png" });
+    await expect.element(overlay).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(draw).toBeVisible();
+    expect(copies).toHaveLength(0);
+    await draw.click();
+    await expect.element(overlay).toBeVisible();
+    await screen.getByRole("button", { name: "Add a text label (T)" }).click();
+    await overlay.click({ position: { x: 45, y: 55 } });
+    await screen.getByRole("textbox", { name: "Text label" }).fill("Move this");
+    await userEvent.keyboard("{Enter}");
+    const done = screen.getByRole("button", { name: "Done" });
+    await done.click();
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    expect(onClose).not.toHaveBeenCalled();
+    await done.click();
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(item.src).toBe(original);
+    expect(copies).toHaveLength(2);
+    const bitmap = await createImageBitmap(copies[1]!);
+    context.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    expect(
+      context.getImageData(0, 0, canvas.width, canvas.height).data.some((value) => value !== 255),
+    ).toBe(true);
+  });
+
   it("Enter saves after using the canvas following a toolbar click", async () => {
     const canvas = document.createElement("canvas");
     canvas.width = 64;

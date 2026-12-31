@@ -3,7 +3,8 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { base64Bytes } from "~/lib/base64";
 
-export type AttachPreviewFile = (readFile: () => Promise<File>) => Promise<void>;
+/** Whether the active draft accepted the new attachment. */
+export type AttachPreviewFile = (readFile: () => Promise<File>) => Promise<boolean>;
 
 /** Resolves web references without inheriting the desktop renderer's custom app scheme. */
 export function resolveProtocolRelativeMediaUrl(src: string): string {

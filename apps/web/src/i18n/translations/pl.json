@@ -20853,6 +20853,7 @@
   "8b7c490563b1d818": ["Usuń zmienną środowiskową ", ["name"]],
   "cf7fe486f775ae12": ["Oznacz zmienną środowiskową ", ["name"], " jako wrażliwą"],
   "478a8ec798376936": "Wrażliwa, przechowywana osobno",
+  "1c18b45e2c18d161": "Rysuj na kopii i dodaj ją do czatu",
   "f8104fd35fd5272a": "wartość",
   "448ccd6e59d4ea70": ["Wartość zmiennej środowiskowej ", ["number"]],
   "b41cbbf5a30e12b5": "Wrażliwe wartości są przechowywane osobno i nigdy nie są zwracane do aplikacji. Wpisz nową wartość, aby podmienić zapisaną albo zamienić ją na zwykły tekst.",
