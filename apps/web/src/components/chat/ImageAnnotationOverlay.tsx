@@ -7,7 +7,14 @@ import {
 } from "~/lib/annotationStroke";
 import type { PreviewAnnotationPoint, PreviewAnnotationRect } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { EraserIcon, MoveUpRightIcon, PencilIcon, TypeIcon, Undo2Icon } from "lucide-react";
+import {
+  EraserIcon,
+  MoveUpRightIcon,
+  PencilIcon,
+  Redo2Icon,
+  TypeIcon,
+  Undo2Icon,
+} from "lucide-react";
 import { use, useEffect, useEffectEvent, useRef, useState, type PointerEvent } from "react";
 
 import { isContextMenuOpen } from "../../contextMenuFallback";
@@ -296,8 +303,9 @@ export function ImageAnnotationOverlay({
   const naturalSize = use(ZoomableImageNaturalSize);
   const [tool, setTool] = useState<AnnotationTool>("draw");
   const [color, setColor] = useState(target ? PRIMARY_COLOR : "#000000");
-  const [marks, setMarks] = useState<ReadonlyArray<Mark>>([]);
-  const [history, setHistory] = useState<ReadonlyArray<ReadonlyArray<Mark>>>([]);
+  const [history, setHistory] = useState<ReadonlyArray<ReadonlyArray<Mark>>>([[]]);
+  const [historyIndex, setHistoryIndex] = useState(0);
+  const marks = history[historyIndex]!;
   const [labelDraft, setLabelDraft] = useState<LabelDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -312,8 +320,8 @@ export function ImageAnnotationOverlay({
     input?.focus({ preventScroll: true });
   };
 
-  const showMarks = (next: ReadonlyArray<Mark>) => {
-    setMarks(next);
+  const showMarks = (index: number, next: ReadonlyArray<Mark>) => {
+    setHistoryIndex(index);
     onStatusChange({
       dirty: next.length > 0 || activeStrokeRef.current !== null,
       saving,
@@ -321,8 +329,9 @@ export function ImageAnnotationOverlay({
   };
 
   const commit = (next: ReadonlyArray<Mark>) => {
-    setHistory((current) => [...current, marks]);
-    showMarks(next);
+    // A new edit replaces the undone branch, including erasures and label changes.
+    setHistory([...history.slice(0, historyIndex + 1), next]);
+    showMarks(historyIndex + 1, next);
   };
 
   const finishLabel = () => {
@@ -346,14 +355,19 @@ export function ImageAnnotationOverlay({
   };
 
   const undo = () => {
+    if (saving || activeStrokeRef.current) return;
     if (labelDraft) {
       cancelLabel();
       return;
     }
-    const previous = history.at(-1);
-    if (!previous || saving) return;
-    setHistory(history.slice(0, -1));
-    showMarks(previous);
+    const previous = history[historyIndex - 1];
+    if (previous) showMarks(historyIndex - 1, previous);
+  };
+
+  const redo = () => {
+    if (saving || labelDraft || activeStrokeRef.current) return;
+    const next = history[historyIndex + 1];
+    if (next) showMarks(historyIndex + 1, next);
   };
 
   const done = async () => {
@@ -389,9 +403,15 @@ export function ImageAnnotationOverlay({
     const mod = isMac ? event.metaKey : event.ctrlKey;
     const otherMod = isMac ? event.ctrlKey : event.metaKey;
     const key = event.key.toLowerCase();
-    if (mod && !otherMod && !event.altKey && !event.shiftKey && key === "z") {
+    if (
+      mod &&
+      !otherMod &&
+      !event.altKey &&
+      (key === "z" || (!isMac && !event.shiftKey && key === "y"))
+    ) {
       event.preventDefault();
-      undo();
+      if (event.shiftKey || key === "y") redo();
+      else undo();
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
@@ -710,16 +730,26 @@ export function ImageAnnotationOverlay({
             </button>
           ))}
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={undo}
-          disabled={(!labelDraft && history.length === 0) || saving}
-          aria-label={gt`Undo`}
-        >
-          <Undo2Icon />
-          <span className="max-sm:sr-only">{gt`Undo`}</span>
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={undo}
+            disabled={(!labelDraft && historyIndex === 0) || saving}
+            aria-label={gt`Undo`}
+          >
+            <Undo2Icon />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={redo}
+            disabled={!!labelDraft || historyIndex === history.length - 1 || saving}
+            aria-label={gt`Redo`}
+          >
+            <Redo2Icon />
+          </Button>
+        </div>
         <Button
           ref={doneButtonRef}
           size="sm"

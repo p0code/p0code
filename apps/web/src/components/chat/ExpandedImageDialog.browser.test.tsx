@@ -475,3 +475,26 @@ it("exports a tap on blank paper as ink on an opaque PNG and retains it after a 
   const center = context.getImageData(canvas.width / 2 - 5, canvas.height / 2 - 5, 10, 10);
   expect(center.data.some((value) => value < 128)).toBe(true);
 });
+
+it("can redo an undone drawing until a new stroke replaces it", async () => {
+  await using screen = await render(
+    <ComposerDrawingDialog onAttach={vi.fn()} onClose={vi.fn()} />,
+    { router: false },
+  );
+  const attach = screen.getByRole("button", { name: "Attach to chat" });
+  const paper = screen.getByRole("img", { name: "Drawing canvas" });
+  const redo = screen.getByRole("button", { name: "Redo" });
+  const undo = screen.getByRole("button", { name: "Undo" });
+  await paper.click();
+  await userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
+  await expect.element(attach).toBeDisabled();
+  await redo.click();
+  await expect.element(attach).toBeEnabled();
+  await undo.click();
+  await userEvent.keyboard("{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}");
+  await expect.element(attach).toBeEnabled();
+  await undo.click();
+  await paper.click({ position: { x: 28, y: 28 } });
+  await expect.element(redo).toBeDisabled();
+  await expect.element(attach).toBeEnabled();
+});

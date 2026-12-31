@@ -10041,6 +10041,7 @@
   "01df4954e6f6ed98": "Each dedupe key must contain a valid request placeholder. The coalesce window must be whole seconds from 10 to 3600, or blank.",
   "cc96c451cbd93a5f": "Incomplete task",
   "6b02d0bb48326582": "Add a name, prompt, project, model, valid schedule, and checkout path if needed.",
+  "beb5e887d05e6b3a": "Redo",
   "8291edd601f8134e": "Project unavailable",
   "064fe3bf831fc9ef": "Choose a project in this environment.",
   "aed7d9326b2354d5": "Could not save task",
