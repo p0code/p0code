@@ -165,7 +165,9 @@ import {
 } from "./chat/rightPanelSurfacePreload";
 import { issueTrackerEnvironment } from "../state/issueTrackers";
 import { useEnvironmentQuery } from "../state/query";
-import { readThreadShell, useProjects } from "../state/entities";
+import { findLatestTurnChangingFile } from "@t3tools/client-runtime/state/thread-checkpoints";
+import { useDiffPanelStore } from "../diffPanelStore";
+import { readThreadCheckpointSummaries, readThreadShell, useProjects } from "../state/entities";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
 import { shellEnvironment } from "../state/shell";
 import { assetEnvironment } from "../state/assets";
@@ -989,6 +991,26 @@ function useChatMarkdownState(
     }
     return findAgentDirectoryMatch(workspaceRelativePath, agentRoots, searchRoot);
   };
+  const threadPanelRoot = (ref: ScopedThreadRef) => {
+    const shell = readThreadShell(ref);
+    return (
+      shell?.worktreePath ??
+      projects.find(
+        (project) => project.environmentId === environmentId && project.id === shell?.projectId,
+      )?.workspaceRoot
+    );
+  };
+  const resolveOpenInDiff = (fileLinkMeta: MarkdownFileLinkMeta) => {
+    const path = fileLinkMeta.workspaceRelativePath;
+    if (!threadRef || path === null || !cwd || cwd !== threadPanelRoot(threadRef)) return null;
+    if (scopedThreadKey(rightPanelHostRef(threadRef)) !== scopedThreadKey(threadRef)) return null;
+    const match = findLatestTurnChangingFile(readThreadCheckpointSummaries(threadRef), path);
+    if (!match) return null;
+    return () => {
+      useDiffPanelStore.getState().selectTurn(threadRef, match.summary.runId, match.path);
+      useRightPanelStore.getState().open(threadRef, "diff");
+    };
+  };
   const openFileInPanel = (
     fileLinkMeta: MarkdownFileLinkMeta,
     panelPath: string,
@@ -997,12 +1019,7 @@ function useChatMarkdownState(
     if (!threadRef) return;
     // The panel reads relative paths from the thread's folder. A pull request body's `cwd` is the
     // checkout of its repository, which can be another folder.
-    const shell = readThreadShell(threadRef);
-    const panelRoot =
-      shell?.worktreePath ??
-      projects.find(
-        (project) => project.environmentId === environmentId && project.id === shell?.projectId,
-      )?.workspaceRoot;
+    const panelRoot = threadPanelRoot(threadRef);
     const resolvePath = (path: string) =>
       cwd && panelRoot !== undefined && cwd !== panelRoot
         ? resolveWorkspaceFilePath(path, cwd)
@@ -1111,6 +1128,7 @@ function useChatMarkdownState(
         resolveCopyPaths={async () =>
           markdownFileCopyPaths(fileLinkMeta, await resolveHostPath(), cwd)
         }
+        resolveOpenInDiff={() => resolveOpenInDiff(fileLinkMeta)}
         onOpenInPanel={(path, isDirectory) => openFileInPanel(fileLinkMeta, path, isDirectory)}
         onOpenMedia={
           threadRef && canPreviewMedia
