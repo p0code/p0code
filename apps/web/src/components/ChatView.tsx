@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { type LegendListRef } from "@legendapp/list/react";
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { useGT, useMessages, plural, part as gtPart } from "gt-react";
+import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { useBoxesSending } from "./chat/ComposerBoxesSend";
 import {

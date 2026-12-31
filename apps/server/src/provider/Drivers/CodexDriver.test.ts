@@ -1084,7 +1084,6 @@ it.layer(layerTest)("CodexDriver", (it) => {
           environment: [],
           config: { ...CodexDriver.defaultConfig(), homePath: codexHome },
         }).pipe(
-          Effect.provideService(CodexHomeParentWatcher, silentParentWatcher),
           Effect.provideService(FileSystem.FileSystem, {
             ...fs,
             watch: () => Stream.never,

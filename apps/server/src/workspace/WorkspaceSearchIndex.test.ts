@@ -925,13 +925,8 @@ const makeIndexWithPendingWatches = Effect.fn(function* (scope: Scope.Scope) {
       } satisfies GrepResult,
     }),
   } as unknown as FileFinder;
-  const index = yield* WorkspaceSearchIndex.make(cwd, "content").pipe(
-    Scope.provide(scope),
-    Effect.provideService(WorkspaceSearchIndex.FileFinderCreate, () => ({
-      ok: true,
-      value: finder,
-    })),
-  );
+  vi.spyOn(FileFinder, "create").mockReturnValueOnce({ ok: true, value: finder });
+  const index = yield* WorkspaceSearchIndex.make(cwd, "content").pipe(Scope.provide(scope));
   const search = () =>
     index.searchContents({
       query: "x",

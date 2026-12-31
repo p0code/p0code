@@ -1,4 +1,3 @@
-// oxlint-disable effecttsgo/global-date -- Tests exercise the local calendar's DST boundary.
 import {
   CALM_HOST_PRESSURE,
   EnvironmentId,
@@ -37,7 +36,9 @@ describe("host pressure dismissals", () => {
     vi.stubEnv("TZ", "America/Nuuk");
     try {
       const overloaded = machine({ cpu: "severe", severeSince: { cpu: 1_000 } });
+      // @effect-diagnostics-next-line globalDate:off -- Use the local calendar in Nuuk.
       const lateFriday = new Date(2026, 2, 27, 23, 30).getTime();
+      // @effect-diagnostics-next-line globalDate:off -- Compare with 9 am local time.
       const saturdayMorning = new Date(2026, 2, 28, 9).getTime();
       const hidden = hideHostPressure([], [overloaded], "tomorrow", lateFriday);
       expect(shownHostPressureKinds(hidden, overloaded, saturdayMorning - 1)).toEqual([]);
