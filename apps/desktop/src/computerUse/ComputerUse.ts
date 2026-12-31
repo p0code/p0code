@@ -3,6 +3,7 @@ import type { ComputerUseRequest, ComputerUseReply } from "@t3tools/contracts";
 import type { Element } from "@crowecawcaw/xa11y";
 import type { AgentCursor, Rect } from "./AgentCursor.ts";
 import type { PreviewTarget } from "./ComputerPreview.ts";
+import type { AccessibilityDenial } from "../permissions/MacAccessibility.ts";
 
 type Control = Pick<
   Element,
@@ -25,6 +26,8 @@ type Target = {
 type Bar = { show: (action: string) => Promise<void>; close: () => void };
 interface Host {
   accessibilityGranted(): boolean;
+  /** Diagnostic only. The running app must report its own grant. */
+  explainAccessibilityDenial(): Promise<AccessibilityDenial>;
   setupNeeded?(threadId: string): void;
   find(name: string): Promise<Target | undefined>;
   confirm(title: string, detail: string, signal: AbortSignal): Promise<boolean>;
@@ -85,14 +88,39 @@ class Refused {
   }
 }
 
+const SETUP_ACCESSIBILITY =
+  "Ask the user to click Set up Accessibility in p0code Settings → Labs → Devices → Computer use on this Mac, then enable p0code in System Settings → Privacy & Security → Accessibility. Wait for the user before starting a new session.";
+const DENIAL_MESSAGES: Record<AccessibilityDenial, string> = {
+  denied: SETUP_ACCESSIBILITY,
+  stale:
+    "A fresh Accessibility check succeeded, but the running p0code app still reports no access. Ask the user to quit and reopen p0code. Wait for the user before starting a new session.",
+  unverified:
+    SETUP_ACCESSIBILITY + " If p0code is already on there, ask the user to quit and reopen p0code.",
+};
+
+function failureMessage(error: unknown) {
+  if (error instanceof Refused) return error.message;
+  // xa11y loads on demand, so match its permission errors by name.
+  if (
+    error instanceof Error &&
+    (error.name === "PermissionDeniedError" || error.name === "AccessibilityNotEnabledError")
+  )
+    return "Computer use failed. Check accessibility permissions and the target app.";
+  return "Computer use failed. The target app may have closed or stopped responding. Check it before starting a new session.";
+}
+
 export function makeComputerUse(host: Host) {
-  function checkAccessibility(startThreadId?: string) {
-    if (!host.accessibilityGranted()) {
-      if (startThreadId) host.setupNeeded?.(startThreadId);
-      throw new Refused(
-        "Ask the user to click Set up Accessibility in p0code Settings → Labs → Devices → Computer use on this Mac, then enable p0code in System Settings → Privacy & Security → Accessibility. Wait for the user before starting a new session.",
-      );
-    }
+  async function recheckStart(signal: AbortSignal, threadId: string) {
+    const denial = await host.explainAccessibilityDenial();
+    signal.throwIfAborted();
+    // The permission-change notification can arrive while the probe is running.
+    if (host.accessibilityGranted()) return;
+    if (denial !== "stale") host.setupNeeded?.(threadId);
+    throw new Refused(DENIAL_MESSAGES[denial]);
+  }
+  function requireAccessibility() {
+    // Revocation ends an active session immediately, without waiting for a helper.
+    if (!host.accessibilityGranted()) throw new Refused(SETUP_ACCESSIBILITY);
   }
   let grant: Grant | undefined;
   let pending:
@@ -165,10 +193,11 @@ export function makeComputerUse(host: Host) {
     ready: (requestId: string) => void,
   ) {
     const { input, provider, threadId } = request;
-    checkAccessibility(input.action === "start" ? threadId : undefined);
     if (input.action === "start") {
       if (grant) throw new Refused("Stop the current session before starting another.");
       if (!input.app) throw new Refused("Specify the exact name of a running app.");
+      if (!host.accessibilityGranted()) await recheckStart(signal, threadId);
+      signal.throwIfAborted();
       const app = await host.find(input.app);
       signal.throwIfAborted();
       if (!app || !app.pid || app.pid === process.pid || app.name !== input.app)
@@ -193,7 +222,7 @@ export function makeComputerUse(host: Host) {
         endPreview: host.preview?.(app, threadId),
         refs: new Map(),
       };
-    }
+    } else requireAccessibility();
     const active = grant;
     if (!active || owner !== active.owner)
       throw new Refused("No approved session for this caller.");
@@ -209,7 +238,7 @@ export function makeComputerUse(host: Host) {
       }
       await active.bar.show("Reading controls");
       signal.throwIfAborted();
-      checkAccessibility();
+      requireAccessibility();
       return snapshot(active, signal);
     }
     const target = active.refs.get(input.ref ?? "");
@@ -246,7 +275,7 @@ export function makeComputerUse(host: Host) {
       ready(request.requestId);
     });
     signal.throwIfAborted();
-    checkAccessibility();
+    requireAccessibility();
     if (
       !control.visible ||
       !control.enabled ||
@@ -301,14 +330,7 @@ export function makeComputerUse(host: Host) {
     } catch (error) {
       const stopped = abort.signal.aborted;
       stop();
-      return reply(
-        false,
-        stopped
-          ? "Computer use stopped."
-          : error instanceof Refused
-            ? error.message
-            : "Computer use failed. Check accessibility permissions and the target app.",
-      );
+      return reply(false, stopped ? "Computer use stopped." : failureMessage(error));
     } finally {
       pending = undefined;
     }

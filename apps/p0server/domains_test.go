@@ -2,10 +2,43 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestRoutesCLIReportsAccessPerHostnameWithoutSecrets(t *testing.T) {
+	s := service{store: store{dir: t.TempDir()}}
+	st := authState()
+	st.Apps = map[string]app{"store": {
+		Subdomain: "api.shop", Domains: []string{"shop.example.org"}, CloudflareOnly: true,
+		SignInKey: "sentinel-key", Current: revision{Env: map[string]string{"TOKEN": "sentinel-token"}},
+	}}
+	if err := s.store.save(&st); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := s.routesCLI([]string{"--json"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "sentinel") {
+		t.Fatal("route output included private configuration")
+	}
+	var rows []savedRoute
+	if err := json.Unmarshal([]byte(out.String()), &rows); err != nil {
+		t.Fatal(err)
+	}
+	want := []savedRoute{
+		{Hostname: "admin.apps.example.test", Kind: "panel", SignIn: "admin"},
+		{Hostname: "api.shop.apps.example.test", Kind: "generated", App: "store", SignIn: "required"},
+		{Hostname: "shop.example.org", Kind: "custom", App: "store", SignIn: "required", CloudflareOnly: true},
+	}
+	if !slices.Equal(rows, want) {
+		t.Fatalf("unexpected saved routes: %+v", rows)
+	}
+}
 
 func TestCustomDomainRoutes(t *testing.T) {
 	st := authState()

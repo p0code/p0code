@@ -15,6 +15,18 @@ Opening or closing a port replaces the container and briefly interrupts the app.
 
 p0server accepts server ports from 1024 to 65535, excluding management ports, ports already in use and the 20000–29999 routing range. It also refuses to expose an app’s sign-in-protected web port directly.
 
+## Find which app reserves a port
+
+If p0server refuses a port that appears unused, check the saved mappings over SSH. A rollback revision can reserve a fixed loopback port even when it has no running container.
+
+```sh
+sudo -u p0server p0s ports --host-port 8080
+```
+
+Omit `--host-port` to list all saved mappings, or add `--json` for scripts. Public ports belong to the app across revisions. Fixed loopback ports are listed separately for the current and rollback revisions.
+
+The command skips pending requests and automatically assigned ports. An empty result does not guarantee availability. Other programs and server rules can still prevent a port from opening.
+
 ## Agent tools
 
 In a p0code thread, `deploy_ports({})` lists current mappings and decisions. For example, an MQTT broker with its own TLS and authentication on port 8883 can request `deploy_ports({change: {action: "open", hostPort: 8883, reason: "MQTT over TLS"}})`. The optional `containerPort` defaults to the server port. Use `deploy_ports({change: {action: "close", hostPort: 8883}})` to close it. Plain MQTT on 1883 usually lacks encryption.

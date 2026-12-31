@@ -1,15 +1,49 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"os/user"
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 )
+
+func TestAppsCLIExcludesPrivateDeploymentState(t *testing.T) {
+	s := service{store: store{dir: t.TempDir()}}
+	st := state{
+		Config: config{BaseDomain: "apps.example.com", TLS: true},
+		Tokens: []credential{{Hash: "private-token"}},
+		Apps: map[string]app{
+			"shop": {
+				Subdomain: "api.shop",
+				SignInKey: "private-key",
+				Current:   revision{Image: "api:v2", Env: map[string]string{"TOKEN": "private-current"}},
+				Previous:  &revision{Image: "api:v1", Env: map[string]string{"TOKEN": "private-previous"}},
+			},
+		},
+	}
+	if err := s.store.save(&st); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{nil, {"--json"}} {
+		var out strings.Builder
+		if err := s.appsCLI(args, &out); err != nil {
+			t.Fatal(err)
+		}
+		got := out.String()
+		if strings.Contains(got, "private-") || !strings.Contains(got, "api:v2") || !strings.Contains(got, "api:v1") {
+			t.Fatalf("expected only public deployment details for %v, got %s", args, got)
+		}
+	}
+}
 
 func TestDataOwnerPreventsCredentialStateReplacement(t *testing.T) {
 	dir := t.TempDir()
@@ -21,6 +55,37 @@ func TestDataOwnerPreventsCredentialStateReplacement(t *testing.T) {
 	}
 	if err := checkDataOwner(filepath.Join(dir, "new"), os.Geteuid()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestEnvKeysKeepsValuesAndPreviousSettingsPrivate(t *testing.T) {
+	s := store{dir: t.TempDir()}
+	if err := s.save(&state{Apps: map[string]app{
+		"staging": {
+			Current:  revision{Env: map[string]string{"ZONE": "west", "TOKEN": "staging-secret", "DEBUG": ""}},
+			Previous: &revision{Env: map[string]string{"RETIRED": "old-secret"}},
+			Database: "managed",
+		},
+		"production": {Current: revision{Env: map[string]string{"TOKEN": "", "REGION": "east"}}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"staging"}, "DEBUG\nTOKEN\nZONE\n"},
+		{[]string{"--json", "staging"}, `{"staging":["DEBUG","TOKEN","ZONE"]}` + "\n"},
+		{[]string{"staging", "production"}, "Only in staging: DEBUG, ZONE\nOnly in production: REGION\n"},
+		{[]string{"--json", "staging", "production"}, `{"production":["REGION"],"staging":["DEBUG","ZONE"]}` + "\n"},
+	} {
+		var out strings.Builder
+		if err := s.envKeysCLI(test.args, &out); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); got != test.want {
+			t.Errorf("env-keys %v: got %q, want %q", test.args, got, test.want)
+		}
 	}
 }
 
@@ -104,5 +169,37 @@ func TestDropPrivilegesIsPermanent(t *testing.T) {
 	cmd.Env = append(os.Environ(), "P0S_TEST_DROP=1")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+func TestHistoryCLIOnlyReportsMatchingChanges(t *testing.T) {
+	s := service{store: store{dir: t.TempDir()}}
+	deploy := event{Action: "deploy", Image: "shop:v2", At: time.Unix(10, 0).UTC()}
+	st := state{Apps: map[string]app{
+		"shop": {
+			Current: revision{Env: map[string]string{"TOKEN": "private-value"}},
+			History: []event{
+				deploy,
+				{Action: "rollback", Image: "shop:v1", At: time.Unix(20, 0).UTC()},
+			},
+		},
+		"worker": {History: []event{{Action: "deploy", Image: "worker:v3", At: time.Unix(30, 0).UTC()}}},
+	}}
+	if err := s.store.save(&st); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := s.historyCLI([]string{"--app", "shop", "--action", "deploy", "--limit", "1", "--json"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	var rows []map[string]string
+	if err := json.Unmarshal(out.Bytes(), &rows); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"app": "shop", "action": deploy.Action, "image": deploy.Image, "at": deploy.At.Format(time.RFC3339),
+	}
+	if len(rows) != 1 || !maps.Equal(rows[0], want) {
+		t.Fatalf("expected only the shop deployment's public history fields, got %s", out.String())
 	}
 }

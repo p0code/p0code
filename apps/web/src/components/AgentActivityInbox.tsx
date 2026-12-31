@@ -17,6 +17,7 @@ import {
   InboxIcon,
   RocketIcon,
   ShieldQuestionIcon,
+  TerminalIcon,
   UnplugIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -48,7 +49,7 @@ export const AGENT_ACTIVITY_GROUP_PREFIX = "agent-activity:";
 const iconClass = (tone: string) => `size-4 ${tone}`;
 
 /**
- * "Agent activity": what waits on the user across the active profile's machines. It reads only
+ * Activity across the active profile's machines. It reads only
  * state the app already holds, and the last group names what that leaves out.
  */
 export function useAgentActivityInboxItem(input: {
@@ -99,6 +100,12 @@ export function useAgentActivityInboxItem(input: {
     const { kind, thread, parent, at } = activity;
     const title = thread.title || gt`Untitled thread`;
     const context = contextOf(thread.environmentId, thread.projectId);
+    // Keep raw command lines and arguments out of palette text and search.
+    const count = thread.pendingBackgroundTasks.filter((task) => task.kind === "command").length;
+    const commands =
+      count > 0
+        ? gt`${plural({ count }, { one: part`${{ count }} command`, other: part`${{ count }} commands` })}`
+        : null;
     const reason =
       kind === "limited"
         ? gt`Stopped at a usage limit`
@@ -109,14 +116,27 @@ export function useAgentActivityInboxItem(input: {
       kind: "action",
       value: `${AGENT_ACTIVITY_GROUP_PREFIX}thread:${thread.environmentId}:${thread.id}`,
       title,
-      description: [parent ? gt`Subagent of ${{ parent: parent.title }}` : null, context, reason]
+      description: [
+        parent ? gt`Subagent of ${{ parent: parent.title }}` : null,
+        context,
+        commands,
+        reason,
+      ]
         .filter(Boolean)
         .join(" · "),
       descriptionBelow: true,
-      searchTerms: [title, context, parent?.title ?? ""],
-      timestamp: formatRelativeTimeLabel(at, now, m),
+      searchTerms: [
+        title,
+        context,
+        parent?.title ?? "",
+        ...(commands ? [commands, "background", "running", "command"] : []),
+      ],
+      // Thread activity time is not the start time of a running command.
+      ...(kind === "command" ? {} : { timestamp: formatRelativeTimeLabel(at, now, m) }),
       icon:
-        kind === "approval" ? (
+        kind === "command" ? (
+          <TerminalIcon className={iconClass("text-info")} />
+        ) : kind === "approval" ? (
           <ShieldQuestionIcon className={iconClass("text-warning")} />
         ) : kind === "input" ? (
           <CircleHelpIcon className={iconClass("text-info")} />
@@ -260,7 +280,11 @@ export function useAgentActivityInboxItem(input: {
     disabled: true,
     run: async () => {},
   });
-  if (count === 0) {
+  // Running commands are informational. They never inflate the "needs you" count.
+  const commands = threadItems("command");
+  if (commands.length > 0) {
+    groups.push({ value: "commands", label: gt`Background work`, items: commands });
+  } else if (count === 0) {
     groups.push({
       value: "empty",
       label: "",
@@ -304,6 +328,9 @@ export function useAgentActivityInboxItem(input: {
       "quota",
       "limit",
       "attention",
+      "background",
+      "commands",
+      "running",
     ],
     icon: <InboxIcon className={ITEM_ICON_CLASS} />,
     addonIcon: <InboxIcon className={ADDON_ICON_CLASS} />,
