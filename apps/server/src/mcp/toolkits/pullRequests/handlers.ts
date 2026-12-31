@@ -1233,7 +1233,7 @@ const make = Effect.gen(function* () {
             cursor,
           )),
         };
-      }),
+      }).pipe(pullRequests.withSharedProjectReads),
     ),
     pull_request_list: McpToolAccess.reads((input) =>
       Effect.gen(function* () {

@@ -259,6 +259,16 @@ const makeImporter = Effect.fn(function* (
               }),
           }),
           Layer.mock(Orchestrator.OrchestratorV2)({
+            getThreadLinkMetadata: (threadIds) =>
+              projections.getThreadLinkMetadata(threadIds).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new Orchestrator.OrchestratorProjectionError({
+                      threadId: ThreadId.make("thread:shell"),
+                      cause,
+                    }),
+                ),
+              ),
             getThreadRecords: (threadId, fields) =>
               projections
                 .getThreadRecords(threadId, fields)
