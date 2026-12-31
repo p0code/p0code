@@ -900,12 +900,7 @@ it("hides Latest turn in the diff scope menu until a turn completes", async () =
   useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
   await using screen = await render(
     <RegistryContext.Provider value={context.registry}>
-      <DiffPanel
-        threadRef={context.threadRef}
-        composerDraftTarget={context.threadRef}
-        workspaceMutationId={null}
-        visible
-      />
+      <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
     </RegistryContext.Provider>,
   );
 
@@ -932,12 +927,7 @@ it("hides Latest turn in the diff scope menu until a turn completes", async () =
   ];
   await screen.rerender(
     <RegistryContext.Provider value={context.registry}>
-      <DiffPanel
-        threadRef={context.threadRef}
-        composerDraftTarget={context.threadRef}
-        workspaceMutationId={null}
-        visible
-      />
+      <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
     </RegistryContext.Provider>,
   );
 
