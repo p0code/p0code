@@ -25,6 +25,7 @@ import {
   VcsProcessTimeoutError,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { XcodeGitLocation } from "@t3tools/shared/shell";
 import * as ServerConfig from "../config.ts";
 import { gitCommandDuration, gitCommandsTotal } from "../observability/Metrics.ts";
 import * as ProcessLauncher from "../process/ProcessLauncher.ts";
@@ -225,6 +226,21 @@ const makeCheckpointFixture = Effect.fn("makeCheckpointFixture")(function* (
   return { git, checkpointRef };
 });
 
+const simulateMacosHome =
+  (home: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provideService(HostProcess.Platform, "darwin"),
+      Effect.provideService(HostProcess.HomeDirectory, home),
+      // On Linux /usr/bin/git is Git itself. Only macOS needs to look behind Apple's shim.
+      Effect.provideService(
+        XcodeGitLocation,
+        HostProcess.Platform.defaultValue() === "linux"
+          ? () => "/usr/bin/git"
+          : XcodeGitLocation.defaultValue(),
+      ),
+    );
+
 it.effect("ignores macOS app data in a home-rooted repository", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -244,11 +260,7 @@ it.effect("ignores macOS app data in a home-rooted repository", () =>
     const secret = path.join(home, "Library", "Containers", "com.example.app", "secret");
     yield* fileSystem.makeDirectory(path.dirname(secret), { recursive: true });
     yield* fileSystem.writeFileString(secret, "library data");
-    const withMacosHome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      effect.pipe(
-        Effect.provideService(HostProcess.Platform, "darwin"),
-        Effect.provideService(HostProcess.HomeDirectory, home),
-      );
+    const withMacosHome = simulateMacosHome(home);
     assert.deepEqual(yield* withMacosHome(macosAppDataGitExclusions(home)), ["Library", ".Trash"]);
 
     const details = yield* withMacosHome(driver.statusDetailsLocal(home));
@@ -304,11 +316,7 @@ it.effect("ignores macOS app data for a project inside a home-rooted repository"
     const head = (yield* git(["rev-parse", "HEAD"])).stdout.trim();
     yield* fileSystem.makeDirectory(path.join(home, "Library", "Caches"), { recursive: true });
     yield* fileSystem.writeFileString(path.join(home, "Library", "Caches", "data"), "library");
-    const withMacosHome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      effect.pipe(
-        Effect.provideService(HostProcess.Platform, "darwin"),
-        Effect.provideService(HostProcess.HomeDirectory, home),
-      );
+    const withMacosHome = simulateMacosHome(home);
 
     assert.isFalse(
       (yield* withMacosHome(driver.statusDetailsLocal(project))).hasWorkingTreeChanges,
