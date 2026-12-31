@@ -1155,54 +1155,44 @@ it.live("fails a plain folder whose every found repository fails", () =>
   ),
 );
 
-it.live("leaves out a found folder that holds only a bare repository and its worktrees", () =>
+it.live("leaves out a discovered repository that becomes unreadable after planning", () =>
   withState((state) =>
     Effect.gen(function* () {
-      const { fileSystem, path, tmp, run, repository } = yield* fixture;
+      const { fileSystem, path, tmp, repository } = yield* fixture;
       const taskFolders = yield* TaskFolders.TaskFolders;
       const store = yield* TaskFolderStore.TaskFolderStore;
-      const shop = path.join(tmp, "shop");
-      const container = path.join(shop, "tools");
-      const source = yield* repository("source");
-      yield* run(tmp, "clone", "--bare", source, path.join(container, ".bare"));
-      yield* fileSystem.writeFileString(path.join(container, ".git"), "gitdir: ./.bare\n");
-      yield* run(container, "worktree", "add", "main", "main");
-      state.workspaceRoot = shop;
-      state.trackedFolders = [];
-
-      const alone = yield* create("feature").pipe(Effect.flip);
-      assert.include(alone.detail, "branches in tools");
-      assert.deepEqual(yield* store.list, []);
-
+      state.workspaceRoot = path.join(tmp, "shop");
+      const tools = yield* repository("shop/tools");
+      const alone = yield* taskFolders.plan({ projectId });
       const api = yield* repository("shop/api");
-      const found = yield* create("feature");
-      assert.deepEqual(
-        found.taskFolder.repositories.map((checkout) => checkout.repositoryPath),
-        [api],
-      );
-      assert.deepEqual(
-        found.skippedRepositories.map((skipped) => skipped.path),
-        [container],
-      );
+      const found = yield* taskFolders.plan({ projectId });
+      const chosen = yield* taskFolders.plan({
+        projectId,
+        repositories: [{ path: api }, { path: tools }],
+      });
+      yield* fileSystem.remove(path.join(tools, ".git"), { recursive: true });
 
-      const named = { projectId, repositories: [{ path: api }, { path: container }] };
       const start = {
-        branch: "named",
+        branch: "feature",
         projectStart: { refName: "main", baseRefName: "main" },
         startFromOrigin: false,
         projectCommands: "permitted",
       } as const;
-      const agentPlan = yield* taskFolders.plan({ ...named, discoveredOptional: true });
-      const delegated = yield* taskFolders.create({ ...start, plan: agentPlan! });
+      for (const plan of [alone, chosen]) {
+        const refused = yield* taskFolders.create({ ...start, plan: plan! }).pipe(Effect.flip);
+        assert.include(refused.detail, "branches in tools");
+        assert.deepEqual(yield* store.list, []);
+      }
+
+      const result = yield* taskFolders.create({ ...start, plan: found! });
       assert.deepEqual(
-        delegated.skippedRepositories.map((skipped) => skipped.path),
-        [container],
+        result.taskFolder.repositories.map((checkout) => checkout.repositoryPath),
+        [api],
       );
-      const personPlan = yield* taskFolders.plan(named);
-      const refused = yield* taskFolders
-        .create({ ...start, branch: "chosen", plan: personPlan! })
-        .pipe(Effect.flip);
-      assert.include(refused.detail, "branches in tools");
+      assert.deepEqual(
+        result.skippedRepositories.map((skipped) => skipped.path),
+        [tools],
+      );
     }),
   ),
 );

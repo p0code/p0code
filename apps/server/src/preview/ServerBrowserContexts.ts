@@ -7,7 +7,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import type { Browser, BrowserContext, CDPSession } from "playwright-core";
 
-import { rawAsset } from "../rawAsset.ts";
+import { PASSKEYS_SCRIPT } from "./passkeys.ts";
 import { sandboxDisabled } from "./PreviewBrowserHost.ts";
 
 // Playwright needs its files on disk. createRequire also resolves it from a Node SEA executable.
@@ -16,7 +16,6 @@ const loadPlaywright = () =>
   requirePlaywright("playwright-core") as typeof import("playwright-core");
 
 const BADGE_STUB = `if (typeof WorkerNavigator === "function") for (const name of ["setAppBadge", "clearAppBadge"]) WorkerNavigator.prototype[name] = () => Promise.resolve();`;
-const PASSKEYS_SCRIPT = rawAsset("preview/passkeys.raw.js");
 
 interface CdpSession {
   send(method: string, params?: object): Promise<unknown>;

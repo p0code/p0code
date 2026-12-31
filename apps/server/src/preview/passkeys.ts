@@ -1,4 +1,5 @@
-(() => {
+// Keep the Playwright init script bundled in the standalone server.
+export const PASSKEYS_SCRIPT = String.raw`(() => {
   if (typeof PublicKeyCredential !== "function") return;
   const container = CredentialsContainer.prototype;
   for (const name of ["create", "get"]) {
@@ -13,7 +14,7 @@
         const deadline = new AbortController();
         const timer = setTimeout(() => {
           const message =
-            "No passkey or security key answered in this T3 Code browser tab. Choose another sign-in method, or use your own browser.";
+            "No passkey or security key answered in this p0code browser tab. Choose another sign-in method, or use your own browser.";
           console.warn(message);
           deadline.abort(new DOMException(message, "NotAllowedError"));
         }, 30_000);
@@ -36,4 +37,4 @@
     };
     container[name] = replacement[name];
   }
-})();
+})();`;

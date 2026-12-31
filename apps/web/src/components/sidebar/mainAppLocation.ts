@@ -19,8 +19,15 @@ export function isAppModalPage(pathname: string) {
 
 const BLOCKING_DIALOG_SELECTOR = '[role="dialog"], [aria-modal="true"], [data-app-modal]';
 
+// The mobile sidebar stays mounted while closed. Its shortcut dismisses nonmodal popovers.
+const SIDEBAR_BLOCKING_DIALOG_SELECTOR =
+  '[role="dialog"]:not([data-slot="sidebar"], [data-slot="popover-popup"]), [aria-modal="true"], [data-app-modal]';
+
 /** Whether a modal app route or dialog is open and blocks background shortcuts. */
-export function isAppModalOpen(router?: Pick<AnyRouter, "state">): boolean {
+export function isAppModalOpen(
+  router?: Pick<AnyRouter, "state">,
+  options?: { readonly toggleMobileSidebar: boolean },
+): boolean {
   if (
     router &&
     (isAppModalPage(router.state.location.pathname) ||
@@ -29,7 +36,10 @@ export function isAppModalOpen(router?: Pick<AnyRouter, "state">): boolean {
     return true;
   }
   return (
-    typeof document !== "undefined" && document.querySelector(BLOCKING_DIALOG_SELECTOR) !== null
+    typeof document !== "undefined" &&
+    document.querySelector(
+      options?.toggleMobileSidebar ? SIDEBAR_BLOCKING_DIALOG_SELECTOR : BLOCKING_DIALOG_SELECTOR,
+    ) !== null
   );
 }
 

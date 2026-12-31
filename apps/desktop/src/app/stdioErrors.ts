@@ -1,4 +1,4 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Stream error listeners run outside the Effect runtime.
+// @effect-diagnostics nodeBuiltinImport:off -- Stream error listeners run outside the Effect runtime.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 

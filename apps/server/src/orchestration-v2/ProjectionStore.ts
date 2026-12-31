@@ -5594,7 +5594,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 filter?.subagentRunIds !== undefined &&
                 filter.subagentIds === undefined &&
                 filter.subagentChildThreadIds === undefined &&
-                filter.subagentRemoteResult === undefined &&
                 filter.omitSettledSubagents === undefined
                   ? sql`INDEXED BY orchestration_v2_projection_subagents_settled_idx`
                   : sql``
