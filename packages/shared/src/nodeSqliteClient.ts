@@ -377,10 +377,10 @@ const isNoTransactionError = (error: SqlError): boolean => {
 
 // SQLite ends a transaction itself on errors like SQLITE_FULL or SQLITE_IOERR, leaving its ROLLBACK moot.
 // A savepoint rollback still fails then, so an enclosing transaction cannot go on writing outside one.
-const quietRollback = (
+const quietRollback = <Row>(
   sql: string,
-  effect: Effect.Effect<ReadonlyArray<any>, SqlError>,
-): Effect.Effect<ReadonlyArray<any>, SqlError> =>
+  effect: Effect.Effect<ReadonlyArray<Row>, SqlError>,
+): Effect.Effect<ReadonlyArray<Row>, SqlError> =>
   /^\s*ROLLBACK\s*$/i.test(sql)
     ? Effect.catchIf(effect, isNoTransactionError, () => Effect.succeed([]))
     : effect;

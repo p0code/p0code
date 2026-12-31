@@ -1912,10 +1912,7 @@ function* rtfParts(
       if (fallback) fallback--;
       else if (!hidden()) {
         plainAscii.lastIndex = i;
-        const run =
-          !encodedLength && !state.script && footnoteDepth === undefined
-            ? plainAscii.exec(source)
-            : null;
+        const run = !encodedLength && footnoteDepth === undefined ? plainAscii.exec(source) : null;
         if (run) {
           yield run[0];
           i = plainAscii.lastIndex - 1;
