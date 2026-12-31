@@ -3,7 +3,7 @@ import { resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { fileDisplayName } from "@t3tools/shared/path";
 import { CheckIcon, ChevronDownIcon, FolderIcon, LayersIcon } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 
 import {
   handleHighlightedPinKeyDown,
@@ -13,11 +13,8 @@ import {
 import { useOrderWhileOpen } from "../../hooks/useOrderWhileOpen";
 import { shortcutLabelForCommand } from "../../keybindings";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
-import {
-  useEnvironments,
-  usePrimaryEnvironmentId,
-  type EnvironmentPresentation,
-} from "../../state/environments";
+import { cn } from "../../lib/utils";
+import type { EnvironmentPresentation } from "../../state/environments";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { textDirection } from "../../textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -93,14 +90,14 @@ interface SettingsScopeMenuProps {
 export function SettingsScopeSentence() {
   const scope = useOptionalSettingsScope();
   const pathname = useRenderedSettingsPathname();
-  const { environments } = useEnvironments();
+  const gt = useGT();
   if (scope === null || SETTINGS_DEVICE_ONLY_PATHS.has(pathname)) return null;
   const props: SettingsScopeMenuProps = {
     value: scope.search,
     singleEnvironment: scope.singleEnvironment,
     requireEnvironment: SETTINGS_ONE_ENVIRONMENT_PATHS.has(pathname),
     groups: scope.groups,
-    environments,
+    environments: scope.visibleEnvironments,
     onChange: scope.selectScope,
   };
   if (pathname === "/settings/plugins") {
@@ -108,9 +105,9 @@ export function SettingsScopeSentence() {
     const value = scope.search.machine ? { machine: scope.search.machine } : {};
     return (
       <div className="space-y-1 px-3 text-sm text-muted-foreground sm:px-4">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 [&_button]:max-w-72">
           <T>Manage plugins on</T>
-          <EnvironmentScopeMenu {...props} value={value} environments={scope.visibleEnvironments} />
+          <EnvironmentScopeMenu {...props} value={value} />
         </div>
         <p className="text-xs">
           <T>Plugins run on the selected machine and apply to all its projects.</T>
@@ -120,69 +117,44 @@ export function SettingsScopeSentence() {
   }
   const group = scope.groups.find((candidate) => candidate.projectKey === scope.search.project);
   const hasCheckouts = group ? settingsScopeCheckoutChoices(group, scope.search).length > 0 : false;
-  const project = <ProjectScopeMenu {...props} />;
-  const environment = <EnvironmentScopeMenu {...props} />;
-  const checkout = <CheckoutScopeMenu {...props} />;
-  const onEnvironment =
-    scope.search.machine ||
-    scope.scope.kind === "checkout" ||
-    SETTINGS_ONE_ENVIRONMENT_PATHS.has(pathname);
+
+  // Deploy can fall back to a connected machine when the primary is hidden or offline.
+  const value =
+    props.requireEnvironment && !scope.search.machine && scope.environment
+      ? { ...scope.search, machine: scope.environment.environmentId }
+      : scope.search;
   return (
-    <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-3 text-sm text-muted-foreground sm:px-4">
-      {onEnvironment && hasCheckouts ? (
-        <T context="settings scope sentence; each variable is a menu">
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">Applying settings for</span>
-            <Var>{project}</Var>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">on</span>
-            <Var>{environment}</Var>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">in</span>
-            <Var>{checkout}</Var>
-          </span>
-        </T>
-      ) : onEnvironment ? (
-        <T context="settings scope sentence; each variable is a menu">
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">Applying settings for</span>
-            <Var>{project}</Var>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">on</span>
-            <Var>{environment}</Var>
-          </span>
-        </T>
-      ) : hasCheckouts ? (
-        <T context="settings scope sentence; each variable is a menu">
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">Applying settings for</span>
-            <Var>{project}</Var>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">across</span>
-            <Var>{environment}</Var>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">in</span>
-            <Var>{checkout}</Var>
-          </span>
-        </T>
-      ) : (
-        <T context="settings scope sentence; each variable is a menu">
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">Applying settings for</span>
-            <Var>{project}</Var>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">across</span>
-            <Var>{environment}</Var>
-          </span>
-        </T>
-      )}
-    </p>
+    <div className="@container/scope">
+      <div
+        className={cn(
+          "grid grid-cols-[fit-content(34%)_minmax(0,1fr)] items-center gap-3",
+          hasCheckouts
+            ? "@min-[36rem]/scope:grid-flow-col @min-[36rem]/scope:grid-cols-3 @min-[36rem]/scope:grid-rows-[auto_auto] @min-[36rem]/scope:gap-y-1"
+            : "@min-[24rem]/scope:grid-flow-col @min-[24rem]/scope:grid-cols-2 @min-[24rem]/scope:grid-rows-[auto_auto] @min-[24rem]/scope:gap-y-1",
+        )}
+      >
+        <ScopeField label={gt`Project`}>
+          <ProjectScopeMenu {...props} />
+        </ScopeField>
+        <ScopeField label={gt`Environment`}>
+          <EnvironmentScopeMenu {...props} value={value} />
+        </ScopeField>
+        {hasCheckouts && (
+          <ScopeField label={gt`Checkout path`}>
+            <CheckoutScopeMenu {...props} />
+          </ScopeField>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ScopeField({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <span className="text-xs text-muted-foreground wrap-anywhere">{label}</span>
+      {children}
+    </>
   );
 }
 
@@ -267,12 +239,10 @@ function ScopeMenu({
     <Trigger
       aria-label={`${ariaLabel}: ${label}`}
       render={<Button variant="outline" size="sm" />}
-      // A percentage max-width is ignored when sizing the wrapping group, so the group would
-      // reserve the full label width. A fixed cap plus shrink keeps narrow rows inside the page.
-      className="min-w-0 max-w-72 shrink"
+      className="min-w-0 shrink"
     >
       {icon}
-      <span className="min-w-0 truncate" dir={textDirection(label)}>
+      <span className="min-w-0 flex-1 truncate text-start" dir={textDirection(label)}>
         {label}
       </span>
       <ChevronDownIcon
@@ -432,16 +402,11 @@ function EnvironmentScopeMenu({
 }: SettingsScopeMenuProps) {
   const messages = useMessages();
   const gt = useGT();
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const setEnvironmentPinned = useSetEnvironmentPinned();
   const resolved = resolveSettingsScope(value, groups, environments, messages);
   const environmentValue = environmentAxisValue(
     value,
-    resolved.kind === "checkout"
-      ? resolved.environmentId
-      : requireEnvironment
-        ? primaryEnvironmentId
-        : null,
+    resolved.kind === "checkout" ? resolved.environmentId : null,
   );
   const selected = environments.find(
     (environment) => environment.environmentId === environmentValue,
@@ -470,7 +435,7 @@ function EnvironmentScopeMenu({
           ? settingsScopeEnvironmentLabel(selected, environments)
           : environmentValue !== ALL_ENVIRONMENTS_VALUE
             ? gt`Unavailable environment`
-            : singleEnvironment
+            : singleEnvironment || requireEnvironment
               ? gt`No environments`
               : gt`All environments`
       }

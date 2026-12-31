@@ -55,6 +55,42 @@ describe("sidebar keyboard navigation", () => {
     expect([first.tabIndex, second.tabIndex, last.tabIndex]).toEqual([0, 0, 0]);
   });
 
+  it("follows a resized bot grid, then steps into the ordinary list without opening a bot", () => {
+    using tree = setup();
+    const before = tree.row("draft");
+    const grid = document.createElement("div");
+    grid.dataset.sidebarGrid = "";
+    grid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fill, 80px);width:240px";
+    tree.root.append(grid);
+    const bots = ["a", "b", "c", "d", "e"].map((id) => tree.row(id));
+    grid.append(...bots);
+    const after = tree.row("thread");
+    const activate = vi.fn();
+    tree.root.addEventListener("click", activate);
+    tree.install();
+    const move = (key: string, target: HTMLElement) => {
+      press(document.activeElement as HTMLElement, key);
+      expect(document.activeElement).toBe(target);
+    };
+    before.focus();
+    move("ArrowDown", bots[0]!);
+    move("ArrowRight", bots[1]!);
+    move("ArrowRight", bots[2]!);
+    move("ArrowRight", bots[2]!);
+    move("ArrowDown", bots[4]!);
+    move("ArrowDown", after);
+    move("ArrowUp", bots[4]!);
+    move("ArrowUp", bots[1]!);
+    move("ArrowUp", before);
+    grid.style.width = "160px";
+    grid.dir = "rtl";
+    move("ArrowDown", bots[0]!);
+    move("ArrowLeft", bots[1]!);
+    move("ArrowDown", bots[3]!);
+    move("ArrowRight", bots[2]!);
+    expect(activate).not.toHaveBeenCalled();
+  });
+
   it("expands a group before entering its first child and returns to the parent", () => {
     using tree = setup();
     const group = tree.row("project");

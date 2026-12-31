@@ -1,3 +1,4 @@
+import { SavedConnectionsNotice } from "../SavedConnectionsNotice";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionRoutes, routeHttpBaseUrl } from "@t3tools/client-runtime/connection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -268,6 +269,9 @@ export function DevicesPage() {
         <AppRouteModalClose />
       </header>
       <ScrollArea className="min-h-0 flex-1">
+        <div className="px-5">
+          <SavedConnectionsNotice />
+        </div>
         {relayEnvironmentId && addable.relay ? (
           <RelayWorkspaceSwitch environmentId={relayEnvironmentId} relay={addable.relay} />
         ) : null}

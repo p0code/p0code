@@ -20,9 +20,12 @@ An end-to-end run of the real startup layer (`Sqlite.layerFromPath`) on a fresh 
 
 ## 1. Storage hygiene
 
-Most of this already existed: new databases are created `INCREMENTAL`, `DatabaseStorage.reclaim` returns
-free pages every minute (1024 pages per pass), a worker thread checkpoints the WAL, and
-`journal_size_limit` is 128 MB. What was missing:
+New databases use `INCREMENTAL` mode. A worker checkpoints the write-ahead log (WAL), and
+`DatabaseStorage.reclaim` gives free pages back to the filesystem between foreground writes.
+It uses smaller batches on slow disks and pauses if an open reader keeps the WAL above its size
+limit. Large backlogs get a temporary increase in the writer’s page cache.
+
+The original investigation also found two problems.
 
 - **Existing databases never switched modes** unless the user ran Settings' Reclaim (a restart plus an
   offline `VACUUM`). `EnableIncrementalVacuum.ts` now does the one-time `VACUUM` at server startup,

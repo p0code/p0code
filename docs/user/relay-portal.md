@@ -24,7 +24,9 @@ reach the relay, check its upstream address and the relay's `/healthz` endpoint.
 
 In the web or desktop app, open **Devices** and turn on **Connect all relay machines**.
 Machines on the same account that [allow account pairing](#connect-without-typing-codes)
-join the sidebar as they come online. You can close Devices and keep working. Update the
+join the sidebar as they come online. If your active profile excludes a machine, select
+**Connect** in **Devices** to add it to that profile. Background pairing leaves your
+profiles unchanged. You can close Devices and keep working. Update the
 relay and p0code if you don't see the switch.
 
 This choice applies to the current app session and relay account. Existing connections

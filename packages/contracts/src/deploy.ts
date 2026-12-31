@@ -370,8 +370,8 @@ export type DeployRecord = typeof DeployRecord.Type;
 
 export const DeployApprovalId = TrimmedNonEmptyString;
 
-/** A held deploy or rollback; absent means a legacy deploy request. */
-export const DeployApprovalOperation = Schema.Literals(["deploy", "rollback"]);
+/** A held deploy, rollback or storage migration; absent means a legacy deploy request. */
+export const DeployApprovalOperation = Schema.Literals(["deploy", "rollback", "add-storage"]);
 export type DeployApprovalOperation = typeof DeployApprovalOperation.Type;
 
 export const DeployPendingApproval = Schema.Struct({
@@ -384,7 +384,7 @@ export const DeployPendingApproval = Schema.Struct({
   targetName: Schema.String,
   environment: DeployEnvironment,
   branch: Schema.NullOr(Schema.String),
-  /** The folder it would deploy from, so the person sees what an agent asked for. */
+  /** Build directory, or the one container directory to preserve for add-storage. */
   directory: Schema.NullOr(Schema.String),
   /** Hosts, forwarded variables or other facts the person should see before approving. */
   details: Schema.optionalKey(Schema.Array(Schema.String)),

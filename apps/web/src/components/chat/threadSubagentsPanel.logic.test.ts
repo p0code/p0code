@@ -73,7 +73,7 @@ function outline(
     today,
     query: options.query ?? "",
     filter: options.filter ?? "all",
-  }).map((line) =>
+  }).lines.map((line) =>
     line.kind === "header"
       ? `# ${
           line.section === "working"

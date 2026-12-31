@@ -1,3 +1,5 @@
+import * as DateTime from "effect/DateTime";
+import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
 import { RunId } from "@t3tools/contracts";
@@ -5,7 +7,7 @@ import * as Option from "effect/Option";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import { createRef, Profiler, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const state = vi.hoisted(() => ({
   threadState: null as unknown as Atom.Writable<AsyncResult.AsyncResult<EnvironmentThreadState>>,
@@ -252,4 +254,39 @@ it("shows a queued code fragment with its first line's indentation", async () =>
   const bubble = page.getByText("retries: 3", { exact: false });
   await expect.element(bubble).toBeVisible();
   expect(bubble.element().textContent).toBe(fragment);
+});
+
+it("copies the visible words of a queued message without changing the queue", async () => {
+  setup();
+  const text = "  retries: 3\n  see [logs](t3-context://v1/terminal/ctx_1)";
+  const onEditQueuedRun = vi.fn();
+  const message = { role: "user", createdAt: DateTime.makeUnsafe("2026-05-02T14:20:00Z") };
+  state.workflow = {
+    activeRun: { id: "run:active" },
+    canPromoteToSteer: true,
+    queuedRuns: [
+      {
+        run: { id: RunId.make("run:first"), userMessageId: "message:first" },
+        text,
+        message: { ...message, text },
+        attachments: [],
+      },
+      {
+        run: { id: RunId.make("run:second"), userMessageId: "message:second" },
+        text: ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+        message: { ...message, text: ATTACHMENT_ONLY_BOOTSTRAP_PROMPT },
+        attachments: [],
+      },
+    ],
+  };
+  await using screen = await renderQueue({ onEditQueuedRun });
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  const copy = screen.getByRole("button", { name: "Copy message" });
+  expect(copy.elements()).toHaveLength(1);
+  await expect.element(copy).toBeVisible();
+  await act(() => copy.element().focus());
+  await userEvent.keyboard("{Enter}");
+  expect(write).toHaveBeenCalledWith("  retries: 3\n  see logs");
+  expect(onEditQueuedRun).not.toHaveBeenCalled();
+  expect(state.commandCalls).toBe(0);
 });

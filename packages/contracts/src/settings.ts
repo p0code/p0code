@@ -1872,6 +1872,7 @@ export const ServerSettings = Schema.Struct({
   deploymentAdvisoriesEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
+  threadTreeEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Spend pinned reset credits during their final five minutes on this server. */
   autoResetApplierEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   agentAccountSwitchingEnabled: Schema.Boolean.pipe(
@@ -2624,6 +2625,7 @@ export const ServerSettingsPatch = Schema.Struct({
   linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
   threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
   agentScreensEnabled: Schema.optionalKey(Schema.Boolean),
+  threadTreeEnabled: Schema.optionalKey(Schema.Boolean),
   deploymentAdvisoriesEnabled: Schema.optionalKey(Schema.Boolean),
   autoResetApplierEnabled: Schema.optionalKey(Schema.Boolean),
   agentAccountSwitchingEnabled: Schema.optionalKey(Schema.Boolean),

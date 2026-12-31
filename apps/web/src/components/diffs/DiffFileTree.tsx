@@ -1,5 +1,5 @@
 import type { GitStatusEntry } from "@pierre/trees";
-import { FileTree, useFileTree } from "@pierre/trees/react";
+import { FileTree, useFileTree, useFileTreeSearch } from "@pierre/trees/react";
 import { T, useGT } from "gt-react";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -19,6 +19,7 @@ import {
   subscribeOncePerTask,
 } from "../files/fileTreeExpansion";
 import { Button } from "../ui/button";
+import { DiffFileSearch } from "./DiffFileSearch";
 import {
   buildDiffFileTreeUpdates,
   compareDiffFileTreeEntries,
@@ -94,6 +95,8 @@ export function DiffFileTree({
     }
   });
 
+  const [query, setQuery] = useState("");
+  const rebuildingTree = useRef(false);
   const { model } = useFileTree({
     density: "compact",
     flattenEmptyDirectories: true,
@@ -102,14 +105,26 @@ export function DiffFileTree({
     onSelectionChange: handleSelectionChange,
     paths: [],
     search: false,
+    onSearchChange: (value) => {
+      if (value === null && !rebuildingTree.current) setQuery("");
+    },
     sort: ordering.sort,
     unsafeCSS: PIERRE_TREE_UNSAFE_CSS,
   });
+  const search = useFileTreeSearch(model);
+  // Pierre includes matching directories and falls back to the whole tree on zero hits.
+  const matches = search.matchingPaths.filter((path) => !path.endsWith("/"));
+  const filtering = search.value.length > 0;
+  const updateQuery = (value: string) => {
+    if (value.trim()) search.setValue(value);
+    else search.close();
+    setQuery(value);
+  };
   // The folders shown under expansionKey that already have their saved state applied.
   const appliedDirectories = useRef<{ key: string; paths: ReadonlySet<string> } | null>(null);
   const rememberCollapsedDirectories = useStableCallback(() => {
     const applied = appliedDirectories.current;
-    if (expansionKey === undefined || applied?.key !== expansionKey) return;
+    if (expansionKey === undefined || applied?.key !== expansionKey || model.isSearchOpen()) return;
     // Folders not loaded right now keep their saved state.
     const collapsed = new Set(collapsedDirectoriesByExpansionKey.get(expansionKey));
     for (const path of applied.paths) {
@@ -141,9 +156,18 @@ export function DiffFileTree({
     const mounted = mountedPresentationRef.current;
     if (mounted?.paths === modelPaths) return;
     mountedPresentationRef.current = presented;
+    // Apply pages to the unfiltered tree so resets preserve the original folders and recompute hits.
+    const appendOnly = mounted?.paths.every((path, index) => modelPaths[index] === path);
+    const activeSearch =
+      appendOnly && mounted?.paths.length === modelPaths.length ? "" : model.getSearchValue();
+    if (activeSearch) {
+      rebuildingTree.current = true;
+      model.closeSearch();
+      rebuildingTree.current = false;
+    }
     if (mounted === null) {
       model.resetPaths(modelPaths);
-    } else if (mounted.paths.every((path, index) => modelPaths[index] === path)) {
+    } else if (appendOnly) {
       const updates = buildDiffFileTreeUpdates(mounted.paths, modelPaths);
       if (updates.length > 0) model.batch(updates);
     } else {
@@ -192,9 +216,20 @@ export function DiffFileTree({
       appliedDirectories.current = { key: expansionKey, paths: new Set(directoryPaths) };
     }
     model.setGitStatus(gitStatus);
+    if (activeSearch) model.setSearch(activeSearch);
   }, [directoryPaths, expansionKey, gitStatus, model, modelPaths, ordering, positions, presented]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expands ancestors, selects and scrolls to the requested file in the Pierre tree model
+  const revealTreePath = useStableCallback((modelPath: string) => {
+    let ancestor = "";
+    for (const segment of modelPath.split("/").slice(0, -1)) {
+      ancestor += `${segment}/`;
+      const directory = model.getItem(ancestor);
+      if (directory !== null && "expand" in directory) directory.expand();
+    }
+    model.scrollToPath(modelPath, { offset: "nearest" });
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveals externally requested files in the Pierre tree model
   useEffect(() => {
     if (selectedPath === null) {
       handledRevealRef.current = null;
@@ -211,22 +246,30 @@ export function DiffFileTree({
       return;
     }
     handledRevealRef.current = { path: selectedPath, revealRequestId };
+    if (model.isSearchOpen() && !model.getSearchMatchingPaths().includes(modelPath)) {
+      model.closeSearch();
+    }
     syncingSelectionRef.current = true;
     for (const path of model.getSelectedPaths()) {
       if (path !== modelPath) model.getItem(path)?.deselect();
     }
-    let ancestor = "";
-    for (const segment of modelPath.split("/").slice(0, -1)) {
-      ancestor += `${segment}/`;
-      const directory = model.getItem(ancestor);
-      if (directory !== null && "expand" in directory) directory.expand();
-    }
     item.select();
-    model.scrollToPath(modelPath, { offset: "nearest" });
+    revealTreePath(modelPath);
     queueMicrotask(() => {
       syncingSelectionRef.current = false;
     });
-  }, [model, presented, revealRequestId, selectedPath]);
+  }, [model, presented, revealRequestId, selectedPath, revealTreePath]);
+
+  const openMatch = (key: "Enter" | "ArrowDown" | "ArrowUp") => {
+    const current = matches.indexOf(model.getFocusedPath() ?? "");
+    let path = matches[current] ?? matches[0];
+    if (key === "ArrowDown") path = matches[current + 1] ?? matches[0];
+    if (key === "ArrowUp") path = current > 0 ? matches[current - 1] : matches.at(-1);
+    if (!path) return;
+    // Selecting a search hit would keep its ancestors expanded after Escape.
+    revealTreePath(path);
+    onSelectFile(presented.selectionPath(path));
+  };
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col bg-background", className)}>
@@ -234,12 +277,17 @@ export function DiffFileTree({
         className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 text-xs text-muted-foreground in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent"
         data-surface-subheader
       >
-        <span className="px-1 font-medium text-foreground">
-          <T>Files</T>
+        <DiffFileSearch
+          query={query}
+          onQueryChange={updateQuery}
+          onNavigate={matches.length ? openMatch : undefined}
+        />
+        <span className="ml-auto tabular-nums">
+          {filtering ? matches.length + "/" : ""}
+          {entries.length}
         </span>
-        <span className="ml-auto tabular-nums">{entries.length}</span>
         {headerAccessory}
-        {directoryPaths.length > 0 ? (
+        {!filtering && directoryPaths.length > 0 ? (
           <SharedTooltipTrigger
             render={
               <Button
@@ -264,35 +312,42 @@ export function DiffFileTree({
           </SharedTooltipTrigger>
         ) : null}
       </div>
-      <FileTree
-        model={model}
-        aria-label={ariaLabel}
-        onClickCapture={(event) => {
-          if (
-            event.defaultPrevented ||
-            event.button !== 0 ||
-            event.ctrlKey ||
-            event.metaKey ||
-            event.shiftKey ||
-            event.altKey
-          ) {
-            return;
-          }
-          // Pierre emits no change for its sole selected row; read before the click to avoid double reveals.
-          const selected = model.getSelectedPaths();
-          const path = selected.length === 1 ? selected[0] : undefined;
-          if (!path || !modelPaths.includes(path)) return;
-          const clickedSelectedRow = event.nativeEvent
-            .composedPath()
-            .some(
-              (node) => node instanceof HTMLElement && node.getAttribute("data-item-path") === path,
-            );
-          if (clickedSelectedRow) onSelectFile(presented.selectionPath(path));
-        }}
-        className="min-h-0 flex-1 overflow-hidden"
-        style={pierreTreeStyle(resolvedTheme)}
-        onPointerOver={titleClippedPierreTreeRow}
-      />
+      {filtering && matches.length === 0 ? (
+        <div role="status" className="flex-1 px-3 py-4 text-xs text-muted-foreground">
+          <T>No matching files.</T>
+        </div>
+      ) : (
+        <FileTree
+          model={model}
+          aria-label={ariaLabel}
+          onClickCapture={(event) => {
+            if (
+              event.defaultPrevented ||
+              event.button !== 0 ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.shiftKey ||
+              event.altKey
+            ) {
+              return;
+            }
+            // Pierre emits no change for its sole selected row; read before the click to avoid double reveals.
+            const selected = model.getSelectedPaths();
+            const path = selected.length === 1 ? selected[0] : undefined;
+            if (!path || !modelPaths.includes(path)) return;
+            const clickedSelectedRow = event.nativeEvent
+              .composedPath()
+              .some(
+                (node) =>
+                  node instanceof HTMLElement && node.getAttribute("data-item-path") === path,
+              );
+            if (clickedSelectedRow) onSelectFile(presented.selectionPath(path));
+          }}
+          className="min-h-0 flex-1 overflow-hidden"
+          style={pierreTreeStyle(resolvedTheme)}
+          onPointerOver={titleClippedPierreTreeRow}
+        />
+      )}
       {footer}
     </div>
   );

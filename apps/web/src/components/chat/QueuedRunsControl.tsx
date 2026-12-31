@@ -75,6 +75,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { AssistantCitationChip } from "./AssistantCitationChip";
 import { GuestMessageName } from "./guestMessageStyle";
+import { MessageCopyButton } from "./MessageCopyButton";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -104,17 +105,6 @@ export interface QueuedRunsControlHandle {
 }
 
 type ThreadQueueProjection = Parameters<typeof deriveThreadQueueWorkflowState>[0];
-
-function queuedImageResources(projection: ThreadQueueProjection | undefined) {
-  if (!projection) return [];
-  return deriveThreadQueueWorkflowState(projection).queuedRuns.flatMap(({ attachments }) =>
-    attachments.flatMap((attachment) =>
-      isImageAttachment(attachment)
-        ? [{ _tag: "attachment" as const, attachmentId: attachment.id }]
-        : [],
-    ),
-  );
-}
 
 export function QueuedRunsControl({
   ref,
@@ -168,14 +158,23 @@ export function QueuedRunsControl({
   const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
   const steerInFlightRef = useRef(false);
   // Run-only acknowledgements can resurrect pending rows after cancellation or startup.
-  const acknowledgedMessageIds = new Set((projection?.messages ?? []).map((message) => message.id));
-  const queuedImageAttachmentResources = queuedImageResources(projection);
+  const acknowledgedMessageIds =
+    props.optimisticMessages.length === 0
+      ? null
+      : new Set(projection?.messages.map((message) => message.id));
+  const workflow = projection ? deriveThreadQueueWorkflowState(projection, messages) : null;
+  const serverQueued = workflow?.queuedRuns ?? [];
+  const queuedImageAttachmentResources = serverQueued.flatMap(({ attachments }) =>
+    attachments.flatMap((attachment) =>
+      isImageAttachment(attachment)
+        ? [{ _tag: "attachment" as const, attachmentId: attachment.id }]
+        : [],
+    ),
+  );
   const queuedImageAttachmentUrls = useAssetUrls(
     props.environmentId,
     queuedImageAttachmentResources,
   );
-  const workflow = projection ? deriveThreadQueueWorkflowState(projection, messages) : null;
-  const serverQueued = workflow?.queuedRuns ?? [];
   const serverOrder = serverQueued.map(({ run }) => run.id).join();
   const queued =
     droppedOrder?.base === serverOrder
@@ -197,7 +196,7 @@ export function QueuedRunsControl({
     }),
   );
   const optimisticQueued = props.optimisticMessages.filter(
-    (message) => message.inputIntent === "queued_turn" && !acknowledgedMessageIds.has(message.id),
+    (message) => message.inputIntent === "queued_turn" && !acknowledgedMessageIds?.has(message.id),
   );
   const items = [
     ...queued.map(({ run, text, attachments, context, message }, serverIndex) => ({
@@ -400,6 +399,14 @@ export function QueuedRunsControl({
                     ),
                   );
               const isEditing = item.runId !== null && item.runId === props.editingRunId;
+              const copyButton =
+                (item.message || item.pending) && previewText ? (
+                  <MessageCopyButton
+                    text={assistantCitationsToPlainText(previewText)}
+                    size="icon-xs"
+                    variant="ghost"
+                  />
+                ) : null;
               // The server decides on the agent's text, and a goal command can stop the turn.
               const sentText = {
                 text: item.message?.text ?? item.text,
@@ -491,6 +498,7 @@ export function QueuedRunsControl({
                           <span className="px-1 text-foreground">
                             <T>Editing in the composer</T>
                           </span>
+                          {copyButton}
                           <Button
                             size="xs"
                             variant="ghost"
@@ -501,8 +509,13 @@ export function QueuedRunsControl({
                           </Button>
                         </>
                       ) : (
-                        <>
-                          {handle}
+                        <div className="flex shrink-0 items-center gap-0.5 pointer-coarse:gap-x-5">
+                          {handle ? (
+                            <span className="flex items-center border-e border-border/70 pe-0.5 me-0.5 pointer-coarse:border-transparent">
+                              {handle}
+                            </span>
+                          ) : null}
+                          {copyButton}
                           {/* The span keeps the tooltip, and its reason, on a disabled button. */}
                           <SharedTooltipTrigger
                             render={<span className="flex shrink-0" />}
@@ -557,7 +570,7 @@ export function QueuedRunsControl({
                           >
                             <XIcon />
                           </SharedTooltipTrigger>
-                        </>
+                        </div>
                       )}
                     </QueuedMessage>
                   )}
@@ -633,7 +646,7 @@ function SortableQueueItem({
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
-        "group/queued flex w-full flex-col items-end gap-1",
+        "group/queued @container/queued flex w-full flex-col items-end gap-1",
         isDragging && "relative z-10 opacity-80",
       )}
     >
@@ -803,9 +816,10 @@ function QueuedMessage(props: {
           </div>
         ) : null}
       </div>
-      <div className="flex items-center gap-0.5 pe-1 text-xs text-muted-foreground">
+      {/* Keep the commands together when a long sender link or timestamp needs its own line. */}
+      <div className="flex max-w-full flex-wrap items-center justify-end gap-0.5 pe-1 text-xs text-muted-foreground">
         {props.message ? (
-          <span className="me-1 flex items-center gap-2 px-1 opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100">
+          <span className="flex max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1 px-1 opacity-0 transition-opacity duration-200 @max-lg/queued:opacity-100 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100">
             {attribution === "agent" &&
             senderRef &&
             // Only an environment this client is connected to can open the sender's thread there.
@@ -837,7 +851,9 @@ function QueuedMessage(props: {
             />
           </span>
         ) : null}
-        {props.children}
+        <div className="flex max-w-full flex-wrap items-center justify-end gap-0.5 pointer-coarse:gap-x-5 pointer-coarse:gap-y-4 pointer-coarse:py-2">
+          {props.children}
+        </div>
       </div>
     </>
   );

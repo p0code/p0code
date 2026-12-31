@@ -6,7 +6,15 @@ branch, so p0code refuses a branch switch there while one of them is working.
 
 ## Filter the thread list
 
-On web and desktop, open **Projects** beside Search. If you have multiple environments, expand
+On web and desktop, use **Filter by status** at the left of Search. Choose **Needs you** for
+approvals and questions, **Working** for active agents, or **Waiting** for threads waiting
+on another thread or background work. **Failed** includes the last failed turn even after
+you read it. You can also filter by **Pinned** or **Pull requests**.
+
+Type to narrow the filtered list. Choose **All** to keep the text and remove the filter.
+Press Escape in Search to clear both. These filters use threads loaded in the current profile.
+
+Open **Projects** beside Search. If you have multiple environments, expand
 **All environments** and uncheck the ones you want to hide. This also hides their drafts and
 search results. Check **All environments** to show everything again.
 
@@ -235,7 +243,7 @@ The server automatically links open PRs matching an unsettled thread's branch. O
 ## Find and reference work
 
 - **Command palette** (`Cmd/Ctrl+K`): Searches threads across connected environments by title, branch, PR, project, and message contents (use `"exact phrase"` for exact matches). On mobile, use the thread list search (or `Cmd+K` on iPad with a keyboard).
-- **Agent activity** (web and desktop): Choose it in the command palette to see approvals, input requests, failed turns and subagents, failed deploys and accounts at 80% or more of a usage limit, across your connected machines. Pick a row to open the thread, or the Deploy or Usage page, where you can act. It covers the current profile and only what p0code has already loaded. **Not checked** names machines that are offline, read-only or have no deploy status loaded yet.
+- **Agent activity** (web and desktop): Choose it in the command palette to see approvals, input requests, failed turns and subagents, failed deploys and accounts at 80% or more of a usage limit, across your connected machines. Pick a row to open the thread, or the Deploy or Usage page, where you can act. It covers the current profile and only what p0code has already loaded. Under **Background work**, select a thread to check its running commands. Search by thread, project or machine. A thread that needs your attention shows its command count beside the request or failure. Running commands alone do not add to the number of items that need you. **Not checked** names machines that are offline, read-only or have no deploy status loaded yet.
 - **Copy reference**: Copies the linked PR URL if one exists, otherwise a thread link that pastes into any composer as a thread chip. Use **Copy → Thread link** (or **Copy thread** on mobile) to force a thread link, or **Thread ID** for scripts and the `t3` CLI.
 
 Use **Settings → Keybindings** to find or customize shortcuts for searching files
@@ -245,6 +253,10 @@ you paste it and pastes into a composer as a thread chip (see
 [sharing a thread](./prompt-links.md#share-a-thread)). To copy the thread even
 when it has a PR, choose **Copy → Thread link** from its context menu, or **Copy
 thread** from its long-press menu on mobile.
+
+On web and desktop, select several threads and right-click one of them. Choose
+**Copy thread links** to copy one link per line, even across machines. Copying
+links keeps your selection and grants no new access.
 **Thread ID** copies the bare ID for scripts and the `p0` CLI. See
 [keybindings](./keybindings.md) for custom configuration.
 

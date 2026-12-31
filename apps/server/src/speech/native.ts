@@ -4,10 +4,24 @@ import * as NodeOS from "node:os";
 import * as NodeSea from "node:sea";
 import type { SpeechStreamText } from "@t3tools/contracts";
 import { createSpeechAudio } from "./audio.ts";
+import { TINY_ASR_RUNTIME } from "./tinyAsr.ts";
+import { createTinyAsr, type TinyAsrPaths } from "./tinyAsrWorker.ts";
 
 // Inline the small child entry so the packaged CLI does not need a separate worker artifact.
 const entry = `
 const createSpeechAudio = ${createSpeechAudio.toString()};
+let tinyAsr;
+const loadTinyAsr = async ({runtime, pack, vad}) => {
+  const { readFileSync } = await import("node:fs");
+  const { createHash } = await import("node:crypto");
+  const { gunzipSync } = await import("node:zlib");
+  const wasm = readFileSync(runtime);
+  if (createHash("sha256").update(wasm).digest("hex") !== "${TINY_ASR_RUNTIME.sha256}")
+    throw new Error("TinyASR runtime verification failed.");
+  const { instance } = await WebAssembly.instantiate(wasm, { env: { now: () => performance.now() / 1000 } });
+  const unpack = path => gunzipSync(readFileSync(path), { maxOutputLength: 128 * 1024 * 1024 });
+  return (${createTinyAsr.toString()})(instance.exports, unpack(pack), unpack(vad));
+};
 let speech;
 let model;
 let threads;
@@ -142,7 +156,35 @@ const feed = async (pcm, final = false) => {
 };
 process.on("message", async (message) => {
   try {
-    if (message.kind === "load") {
+    if (message.kind === "load" && typeof message.path !== "string") {
+      tinyAsr = await loadTinyAsr(message.path);
+      process.send({type: "t3-speech-reply", ok: true, backend: "cpu",
+        supportsStreaming: true, supportsLongForm: true});
+    } else if (tinyAsr) {
+      const reply = {type: "t3-speech-reply", ok: true};
+      switch (message.kind) {
+        case "begin":
+          revision = 0;
+          tinyAsr.begin(message.options.language);
+          break;
+        case "feed":
+          reply.revision = ++revision;
+          reply.preview = tinyAsr.feed(message.pcm);
+          break;
+        case "transcribe":
+          tinyAsr.begin(message.options.language);
+          tinyAsr.feed(message.pcm);
+          reply.text = tinyAsr.finish();
+          break;
+        case "finish":
+          reply.text = tinyAsr.finish();
+          break;
+        case "reset":
+          tinyAsr.reset();
+          break;
+      }
+      process.send(reply);
+    } else if (message.kind === "load") {
       speech = await loadSpeechModule(message.moduleUrl);
       const { TranscribeModel, getAvailableBackends } = speech;
       const device = message.acceleration.startsWith("gpu:")
@@ -326,11 +368,12 @@ export async function listNativeSpeechGpuDevices(moduleUrl?: string) {
 
 /** Loads a model in an isolated process. "auto" retries on the CPU when GPU setup fails. */
 export async function loadNativeSpeechModel(
-  path: string,
+  path: string | TinyAsrPaths,
   signal: AbortSignal,
   moduleUrl?: string,
   acceleration = "auto",
 ) {
+  if (typeof path !== "string") return loadNativeSpeechModelOnce(path, signal, undefined, "cpu");
   try {
     return await loadNativeSpeechModelOnce(path, signal, moduleUrl, acceleration);
   } catch (error) {
@@ -340,7 +383,7 @@ export async function loadNativeSpeechModel(
 }
 
 async function loadNativeSpeechModelOnce(
-  path: string,
+  path: string | TinyAsrPaths,
   signal: AbortSignal,
   moduleUrl?: string,
   acceleration = "auto",
@@ -431,6 +474,7 @@ async function loadNativeSpeechModelOnce(
     throw error;
   }
   return {
+    builtInVad: typeof path !== "string",
     backend: loaded.backend ?? "unknown",
     languages: Array.isArray(loaded.languages)
       ? loaded.languages.filter((entry): entry is string => typeof entry === "string")

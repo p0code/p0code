@@ -703,3 +703,15 @@ export function answerRpc(method: string, handler: (input: never) => unknown): D
     },
   };
 }
+
+/** Deliver a newer projection to a thread that is already open. */
+export function publishThreadSnapshot(thread: FakeThread) {
+  const subscriber = threadSubscribers.get(thread.id);
+  if (!subscriber) throw new Error("Expected an active thread subscription");
+  Effect.runSync(
+    Queue.offerAll(subscriber, [
+      { kind: "snapshot", snapshotSequence: ++sequence, projection: projectionOf(thread) },
+      { kind: "synchronized" },
+    ]),
+  );
+}

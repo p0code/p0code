@@ -66,6 +66,8 @@ vi.mock("./SettingsScopeContext", () => ({
   },
 }));
 vi.mock("./settingsLayout", () => ({
+  useSettingsSearchTarget: () => undefined,
+  useSettingsSearchTargetId: () => null,
   SETTINGS_PICKER_TRIGGER_CLASSNAME: "",
   SettingsRow: ({ children, control }: { children: ReactNode; control: ReactNode }) => (
     <div>

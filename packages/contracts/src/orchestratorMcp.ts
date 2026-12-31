@@ -35,6 +35,7 @@ import {
   ThreadPullRequestLinkSource,
 } from "./threadPullRequest.ts";
 import { secretRequestPageUrl } from "./secretRequest.ts";
+import { OrchestrationSearchThreadsInput, OrchestrationThreadSearchMatch } from "./threadSearch.ts";
 import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
 import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
 import {
@@ -463,6 +464,27 @@ export const OrchestratorMcpThreadListResult = Schema.Struct({
   total: NonNegativeInt,
 });
 export type OrchestratorMcpThreadListResult = typeof OrchestratorMcpThreadListResult.Type;
+
+export const OrchestratorMcpThreadSearchInput = Schema.Struct({
+  environmentId: OrchestratorMcpEnvironmentTarget,
+  ...OrchestrationSearchThreadsInput.fields,
+  projectId: Schema.optional(ProjectId),
+});
+
+export const OrchestratorMcpThreadSearchResult = Schema.Struct({
+  currentThreadId: Schema.optional(Schema.NullOr(ThreadId)),
+  matches: Schema.Array(
+    Schema.Struct({
+      threadId: OrchestrationThreadSearchMatch.fields.threadId,
+      projectId: OrchestrationThreadSearchMatch.fields.projectId,
+      title: Schema.String,
+      link: Schema.optional(Schema.String),
+      source: Schema.Literals(["title", "user", "assistant"]),
+      snippet: Schema.optional(OrchestrationThreadSearchMatch.fields.snippet),
+      messageCreatedAt: Schema.optional(OrchestrationThreadSearchMatch.fields.messageCreatedAt),
+    }),
+  ),
+});
 
 export const OrchestratorMcpThreadReadInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,

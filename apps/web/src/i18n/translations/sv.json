@@ -1,4 +1,27 @@
 {
+  "c0d2b5c889bfab8f": "Den här datorn ingår inte i den aktiva profilen. Byt till en profil där den ingår och försök igen.",
+  "bf04bf0766da347d": [
+    "Vill du lägga till ",
+    ["machine"],
+    " i ”",
+    ["profile"],
+    "” och ansluta? Datorns projekt och trådar visas i den här profilen."
+  ],
+  "a6126873cf4d5e6a": ["Lägg till lagring för ", ["target"]],
+  "90d12ebd5c45513c": [
+    "Bevara mappen nedan i ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Appen startas om. Andra filer utanför monterade mappar kan gå förlorade."
+  ],
+  "09a77eec6cf7514e": "Godkänn och starta om",
   "77f78f66018de43b": "Ange en parkopplingskod eller kontrollera Inställningar → Delning och åtkomst → Eget relä → Tillåt parkoppling via konto på den andra datorn.",
   "9f95b609ef3341cf": "Endast sessioner med behörighet att konfigurera reläet kan ändra inställningen.",
   "55164220969829bc": "Anslut reläet igen för att kontrollera parkoppling via konto.",
@@ -3875,6 +3898,7 @@
   "abcf000ed92b58d6": [["provider"], ": ", ["used"], " % använt"],
   "c37dddc8b3a5a072": "Förfrågningar om svar",
   "b2aa6fb05d67719f": "Misslyckade driftsättningar",
+  "a3a757da09429992": "Bakgrundsarbete",
   "2a1adc374948a52f": "Inget behöver dig",
   "1d9511ccf1bc7f39": "Driftsättningsstatus har inte lästs in",
   "1d8d992f311ad550": "Agentaktivitet",
@@ -7706,6 +7730,7 @@
   "c09ae2eda0c0bdb5": "Den här anslutningen kan inte ändra en eller flera av de valda trådarna.",
   "b80b9f86f2172c46": "Alla projekt",
   "7f1ecb85ce32596b": "Det gick inte att kopiera grenen",
+  "f5e67330f1884c88": "Det gick inte att kopiera trådlänkar",
   "373e4ba119612e4e": "Det gick inte att kopiera tråd-ID",
   "98fc8937fe327596": "Trådens titel får inte vara tom",
   "44d341907571bd4f": "Det gick inte att byta namn på tråden",
@@ -7733,6 +7758,7 @@
   "09c559484f1464e3": ["Snooza (", ["count"], ")"],
   "bc5ec5a92e253965": "Anpassat…",
   "fa42b012b8ca6b25": ["Flytta till projekt… (", ["count"], ")"],
+  "5bb7efbccefcf2b7": ["Kopiera trådlänkar (", ["count"], ")"],
   "0dd9c50df357f591": ["Markera som oläst (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Ta bort (", ["count"], ")"],
   "67b15904fced4288": [
@@ -11529,6 +11555,7 @@
     }
   ],
   "55b936e3014e16c8": "Öppna diff",
+  "0a669d9783403000": "Öppna diff",
   "61ec59d311a6d89f": "I kö",
   "faafe7a671300409": "Körs",
   "38d6f9a6c39ef905": "Väntar",
@@ -12375,6 +12402,8 @@
   "8ff77c87ee6c689f": "Buggar och regressioner",
   "4eaa6daa3cbe4ffe": "Saknade tester",
   "60be730d7d5032dc": "Prestanda",
+  "f7e917a9014ee6ed": ["Alla träffar (", ["count"], ")"],
+  "7ef2107db6c1d6e0": "Markera endast träffar",
   "251cb6e75ce5e828": "Markera alla filer",
   "0c8875b16ec0463d": "Be agenten granska koden",
   "5bef3135920bef83": "Lägg till en begäran i utkastet om att granska koden utan att ändra den. Du kan redigera begäran innan du skickar den.",
@@ -18434,6 +18463,8 @@
   "4461664e77ac57f6": "Agent account switching for outside clients",
   "450a2adc716f74ab": "Håll den här datorns relaterade trådar samlade i sidofältet, med trådar från andra projekt och datorer. Dess agenter kan läsa och ändra grupper. Slå på det för varje dator. När det är av behåller trådarna sina grupper, men inget visar dem.",
   "2f50aa20dc2b1bf0": "Trådgrupper",
+  "7f40166cb70b290f": "Använd p0 thread tree för att se hierarkin av underagenter på den här servern och vilka som väntar på svar.",
+  "e957373dca64c1ad": "Underagentträd i CLI",
   "6ed23386edd76d2f": "Visa öppna Dependabot-varningar på ärendesidan för GitHub-projekt som den här datorn har driftsatt.",
   "b5232e82fd015c9d": "Varningar för driftsatta projekt",
   "d15c3375b72fa1de": "Visa trådar i mappar på två rader: rubriken och därunder de objekt du placerar på sidofältets trådkort under Utseende.",
@@ -20647,164 +20678,6 @@
   "acceecbca182eb36": "Sök utcheckningar",
   "5e169fb3b957638c": "Projektomfång",
   "3a062e698b951ddc": "Projektet är inte tillgängligt",
-  "4621c679ba854397": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        {
-          "t": "span",
-          "i": 2,
-          "c": "Tillämpar inställningar för"
-        },
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 4,
-      "c": [
-        {
-          "t": "span",
-          "i": 5,
-          "c": "på"
-        },
-        {
-          "i": 6,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 7,
-      "c": [
-        {
-          "t": "span",
-          "i": 8,
-          "c": "i"
-        },
-        {
-          "i": 9,
-          "v": "v"
-        }
-      ]
-    }
-  ],
-  "351f6930c132a3fc": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        {
-          "t": "span",
-          "i": 2,
-          "c": "Tillämpar inställningar för"
-        },
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 4,
-      "c": [
-        {
-          "t": "span",
-          "i": 5,
-          "c": "på"
-        },
-        {
-          "i": 6,
-          "v": "v"
-        }
-      ]
-    }
-  ],
-  "c67257a88f8de917": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        {
-          "t": "span",
-          "i": 2,
-          "c": "Tillämpar inställningar för"
-        },
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 4,
-      "c": [
-        {
-          "t": "span",
-          "i": 5,
-          "c": "över"
-        },
-        {
-          "i": 6,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 7,
-      "c": [
-        {
-          "t": "span",
-          "i": 8,
-          "c": "i"
-        },
-        {
-          "i": 9,
-          "v": "v"
-        }
-      ]
-    }
-  ],
-  "f657b90c8abb7649": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        {
-          "t": "span",
-          "i": 2,
-          "c": "Tillämpar inställningar för"
-        },
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    },
-    {
-      "t": "span",
-      "i": 4,
-      "c": [
-        {
-          "t": "span",
-          "i": 5,
-          "c": "över"
-        },
-        {
-          "i": 6,
-          "v": "v"
-        }
-      ]
-    }
-  ],
   "a8c2b705bbb43a80": "Inga träffar hittades.",
   "9918143fb25b59c9": "Inställningsavsnitt",
   "776b57ff6b80a04d": "Sök i inställningar",
@@ -22566,6 +22439,7 @@
   "97159b8f9c3349a4": "användning kvot hastighetsbegränsning återställning återhämta fortsätt",
   "cac7d70a0cd22347": "dölj fäll ihop pågående bevakning trådar inkorg sidofält hylla",
   "d35074611f0cec40": "agent beständig chatt team dela schemalagda uppgifter",
+  "6295e6e739bd7128": "p0 thread tree",
   "743dda5e37bdd614": "beta mappar projektträd klassiskt sidofält",
   "148c5d5e18620c17": "användningsgränser utgående sparade återställningskrediter pass",
   "671fa3d081648757": "beta MCP leverantör konto behörighet",
@@ -23561,6 +23435,7 @@
   "0d709badaca36087": [["name"], ": ", ["usage"]],
   "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "Tak på 0 $",
+  "3da5b37c0ca3a403": "Sortera efter",
   "9840df5b75b814b7": "Saldo",
   "809a44f7d19a7a67": "Hantera användning",
   "79dc57b3b1a40f91": [
@@ -26081,6 +25956,8 @@
   "f948a19c5ed8ab10": "Datorstyrning kräver åtkomst till Hjälpmedel",
   "265e6161942dfa42": "Tillåt agenter att styra en app på den här datorn. Du måste fortfarande godkänna varje session.",
   "dac5505b207112f7": "Åtkomst till Hjälpmedel tillåten",
-  "eec2441e146fb9c8": "Aktivera p0code under Hjälpmedel. Om appen saknas drar du den till listan eller klickar på dess symbol för att visa den i Finder.",
-  "b63a6703c6903f56": "computer_use"
+  "a4504e6b2016131b": "Aktivera p0code under Hjälpmedel. Om appen saknas drar du den till listan eller klickar på dess symbol för att visa den i Finder. Om p0code redan är aktiverat avslutar du appen och öppnar den igen.",
+  "b63a6703c6903f56": "computer_use",
+  "dedccd81746fd341": "Tillåt åtkomst till nyckelringen för att läsa in dina sparade datorer. Vänta med att parkoppla dem igen.",
+  "994eaa4a185d513d": "Lås upp systemets nyckelring, avsluta p0code och öppna det igen. Datorer som visas i T3 Connect kan redan vara sparade. Nya anslutningar är tillfälliga."
 }

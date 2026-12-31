@@ -1,11 +1,22 @@
 import { expect, it } from "vite-plus/test";
 
 import catalog from "./catalog.json" with { type: "json" };
+import packs from "./tinyAsrPacks.json" with { type: "json" };
 import { DEFAULT_SPEECH_MODEL_ID, getSpeechModel, SPEECH_MODELS } from "./model.ts";
 
 it("offers the full eligible catalog through one canonical registry", () => {
   const ids = new Set(SPEECH_MODELS.map((model) => model.id));
-  expect(ids).toEqual(new Set(catalog.models.map((model) => model.id)));
+  expect(ids).toEqual(
+    new Set([
+      ...catalog.models.map((model) => model.id),
+      ...packs.map(({ pack }) => `TelegramMessenger/TinyASR/${pack}`),
+    ]),
+  );
+  const display = new Intl.DisplayNames("en", { type: "language" });
+  for (const { languages } of packs) {
+    for (const language of languages) expect(display.of(language)).toBeTruthy();
+  }
+  expect(getSpeechModel("TelegramMessenger/TinyASR/zh")?.languages).toContain("zh-Hant");
   expect(ids.size).toBe(SPEECH_MODELS.length);
   expect(new Set(SPEECH_MODELS.map((model) => model.filename)).size).toBe(SPEECH_MODELS.length);
   expect(getSpeechModel(DEFAULT_SPEECH_MODEL_ID)).toBeDefined();

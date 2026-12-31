@@ -22,7 +22,7 @@ import type {
 import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { ExternalLinkIcon, KeyRoundIcon, RocketIcon } from "lucide-react";
-import { type ComponentProps, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { deployEnvironment } from "../../state/deploy";
 import { useProjects, useProfileProjects } from "../../state/entities";
@@ -108,6 +108,13 @@ function EnvironmentDeploy({
 }) {
   const gt = useGT();
   const query = useEnvironmentQuery(deployEnvironment.overview({ environmentId, input: {} }));
+  const refreshCachedApprovals = useEffectEvent(() => {
+    if (query.data && !query.isPending) query.refresh();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- An agent may have queued a request since the overview was cached by the palette.
+  useEffect(() => {
+    refreshCachedApprovals();
+  }, []);
   const [closed, setClosed] = useState(false);
   const allProjects = useProfileProjects(useProjects()).filter(
     (p) => p.environmentId === environmentId && !p.archivedAt,
@@ -131,6 +138,7 @@ function EnvironmentDeploy({
   }
   return (
     <>
+      <DeployApprovals environmentId={environmentId} overview={overview} projects={allProjects} />
       <DeployProviderSettings
         environmentId={environmentId}
         environmentLabel={environmentLabel}
@@ -207,14 +215,9 @@ export function ProjectDeploySettings({
       </SettingsSection>
     );
 
-  const approvals = overview.approvals.filter((approval) => approval.projectId === projectId);
   const deployments = overview.deployments.filter(
     (deployment) => deployment.projectId === projectId,
   );
-  const accountName = (id: string) => {
-    const account = overview.accounts.find((account) => account.id === id);
-    return account ? deployAccountDisplayName(account) : id;
-  };
   const mappedAccount = overview.accounts.find(
     (account) => account.id === overview.mappings[projectId]?.accountId,
   );
@@ -239,19 +242,13 @@ export function ProjectDeploySettings({
           />
         </SettingsSection>
       )}
-      {approvals.length > 0 ? (
-        <SettingsSection title={gt`Waiting for approval`}>
-          {approvals.map((approval) => (
-            <ApprovalRow
-              key={approval.id}
-              environmentId={environmentId}
-              approval={approval}
-              projectTitle={projectTitle}
-              accountName={accountName(approval.accountId)}
-            />
-          ))}
-        </SettingsSection>
-      ) : null}
+      {!scratch && (
+        <DeployApprovals
+          environmentId={environmentId}
+          overview={overview}
+          projects={[{ id: projectId, title: projectTitle }]}
+        />
+      )}
       {deployments.length > 0 ? (
         <SettingsSection title={gt`Deployments`}>
           {deployments.map((deployment) => (
@@ -278,7 +275,7 @@ export function ProjectDeploySettings({
                   !["claude-artifacts", "chatgpt-sites"].includes(deployment.pluginId))
               }
               projectTitle={scratch ? deployment.targetName : projectTitle}
-              accountName={accountName(deployment.accountId)}
+              accountName={deployAccountName(overview, deployment.accountId)}
             />
           ))}
         </SettingsSection>
@@ -653,6 +650,41 @@ function AccountProjectItems({
   ));
 }
 
+function deployAccountName(overview: DeployOverview, id: string) {
+  const account = overview.accounts.find((account) => account.id === id);
+  return account ? deployAccountDisplayName(account) : id;
+}
+
+function DeployApprovals({
+  environmentId,
+  overview,
+  projects,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly overview: DeployOverview;
+  readonly projects: ReadonlyArray<{ readonly id: ProjectId; readonly title: string }>;
+}) {
+  const gt = useGT();
+  const pending = overview.approvals.flatMap((approval) => {
+    const owner = projects.find((p) => p.id === approval.projectId);
+    return owner ? [{ approval, projectTitle: owner.title }] : [];
+  });
+  if (pending.length === 0) return null;
+  return (
+    <SettingsSection title={gt`Waiting for approval`}>
+      {pending.map(({ approval, projectTitle }) => (
+        <ApprovalRow
+          key={approval.id}
+          environmentId={environmentId}
+          approval={approval}
+          projectTitle={projectTitle}
+          accountName={deployAccountName(overview, approval.accountId)}
+        />
+      ))}
+    </SettingsSection>
+  );
+}
+
 function ApprovalRow({
   environmentId,
   approval,
@@ -690,7 +722,12 @@ function ApprovalRow({
       title={projectTitle}
       description={
         <>
-          {approval.operation === "rollback" ? (
+          {approval.operation === "add-storage" ? (
+            <T>
+              Preserve the folder below on <Var>{approval.targetName}</Var> via{" "}
+              <Var>{accountName}</Var>. The app restarts. Other unmounted files may be lost.
+            </T>
+          ) : approval.operation === "rollback" ? (
             <T>
               A thread without Full access asked to roll back <Var>{projectTitle}</Var> on{" "}
               <Var>{approval.targetName}</Var> via <Var>{accountName}</Var>.
@@ -702,7 +739,7 @@ function ApprovalRow({
             </T>
           )}
           {approval.directory ? (
-            <span className="block font-mono text-xs">{approval.directory}</span>
+            <span className="block wrap-anywhere font-mono text-xs">{approval.directory}</span>
           ) : null}
           {approval.details?.map((line) => (
             <span key={line} className="block font-mono text-xs text-warning-foreground">
@@ -722,7 +759,9 @@ function ApprovalRow({
             <T>Decline</T>
           </Button>
           <Button size="xs" disabled={!canDecide || busy} onClick={() => void answer(true)}>
-            {approval.operation === "rollback" ? (
+            {approval.operation === "add-storage" ? (
+              <T>Approve and restart</T>
+            ) : approval.operation === "rollback" ? (
               <T>Approve and roll back</T>
             ) : (
               <T>Approve and deploy</T>

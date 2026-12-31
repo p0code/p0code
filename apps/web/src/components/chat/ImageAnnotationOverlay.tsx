@@ -455,18 +455,28 @@ export function ImageAnnotationOverlay({
     event.preventDefault();
     const { x, y, scale } = toViewPoint(event);
     if (tool === "erase") {
-      const arrowId =
-        event.target instanceof SVGPathElement ? event.target.dataset.arrow : undefined;
+      // Test the same curves, joins and caps we export. Allow four extra screen pixels
+      // on either side of the ink, even when the image is scaled down.
+      const hit = createCanvas(1, 1, "srgb")?.context;
+      const tolerance = 4 * scale;
       const index = marks.findLastIndex((mark) => {
-        if (mark.kind === "arrow") return arrowId === String(mark.id);
-        if (arrowId !== undefined) return false;
-        const { bounds } = mark;
-        return (
-          x >= bounds.x &&
-          x <= bounds.x + bounds.width &&
-          y >= bounds.y &&
-          y <= bounds.y + bounds.height
-        );
+        if (mark.kind !== "arrow") {
+          const { bounds } = mark;
+          const pad = mark.kind === "draw" ? tolerance : 0;
+          if (
+            x < bounds.x - pad ||
+            x > bounds.x + bounds.width + pad ||
+            y < bounds.y - pad ||
+            y > bounds.y + bounds.height + pad
+          )
+            return false;
+          if (mark.kind === "text") return true;
+        }
+        if (!hit) return false;
+        hit.lineCap = "round";
+        hit.lineJoin = "round";
+        hit.lineWidth = mark.width + 2 * tolerance;
+        return hit.isPointInStroke(new Path2D(mark.path), x, y);
       });
       if (index >= 0) commit(marks.filter((_, candidate) => candidate !== index));
       return;
@@ -603,13 +613,7 @@ export function ImageAnnotationOverlay({
           mark.kind === "text" ? (
             <ImageTextLabel key={mark.id} label={mark} />
           ) : (
-            <path
-              key={mark.id}
-              data-arrow={mark.kind === "arrow" ? mark.id : undefined}
-              d={mark.path}
-              stroke={mark.color}
-              strokeWidth={mark.width}
-            />
+            <path key={mark.id} d={mark.path} stroke={mark.color} strokeWidth={mark.width} />
           ),
         )}
         {labelDraft?.mark && <ImageTextLabel label={labelDraft.mark} />}

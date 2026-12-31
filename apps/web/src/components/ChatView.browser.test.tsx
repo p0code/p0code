@@ -3,6 +3,9 @@ import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environ
 import {
   type AgentDesktopInput,
   ORCHESTRATION_V2_WS_METHODS,
+  NodeId,
+  RuntimeRequestId,
+  TurnItemId,
   ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -15,6 +18,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
+import appCss from "~/index.css?inline";
+import { questionAttachmentDraftId } from "~/questionAttachments";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
@@ -31,6 +36,7 @@ import {
   answerRpc,
   dispatchedCommands,
   installFakeEnvironment,
+  publishThreadSnapshot,
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
@@ -1024,4 +1030,100 @@ it("opens an agent desktop from the surface launcher by click and shortcut", asy
     await vi.waitFor(() => expect(chatHidden()).toBe(false));
     calls.length = 0;
   }
+});
+
+it("keeps a drawing with its original draft while a question arrives", async () => {
+  await page.viewport(1060, 824);
+  const thread = threadWithHistory("drawing", 1);
+  using _environment = installFakeEnvironment([thread]);
+  using _uploads = acceptAttachmentUploads();
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(
+    <>
+      <style>{appCss}</style>
+      <AppRoot router={router} />
+    </>,
+    { router: false },
+  );
+  await expect.element(page.getByText("Answer 0 for drawing.")).toBeVisible();
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await insertText("Build this");
+  await page.getByRole("button", { name: /Attach files/ }).click();
+  await page.getByRole("menuitem", { name: "Draw" }).click();
+  const canvas = page.getByRole("img", { name: "Drawing canvas" });
+  const attach = page.getByRole("button", { name: "Attach to chat" });
+  await canvas.click();
+  await expect.element(attach).toBeEnabled();
+
+  const next = threadWithHistory("drawing", 2);
+  const requestId = RuntimeRequestId.make("question");
+  const nodeId = NodeId.make("node");
+  const createdAt = next.items.at(-1)!.updatedAt;
+  const question = {
+    id: "color",
+    header: "Color",
+    question: "Which color?",
+    options: [{ label: "Blue", description: "Ocean" }],
+    multiSelect: false,
+  };
+  publishThreadSnapshot({
+    ...next,
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input",
+        status: "pending",
+        responseCapability: { type: "message" },
+        createdAt,
+        resolvedAt: null,
+      },
+    ],
+    items: [
+      ...next.items,
+      {
+        id: TurnItemId.make("question"),
+        threadId: thread.id,
+        runId: null,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: next.items.length,
+        status: "completed",
+        title: null,
+        startedAt: createdAt,
+        completedAt: createdAt,
+        updatedAt: createdAt,
+        type: "user_input_request",
+        requestId,
+        questions: [question],
+      },
+    ],
+  });
+  await expect.element(page.getByText("Answer 1 for drawing.")).toBeInTheDocument();
+  await expect.element(attach).toBeEnabled();
+  await attach.click();
+  await expect.element(canvas).not.toBeInTheDocument();
+  await expect.element(page.getByText("Which color?").first()).toBeVisible();
+  const store = useComposerDraftStore.getState();
+  const original = store.getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+  expect(original?.prompt).toContain("Build this");
+  expect(original?.images).toHaveLength(1);
+  expect(original?.images[0]?.file.type).toBe("image/png");
+  const answer = questionAttachmentDraftId(ENVIRONMENT_ID, thread.id, requestId, question.id);
+  expect(store.getComposerDraft(answer)?.images ?? []).toHaveLength(0);
+  expect(
+    dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+  ).toHaveLength(0);
 });

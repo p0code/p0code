@@ -22,7 +22,7 @@ import { threadsNeedingYou } from "./CommandPalette.logic";
 const LOW_QUOTA_USED_PERCENT = 80;
 
 export interface AgentThreadActivity {
-  readonly kind: "approval" | "input" | "failure" | "limited";
+  readonly kind: "approval" | "input" | "failure" | "limited" | "command";
   readonly thread: Thread;
   /** The listed thread a child works for; null for a thread of its own. */
   readonly parent: Thread | null;
@@ -65,24 +65,29 @@ export function collectThreadActivity(input: {
   }));
 
   for (const thread of visible) {
+    const failed = hasUnseenRunFailure(thread);
+    const running = thread.pendingBackgroundTasks.some((task) => task.kind === "command");
     if (
-      !hasUnseenRunFailure(thread) ||
+      (!failed && !running) ||
       !writable.has(thread.environmentId) ||
       requesting.has(threadKeyOf(thread)) ||
       isParked(thread)
     )
       continue;
-    const limited = thread.runtime?.lastErrorClass === "usage_limit";
-    if (limited && thread.limitRecovery?.autoResume) continue;
-    const at = thread.latestRun?.completedAt ?? thread.updatedAt;
     const parent = parentOf(thread);
-    if (parent !== null) {
-      if (isParked(parent)) continue;
-      // Nobody opens most child threads, so a newer parent turn is what marks the failure handled.
-      const parentTurnAt = parent.latestRun?.requestedAt;
-      if (parentTurnAt && Date.parse(parentTurnAt) > Date.parse(at)) continue;
+    if (parent && isParked(parent)) continue;
+    if (failed) {
+      const limited = thread.runtime?.lastErrorClass === "usage_limit";
+      const at = thread.latestRun?.completedAt ?? thread.updatedAt;
+      // A newer parent turn handles an unseen child failure, but its command may still be running.
+      const parentTurnAt = parent?.latestRun?.requestedAt;
+      const handled = parentTurnAt && Date.parse(parentTurnAt) > Date.parse(at);
+      if (!handled && !(limited && thread.limitRecovery?.autoResume)) {
+        activity.push({ kind: limited ? "limited" : "failure", thread, parent, at });
+        continue;
+      }
     }
-    activity.push({ kind: limited ? "limited" : "failure", thread, parent, at });
+    if (running) activity.push({ kind: "command", thread, parent, at: thread.updatedAt });
   }
   return activity.toSorted(newestFirst);
 }

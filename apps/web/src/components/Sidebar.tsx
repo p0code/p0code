@@ -124,6 +124,7 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
+import { hostedThreadLink } from "@t3tools/shared/threadLinks";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import {
@@ -242,7 +243,8 @@ import {
   openMoveThreadToProjectDialog,
   openMoveThreadsToProjectDialog,
 } from "./MoveThreadToProjectDialog";
-import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
+import { legacyBotPrefix } from "./botTitles";
+import { botCardLayout, resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
 import { ProjectRowActions } from "./ProjectComboboxRow";
 import { ProjectFavicon } from "./ProjectFavicon";
@@ -268,6 +270,8 @@ import {
   buildBulkUnpinContextMenuItem,
   deleteSelectedThreadEntries,
   filterSidebarProjectScopeItems,
+  matchesSidebarFilter,
+  type SidebarSearchFilter,
   isSidebarNestedLinkClick,
   isTrailingDoubleClick,
   orderItemsByPreferredIds,
@@ -467,6 +471,7 @@ function SidebarSortableContext({
 
 const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Map();
 const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
+const SEARCH_PAGE_SIZE = 50;
 const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
 const REVEAL_ROW_CLASS_NAME =
@@ -510,6 +515,16 @@ interface SidebarThreadPartitionInput {
 
 function scrollSidebarToTop(content: HTMLElement | null) {
   content?.closest("[data-slot=scroll-area-viewport]")?.scrollTo({ top: 0 });
+}
+
+function isBotThread(
+  thread: EnvironmentThreadShell,
+  configs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>,
+) {
+  return Boolean(
+    configs.get(thread.environmentId)?.settings?.botThreads?.[thread.id] ||
+    legacyBotPrefix(thread.title),
+  );
 }
 
 function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id">): string {
@@ -639,13 +654,20 @@ function useSidebarThreads(input: {
   });
 
   const {
-    pinnedThreads,
+    pinnedThreads: pins,
     activeThreads,
     workingThreads,
     snoozedThreads,
     hiddenThreads,
     settledThreads,
   } = partition;
+  // Keep groups intact and number keyboard shortcuts in the order shown.
+  const pinnedBots = pins.filter((thread) => !thread.group && isBotThread(thread, serverConfigs));
+  const pinnedBotKeys = new Set(pinnedBots.map(threadShellKey));
+  const pinnedThreads =
+    pinnedBots.length === 0
+      ? pins
+      : [...pinnedBots, ...pins.filter((thread) => !pinnedBotKeys.has(threadShellKey(thread)))];
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderScopes = olderSettledScopesForProfile({
     environmentIds: [...serverConfigs.keys()].filter(
@@ -749,6 +771,8 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
+    pinnedThreads,
+    pinnedBotKeys,
     threads,
     searchableThreads: [
       ...pinnedThreads,
@@ -799,7 +823,7 @@ function useSidebarThreads(input: {
     settledThreadKeys: new Set(settledThreads.map(threadShellKey)),
     snoozedThreadKeys: new Set([...snoozedThreads, ...hiddenThreads].map(threadShellKey)),
     sectionByThreadKey,
-    pinnedKeys: pinnedThreads.map(threadShellKey),
+    pinnedKeys: pins.map(threadShellKey),
     activeKeys: activeThreads.map(threadShellKey),
     pinnedKeysById: new Map(
       threads.map((thread) => [threadShellKey(thread), thread.pinOrderKey ?? null] as const),
@@ -1193,6 +1217,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     },
   });
+  const { copyToClipboard: copyThreadLinks } = useCopyToClipboard({
+    onError: (error) => {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`Failed to copy thread links`,
+          description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+        }),
+      );
+    },
+  });
   const { copyToClipboard: copyThreadIdToClipboard } = useCopyToClipboard<{ threadId: ThreadId }>({
     onError: (error) => {
       toastManager.add(
@@ -1247,6 +1282,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
   const threadSearchInputRef = useRef<HTMLInputElement>(null);
   const [threadSearchQuery, setThreadSearchQuery] = useState("");
+  const [searchFilter, setSearchFilter] = useState<SidebarSearchFilter>("all");
+  const [filterLimit, setFilterLimit] = useState(SEARCH_PAGE_SIZE);
   const [searchHighlightKey, setSearchHighlightKey] = useState<string | null>(null);
   const [scrollActiveSearchResult, setScrollActiveSearchResult] = useState(true);
   const hiddenEnvironments = useProfileHiddenEnvironmentIds();
@@ -1358,7 +1395,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     profileProjects === projects && hiddenEnvironments.size === 0
       ? null
       : new Set(profileProjects.map((project) => `${project.environmentId}:${project.id}`));
-  const isSearchingThreads = threadSearchQuery.trim().length > 0;
+  const hasSearchText = threadSearchQuery.trim().length > 0;
+  const isSearchingThreads = searchFilter !== "all" || hasSearchText;
+  const filterOnly = isSearchingThreads && !hasSearchText;
   const allQuietThreads = useQuietThreadShells(isSearchingThreads);
   const profileThreads = useProfileThreads(allQuietThreads);
   const threads =
@@ -1461,6 +1500,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setDepartingThreadKey((current) => (current === threadKey ? null : current));
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
+  const botLayout = botCardLayout(rowLayout);
   // Pinning from a row keeps rows in place while the menu is open.
   const projectScopeItems = useOrderWhileOpen(
     lookupProjectScopeItems,
@@ -1619,6 +1659,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const {
     pinnedThreads,
+    pinnedBotKeys,
     draggableThreadKeys,
     activeThreads,
     workingThreads,
@@ -1712,9 +1753,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Ranked across environments as the palette ranks them, so one
   // environment's list does not sit above another's better matches; rows
   // lock in place once multi-environment responses settle or the user navigates.
-  const searchCandidates = isSearchingThreads
+  const searchable = isSearchingThreads
     ? filterSearchableThreads(searchableThreads)
     : searchableThreads;
+  const searchCandidates =
+    searchFilter === "all"
+      ? searchable
+      : searchable.filter((thread) => matchesSidebarFilter(thread, searchFilter));
   const searchProjectTitleOf = (thread: EnvironmentThreadShell) => {
     const project = projectByKey.get(`${thread.environmentId}:${thread.projectId}`);
     return project && !project.isScratch ? project.title : null;
@@ -1724,7 +1769,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? (thread: EnvironmentThreadShell) => environmentLabelById.get(thread.environmentId) ?? null
       : undefined;
   const threadByMatchKey =
-    threadSearch.matches.length === 0
+    filterOnly || threadSearch.matches.length === 0
       ? null
       : new Map(
           searchCandidates.map((thread) => [
@@ -1772,9 +1817,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ? {}
         : { environmentLabelOf: searchEnvironmentLabelOf }),
       // Keep the unvirtualized sidebar search list bounded when a query matches a large project name.
-      titleLimit: 50,
+      titleLimit: SEARCH_PAGE_SIZE,
     });
-  const threadSearchResults = [...threadTitleResults, ...threadContentResults];
+  const threadSearchResults = filterOnly
+    ? searchCandidates.slice(0, filterLimit)
+    : [...threadTitleResults, ...threadContentResults];
   // Only rows listed for their messages show one, and open find on it.
   const threadSearchMatchByKey = new Map(
     threadContentResults.flatMap((thread) => {
@@ -1900,6 +1947,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const clearThreadSearch = () => {
     useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     setThreadSearchQuery("");
+    setSearchFilter("all");
+    setFilterLimit(SEARCH_PAGE_SIZE);
     setScrollActiveSearchResult(true);
     setSearchHighlightKey(null);
   };
@@ -1946,7 +1995,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const startThreadRename = useStableCallback((threadRef: ScopedThreadRef, title: string) => {
     if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
     setRenamingThreadRef(threadRef);
-    setRenamingTitle(title);
+    setRenamingTitle(title.slice(legacyBotPrefix(title)?.length ?? 0));
     renamingOriginalTitleRef.current = title;
   });
   const cancelThreadRename = () => setRenamingThreadRef(null);
@@ -1960,10 +2009,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         toastManager.add({ type: "warning", title: gt`Thread title cannot be empty` });
         return;
       }
-      if (trimmed === originalTitle) return;
+      const nextTitle = (legacyBotPrefix(originalTitle) ?? "") + trimmed;
+      if (nextTitle === originalTitle) return;
       const result = await updateThreadMetadata({
         environmentId: threadRef.environmentId,
-        input: { threadId: threadRef.threadId, title: trimmed },
+        input: { threadId: threadRef.threadId, title: nextTitle },
       });
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
@@ -2300,6 +2350,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const thread = threadByKeyRef.current.get(key);
         return (
           thread !== undefined &&
+          !pinnedBotKeys.has(key) &&
           sectionByThreadKeyRef.current.get(key) === originSection &&
           serverConfigs.has(thread.environmentId)
         );
@@ -2632,7 +2683,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const reorderableKeys = new Set(
     [...draggableThreadKeys].filter((key) => {
       const thread = threadByKey.get(key);
-      return thread && operableEnvironments.has(thread.environmentId);
+      return thread && !pinnedBotKeys.has(key) && operableEnvironments.has(thread.environmentId);
     }),
   );
   const draggedKey = dragState?.activeKey;
@@ -3094,6 +3145,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   },
                 ]
               : []),
+            {
+              id: "copy-thread-links",
+              label: gt`Copy thread links (${{ count }})`,
+            },
             ...(markUnreadThreads.length > 0
               ? [
                   {
@@ -3114,6 +3169,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ),
       );
       if (clicked._tag === "Failure" || clicked.value === null) return;
+      if (clicked.value === "copy-thread-links") {
+        const origin = configuredHostedAppUrl();
+        copyThreadLinks(selectedThreadRefs.map((ref) => hostedThreadLink(ref, origin)).join("\n"));
+        return;
+      }
       const actionTargets =
         clicked.value === "unpin"
           ? pinnedSelectedThreads
@@ -4124,6 +4184,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               showNewThreadInProjectHint={!canReuseCurrentProject}
               searchInputRef={threadSearchInputRef}
               searchQuery={threadSearchQuery}
+              searchFilter={searchFilter}
+              onSearchFilterChange={(filter) => {
+                setSearchFilter(filter);
+                setFilterLimit(SEARCH_PAGE_SIZE);
+                setScrollActiveSearchResult(true);
+                setSearchHighlightKey(null);
+              }}
               onSearchQueryChange={(value) => {
                 setThreadSearchQuery(value);
                 setScrollActiveSearchResult(true);
@@ -4209,6 +4276,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     );
                   })}
                 </ul>
+                {filterOnly && searchCandidates.length > filterLimit ? (
+                  <Button
+                    variant="ghost-muted"
+                    size="xs"
+                    onClick={() => setFilterLimit((limit) => limit + SEARCH_PAGE_SIZE)}
+                  >{gt`Show more`}</Button>
+                ) : null}
               </DndContext>
             ) : (
               <p
@@ -4317,6 +4391,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
                       const outline = outlines.get(threadKey);
+                      const isBot = isBotThread(thread, serverConfigs);
                       const rowVariant = outline
                         ? "outline"
                         : folderRow
@@ -4333,6 +4408,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           contextDrag={isContextDrag}
                           sortableDisabled={
                             renamingThreadKey === threadKey ||
+                            pinnedBotKeys.has(threadKey) ||
                             !draggableThreadKeys.has(threadKey) ||
                             optimisticDrop !== null
                           }
@@ -4348,7 +4424,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : null
                           }
                           activeGroup={outline?.active}
-                          layout={outline?.differences.layout ?? rowLayout}
+                          botStyle={
+                            pinnedBotKeys.has(threadKey) ? "tile" : isBot ? "row" : undefined
+                          }
+                          layout={
+                            isBot && rowVariant === "card"
+                              ? botLayout
+                              : (outline?.differences.layout ?? rowLayout)
+                          }
                           section={section}
                           environmentNamedInHeader={
                             folderDisplayName !== undefined &&
@@ -4548,7 +4631,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       if (item.kind === "thread") {
                         // Folders draw active rows in their own place below.
                         if (projectFolders !== null && item.section === "active") continue;
-                        if (!item.hidden)
+                        if (!item.hidden && !pinnedBotKeys.has(item.key))
                           items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
                         continue;
                       }
@@ -4623,6 +4706,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               isDropTarget={dragTargetSection === "pinned"}
                             />,
                           );
+                          if (pinnedBotKeys.size > 0) {
+                            items.push(
+                              <li key="pinned-bots" className="list-none py-2">
+                                <ul
+                                  role="presentation"
+                                  data-sidebar-grid=""
+                                  className="grid grid-cols-[repeat(auto-fill,minmax(min(4.5rem,100%),1fr))] gap-y-2"
+                                >
+                                  {Array.from(pinnedBotKeys, (key) =>
+                                    renderThreadRow(threadByKey.get(key)!, "pinned"),
+                                  )}
+                                </ul>
+                              </li>,
+                            );
+                          }
                           break;
                         case "pinned-divider":
                           items.push(

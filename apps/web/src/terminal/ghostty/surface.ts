@@ -147,7 +147,9 @@ function terminalContentOriginY(
 ): number {
   if (!anchorBottom) return padding;
   const slack = mountHeight - padding * 2 - rows * cellHeight;
-  return padding + Math.max(0, slack);
+  // Only absorb fractional rows. A smaller shared PTY must not move the whole
+  // grid down the pane when the first line enters scrollback.
+  return slack >= cellHeight ? padding : padding + Math.max(0, slack);
 }
 
 export interface TerminalScrollbarGeometry {
@@ -556,6 +558,11 @@ export interface GhosttyTerminalSurfaceOptions {
   /** The terminal's own answers to queries from the PTY (DA, DSR, DECRQM), never typed input. */
   readonly onReply: (data: string) => void;
   readonly onResize: (cols: number, rows: number) => void;
+  /** A drawer can give unused space back to chat while still requesting its full size. */
+  readonly drawerSize?: {
+    readonly requested: HTMLElement;
+    readonly setLimit: (height: number | null) => void;
+  };
   readonly onSelectionChange: () => void;
   readonly beforeKey: (event: KeyboardEvent) => boolean;
   readonly onLinkActivate: (text: string, event: MouseEvent) => void;
@@ -717,7 +724,10 @@ export class GhosttyTerminalSurface {
     this.watchDevicePixelRatio();
     this.reducedMotionMedia?.addEventListener("change", this.onReducedMotionChange);
     document.fonts.addEventListener("loadingdone", this.onFontsLoaded);
-    this.stopObservingResize = observeResize(mount, () => this.fit());
+    this.stopObservingResize = observeResize(
+      options.drawerSize ? [mount, options.drawerSize.requested] : mount,
+      () => this.fit(),
+    );
   }
 
   static async create(
@@ -959,7 +969,10 @@ export class GhosttyTerminalSurface {
       // A resize can return to the painted size before its queued frame runs.
       this.pendingCanvasConfiguration = null;
     }
-    const grid = terminalGridSize(width, height, this.metrics, CONTENT_PADDING);
+    // Reporting the capped height to the server would keep the PTY small even
+    // after the shorter viewer disconnects. Split panes measure their own mount.
+    const requestedHeight = this.options.drawerSize?.requested.clientHeight || height;
+    const grid = terminalGridSize(width, requestedHeight, this.metrics, CONTENT_PADDING);
     this.mountHeight = height;
     // onResize is the only PTY resize channel, so the first successful fit must
     // notify even when the measured grid equals the 1x1 construction sentinel.
@@ -994,6 +1007,7 @@ export class GhosttyTerminalSurface {
   private applyGrid(): boolean {
     const cols = Math.min(this.sharedGrid?.cols ?? this.measuredCols, this.measuredCols);
     const rows = Math.min(this.sharedGrid?.rows ?? this.measuredRows, this.measuredRows);
+    this.options.drawerSize?.setLimit(rows < this.measuredRows ? this.heightForRows(rows) : null);
     if (cols === this.cols && rows === this.rows) return false;
     this.cols = cols;
     this.rows = rows;

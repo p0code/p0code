@@ -157,6 +157,62 @@ describe("UsageLimitsPooled Antigravity attribution", () => {
     resetsAt: "2026-10-25T21:00:00.000Z",
   }));
 
+  it("orders accounts across windows by the selected quota and restores the original order", async () => {
+    using _resetSettings = {
+      [Symbol.dispose]() {
+        __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+      },
+    };
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, usageDisplayMode: "left" });
+    const presentations = new Map([
+      [
+        EnvironmentId.make("desk"),
+        {
+          entry: { target: { label: "Desk" } },
+          serverConfig: {
+            providers: [
+              antigravity("personal", "Personal", [
+                { ...rolling, usedPercent: 18 },
+                { ...weekly, usedPercent: 81 },
+              ]),
+              antigravity("school", "School", [
+                { ...rolling, usedPercent: 75 },
+                { ...weekly, usedPercent: 12 },
+              ]),
+              antigravity("lab", "Lab", [{ ...rolling, usedPercent: 30 }]),
+            ],
+          },
+        },
+      ],
+    ]);
+    const panel = () => (
+      <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />
+    );
+    await using screen = await render(panel());
+    const order = () =>
+      Array.from(
+        screen.container.querySelectorAll('button[aria-label*="Segment"]'),
+        (button) => button.getAttribute("aria-label")?.split(":")[0],
+      );
+    expect(order()).toEqual(["Lab", "Personal", "School", "Personal", "School"]);
+    const weeklySort = screen.getByRole("button", { name: /Sort by Gemini · Weekly/ });
+    await weeklySort.click();
+    await expect.element(weeklySort).toHaveAttribute("aria-pressed", "true");
+    expect(order()).toEqual(["School", "Personal", "Lab", "School", "Personal"]);
+    await weeklySort.click();
+    expect(order()).toEqual(["Personal", "School", "Lab", "Personal", "School"]);
+    await weeklySort.click();
+    expect(order()).toEqual(["Lab", "Personal", "School", "Personal", "School"]);
+    await expect.element(weeklySort).toHaveAttribute("aria-pressed", "false");
+
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, usageDisplayMode: "used" });
+    await screen.rerender(panel());
+    await weeklySort.click();
+    expect(order()).toEqual(["Personal", "School", "Lab", "Personal", "School"]);
+    await screen.getByRole("button", { name: /Sort by Gemini · 5-hour/ }).click();
+    expect(order()).toEqual(["School", "Lab", "Personal", "School", "Personal"]);
+  });
+
   it("renders one row per reported window and no per-model rows", async () => {
     const paid = antigravity("antigravity_paid", "Antigravity Paid", [
       {
@@ -188,6 +244,7 @@ describe("UsageLimitsPooled Antigravity attribution", () => {
     );
     await expect.element(screen.getByText("Claude & GPT (shared) · 5-hour")).toBeVisible();
     await expect.element(screen.getByText("Gemini · Weekly")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: /Sort by/ })).not.toBeInTheDocument();
     expect(screen.container.textContent).not.toContain("Gemini 3.8 Flash");
     expect(
       screen.container.querySelectorAll('button[aria-label^="Antigravity Paid: "]'),

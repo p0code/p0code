@@ -484,6 +484,34 @@ describe("GhosttyTerminalSurface visibility", () => {
     expect(surface.getSelectionPosition()).toBeNull();
   });
 
+  it("keeps requesting the full PTY size while a smaller viewer limits the drawer", async () => {
+    const harness = createHarness();
+    const requested = { clientHeight: harness.mount.clientHeight };
+    const onResize = vi.fn();
+    const surface = await harness.create({
+      onResize,
+      drawerSize: {
+        requested: requested as HTMLElement,
+        setLimit: (height) => {
+          harness.mount.clientHeight = height ?? requested.clientHeight;
+        },
+      },
+    });
+    const fullRows = surface.rows;
+    surface.setSharedGrid({ cols: surface.cols, rows: 2 });
+    harness.resize();
+    surface.resendSize();
+    window.dispatchEvent(new Event("pointerup"));
+    expect(surface.rows).toBe(2);
+    expect(onResize).toHaveBeenLastCalledWith(surface.cols, fullRows);
+
+    // Moving the server grid back up must not require a manual resize.
+    surface.setSharedGrid({ cols: surface.cols, rows: fullRows });
+    harness.resize();
+    expect(surface.rows).toBe(fullRows);
+    expect(harness.mount.clientHeight).toBe(requested.clientHeight);
+  });
+
   it("keeps a drag anchored to its text when output scrolls it mid-drag", async () => {
     const harness = createHarness();
     const surface = await harness.create();

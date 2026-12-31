@@ -23,6 +23,7 @@ import { pairCommand } from "./cli/pair.ts";
 import { extendConnectionAttemptTimeout, keepOutboundFetchOnHttp1 } from "./outboundHttp.ts";
 import { sharedServerCommandFlags } from "./cli/config.ts";
 import { projectCommand } from "./cli/project.ts";
+import { scheduleCommand } from "./cli/schedule.ts";
 
 import { threadCommand } from "./cli/thread.ts";
 import { workflowCommand } from "./cli/workflow.ts";
@@ -78,6 +79,7 @@ export const makeCli = (_options: { cloudEnabled?: boolean } = {}) =>
       environmentCommand,
       browserCommand,
       projectCommand,
+      scheduleCommand,
       threadCommand,
 
       workflowCommand,
