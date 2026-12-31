@@ -572,6 +572,40 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
     }),
   );
 
+  // agy 1.6.0 rejects session/prompt with -32602 "total inline media exceeds 30MB limit" above
+  // 31,457,280 decoded bytes, and T3 Code then shows only "Provider turn failed."
+  it.effect("never sends agy more than its 30 MiB of inline media in one prompt", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeAttachmentFixture();
+      const imageBytes = 8 * 1024 * 1024;
+      const images = [1, 2, 3, 4].map((index) => ({
+        ...imageAttachment,
+        id: `thread-00000000-0000-4000-8000-00000000010${index}`,
+        name: `shot${index}.png`,
+        sizeBytes: imageBytes,
+      }));
+      for (const image of images) {
+        const upload = yield* fixture.write(image, "");
+        yield* fixture.fs.truncate(upload.filePath, imageBytes);
+      }
+
+      const result = yield* buildAntigravityPrompt({
+        input: "How many images did I attach?",
+        attachments: images,
+        resolveAttachmentPath: fixture.resolve,
+        promptCapabilities: { image: true, audio: true, embeddedContext: true },
+      });
+      // Keep the three images that fit. The fourth stays available by path in the prompt.
+      const inline = result.filter((block) => block.type === "image");
+      expect(inline).toHaveLength(3);
+      expect(inline.map((block) => Buffer.byteLength(block.data, "base64"))).toEqual([
+        imageBytes,
+        imageBytes,
+        imageBytes,
+      ]);
+    }),
+  );
+
   it.effect("reports a missing upload instead of sending only the remaining text", () =>
     Effect.gen(function* () {
       const fixture = yield* makeAttachmentFixture();

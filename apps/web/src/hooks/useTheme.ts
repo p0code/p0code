@@ -478,6 +478,9 @@ function subscribe(listener: () => void): () => void {
       mq?.removeEventListener("change", handleSystemAppearanceChange);
       window.removeEventListener("storage", handleStorageChange);
     };
+    // Changes made while nothing listened (e.g. since first paint) fired no event.
+    snapshotStale = true;
+    applyTheme(getStored(), { suppressTransitions: true });
   }
 
   return () => {
