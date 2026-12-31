@@ -66,7 +66,7 @@ export const BOOT_SERVICE_UNIT_FILE = `${BOOT_SERVICE_NAME}.service`;
 // (tw.yhw.p0code), so launchd and TCC records never collide.
 export const BOOT_SERVICE_LAUNCHD_LABEL = "tw.yhw.p0code.service";
 export const BOOT_SERVICE_PLIST_FILE = `${BOOT_SERVICE_LAUNCHD_LABEL}.plist`;
-export const BOOT_SERVICE_LOG_FILE = "boot-service.log";
+const BOOT_SERVICE_LOG_FILE = "boot-service.log";
 
 const launchdHomeDir = Effect.gen(function* () {
   if ((yield* HostProcess.Platform) !== "darwin") return "";
