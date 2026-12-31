@@ -20,7 +20,9 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import { ServerSettingsService } from "../serverSettings.ts";
@@ -532,6 +534,95 @@ describe("BackgroundCompactionService", () => {
       );
       yield* Deferred.await(finished);
       expect({ reads, gets }).toEqual({ reads: 2, gets: 2 });
+    }).pipe(Effect.provide(BackgroundCompactionService.layer), Effect.scoped),
+  );
+
+  it.effect("skips repeated checks while the head stays pinned and retries once it unpins", () =>
+    Effect.gen(function* () {
+      const workers = yield* Queue.unbounded<Fiber.Fiber<unknown, unknown>>();
+      const attempt = RunAttemptId.make("attempt-2");
+      const counts = { runReads: 0, threadReads: 0, sessionGets: 0, prepares: 0 };
+      let pinned = true;
+      const current = () => ({
+        ...providerThread,
+        nativeConversationHeadRef: pinned
+          ? { ...providerThread.nativeThreadRef!, nativeId: "earlier-head" }
+          : null,
+      });
+      const service = yield* BackgroundCompactionService.make.pipe(
+        Effect.provideService(ProjectionStoreV2, {
+          getRun: (_t: ThreadId, id: RunId) =>
+            Effect.gen(function* () {
+              counts.runReads++;
+              yield* Queue.offer(workers, yield* Effect.fiber);
+              return run(2, { id, status: "running", activeAttemptId: attempt });
+            }),
+          getThreadRecords: () =>
+            Effect.sync(() => (counts.threadReads++, { providerThreads: [current()] })),
+        } as never),
+        Effect.provideService(ProviderSessionManagerV2, {
+          get: () =>
+            Effect.sync(() => {
+              counts.sessionGets++;
+              return Option.some({
+                compactionRequiresUnpinnedHead: true,
+                compactionThreshold: () => Effect.succeed(67_000),
+                prepareCompaction: () => Effect.sync(() => (counts.prepares++, null)),
+              });
+            }),
+        } as never),
+        Effect.provideService(ServerSettingsService, {
+          streamChanges: Stream.never,
+          getSettings: Effect.succeed({ backgroundCompactionEnabled: true }),
+        } as never),
+      );
+      const queue = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+      let processed: Deferred.Deferred<void> | undefined;
+      // The marker is tapped only after the event before it went through the service.
+      yield* service.start(
+        Stream.fromQueue(queue).pipe(
+          Stream.tap((e) =>
+            e.type === "turn-item.updated" && processed
+              ? Deferred.succeed(processed, undefined)
+              : Effect.void,
+          ),
+        ),
+      );
+      const emit = (next: OrchestrationV2DomainEvent) =>
+        Effect.gen(function* () {
+          const done = (processed = yield* Deferred.make<void>());
+          yield* Queue.offerAll(queue, [
+            next,
+            event("turn-item.updated", { type: "agent_message" }),
+          ]);
+          yield* Deferred.await(done);
+        });
+      const sendUsage = (inputTokens: number) =>
+        emit({
+          ...event("provider-turn.updated", {
+            id: ProviderTurnId.make("turn-2"),
+            providerThreadId,
+            runAttemptId: attempt,
+            status: "running",
+            // The default window leaves the threshold to the session.
+            tokenUsage: { ...usage(inputTokens, 1), autoCompactThreshold: undefined, inputTokens },
+          }),
+          runId: RunId.make("run-2"),
+        } as OrchestrationV2DomainEvent);
+      const setPinned = (next: boolean) =>
+        Effect.suspend(() => ((pinned = next), emit(event("provider-thread.updated", current()))));
+
+      // Let the first worker record the pinned head before sending the next usage update.
+      yield* sendUsage(70_000);
+      expect((yield* Fiber.await(yield* Queue.take(workers)))._tag).toBe("Success");
+      for (let k = 1; k < 5; k++) yield* sendUsage(70_000 + k);
+      yield* setPinned(true);
+      yield* sendUsage(70_010);
+      expect(counts).toEqual({ runReads: 1, threadReads: 2, sessionGets: 2, prepares: 0 });
+      yield* setPinned(false);
+      yield* sendUsage(70_020);
+      expect((yield* Fiber.await(yield* Queue.take(workers)))._tag).toBe("Success");
+      expect(counts).toEqual({ runReads: 2, threadReads: 4, sessionGets: 4, prepares: 1 });
     }).pipe(Effect.provide(BackgroundCompactionService.layer), Effect.scoped),
   );
 });

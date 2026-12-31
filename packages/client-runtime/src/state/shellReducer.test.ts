@@ -20,6 +20,7 @@ import {
   applyShellStreamEvents,
   applyShellStreamEventsWithStatus,
   applyShellStreamThreadPatch,
+  getShellArrayReplacementIndex,
   type ShellStreamEvent,
   mergeShellSnapshotProjects,
   reuseUnchangedThreadShells,
@@ -328,6 +329,9 @@ describe("applyShellStreamEvents", () => {
     const next = applyShellStreamEventsWithStatus(reordered, [patch(15)]);
     expect(next.missingPatchTarget).toBe(false);
     expect(next.snapshot.threads).toEqual([{ ...b, itemCount: 15 }, a]);
+    expect(getShellArrayReplacementIndex(reordered.threads, next.snapshot.threads)).toBe(0);
+    expect(getShellArrayReplacementIndex(current.threads, reordered.threads)).toBeUndefined();
+    expect(getShellArrayReplacementIndex(current.threads, next.snapshot.threads)).toBeUndefined();
     const removed = applyShellStreamEvent(current, remove(13, b));
     expect(applyShellStreamEventsWithStatus(removed, [patch(14)])).toEqual({
       snapshot: removed,
