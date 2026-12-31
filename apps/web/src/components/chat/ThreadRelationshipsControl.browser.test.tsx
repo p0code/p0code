@@ -11,7 +11,7 @@ import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -552,6 +552,9 @@ it("formats subagent tooltip previews as plain text and hides completion placeho
   expect(markdownTooltip).not.toContain("## Heading");
   expect(markdownTooltip).not.toContain("**Result:**");
 
+  // At narrow widths the first hover card can cover the next row.
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(document.querySelector("[data-slot='tooltip-popup']")).toBeNull());
   await screen.getByRole("button", { name: /Placeholder child/ }).hover();
   const placeholderTooltip = await waitForTooltip("Placeholder child");
   expect(placeholderTooltip).not.toContain("Child task ended with status completed");

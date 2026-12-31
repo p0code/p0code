@@ -1,4 +1,9 @@
-import { DEFAULT_READ_ALOUD_SETTINGS, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  DEFAULT_READ_ALOUD_SETTINGS,
+  EnvironmentId,
+  type ServerProviderSkill,
+  ThreadId,
+} from "@t3tools/contracts";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import { readAloudText } from "@t3tools/shared/read-aloud";
 import { AsyncResult } from "effect/reactivity";
@@ -881,7 +886,7 @@ describe("ChatMarkdown model mentions", () => {
   it("reclassifies chips only when the skills change, not on every renderer update", async () => {
     setup();
     const text = "Plain words.\n\n- Use $design here.\n  - Nested item.";
-    const noSkills: ReadonlyArray<{ name: string; displayName: string }> = [];
+    const noSkills: ReadonlyArray<ServerProviderSkill> = [];
     const message = (skills = noSkills) => (
       <ChatMarkdown cwd="/tmp/project" text={text} skills={skills} onRunShellCommand={() => {}} />
     );
@@ -893,7 +898,9 @@ describe("ChatMarkdown model mentions", () => {
     await screen.rerender(message());
     expect(modelMentionScans.count).toBe(0);
 
-    const skills = [{ name: "design", displayName: "Design" }];
+    const skills = [
+      { name: "design", displayName: "Design", path: "/skills/design/SKILL.md", enabled: true },
+    ];
     await screen.rerender(message(skills));
     expect(item().textContent).not.toContain("$design");
     expect(item().textContent).toContain("Design");
