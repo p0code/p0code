@@ -1,4 +1,11 @@
 {
+  "c0d2b5c889bfab8f": "Dieser Computer gehört nicht zum aktiven Profil. Wechsle zu einem Profil, das ihn enthält, und versuche es erneut.",
+  "bf04bf0766da347d": [
+    ["machine"],
+    " zu „",
+    ["profile"],
+    "“ hinzufügen und verbinden? Die Projekte und Threads dieses Computers werden in diesem Profil angezeigt."
+  ],
   "a6126873cf4d5e6a": ["Speicher für ", ["target"], " hinzufügen"],
   "90d12ebd5c45513c": [
     "Den folgenden Ordner in ",
@@ -3946,6 +3953,7 @@
   "abcf000ed92b58d6": [["provider"], ": ", ["used"], " % verbraucht"],
   "c37dddc8b3a5a072": "Eingabeanfragen",
   "b2aa6fb05d67719f": "Fehlgeschlagene Bereitstellungen",
+  "a3a757da09429992": "Hintergrundarbeit",
   "2a1adc374948a52f": "Nichts braucht dich",
   "1d9511ccf1bc7f39": "Bereitstellungsstatus nicht geladen",
   "1d8d992f311ad550": "Agentenaktivität",
@@ -11682,6 +11690,7 @@
     }
   ],
   "55b936e3014e16c8": "Diff öffnen",
+  "0a669d9783403000": "Diff öffnen",
   "61ec59d311a6d89f": "Eingereiht",
   "faafe7a671300409": "Läuft",
   "38d6f9a6c39ef905": "Wartet",
@@ -12540,6 +12549,8 @@
   "8ff77c87ee6c689f": "Fehler und Regressionen",
   "4eaa6daa3cbe4ffe": "Fehlende Tests",
   "60be730d7d5032dc": "Leistung",
+  "f7e917a9014ee6ed": ["Alle Treffer (", ["count"], ")"],
+  "7ef2107db6c1d6e0": "Nur Treffer auswählen",
   "251cb6e75ce5e828": "Alle Dateien auswählen",
   "0c8875b16ec0463d": "Agenten um ein Review bitten",
   "5bef3135920bef83": "Füge deinem Entwurf eine Anfrage für ein Review ohne Codeänderungen hinzu. Du kannst die Anfrage vor dem Senden bearbeiten.",
@@ -14466,6 +14477,9 @@
       }
     ]
   ],
+  "3fb625ee9ba104cc": "Zeichnung verwerfen?",
+  "4a4e37a41d3de9da": "Blau",
+  "fbc42fda191fad27": "Zeichenfläche",
   "2dc7537ebf8980d5": "Der Host hat es abgelehnt. Prüfe, ob du Schreibzugriff auf das Quell-Repository hast und der Branch sich seit dem Laden dieser Seite nicht bewegt hat.",
   "5562b950268e9d66": "Der Host hat es abgelehnt. Prüfe, ob du Schreibzugriff für Actions hast und diese Workflow-Läufe noch auf Genehmigung warten.",
   "372cde75448ab688": "Auto-Merge (Merge)",
@@ -18586,6 +18600,8 @@
   "4461664e77ac57f6": "Agent account switching for outside clients",
   "450a2adc716f74ab": "Hält zusammengehörige Threads dieses Rechners in der Seitenleiste zusammen, auch mit Threads aus anderen Projekten und von anderen Rechnern. Seine Agenten können Gruppen lesen und ändern. Schalte es für jeden Rechner ein. Solange es aus ist, behalten seine Threads ihre Gruppen, aber nichts zeigt sie an.",
   "2f50aa20dc2b1bf0": "Thread-Gruppen",
+  "7f40166cb70b290f": "Mit p0 thread tree sehen Sie, wie die Unteragenten auf diesem Server verschachtelt sind und welche auf eine Eingabe warten.",
+  "e957373dca64c1ad": "Unteragentenbaum in der CLI",
   "6ed23386edd76d2f": "Offene Dependabot-Warnungen für GitHub-Projekte, die dieser Rechner bereitgestellt hat, auf der Issues-Seite anzeigen.",
   "b5232e82fd015c9d": "Warnungen für bereitgestellte Projekte",
   "d15c3375b72fa1de": "Ordner-Threads in zwei Zeilen anzeigen: der Titel, darunter die Elemente, die du in „Darstellung“ auf der Thread-Karte der Seitenleiste platzierst.",
@@ -22563,6 +22579,7 @@
   "97159b8f9c3349a4": "nutzung kontingent rate limit zurücksetzen wiederherstellen fortsetzen",
   "cac7d70a0cd22347": "ausblenden einklappen laufende überwachende threads posteingang seitenleiste in arbeit ablage",
   "d35074611f0cec40": "Agent dauerhafter Chat Team teilen geplante Aufgaben",
+  "6295e6e739bd7128": "p0 thread tree",
   "743dda5e37bdd614": "beta ordner projektbaum klassische seitenleiste",
   "148c5d5e18620c17": "Nutzungslimits ablaufende angesparte Reset-Guthaben Pässe",
   "671fa3d081648757": "Beta MCP Anbieter Konto Berechtigung",
@@ -26121,6 +26138,8 @@
   "f948a19c5ed8ab10": "Computersteuerung benötigt Zugriff auf Bedienungshilfen",
   "265e6161942dfa42": "Erlaube Agenten, eine App auf diesem Mac zu steuern. Du bestätigst weiterhin jede Sitzung.",
   "dac5505b207112f7": "Zugriff auf Bedienungshilfen erlaubt",
-  "eec2441e146fb9c8": "Aktiviere p0code unter „Bedienungshilfen“. Fehlt die App, ziehe sie in die Liste oder klicke auf ihr Symbol, um sie im Finder anzuzeigen.",
-  "b63a6703c6903f56": "computer_use"
+  "a4504e6b2016131b": "Aktiviere p0code unter „Bedienungshilfen“. Fehlt die App, ziehe sie in die Liste oder klicke auf ihr Symbol, um sie im Finder anzuzeigen. Ist p0code bereits aktiviert, beende die App und öffne sie erneut.",
+  "b63a6703c6903f56": "computer_use",
+  "dedccd81746fd341": "Erlaube den Zugriff auf den Schlüsselbund, um deine gespeicherten Geräte zu laden. Warte, bevor du sie erneut koppelst.",
+  "994eaa4a185d513d": "Entsperre den Schlüsselbund, beende p0code und öffne es erneut. Die von T3 Connect angezeigten Geräte sind möglicherweise schon gespeichert. Neue Verbindungen sind nur vorübergehend."
 }

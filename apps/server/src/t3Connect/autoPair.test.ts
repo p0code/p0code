@@ -126,8 +126,9 @@ describe("pairing through T3 Connect", () => {
       const error = yield* pairWith("device-token", Effect.succeed("device-token")).pipe(
         Effect.flip,
       );
-      assert.include(error.message, "automatic pairing");
-      assert.include(error.message, "Pair with code");
+      assert.strictEqual(error.reason, "pairing_sign_in_rejected");
+      assert.include(error.message, "lists machines");
+      assert.include(error.message, "pairing code");
       assert.notInclude(error.message, "Sign in again");
       assert.deepStrictEqual(
         network.seen,

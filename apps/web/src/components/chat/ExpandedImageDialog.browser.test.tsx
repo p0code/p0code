@@ -8,6 +8,7 @@ import { act, render } from "../../../test/render";
 import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { isMacPlatform } from "~/lib/utils";
 import { PortalContainerContext } from "../ui/portal-container";
+import { ComposerDrawingDialog } from "./ComposerDrawingDialog";
 import { ExpandedImageDialog } from "./ExpandedImageDialog";
 import { ZoomableImage } from "./ZoomableImage";
 
@@ -359,4 +360,67 @@ describe("ExpandedImageDialog", () => {
     await press("z", modKey);
     expect(overlay.querySelector("text")).toBeNull();
   });
+});
+
+it("erases the actual stroke, not blank paper inside its bounds, and supports undo", async () => {
+  await using screen = await render(
+    <ComposerDrawingDialog onAttach={vi.fn()} onClose={vi.fn()} />,
+    { router: false },
+  );
+  const paper = screen.getByRole("img", { name: "Drawing canvas" });
+  await expect.element(paper).toBeVisible();
+  const ink = () => paper.element().querySelectorAll(":scope > path").length;
+  const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
+  const box = paper.element().getBoundingClientRect();
+  const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", at: number) =>
+    cdp().send("Input.dispatchMouseEvent", {
+      type,
+      x: frame.left + box.left + box.width * at,
+      y: frame.top + box.top + box.height * at,
+      button: "left",
+      buttons: type === "mouseReleased" ? 0 : 1,
+      clickCount: 1,
+    });
+  await mouse("mousePressed", 0.2);
+  await mouse("mouseMoved", 0.8);
+  await mouse("mouseReleased", 0.8);
+  await vi.waitFor(() => expect(ink()).toBe(1));
+  await screen.getByRole("button", { name: "Erase a stroke (E)" }).click();
+  await paper.click({ position: { x: box.width * 0.25, y: box.height * 0.75 } });
+  expect(ink()).toBe(1);
+  await paper.click();
+  expect(ink()).toBe(0);
+  await screen.getByRole("button", { name: "Undo" }).click();
+  expect(ink()).toBe(1);
+});
+
+it("exports a tap on blank paper as ink on an opaque PNG and retains it after a failed attachment", async () => {
+  const onAttach = vi
+    .fn<(file: File) => Promise<boolean>>()
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(true);
+  await using screen = await render(
+    <ComposerDrawingDialog onAttach={onAttach} onClose={vi.fn()} />,
+    { router: false },
+  );
+  const attach = screen.getByRole("button", { name: "Attach to chat" });
+  await expect.element(attach).toBeDisabled();
+  await screen.getByRole("img", { name: "Drawing canvas" }).click();
+  await attach.click();
+  await vi.waitFor(() => expect(onAttach).toHaveBeenCalledTimes(1));
+  await expect.element(attach).toBeEnabled();
+  await attach.click();
+  await vi.waitFor(() => expect(onAttach).toHaveBeenCalledTimes(2));
+  const file = onAttach.mock.calls[1]![0];
+  expect(file.type).toBe("image/png");
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const context = canvas.getContext("2d")!;
+  context.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  expect([...context.getImageData(0, 0, 1, 1).data]).toEqual([255, 255, 255, 255]);
+  const center = context.getImageData(canvas.width / 2 - 5, canvas.height / 2 - 5, 10, 10);
+  expect(center.data.some((value) => value < 128)).toBe(true);
 });

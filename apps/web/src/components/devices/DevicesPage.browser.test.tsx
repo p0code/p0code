@@ -2,7 +2,13 @@ import {
   BearerConnectionTarget,
   PrimaryConnectionTarget,
 } from "@t3tools/client-runtime/connection";
-import { EnvironmentId, type SelfRelayStatus, type ServerConfig } from "@t3tools/contracts";
+import {
+  BridgeError,
+  type ConnectionCatalogError,
+  EnvironmentId,
+  type SelfRelayStatus,
+  type ServerConfig,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
@@ -11,7 +17,7 @@ import { page } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
 import { environmentCatalog } from "~/connection/catalog";
-import { connectPairing } from "~/connection/onboarding";
+import { connectPairing, reachesEnvironment } from "~/connection/onboarding";
 import { appAtomRegistry, AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import type { EnvironmentPresentation } from "~/state/environments";
 import { peerLinkEnvironment } from "~/state/peerLinks";
@@ -19,6 +25,11 @@ import { serverEnvironment } from "~/state/server";
 import { DevicesPage } from "./DevicesPage";
 import { RelayWorkspaceSync } from "./RelayWorkspace";
 
+const catalogProblem = await vi.hoisted(async () =>
+  (await import("effect/reactivity")).Atom.make<
+    (ConnectionCatalogError & { pending?: boolean }) | null
+  >(null),
+);
 const primary = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("workstation"),
   label: "Workstation",
@@ -94,12 +105,13 @@ vi.mock(import("~/connection/catalog"), async (original) => {
     ...actual,
     environmentCatalog: {
       ...actual.environmentCatalog,
-      catalogValueAtom: Atom.make({
+      catalogValueAtom: Atom.make((get) => ({
+        storageCatalogError: get(catalogProblem),
         isReady: true,
         entries: new Map([
           ["build", { enabled: false, target: { _tag: "BearerConnectionTarget" } }],
         ]),
-      }) as never,
+      })) as never,
     },
   };
 });
@@ -160,6 +172,77 @@ vi.mock(import("~/state/addableMachines"), async (original) => ({
 }));
 const useAtomCommand = vi.hoisted(() => vi.fn());
 vi.mock("~/state/use-atom-command", () => ({ useAtomCommand }));
+
+it("explains missing saved connections alongside discovered devices until the keychain unlocks", async () => {
+  useAtomCommand.mockImplementation(() => vi.fn());
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <DevicesPage />
+    </AppAtomRegistryProvider>,
+    { router: "/devices" },
+  );
+  const error = { reason: "encryption-unavailable", message: "Locked" } as const;
+  const devices = page.getByRole("dialog", { name: "Devices" });
+  await expect.element(devices.getByRole("button", { name: "Connect Studio" })).toBeVisible();
+  appAtomRegistry.set(catalogProblem, { ...error, pending: true });
+  await expect.element(devices.getByText(/Allow keychain access/)).toBeVisible();
+  appAtomRegistry.set(catalogProblem, error);
+  await expect.element(devices.getByText(/quit and reopen p0code/)).toBeVisible();
+  appAtomRegistry.set(catalogProblem, null);
+  await expect.element(devices.getByText("Saved connections are locked")).not.toBeInTheDocument();
+});
+
+it("recovers a T3 sign-in refusal only through an approved address answering as the selected machine", async () => {
+  const host = "https://studio.relay.example";
+  const issue = vi.fn().mockResolvedValue(AsyncResult.success({ host, pairingCode: "RELAY" }));
+  const redeem = vi.fn().mockResolvedValue(AsyncResult.success(studio.environmentId));
+  const request = vi
+    .fn()
+    .mockResolvedValue(
+      AsyncResult.fail(
+        new BridgeError({ reason: "pairing_sign_in_rejected", message: "Cannot pair" }),
+      ),
+    );
+  const probe = vi
+    .fn()
+    .mockImplementation(async (input: { host: string }) =>
+      AsyncResult.success(input.host === host),
+    );
+  useAtomCommand.mockImplementation((atom: unknown) => {
+    if (atom === serverEnvironment.t3ConnectPair) return request;
+    if (atom === peerLinkEnvironment.pairClient)
+      return async () => AsyncResult.fail(new Error("No link"));
+    if (atom === serverEnvironment.readRelayStatus)
+      return async () => AsyncResult.success({ ...relay, pairablePeerOrigins: [lab.host, host] });
+    if (atom === reachesEnvironment) return probe;
+    if (atom === serverEnvironment.relayPairPeer) return issue;
+    if (atom === connectPairing) return redeem;
+    return vi.fn();
+  });
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <DevicesPage />
+    </AppAtomRegistryProvider>,
+    { router: "/devices" },
+  );
+  await page.getByRole("button", { name: "Connect Studio" }).click();
+  await vi.waitFor(() =>
+    expect(redeem).toHaveBeenCalledExactlyOnceWith({
+      host,
+      pairingCode: "RELAY",
+      expectedEnvironmentId: studio.environmentId,
+    }),
+  );
+  expect(issue).toHaveBeenCalledExactlyOnceWith({
+    environmentId: primary.environmentId,
+    input: {
+      host,
+      environmentId: studio.environmentId,
+      workspace: { slug: relay.slug, accountName: relay.accountName },
+    },
+  });
+  expect(probe).toHaveBeenCalledWith({ host: lab.host, environmentId: studio.environmentId });
+});
 
 it("checks the selected device identity for automatic pairing and manual fallback", async () => {
   const enable = vi.fn().mockResolvedValue(AsyncResult.success(undefined));

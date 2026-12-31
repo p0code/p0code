@@ -5,6 +5,7 @@ import { EnvironmentId } from "./baseSchemas.ts";
 
 export class BridgeError extends Schema.TaggedError<BridgeError>()("BridgeError", {
   message: Schema.String,
+  reason: Schema.optionalKey(Schema.Literal("pairing_sign_in_rejected")),
   cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 

@@ -1,4 +1,12 @@
 {
+  "c0d2b5c889bfab8f": "This machine is outside the active profile. Switch to a profile that includes it, then retry.",
+  "bf04bf0766da347d": [
+    "Add ",
+    ["machine"],
+    " to “",
+    ["profile"],
+    "” and connect? This profile will show the machine’s projects and threads."
+  ],
   "a6126873cf4d5e6a": ["Add storage to ", ["target"]],
   "90d12ebd5c45513c": [
     "Preserve the folder below on ",
@@ -3831,6 +3839,7 @@
   "abcf000ed92b58d6": [["provider"], ": ", ["used"], "% used"],
   "c37dddc8b3a5a072": "Input requests",
   "b2aa6fb05d67719f": "Failed deploys",
+  "a3a757da09429992": "Background work",
   "2a1adc374948a52f": "Nothing needs you",
   "1d9511ccf1bc7f39": "Deploy status not loaded",
   "1d8d992f311ad550": "Agent activity",
@@ -11431,6 +11440,7 @@
     }
   ],
   "55b936e3014e16c8": "Open diff",
+  "0a669d9783403000": "Open diff",
   "61ec59d311a6d89f": "Queued",
   "faafe7a671300409": "Running",
   "38d6f9a6c39ef905": "Waiting",
@@ -12264,6 +12274,8 @@
   "8ff77c87ee6c689f": "Bugs and regressions",
   "4eaa6daa3cbe4ffe": "Missing tests",
   "60be730d7d5032dc": "Performance",
+  "f7e917a9014ee6ed": ["All matches (", ["count"], ")"],
+  "7ef2107db6c1d6e0": "Select only matches",
   "251cb6e75ce5e828": "Select all files",
   "0c8875b16ec0463d": "Ask agent to review",
   "5bef3135920bef83": "Add a read-only review request to your draft. You can edit it before sending.",
@@ -14210,6 +14222,9 @@
     ],
     " was merged on the host."
   ],
+  "3fb625ee9ba104cc": "Discard drawing?",
+  "4a4e37a41d3de9da": "Blue",
+  "fbc42fda191fad27": "Drawing canvas",
   "2dc7537ebf8980d5": "The host refused it. Check that you have write access to the source repository and that the branch has not moved since this page loaded.",
   "5562b950268e9d66": "The host refused it. Check that you have Actions write access and that these workflow runs are still awaiting approval.",
   "372cde75448ab688": "Auto-merge (merge)",
@@ -18345,6 +18360,8 @@
   "4461664e77ac57f6": "Agent account switching for outside clients",
   "450a2adc716f74ab": "Keep this machine's related threads together in the sidebar, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. While off, its threads keep their groups but nothing shows them.",
   "2f50aa20dc2b1bf0": "Thread groups",
+  "7f40166cb70b290f": "Use p0 thread tree to see nested subagents and which ones need input on this server.",
+  "e957373dca64c1ad": "Subagent tree in the CLI",
   "6ed23386edd76d2f": "Show open Dependabot alerts on the Issues page for GitHub projects this machine has deployed.",
   "b5232e82fd015c9d": "Alerts for deployed projects",
   "d15c3375b72fa1de": "Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.",
@@ -22273,6 +22290,7 @@
   "97159b8f9c3349a4": "usage quota rate limit reset recover continue",
   "cac7d70a0cd22347": "hide fold running monitoring threads inbox sidebar shelf",
   "d35074611f0cec40": "agent persistent chat team share scheduled tasks",
+  "6295e6e739bd7128": "p0 thread tree",
   "743dda5e37bdd614": "beta folders project tree classic sidebar",
   "148c5d5e18620c17": "usage limits expiring banked reset credits passes",
   "671fa3d081648757": "beta MCP provider account permission",
@@ -25848,6 +25866,8 @@
   "f948a19c5ed8ab10": "Computer use needs Accessibility",
   "265e6161942dfa42": "Allow agents to control an app on this Mac. You still approve each session.",
   "dac5505b207112f7": "Accessibility allowed",
-  "eec2441e146fb9c8": "Turn on p0code in Accessibility. If it’s missing, drag the app into the list or click its icon to show it in Finder.",
-  "b63a6703c6903f56": "computer_use"
+  "a4504e6b2016131b": "Turn on p0code in Accessibility. If it’s missing, drag the app into the list or click its icon to show it in Finder. If it’s already on, quit and reopen p0code.",
+  "b63a6703c6903f56": "computer_use",
+  "dedccd81746fd341": "Allow keychain access to load your saved machines. Wait before pairing them again.",
+  "994eaa4a185d513d": "Unlock your system keychain, then quit and reopen p0code. Machines shown by T3 Connect may already be saved. New connections are temporary."
 }

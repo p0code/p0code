@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"net/netip"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"text/tabwriter"
 	"time"
 )
 
@@ -24,12 +26,21 @@ const defaultListen = "127.0.0.1:3780"
 
 const cliHelp = `Usage: p0s [--data-dir PATH] COMMAND
 
+  routes      List saved hostnames or look up one hostname
   serve       Run the deploy service (normally managed by systemd)
+  storage     List saved app folders and their Docker volumes
   pair        Print a one-time admin sign-in code (valid for 10 minutes)
+  ports       List saved public ports and fixed loopback reservations
   connect     Print a secret connection line to paste into p0code
+  apps        List saved deployments without contacting Docker
   token       Create, list or revoke API tokens
+  databases   Show saved database links and approvals
   config      Get configuration or set base-domain, tls, admin-subdomain, crowdsec
+  history     Show recent changes across deployed apps
   --version   Show the installed version
+  builds      List saved project builds and where failures occurred
+
+  env-keys    List or compare saved environment variable names for one or two apps
 
 Run p0s COMMAND --help for options. Run commands as the service user:
   sudo -u p0server p0s pair
@@ -94,10 +105,13 @@ func cli(args []string) error {
 		fmt.Println("p0s", strings.TrimPrefix(version, "v"))
 		return nil
 	}
-	if dir == "" {
+	switch {
+	case dir == "":
 		return errors.New("data directory cannot be empty")
+	case rest[0] == "env-keys":
+		return store{dir: dir}.envKeysCLI(rest[1:], os.Stdout)
 	}
-	if slices.Contains([]string{"serve", "pair", "connect", "token", "config"}, rest[0]) && !(len(rest) == 2 && (rest[1] == "--help" || rest[1] == "-h")) {
+	if slices.Contains([]string{"serve", "pair", "connect", "apps", "token", "config"}, rest[0]) && !(len(rest) == 2 && (rest[1] == "--help" || rest[1] == "-h")) {
 		if err := leaveRootForConnect(rest[0], dir); err != nil {
 			return err
 		}
@@ -105,18 +119,33 @@ func cli(args []string) error {
 			return err
 		}
 	}
+	if rest[0] == "builds" {
+		return store{dir: dir}.buildsCLI(rest[1:], os.Stdout)
+	}
 	s := service{store: store{dir: dir}, docker: docker{run: run, build: runWithInput, copyFolder: copyFolder}, run: run, listen: defaultListen, metrics: &metrics{proc: "/proc"}, builds: newBuilds(), awaitHTTPS: awaitHTTPS, routes: new(sync.Map)}
 	switch rest[0] {
+	case "routes":
+		return s.routesCLI(rest[1:], os.Stdout)
 	case "serve":
 		return s.serve(rest[1:])
+	case "storage":
+		return s.storageCLI(rest[1:], os.Stdout)
 	case "pair":
 		return s.pairCLI(rest[1:])
+	case "ports":
+		return s.portsCLI(rest[1:], os.Stdout)
 	case "connect":
 		return s.connectCLI(rest[1:])
+	case "apps":
+		return s.appsCLI(rest[1:], os.Stdout)
 	case "token":
 		return s.tokenCLI(rest[1:])
+	case "databases":
+		return s.databasesCLI(rest[1:], os.Stdout)
 	case "config":
 		return s.configCLI(rest[1:])
+	case "history":
+		return s.historyCLI(rest[1:], os.Stdout)
 	}
 	return fmt.Errorf("unknown command %q; run p0s --help for available commands", rest[0])
 }
@@ -300,6 +329,63 @@ func (s service) connectCLI(args []string) error {
 		fmt.Fprintln(os.Stderr, "Token ID:", c.ID, "(revoke with: p0s token revoke "+c.ID+")")
 		return nil
 	})
+}
+
+func (s service) appsCLI(args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("p0s apps", flag.ContinueOnError)
+	asJSON := flags.Bool("json", false, "print a JSON array including full image IDs")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "Usage: p0s apps [--json]\nList saved deployments without checking live container health.")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("usage: p0s apps [--json]")
+	}
+	st, err := s.store.read()
+	if err != nil {
+		return err
+	}
+	type deployment struct {
+		Name            string    `json:"name"`
+		URL             string    `json:"url"`
+		Image           string    `json:"image"`
+		ImageID         string    `json:"imageId"`
+		DeployedAt      time.Time `json:"deployedAt"`
+		PreviousImage   string    `json:"previousImage,omitempty"`
+		PreviousImageID string    `json:"previousImageId,omitempty"`
+	}
+	rows := make([]deployment, 0, len(st.Apps))
+	for _, name := range sortedNames(st.Apps) {
+		a := st.Apps[name]
+		row := deployment{
+			Name: name, URL: st.Config.url(a.Subdomain),
+			Image: a.Current.Image, ImageID: a.Current.ImageID, DeployedAt: a.Current.At,
+		}
+		if a.Previous != nil {
+			row.PreviousImage, row.PreviousImageID = a.Previous.Image, a.Previous.ImageID
+		}
+		rows = append(rows, row)
+	}
+	if *asJSON {
+		return json.NewEncoder(out).Encode(rows)
+	}
+	if len(rows) == 0 {
+		_, err := fmt.Fprintln(out, "No saved deployments.")
+		return err
+	}
+	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "APP\tURL\tIMAGE\tDEPLOYED\tPREVIOUS IMAGE")
+	for _, row := range rows {
+		previous := row.PreviousImage
+		if previous == "" {
+			previous = "-"
+		}
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", row.Name, row.URL, row.Image, row.DeployedAt.Format(time.RFC3339), previous)
+	}
+	return table.Flush()
 }
 
 func (s service) tokenCLI(args []string) error {

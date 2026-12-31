@@ -403,7 +403,7 @@ it.live("links an account using the existing key and persists no password", () =
     expect(yield* secrets.get("self-relay-tunnel-key")).toEqual(keyBefore);
     const stored = yield* fs.readFileString(`${config.stateDir}/self-relay/link.json`);
     expect(stored).not.toContain("password");
-    expect(stored).not.toContain("howard");
+    expect(JSON.parse(stored)).toMatchObject({ pendingPairing: "howard" });
     expect(JSON.stringify(status)).not.toContain("secret-password");
     expect(yield* fs.exists(`${config.stateDir}/settings.json`)).toBe(false);
     yield* relay.unlink();
@@ -643,7 +643,7 @@ it.live(
       const http = yield* httpRelay(200);
       const issue = vi.fn(async () => "ONEUSE");
       const account = { features: [], accountName: "owner", accountPairing: true };
-      const link = { relayUrl: http.url, token: "setup", allowAccountPairing: true };
+      const link = { relayUrl: http.url, token: "setup" };
       const attach = () => relay.attach(NodeHttp.createServer(), () => {}, issue);
       // Synchronize with any queued handshake writes under the relay lock.
       const settled = () => relay.unexposePort(1);
@@ -665,7 +665,6 @@ it.live(
           relayUrl: http.url,
           username: " Owner ",
           password: "test",
-          allowAccountPairing: true,
         };
         yield* relay.link(credentials);
         yield* settled();
@@ -678,8 +677,12 @@ it.live(
         expect((yield* relay.status).accountPairingEnabled).toBe(false);
         expect(tunnelMocks.tunnels.at(-1)?.options.onAccountPair).toBeUndefined();
 
+        yield* relay.link(credentials);
+        yield* settled();
+        expect((yield* relay.status).accountPairingEnabled).toBe(false);
+
         tunnelMocks.relayInfo = { features: [] };
-        yield* relay.link(link);
+        yield* relay.link({ ...link, allowAccountPairing: true });
         yield* settled();
         tunnelMocks.relayInfo = account;
         yield* attach();
