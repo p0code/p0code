@@ -805,12 +805,8 @@ it.live("fills missing shared ancestors even when a listed parent follows its ch
       directorySearchAsync: async () => ({ ok: true, value: { items: [] } }),
       mixedSearchAsync: async () => ({ ok: true, value: { items, totalMatched: items.length } }),
     } as unknown as FileFinder;
-    const index = yield* WorkspaceSearchIndex.make(cwd).pipe(
-      Effect.provideService(WorkspaceSearchIndex.FileFinderCreate, () => ({
-        ok: true,
-        value: finder,
-      })),
-    );
+    vi.spyOn(FileFinder, "create").mockReturnValueOnce({ ok: true, value: finder });
+    const index = yield* WorkspaceSearchIndex.make(cwd);
     expect(yield* index.list()).toEqual({
       entries: [
         { path: "a", kind: "directory" },

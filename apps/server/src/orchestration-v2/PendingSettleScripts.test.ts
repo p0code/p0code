@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PendingSettleScripts from "./PendingSettleScripts.ts";
@@ -25,13 +26,12 @@ describe("PendingSettleScripts", () => {
         BEGIN SELECT RAISE(ABORT, 'dequeue failed'); END
       `;
       yield* pending.settle(threadId, settledAt);
-      assert.isTrue(yield* pending.isPersisted(threadId));
-      assert.isTrue(pending.isQueued(threadId, settledAt));
+      assert.deepEqual((yield* restart).unstarted, [{ threadId, settledAt }]);
       assert.isTrue(pending.has(threadId));
 
       yield* sql`DROP TRIGGER reject_dequeue`;
       yield* pending.settle(threadId, settledAt);
-      assert.isFalse(yield* pending.isPersisted(threadId));
+      assert.isFalse((yield* restart).has(threadId));
       assert.isFalse(pending.has(threadId));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
   );

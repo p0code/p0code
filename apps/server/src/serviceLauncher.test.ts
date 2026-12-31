@@ -1731,12 +1731,17 @@ process.exit(context.update?.status === "pending" ? 1 : 0);
         },
       } as const;
       yield* Effect.promise(() => writeServiceState(statePath, pending));
-      const lines: Array<string> = [];
+      const logPath = path.join(root, "launcher.log");
+      const output = yield* Effect.acquireRelease(
+        Effect.promise(() => NodeFSP.open(logPath, "w")),
+        (handle) => Effect.promise(() => handle.close()),
+      );
       const launcher = new Launcher(root, pending, {
         backupSpaceProbe: { canClone: async () => false },
-        writeLog: (line) => lines.push(line),
+        output: output.fd,
       });
       yield* Effect.promise(() => launcher.run().catch(() => undefined));
+      const lines = (yield* fs.readFileString(logPath)).split("\n");
 
       const state = yield* Effect.promise(() => readServiceState(statePath));
       assert.equal(state.update?.status, "failed");
