@@ -1061,7 +1061,17 @@ export const make = Effect.gen(function* () {
                 host: Option.some("bitbucket.org"),
                 detail: Option.none<string>(),
               })),
-              Effect.catch(() => currentCredential.pipe(Effect.map(authFromCredential))),
+              Effect.catch((error) =>
+                // Only 401 means rejected: a working repository access token gets 403 here.
+                error._tag === "BitbucketResponseError" && error.status === 401
+                  ? Effect.succeed({
+                      ...authFromCredential(credential),
+                      detail: Option.some(
+                        "Bitbucket rejected the configured credentials. Check your token in Settings → Source control & issues.",
+                      ),
+                    })
+                  : currentCredential.pipe(Effect.map(authFromCredential)),
+              ),
             ),
       ),
       Effect.catchTags({

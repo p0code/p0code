@@ -17696,7 +17696,9 @@
   "bd90fd96c98e9c6f": "Neu starten",
   "30507d86e78aa86c": "Switch to p0d",
   "2f712bd044f73b7d": "Umgebungen werden geprüft…",
-  "3da1c6c4ef6f1238": [["failed"], " von ", ["total"], " fehlgeschlagen"],
+  "3708304792474780": [
+    ["failed", "plural", { "other": [["failed"], " von ", ["total"], " fehlgeschlagen"] }]
+  ],
   "9687446be04c134d": "Verbindungsprüfungen erfolgreich",
   "2c451ef753d87b29": "Zugriff vor dem Speichern prüfen",
   "64513ec98c90736a": "Geräte-Host hinzufügen",
