@@ -5,7 +5,7 @@ import * as NodeEvents from "node:events";
 import type * as NodeTls from "node:tls";
 import WebSocket, { WebSocketServer } from "ws";
 import { expect, it, vi } from "vite-plus/test";
-import { proxyHttpRequest, proxyUpgradeRequest } from "./loopbackProxy.ts";
+import { proxyHttpRequest, proxyUpgradeRequest, stripHopByHopHeaders } from "./loopbackProxy.ts";
 import { createPortProxy } from "./portProxy.ts";
 
 it("isolates forwarded origins, preserves app authentication, accepts WS token grants, and revokes live upgrades", async () => {
@@ -232,5 +232,55 @@ it("completes a proxied connection whose visitor left before the app was reached
   } finally {
     for (const socket of reached) socket.destroy();
     await new Promise<void>((resolve) => app.close(() => resolve()));
+  }
+});
+
+it.each([
+  { name: "chunked", headers: { "transfer-encoding": "chunked" } },
+  { name: "sized", headers: { connection: "close, content-length", "content-length": "5" } },
+])("keeps a $name DELETE body inside its own request", async ({ headers }) => {
+  const app = NodeHttp.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => res.end(Buffer.concat(chunks)));
+  });
+  app.listen(0, "127.0.0.1");
+  await NodeEvents.EventEmitter.once(app, "listening");
+  const address = app.address();
+  if (!address || typeof address === "string") throw new Error("Missing address");
+  const front = NodeHttp.createServer((request, response) => {
+    void proxyHttpRequest({
+      request,
+      response,
+      port: address.port,
+      path: "/",
+      headers: stripHopByHopHeaders(request.headers),
+      transformResponseHeaders: () => ({}),
+    });
+  });
+  front.listen(0, "127.0.0.1");
+  await NodeEvents.EventEmitter.once(front, "listening");
+  const bound = front.address();
+  if (!bound || typeof bound === "string") throw new Error("Missing address");
+  try {
+    const request = NodeHttp.request({
+      host: "127.0.0.1",
+      port: bound.port,
+      method: "DELETE",
+      headers,
+      agent: false,
+    });
+    request.end("hello");
+    const [response] = (await NodeEvents.EventEmitter.once(request, "response")) as [
+      NodeHttp.IncomingMessage,
+    ];
+    const chunks: Buffer[] = [];
+    for await (const chunk of response) chunks.push(chunk as Buffer);
+    expect(Buffer.concat(chunks).toString()).toBe("hello");
+  } finally {
+    front.close();
+    front.closeAllConnections();
+    app.close();
+    app.closeAllConnections();
   }
 });

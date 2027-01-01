@@ -286,13 +286,21 @@ export async function proxyHttpRequest(options: {
     options.onComplete?.({ status, bytesOut });
   };
 
+  const hasBody =
+    request.headers["transfer-encoding"] !== undefined ||
+    request.headers["content-length"] !== undefined;
   const upstream = NodeHttp.request(
     {
       host: "127.0.0.1",
       port: options.port,
       method: request.method,
       path: options.path,
-      headers: options.headers,
+      // Node frames a GET, HEAD, DELETE or OPTIONS body only when told to; otherwise its bytes
+      // would reach the app after the end of the request.
+      headers:
+        hasBody && options.headers["content-length"] === undefined
+          ? { ...options.headers, "transfer-encoding": "chunked" }
+          : options.headers,
       agent: false,
       createConnection: () => peerSocket,
     },
