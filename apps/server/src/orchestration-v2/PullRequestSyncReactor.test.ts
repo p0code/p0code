@@ -412,7 +412,12 @@ function applySync(
         );
         return command === undefined
           ? link
-          : { ...link, snapshot: command.snapshot, stack: command.stack };
+          : {
+              ...link,
+              url: command.url ?? link.url,
+              snapshot: command.snapshot,
+              stack: command.stack,
+            };
       }),
     })),
   };
@@ -840,11 +845,11 @@ describe("PullRequestSyncReactor", () => {
       const linkUrl = (number: number) => `http://127.0.0.1:3000/owner/repository/pulls/${number}`;
       const subpathUrl = "http://127.0.0.1:3000/gitea/owner/repository/pulls/6";
       const linkedThread = (id: string, number: number) =>
-        makeSyncThread(id, {
+        makeThread(id, {
           pullRequests: [makeLink(number, null, { host: "127.0.0.1:3000", url: linkUrl(number) })],
         });
       const fixture = yield* makeHarness({
-        threads: [linkedThread("other-host", 5), linkedThread("subpath", 6)],
+        snapshot: makeSnapshot([linkedThread("other-host", 5), linkedThread("subpath", 6)]),
         summary: (input) =>
           Effect.succeed(
             makeSummary(input, {
@@ -858,19 +863,19 @@ describe("PullRequestSyncReactor", () => {
 
       yield* Effect.gen(function* () {
         const reactor = yield* startAndSweep(fixture);
+        const commands = yield* Ref.get(fixture.syncCommands);
+        assert.strictEqual(commands.length, 2);
+        yield* Ref.update(fixture.snapshots, (snapshot) => applySync(snapshot, commands));
         yield* sweepAgain(fixture, reactor);
 
-        const projections = yield* ProjectionStore.ProjectionStoreV2;
-        const savedLink = (id: string) =>
-          projections
-            .getThread(ThreadId.make(id))
-            .pipe(
-              Effect.map(({ pullRequests }) =>
-                pullRequests?.map((link) => [link.url, link.snapshot?.state]),
-              ),
-            );
-        assert.deepStrictEqual(yield* savedLink("other-host"), [[linkUrl(5), "merged"]]);
-        assert.deepStrictEqual(yield* savedLink("subpath"), [[subpathUrl, "merged"]]);
+        const { threads } = yield* Ref.get(fixture.snapshots);
+        assert.deepStrictEqual(
+          threads.map((thread) =>
+            thread.pullRequests.map((link) => [link.url, link.snapshot?.state]),
+          ),
+          [[[linkUrl(5), "merged"]], [[subpathUrl, "merged"]]],
+        );
+        assert.strictEqual((yield* Ref.get(fixture.syncCommands)).length, 2);
         assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 2);
       }).pipe(Effect.provide(fixture.layer));
     }),
