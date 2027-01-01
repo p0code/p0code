@@ -2303,6 +2303,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     projectName,
     ownerKey: questionAttachmentTarget ?? composerDraftTargetKey,
     disabled: dictationDisabled,
+    keepFirstSubmission: true,
     label: activeThread?.title ?? null,
     presented: !hiddenThread,
     persistentDraft: questionAttachmentTarget
@@ -2737,7 +2738,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
-      if (speechInput.freezesEditor) return false;
       const queuedOwnerKey = attachmentTargetKey;
       const capturedDraftTarget = composerDraftTarget;
       const resolvedDispatchMode =

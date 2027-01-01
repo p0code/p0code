@@ -107,6 +107,8 @@ type HookInput = {
   readonly label?: string | null | undefined;
   /** False while the editor stays mounted out of sight, so the indicator still shows. */
   readonly presented?: boolean | undefined;
+  /** Keep the first send action (such as Steer or Queue) until transcription finishes. */
+  readonly keepFirstSubmission?: boolean | undefined;
   /**
    * A draft that is stored outside its editor keeps recording when the editor shows another
    * owner or unmounts; the transcript lands in the stored draft instead.
@@ -299,7 +301,8 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       submit(latestRef.current.input.readDraft().text);
       return;
     }
-    session.queueSubmission(latestRef.current.input.ownerKey, submit);
+    const { ownerKey, keepFirstSubmission } = latestRef.current.input;
+    session.queueSubmission(ownerKey, submit, keepFirstSubmission);
   });
 
   const createTarget = useStableCallback((): VoiceInputTarget => {

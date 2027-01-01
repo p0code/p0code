@@ -318,10 +318,11 @@ export class VoiceInputSession {
   }
 
   /** Queues a submission to run once the active dictation commits its transcript. */
-  queueSubmission(ownerKey: string, submit: (text: string) => void): boolean {
+  queueSubmission(ownerKey: string, submit: (text: string) => void, keepFirst = false): boolean {
     if (
       this.disposed ||
       this.target?.ownerKey !== ownerKey ||
+      (keepFirst && this.pendingSubmission !== null) ||
       !voiceInputBlocksSubmission(this.controller.currentState)
     ) {
       return false;
