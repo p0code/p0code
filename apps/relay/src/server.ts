@@ -1397,7 +1397,8 @@ export class RelayServer {
   }
   private routeHttp(socket: NodeNet.Socket): void {
     let bytes = Buffer.alloc(0);
-    const timer = setTimeout(() => socket.destroy(), 10_000);
+    // Runs on after a direct reply, since a half-open client may never close its side.
+    const timer = setTimeout(() => socket.destroy(), this.options.controlTimeoutMs ?? 10_000);
     socket.once("close", () => clearTimeout(timer));
     const onData = (chunk: Buffer): void => {
       try {
@@ -1414,7 +1415,6 @@ export class RelayServer {
       }
       const end = bytes.indexOf("\r\n\r\n");
       if (end < 0) return;
-      clearTimeout(timer);
       socket.pause();
       socket.off("data", onData);
       const lines = bytes.subarray(0, end).toString("latin1").split("\r\n");
@@ -1433,6 +1433,7 @@ export class RelayServer {
         );
         if (forwarded !== undefined) this.clientAddresses.set(socket, forwarded);
         if (hostname === this.options.relayHost) {
+          clearTimeout(timer);
           this.acceptControl(socket);
           if (!socket.destroyed) {
             socket.unshift(bytes);
@@ -1467,6 +1468,7 @@ export class RelayServer {
           );
           return;
         }
+        clearTimeout(timer);
         const head = rewriteProxiedHttpHead(bytes, end);
         this.bridge(socket, stream, head.bytes, { upgrade: head.upgrade, offline });
         return;
@@ -1493,6 +1495,7 @@ export class RelayServer {
         const destination = this.destination(hostname, "http", this.clientAddress(socket));
         const stream = destination && this.openStream(socket, destination);
         if (stream) {
+          clearTimeout(timer);
           this.bridge(socket, stream, bytes, { upgrade: false });
           return;
         }

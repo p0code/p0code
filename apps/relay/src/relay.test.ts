@@ -816,6 +816,23 @@ it("ends an unfinished request at its deadline and leaves tunnels open", async (
   expect(client.relayInfo).toBeDefined();
 });
 
+it("closes a plain HTTP connection its client leaves open after the reply", async () => {
+  await using fixture = await startRelay({ controlTimeoutMs: 300 });
+  const client = NodeNet.connect({
+    host: "127.0.0.1",
+    port: fixture.httpPort,
+    allowHalfOpen: true,
+  });
+  client.on("error", () => {});
+  client.write("GET / HTTP/1.1\r\nHost: relay.test\r\n\r\n");
+  const [reply] = (await NodeEvents.EventEmitter.once(client, "data")) as [Buffer];
+  expect(reply.toString()).toContain("308 Permanent Redirect");
+  const [socket] = fixture.relay["sockets"];
+  if (!socket) throw new Error("The relay closed before its deadline");
+  await NodeEvents.EventEmitter.once(socket, "close");
+  client.destroy();
+});
+
 it("keeps tunnels up while another process holds the state file's write lock", async () => {
   await using fixture = await startRelay();
   const { relay, state, statePath } = fixture;
