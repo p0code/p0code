@@ -5,6 +5,7 @@ import type * as NodeStream from "node:stream";
 import type { RelayConnectionSocket } from "@t3tools/relay-tunnel/client";
 import type { StreamLabel } from "@t3tools/relay-tunnel/mux";
 import {
+  createUnboundHttpServer,
   filterSetCookieHeaders,
   proxyHttpRequest,
   proxyUpgradeRequest,
@@ -41,7 +42,9 @@ function responseHeaders(
 export function createPortProxy(options: {
   authorize: (port: number, token: string) => Promise<boolean>;
   publicOrigin: () => Promise<string | null>;
+  headersTimeoutMs?: number;
 }) {
+  const headersTimeoutMs = options.headersTimeoutMs ?? 10_000;
   const ports = new WeakMap<NodeStream.Duplex, number>();
   const sockets = new Set<NodeStream.Duplex>();
   const authenticate = async (request: NodeHttp.IncomingMessage, upgrade = false) => {
@@ -86,7 +89,7 @@ export function createPortProxy(options: {
     timer.unref();
     return () => clearInterval(timer);
   };
-  const server = NodeHttp.createServer((request, response) => {
+  const server = createUnboundHttpServer((request, response) => {
     void (async () => {
       const auth = await authenticate(request);
       if (!auth) {
@@ -127,7 +130,7 @@ export function createPortProxy(options: {
       if (!response.headersSent) response.writeHead(502);
       response.end();
     });
-  });
+  }, headersTimeoutMs);
   server.on("upgrade", (request, socket, head) => {
     void authenticate(request, true)
       .then((auth) => {
@@ -177,6 +180,7 @@ export function createPortProxy(options: {
     },
     close() {
       for (const socket of sockets) socket.destroy();
+      server.close();
       server.closeAllConnections();
     },
   };
