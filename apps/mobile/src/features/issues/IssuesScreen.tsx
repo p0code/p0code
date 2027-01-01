@@ -164,18 +164,22 @@ export function IssuesScreen(
   };
   const capable = environments.filter(
     (environment) =>
+      (project === null || environment.environmentId === project.environmentId) &&
       configs.get(environment.environmentId)?.environment.capabilities.issues === true,
   );
   const connected = capable.filter((environment) => environment.connectionState === "connected");
-  const scopedCapable =
+  const scopedProjects =
     project === null
-      ? capable
-      : capable.filter((environment) => environment.environmentId === project.environmentId);
-  const scopedConnected =
-    project === null
-      ? connected
-      : connected.filter((environment) => environment.environmentId === project.environmentId);
-  const targets = scopedConnected
+      ? projects
+      : projects.filter(
+          (candidate) =>
+            candidate.environmentId === project.environmentId && candidate.id === project.projectId,
+        );
+  // A saved view can outlive the profile that included its project. Never widen it to all projects.
+  const projectUnavailable =
+    project !== null &&
+    (capable.length === 0 || (connected.length > 0 && scopedProjects.length === 0));
+  const targets = (projectUnavailable ? [] : connected)
     .map((environment) => ({ environmentId: environment.environmentId, input: listInput }))
     .sort((left, right) => left.environmentId.localeCompare(right.environmentId));
   const list = useIssueList(targets);
@@ -235,13 +239,6 @@ export function IssuesScreen(
     setPages((current) => applyIssueContinuations(current, list.readAnswers(), listKey, loaded));
   };
 
-  const scopedProjects =
-    project === null
-      ? projects
-      : projects.filter(
-          (candidate) =>
-            candidate.environmentId === project.environmentId && candidate.id === project.projectId,
-        );
   const groups = groupIssues(held, query, scopedProjects, sort);
   const entries = groups.flatMap((group) => group.rows).sort(issueOrder(sort));
   const filterScopes = issueFilterScopes(held, scopedProjects);
@@ -609,39 +606,41 @@ export function IssuesScreen(
             <View className="items-center py-12">
               <AppActivityIndicator colorClassName="accent-icon" />
             </View>
+          ) : projectUnavailable ? (
+            <View className="px-8 py-12">
+              <EmptyState
+                title={gt`Project unavailable`}
+                detail={gt`This project is no longer available.`}
+                actionLabel={gt`Clear filter`}
+                onAction={() => setProject(null)}
+                variant="plain"
+              />
+            </View>
           ) : (
             <View className="px-8 py-12">
               <EmptyState
                 title={
                   list.error
                     ? gt`Couldn't load issues`
-                    : scopedConnected.length > 0
+                    : connected.length > 0
                       ? query
                         ? gt`No results`
                         : gt`No matching issues`
-                      : scopedCapable.length > 0
+                      : capable.length > 0
                         ? gt`Environment offline`
-                        : project !== null && connected.length > 0
-                          ? gt`No matching issues`
-                          : capable.length > 0
-                            ? gt`Environment offline`
-                            : environments.length > 0
-                              ? gt`Issues unavailable`
-                              : gt`Connect an environment`
+                        : environments.length > 0
+                          ? gt`Issues unavailable`
+                          : gt`Connect an environment`
                 }
                 detail={
                   list.error ??
-                  (scopedConnected.length > 0
+                  (connected.length > 0
                     ? gt`Issues from your environments' projects appear here.`
-                    : scopedCapable.length > 0
+                    : capable.length > 0
                       ? gt`Reconnect to load issues.`
-                      : project !== null && connected.length > 0
-                        ? gt`Issues from your environments' projects appear here.`
-                        : capable.length > 0
-                          ? gt`Reconnect to load issues.`
-                          : environments.length > 0
-                            ? gt`Update the environment's p0code server to browse issues.`
-                            : gt`Add an environment in Settings to browse its issues.`)
+                      : environments.length > 0
+                        ? gt`Update the environment's p0code server to browse issues.`
+                        : gt`Add an environment in Settings to browse its issues.`)
                 }
                 variant="plain"
               />
