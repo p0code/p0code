@@ -24,6 +24,8 @@ When you're ready, use **Deploy** in Thread details or ask the agent to deploy. 
 
 Threads below Full access need your approval for deployments and rollbacks. Review the destination and source in **Project settings → Deploy**, or **Settings → Deploy** for No project threads. The agent can check progress and report the live URL. Reading logs requires Full access.
 
+In **Logs**, filter for an error and turn on **Show surrounding lines** to see two lines before and after each match. **Copy** includes those lines once, even when nearby matches share them. Clear the filter to return to the full log.
+
 To see open Dependabot alerts for projects you have deployed, turn on [Alerts for deployed projects](./source-control.md#alerts-for-deployed-projects-beta).
 
 ## Keep files when a p0server app updates

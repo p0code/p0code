@@ -391,10 +391,14 @@ describe("ThreadDeployButton", () => {
     const original = mocks.logLines;
     const matching = [
       "[ERR] followed by [err]",
-      ...Array.from({ length: 80 }, (_, index) => `issue ${index} [eRR]`),
+      ...Array.from(
+        { length: 80 },
+        (_, index) => `issue ${index} [eRR]${index % 10 === 0 ? " sparse" : ""}`,
+      ),
       "last [Err]",
     ];
-    mocks.logLines = ["unrelated text", ...matching];
+    const aroundMatches = ["start build", "run compiler", ...matching, "build stopped", "exit 1"];
+    mocks.logLines = ["unrelated text", ...aroundMatches, "cleanup"];
     try {
       await using _screen = await renderButton();
       using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
@@ -418,6 +422,15 @@ describe("ThreadDeployButton", () => {
       mocks.logLines = ["after rollover [Err]"];
       await userEvent.keyboard("{Enter}");
       expect(active()).toBe("[err]");
+      const context = dialog.getByRole("button", { name: "Show surrounding lines" });
+      await userEvent.click(context);
+      await expect.element(dialog.getByText("2/83")).toBeVisible();
+      expect(active()).toBe("[err]");
+      expect(output.element().textContent).toBe(aroundMatches.join("\n"));
+      await userEvent.click(dialog.getByRole("button", { name: "Copy" }));
+      expect(write).toHaveBeenLastCalledWith(aroundMatches.join("\n"));
+      await userEvent.click(context);
+      expect(output.element().textContent).toBe(matching.join("\n"));
       await userEvent.click(latest);
       await expect.element(dialog.getByText("1/1")).toBeVisible();
       expect(output.element().textContent).toBe("after rollover [Err]");
@@ -433,6 +446,22 @@ describe("ThreadDeployButton", () => {
       expect(active()).toBe("[Err]");
       await userEvent.click(dialog.getByRole("button", { name: "Copy" }));
       expect(write).toHaveBeenCalledWith(matching.join("\n"));
+      // Collapsing sparse matches scrolls to the bottom without the reader asking to resume.
+      await filter.fill("sparse");
+      await userEvent.click(context);
+      await userEvent.click(dialog.getByRole("button", { name: "Next match" }));
+      await expect.element(latest).toBeVisible();
+      mocks.logLines = ["new sparse error"];
+      await userEvent.click(context);
+      await userEvent.click(dialog.getByRole("button", { name: /^Cop(y|ied)$/ }));
+      expect(write).toHaveBeenLastCalledWith(
+        matching.filter((line) => line.includes("sparse")).join("\n"),
+      );
+      await expect.element(dialog.getByText("1/8")).toBeVisible();
+      await userEvent.click(context);
+      await expect.element(latest).toBeVisible();
+      output.element().scrollTop = 0;
+      await expect.element(output).toHaveTextContent("new sparse error");
       await filter.fill("absent");
       await expect.element(dialog.getByRole("button", { name: "Next match" })).toBeDisabled();
       await filter.fill("");
