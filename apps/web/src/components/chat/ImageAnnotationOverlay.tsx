@@ -11,6 +11,7 @@ import {
   EraserIcon,
   MoveUpRightIcon,
   PencilIcon,
+  RectangleHorizontalIcon,
   Redo2Icon,
   TypeIcon,
   Undo2Icon,
@@ -27,8 +28,9 @@ import { Input } from "../ui/input";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { ZoomableImageNaturalSize } from "./ZoomableImage";
 
-const TOOL_SHORTCUTS = { d: "draw", e: "erase", a: "arrow", t: "text" } as const;
+const TOOL_SHORTCUTS = { d: "draw", e: "erase", a: "arrow", r: "rectangle", t: "text" } as const;
 type AnnotationTool = (typeof TOOL_SHORTCUTS)[keyof typeof TOOL_SHORTCUTS];
+type ShapeTool = "arrow" | "rectangle";
 
 /** The stored result of an edit: the new bytes and a URL that shows them. */
 export interface EditedImage {
@@ -56,7 +58,7 @@ type DrawnStroke = {
   readonly path: string;
 } & (
   | { readonly kind: "draw"; readonly bounds: PreviewAnnotationRect }
-  | { readonly kind: "arrow" }
+  | { readonly kind: ShapeTool }
 );
 
 interface TextLabel extends PreviewAnnotationPoint {
@@ -81,7 +83,7 @@ interface LabelDraft {
 }
 
 interface ActiveStroke {
-  readonly kind: "draw" | "arrow";
+  readonly kind: DrawnStroke["kind"];
   readonly pointerId: number;
   readonly color: string;
   readonly width: number;
@@ -124,12 +126,19 @@ function annotatedFileName(name: string, mimeType: string): string {
   return `${dot > 0 ? name.slice(0, dot) : name}.png`;
 }
 
-function arrowPath(
+function shapePath(
+  kind: ShapeTool,
   from: PreviewAnnotationPoint,
   to: PreviewAnnotationPoint,
   width: number,
   image: { width: number; height: number },
 ) {
+  if (kind === "rectangle") {
+    const x = Math.max(0, Math.min(image.width, to.x));
+    const y = Math.max(0, Math.min(image.height, to.y));
+    if (Math.abs(x - from.x) < width || Math.abs(y - from.y) < width) return null;
+    return `M ${from.x} ${from.y} H ${x} V ${y} H ${from.x} Z`;
+  }
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const fraction = Math.min(
@@ -460,7 +469,7 @@ export function ImageAnnotationOverlay({
       const hit = createCanvas(1, 1, "srgb")?.context;
       const tolerance = 4 * scale;
       const index = marks.findLastIndex((mark) => {
-        if (mark.kind !== "arrow") {
+        if ("bounds" in mark) {
           const { bounds } = mark;
           const pad = mark.kind === "draw" ? tolerance : 0;
           if (
@@ -521,8 +530,14 @@ export function ImageAnnotationOverlay({
     const active = activeStrokeRef.current;
     if (!active || active.pointerId !== event.pointerId) return;
     const { x, y } = toViewPoint(event);
-    if (active.kind === "arrow") {
-      const path = arrowPath(active.geometry.points[0]!, { x, y }, active.width, naturalSize);
+    if (active.kind !== "draw") {
+      const path = shapePath(
+        active.kind,
+        active.geometry.points[0]!,
+        { x, y },
+        active.width,
+        naturalSize,
+      );
       active.path.setAttribute("d", path ?? "");
       return;
     }
@@ -547,9 +562,15 @@ export function ImageAnnotationOverlay({
     activeStrokeRef.current = null;
     active.group.remove();
     const path =
-      active.kind === "arrow"
+      active.kind !== "draw"
         ? event.type === "pointerup" &&
-          arrowPath(active.geometry.points[0]!, toViewPoint(event), active.width, naturalSize)
+          shapePath(
+            active.kind,
+            active.geometry.points[0]!,
+            toViewPoint(event),
+            active.width,
+            naturalSize,
+          )
         : !target && active.geometry.points.length === 1 && event.type === "pointerup"
           ? `${active.geometry.openPath} l0.01 0`
           : active.geometry.points.length >= 2 &&
@@ -562,8 +583,8 @@ export function ImageAnnotationOverlay({
     commit([
       ...marks,
       {
-        ...(active.kind === "arrow"
-          ? { kind: "arrow" }
+        ...(active.kind !== "draw"
+          ? { kind: active.kind }
           : { kind: "draw", bounds: strokeBounds(active.geometry, active.width) }),
         id: nextMarkIdRef.current,
         color: active.color,
@@ -595,11 +616,11 @@ export function ImageAnnotationOverlay({
         role="img"
         className={cn(
           "absolute inset-0 size-full touch-none rounded-lg",
-          tool === "draw" || tool === "arrow"
-            ? "cursor-crosshair"
+          tool === "erase"
+            ? "cursor-pointer"
             : tool === "text"
               ? "cursor-text"
-              : "cursor-pointer",
+              : "cursor-crosshair",
         )}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -684,6 +705,10 @@ export function ImageAnnotationOverlay({
           <ToggleGroupItem value="arrow" aria-label={gt`Draw an arrow (A)`}>
             <MoveUpRightIcon />
             <span className="max-lg:sr-only">{gt`Arrow`}</span>
+          </ToggleGroupItem>
+          <ToggleGroupItem value="rectangle" aria-label={gt`Draw a rectangle (R)`}>
+            <RectangleHorizontalIcon />
+            <span className="max-lg:sr-only">{gt`Rectangle`}</span>
           </ToggleGroupItem>
           <ToggleGroupItem value="text" aria-label={gt`Add a text label (T)`}>
             <TypeIcon />

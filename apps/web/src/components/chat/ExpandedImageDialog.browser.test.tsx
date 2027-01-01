@@ -12,6 +12,18 @@ import { ComposerDrawingDialog } from "./ComposerDrawingDialog";
 import { ExpandedImageDialog } from "./ExpandedImageDialog";
 import { ZoomableImage } from "./ZoomableImage";
 
+function mouse(type: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number) {
+  const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
+  return cdp().send("Input.dispatchMouseEvent", {
+    type,
+    x: frame.left + x,
+    y: frame.top + y,
+    button: "left",
+    buttons: type === "mouseReleased" ? 0 : 1,
+    clickCount: 1,
+  });
+}
+
 describe("ExpandedImageDialog", () => {
   it("cancels unfinished images when advancing and closing the gallery", async () => {
     const session = cdp();
@@ -131,6 +143,54 @@ describe("ExpandedImageDialog", () => {
     ).toBe(true);
   });
 
+  it("keeps the screenshot pixels inside a rectangle drawn on a scaled preview", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 2400;
+    canvas.height = 1600;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = "#224466";
+    context.fillRect(1300, 500, 400, 200);
+    const src = canvas.toDataURL();
+    const file = new File([await (await fetch(src)).blob()], "shot.png", { type: "image/png" });
+    const save = vi.fn(async (saved: File) => ({ src, file: saved }));
+    const edit = { file, name: file.name, mimeType: file.type, save };
+    await using screen = await render(
+      <ExpandedImageDialog
+        preview={{ images: [{ src, name: file.name, mimeType: file.type, edit }], index: 0 }}
+        onClose={vi.fn()}
+      />,
+      // The dialog renders no links and reads no route.
+      { router: false },
+    );
+
+    await screen.getByRole("button", { name: "Draw on image" }).click();
+    await screen.getByRole("button", { name: "Draw a rectangle (R)" }).click();
+    await screen.getByRole("radio", { name: "Red" }).click();
+    const box = screen
+      .getByRole("img", { name: "Draw on shot.png" })
+      .element()
+      .getBoundingClientRect();
+    expect(box.width).toBeLessThan(canvas.width);
+    await mouse("mousePressed", box.left + box.width / 2, box.top + box.height / 4);
+    await mouse("mouseMoved", box.left + box.width * 0.75, box.top + box.height / 2);
+    await mouse("mouseReleased", box.left + box.width * 0.75, box.top + box.height / 2);
+    await screen.getByRole("button", { name: "Done" }).click();
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+
+    const exported = await drawingPixels(save.mock.calls[0]![0]);
+    expect([exported.canvas.width, exported.canvas.height]).toEqual([2400, 1600]);
+    const pixel = (x: number, y: number) => [...exported.getImageData(x, y, 1, 1).data];
+    const red = [239, 68, 68, 255];
+    expect(pixel(1200, 600)).toEqual(red);
+    expect(pixel(1800, 600)).toEqual(red);
+    expect(pixel(1500, 400)).toEqual(red);
+    expect(pixel(1500, 800)).toEqual(red);
+    expect(pixel(1500, 600)).toEqual([34, 68, 102, 255]);
+    expect(pixel(1250, 450)).toEqual([255, 255, 255, 255]);
+  });
+
   it("Enter saves after using the canvas following a toolbar click", async () => {
     const canvas = document.createElement("canvas");
     canvas.width = 64;
@@ -151,16 +211,6 @@ describe("ExpandedImageDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Draw on image" }));
     const overlay = screen.getByRole("img", { name: "Draw on shot.png" });
     await expect.element(overlay).toBeVisible();
-    const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
-    const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number) =>
-      cdp().send("Input.dispatchMouseEvent", {
-        type,
-        x: frame.left + x,
-        y: frame.top + y,
-        button: "left",
-        buttons: type === "mouseReleased" ? 0 : 1,
-        clickCount: 1,
-      });
     const strokeCount = () => overlay.element().querySelectorAll(":scope > path").length;
     const drawStroke = async (yOffset: number) => {
       const before = strokeCount();
@@ -413,28 +463,33 @@ describe("ExpandedImageDialog", () => {
   });
 });
 
-it("erases the actual stroke, not blank paper inside its bounds, and supports undo", async () => {
+async function drawingPixels(file: File) {
+  expect(file.type).toBe("image/png");
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const context = canvas.getContext("2d")!;
+  context.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return context;
+}
+
+it("erases ink through a hollow rectangle and keeps its outline in the PNG after undo", async () => {
+  const onAttach = vi.fn<(file: File) => Promise<boolean>>().mockResolvedValue(true);
   await using screen = await render(
-    <ComposerDrawingDialog onAttach={vi.fn()} onClose={vi.fn()} />,
+    <ComposerDrawingDialog onAttach={onAttach} onClose={vi.fn()} />,
     { router: false },
   );
   const paper = screen.getByRole("img", { name: "Drawing canvas" });
   await expect.element(paper).toBeVisible();
   const ink = () => paper.element().querySelectorAll(":scope > path").length;
-  const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
   const box = paper.element().getBoundingClientRect();
-  const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", at: number) =>
-    cdp().send("Input.dispatchMouseEvent", {
-      type,
-      x: frame.left + box.left + box.width * at,
-      y: frame.top + box.top + box.height * at,
-      button: "left",
-      buttons: type === "mouseReleased" ? 0 : 1,
-      clickCount: 1,
-    });
-  await mouse("mousePressed", 0.2);
-  await mouse("mouseMoved", 0.8);
-  await mouse("mouseReleased", 0.8);
+  const diagonal = (type: "mousePressed" | "mouseMoved" | "mouseReleased", at: number) =>
+    mouse(type, box.left + box.width * at, box.top + box.height * at);
+  await diagonal("mousePressed", 0.2);
+  await diagonal("mouseMoved", 0.8);
+  await diagonal("mouseReleased", 0.8);
   await vi.waitFor(() => expect(ink()).toBe(1));
   await screen.getByRole("button", { name: "Erase a stroke (E)" }).click();
   await paper.click({ position: { x: box.width * 0.25, y: box.height * 0.75 } });
@@ -443,6 +498,33 @@ it("erases the actual stroke, not blank paper inside its bounds, and supports un
   expect(ink()).toBe(0);
   await screen.getByRole("button", { name: "Undo" }).click();
   expect(ink()).toBe(1);
+
+  await userEvent.keyboard("r");
+  await paper.click();
+  expect(ink()).toBe(1);
+  await diagonal("mousePressed", 0.8);
+  await diagonal("mouseMoved", 0.2);
+  await diagonal("mouseReleased", 0.2);
+  await vi.waitFor(() => expect(ink()).toBe(2));
+  await userEvent.keyboard("e");
+  await paper.click();
+  expect(ink()).toBe(1);
+  await paper.click();
+  expect(ink()).toBe(1);
+  await paper.click({ position: { x: box.width * 0.2, y: box.height * 0.5 } });
+  expect(ink()).toBe(0);
+  await screen.getByRole("button", { name: "Undo" }).click();
+  await screen.getByRole("button", { name: "Attach to chat" }).click();
+  await vi.waitFor(() => expect(onAttach).toHaveBeenCalledOnce());
+  const context = await drawingPixels(onAttach.mock.calls[0]![0]);
+  const { canvas } = context;
+  const pixel = (x: number, y: number) =>
+    context.getImageData(canvas.width * x, canvas.height * y, 1, 1).data[0];
+  expect(pixel(0.5, 0.5)).toBe(255);
+  for (const edge of [0.2, 0.8]) {
+    expect(pixel(edge, 0.5)).toBeLessThan(128);
+    expect(pixel(0.5, edge)).toBeLessThan(128);
+  }
 });
 
 it("exports a tap on blank paper as ink on an opaque PNG and retains it after a failed attachment", async () => {
@@ -463,14 +545,8 @@ it("exports a tap on blank paper as ink on an opaque PNG and retains it after a 
   await attach.click();
   await vi.waitFor(() => expect(onAttach).toHaveBeenCalledTimes(2));
   const file = onAttach.mock.calls[1]![0];
-  expect(file.type).toBe("image/png");
-  const bitmap = await createImageBitmap(file);
-  const canvas = document.createElement("canvas");
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
-  const context = canvas.getContext("2d")!;
-  context.drawImage(bitmap, 0, 0);
-  bitmap.close();
+  const context = await drawingPixels(file);
+  const { canvas } = context;
   expect([...context.getImageData(0, 0, 1, 1).data]).toEqual([255, 255, 255, 255]);
   const center = context.getImageData(canvas.width / 2 - 5, canvas.height / 2 - 5, 10, 10);
   expect(center.data.some((value) => value < 128)).toBe(true);
