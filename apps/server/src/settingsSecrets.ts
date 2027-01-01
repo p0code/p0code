@@ -3,6 +3,7 @@ import {
   ClaudeSettings,
   CloudSpeechCredentials,
   CodexSettings,
+  customModelProviderSettingsFields,
   EasDeviceHostConfig,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
@@ -15,7 +16,9 @@ import {
   isSecretReference,
   secretSettingsFields,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
 import { copilotClient } from "@t3tools/provider-copilot/client";
 import { cursorClient } from "@t3tools/provider-cursor/client";
@@ -310,6 +313,15 @@ const providerSecretDestinations = new Map<string, readonly [secret: string, url
   [openCodeClient.driverKind, ["serverPassword", "serverUrl"]],
 ]);
 
+const decodeCustomProviders = Schema.decodeUnknownOption(
+  Schema.Struct({ customProviders: customModelProviderSettingsFields.customProviders }),
+);
+
+const customProvidersOf = (config: object) =>
+  decodeCustomProviders(config).pipe(
+    Option.match({ onNone: () => [], onSome: ({ customProviders }) => customProviders }),
+  );
+
 /**
  * `next` with a kept secret cleared when the address it is sent to changed: a saved secret goes
  * only to the address it was saved for. A newly entered secret stays.
@@ -338,6 +350,34 @@ export function withoutRedirectedSecrets(
       ? { ...entry, [secret]: "" }
       : entry;
   };
+  /** Each custom model provider's key belongs to that provider's own base URL. */
+  const reboundCustomProviderKeys = <T extends object>(config: T, previous: object): T => {
+    const { customProviderApiKeys: keys } = config as Readonly<Record<string, unknown>>;
+    if (!Predicate.isObject(keys)) return config;
+    const { customProviderApiKeys: savedKeys } = previous as Readonly<Record<string, unknown>>;
+    const providers = customProvidersOf(config);
+    const savedProviders = customProvidersOf(previous);
+    const movedOrGone = (id: string) => {
+      const saved = savedProviders.find((provider) => provider.id === id);
+      const named = providers.filter((provider) => provider.id === id);
+      return (
+        saved === undefined ||
+        named.length === 0 ||
+        named.some(({ baseUrl }) => destination(baseUrl) !== destination(saved.baseUrl))
+      );
+    };
+    return {
+      ...config,
+      customProviderApiKeys: Object.fromEntries(
+        Object.entries(keys).map(([id, key]) => [
+          id,
+          movedOrGone(id) && kept(key, Predicate.isObject(savedKeys) ? savedKeys[id] : undefined)
+            ? ""
+            : key,
+        ]),
+      ),
+    };
+  };
   const rest = withoutRedirectedMcpSecrets(
     current,
     next,
@@ -352,11 +392,18 @@ export function withoutRedirectedSecrets(
         const previous = current.providerInstances[instanceId as ProviderInstanceId];
         return [
           instanceId,
-          fields !== undefined &&
           previous?.driver === instance.driver &&
           Predicate.isObject(instance.config) &&
           Predicate.isObject(previous.config)
-            ? { ...instance, config: rebound(instance.config, previous.config, ...fields) }
+            ? {
+                ...instance,
+                config: reboundCustomProviderKeys(
+                  fields === undefined
+                    ? instance.config
+                    : rebound(instance.config, previous.config, ...fields),
+                  previous.config,
+                ),
+              }
             : instance,
         ];
       }),
