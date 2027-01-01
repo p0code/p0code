@@ -632,6 +632,58 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
     );
 
     it.effect.skipIf(!symlinksSupported)(
+      "leaves files outside the workspace unchanged when a folder is replaced during a save",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const cwd = yield* makeTempDir;
+          const outsideDir = yield* makeTempDir;
+          yield* writeTextFile(cwd, "docs/notes.md", "inside\n");
+          yield* writeTextFile(cwd, ".git/notes.md", "git\n");
+          yield* writeTextFile(outsideDir, "notes.md", "outside\n");
+          const docs = path.join(yield* fileSystem.realPath(cwd), "docs");
+
+          for (const destination of [outsideDir, path.join(cwd, ".git")]) {
+            yield* fileSystem.remove(docs, { recursive: true });
+            yield* writeTextFile(cwd, "docs/notes.md", "inside\n");
+            const layerReplacesFolder = Layer.succeed(FileSystem.FileSystem, {
+              ...fileSystem,
+              makeDirectory: (directory, options) =>
+                fileSystem
+                  .makeDirectory(directory, options)
+                  .pipe(
+                    Effect.andThen(
+                      directory === docs
+                        ? fileSystem
+                            .remove(docs, { recursive: true })
+                            .pipe(Effect.andThen(fileSystem.symlink(destination, docs)))
+                        : Effect.void,
+                    ),
+                  ),
+            });
+            const error = yield* Effect.gen(function* () {
+              const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+              return yield* workspaceFileSystem.writeFile({
+                cwd,
+                relativePath: "docs/notes.md",
+                contents: "edited\n",
+              });
+            }).pipe(
+              Effect.provide(Layer.fresh(layerProject).pipe(Layer.provide(layerReplacesFolder))),
+              Effect.flip,
+            );
+            expect(error).toBeInstanceOf(WorkspaceFileSystem.WorkspaceFilePathEscapeError);
+          }
+
+          expect(yield* fileSystem.readFileString(path.join(outsideDir, "notes.md"))).toBe(
+            "outside\n",
+          );
+          expect(yield* fileSystem.readFileString(path.join(cwd, ".git/notes.md"))).toBe("git\n");
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
       "writes through symlinks that stay inside the workspace root",
       () =>
         Effect.gen(function* () {
