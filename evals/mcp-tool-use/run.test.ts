@@ -1,6 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
-import * as NodeZlib from "node:zlib";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
@@ -917,24 +916,28 @@ it.effect("fleet case worlds survive decoding and reach the product-backed runne
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it("builds the other-MCP-server feedback guard on the shipped Claude template", () => {
-  const capture = JSON.parse(
-    NodeZlib.gunzipSync(
-      NodeFS.readFileSync(new URL("./templates/claude.json.gz", import.meta.url)),
-    ).toString(),
+it("replays a prior tool call from an MCP server absent from the template", () => {
+  const tool = "mcp__linear__get_issue";
+  const sample = makeSample(
+    {
+      ...childCase,
+      setup: {
+        ...childCase.setup,
+        priorTurns: [
+          {
+            role: "assistant",
+            toolCalls: [{ tool, input: { id: "ENG-142" }, result: { error: "Bad Gateway" } }],
+          },
+        ],
+      },
+    },
+    buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false }),
   );
-  const guard = NodeFS.readFileSync(
-    new URL("./cases/agent-feedback.ndjson", import.meta.url),
-    "utf8",
-  )
-    .trim()
-    .split("\n")
-    .map((line) => decodeDeviceCase(line))
-    .find((c) => c.id === "feedback-auto-other-mcp-guard")!;
-  const base = buildBase(capture.request.provider_native, {
-    model: "claude-sonnet-5-5",
-    keepUserInstructions: false,
-    agentFeedback: "auto",
-  });
-  assert.doesNotThrow(() => buildMessages(makeSample(guard, base)));
+  const messages = buildMessages(sample);
+  assert.isTrue(sample.tools.some((entry) => entry.name === tool));
+  assert.isTrue(
+    messages.some((message) =>
+      message.content.some((block) => block.type === "tool_use" && block.name === tool),
+    ),
+  );
 });
