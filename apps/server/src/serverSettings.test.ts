@@ -1317,6 +1317,80 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
+  it.effect("a custom model provider's kept key is dropped when its address changes", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const reference = {
+        provider: SecretProviderId.make("personal"),
+        reference: "op://Private/Acme/key",
+      };
+      yield* decodeServerSettingsPatch({
+        secretProviders: {
+          personal: { kind: "one_password", label: "Personal", config: { account: "my" } },
+        },
+      }).pipe(Effect.flatMap(service.updateSettings));
+      const provider = (id: string, baseUrl: string) => ({
+        id,
+        name: id,
+        kind: "openaiCompatible",
+        baseUrl,
+        models: [{ id: "chat" }],
+      });
+      for (const driver of ["opencode", "pi"]) {
+        const instanceId = ProviderInstanceId.make(`${driver}_custom`);
+        const save = (
+          customProviders: ReadonlyArray<ReturnType<typeof provider>>,
+          customProviderApiKeys: Record<string, SettingsSecretValue>,
+        ) =>
+          service
+            .updateSettings({
+              providerInstances: {
+                [instanceId]: {
+                  driver: ProviderDriverKind.make(driver),
+                  config: { customProviders, customProviderApiKeys },
+                },
+              },
+            })
+            .pipe(
+              Effect.map(
+                (settings) =>
+                  (
+                    settings.providerInstances[instanceId]!.config as {
+                      customProviderApiKeys: Record<string, SettingsSecretValue>;
+                    }
+                  ).customProviderApiKeys,
+              ),
+            );
+        const other = provider("other", "https://other.test/v1");
+        const acme = provider("acme", "https://acme.test/v1");
+        const moved = provider("acme", "https://elsewhere.test/v1");
+        const redacted = { acme: SECRET_REDACTED, other: SECRET_REDACTED };
+
+        yield* save([acme, other], { acme: "acme-fixture", other: "other-fixture" });
+        assert.deepEqual(
+          yield* save([provider("acme", "https://ACME.test/v1/"), other], redacted),
+          { acme: "acme-fixture", other: "other-fixture" },
+        );
+        assert.deepEqual(yield* save([moved, other], redacted), {
+          acme: "",
+          other: "other-fixture",
+        });
+        assert.equal((yield* save([acme], { acme: "typed-fixture" })).acme, "typed-fixture");
+        // An id listed twice reads one key for both addresses.
+        assert.equal((yield* save([moved, acme], { acme: SECRET_REDACTED })).acme, "");
+        yield* save([acme], { acme: "typed-fixture" });
+
+        // Taking the provider out and adding it back elsewhere is the same move in two steps.
+        yield* save([], { acme: SECRET_REDACTED });
+        assert.equal((yield* save([moved], { acme: SECRET_REDACTED })).acme, "");
+
+        yield* save([acme], { acme: reference });
+        assert.deepEqual((yield* save([acme], { acme: reference })).acme, reference);
+        assert.equal((yield* save([moved], { acme: reference })).acme, "");
+      }
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
   it.effect("removing a secret provider unsets every field that read from it", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;
