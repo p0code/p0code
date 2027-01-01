@@ -19,7 +19,9 @@ import * as DesktopBackendService from "../../backend/DesktopBackendService.ts";
 import * as ElectronApp from "../../electron/ElectronApp.ts";
 import * as ElectronTheme from "../../electron/ElectronTheme.ts";
 import * as DesktopWindow from "../../window/DesktopWindow.ts";
+import * as DesktopServerExposure from "../../backend/DesktopServerExposure.ts";
 import { updateBackendConfig } from "./backend.ts";
+import { setServerExposureMode, setTailscaleServeEnabled } from "./serverExposure.ts";
 
 const switchToInAppBackend = Effect.fnUntraced(function* (serviceStops: boolean) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -94,5 +96,113 @@ describe("backend IPC", () => {
       assert.deepEqual(events, ["detach", "attach"]);
       assert.include(JSON.stringify(status), "still shutting down");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+const exposed = {
+  mode: "network-accessible",
+  endpointUrl: "http://192.0.2.10:3773",
+  advertisedHost: "192.0.2.10",
+  tailscaleServeEnabled: true,
+  tailscaleServePort: 8443,
+} as const;
+
+const exposureWorld = (input: { readonly serviceStops: boolean }) => {
+  const events: string[] = [];
+  const record = (event: string) => Effect.sync(() => void events.push(event));
+  const layer = Layer.mergeAll(
+    DesktopBackendService.layerTest({
+      resolveEffectiveMode: Effect.succeed("local-service"),
+      controlService: (action) =>
+        input.serviceStops
+          ? record(`${action} service`)
+          : Effect.fail(
+              new DesktopBackendService.BackendServiceDriverError({
+                operation: "stop",
+                message: "still shutting down",
+              }),
+            ),
+    }),
+    Layer.mock(DesktopBackendPool.DesktopBackendPool, {
+      primary: Effect.succeed({
+        id: PRIMARY_LOCAL_ENVIRONMENT_ID,
+        start: record("attach"),
+        stop: () => record("detach"),
+      } as unknown as DesktopBackendPool.DesktopBackendInstance),
+    }),
+    Layer.mock(DesktopServerExposure.DesktopServerExposure, {
+      getState: Effect.succeed(exposed),
+      setMode: (mode) =>
+        record(`save ${mode}`).pipe(
+          Effect.as({ state: { ...exposed, mode }, requiresRelaunch: true }),
+        ),
+      setTailscaleServeEnabled: ({ enabled, port }) =>
+        record(`save serve ${enabled} ${port ?? "same port"}`).pipe(
+          Effect.as({
+            state: { ...exposed, tailscaleServeEnabled: enabled },
+            requiresRelaunch: true,
+          }),
+        ),
+    }),
+    Layer.mock(DesktopLifecycle.DesktopLifecycle, { relaunch: () => record("relaunch") }),
+    Layer.succeed(
+      DesktopEnvironment.DesktopEnvironment,
+      {} as DesktopEnvironment.DesktopEnvironment["Service"],
+    ),
+    DesktopShutdown.layer,
+    DesktopState.layer,
+    Layer.mock(DesktopWindow.DesktopWindow, {}),
+    Layer.mock(ElectronApp.ElectronApp, {}),
+    Layer.mock(ElectronTheme.ElectronTheme, {}),
+  );
+  return { events, layer };
+};
+
+describe("server exposure IPC", () => {
+  it.effect("stops the running backend service before relaunching with new network access", () =>
+    Effect.gen(function* () {
+      const network = exposureWorld({ serviceStops: true });
+      yield* setServerExposureMode.handler("local-only").pipe(Effect.provide(network.layer));
+      assert.deepEqual(network.events, ["save local-only", "detach", "stop service", "relaunch"]);
+
+      const serve = exposureWorld({ serviceStops: true });
+      yield* setTailscaleServeEnabled.handler({ enabled: false }).pipe(Effect.provide(serve.layer));
+      assert.deepEqual(serve.events, [
+        "save serve false same port",
+        "detach",
+        "stop service",
+        "relaunch",
+      ]);
+    }),
+  );
+
+  it.effect("keeps the saved network access when the backend service will not stop", () =>
+    Effect.gen(function* () {
+      const network = exposureWorld({ serviceStops: false });
+      const error = yield* setServerExposureMode
+        .handler("local-only")
+        .pipe(
+          Effect.provide(network.layer),
+          Effect.match({ onFailure: (failure) => failure.message, onSuccess: () => null }),
+        );
+      assert.equal(error, "still shutting down");
+      assert.deepEqual(network.events, [
+        "save local-only",
+        "detach",
+        "save network-accessible",
+        "attach",
+      ]);
+
+      const serve = exposureWorld({ serviceStops: false });
+      yield* setTailscaleServeEnabled
+        .handler({ enabled: false })
+        .pipe(Effect.provide(serve.layer), Effect.ignore);
+      assert.deepEqual(serve.events, [
+        "save serve false same port",
+        "detach",
+        "save serve true 8443",
+        "attach",
+      ]);
+    }),
   );
 });
