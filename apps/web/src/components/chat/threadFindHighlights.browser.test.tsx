@@ -5,6 +5,7 @@ import { render } from "../../../test/render";
 import {
   collectFindRuns,
   collectThreadFindRanges,
+  findMatchRect,
   findRunRange,
   useThreadFindHighlights,
 } from "./threadFindHighlights";
@@ -95,6 +96,21 @@ function mountTimeline(html: string) {
   document.body.append(container);
   return { container, [Symbol.dispose]: () => container.remove() };
 }
+
+it("locates text and element ranges inside a hidden fold at the visible parent", () => {
+  using timeline = mountTimeline(
+    '<section style="height: 32px"><div hidden="until-found"><span>needle</span></div></section>',
+  );
+  const parent = timeline.container.querySelector("section")!;
+  const fold = parent.querySelector("[hidden]")!;
+  const range = document.createRange();
+  for (const node of [fold.querySelector("span")!.firstChild!, fold]) {
+    range.selectNodeContents(node);
+    expect(findMatchRect(range, timeline.container).bottom).toBe(
+      parent.getBoundingClientRect().bottom,
+    );
+  }
+});
 
 const painted = () => [...(CSS.highlights.get("t3-thread-find") ?? [])] as Range[];
 const paintedIn = (element: Element) =>
