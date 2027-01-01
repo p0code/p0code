@@ -47,6 +47,14 @@ type Props = {
 
 type Filter = "all" | "review" | "updates" | "disabled" | "failed";
 
+// A GitHub install may predate the Shop. Only offer the catalog release for the same repository.
+function githubRepo(source: string) {
+  return /^(?:https:\/\/github\.com\/)?([\w.-]+\/[\w.-]+)(?:[@#/]|$)/i
+    .exec(source)?.[1]
+    ?.replace(/\.git$/i, "")
+    .toLowerCase();
+}
+
 export function InstalledPluginsList(props: Props) {
   const gt = useGT();
   const m = useMessages();
@@ -72,9 +80,16 @@ export function InstalledPluginsList(props: Props) {
     const name = manifest?.name ?? record.id;
     const sourceName =
       source.kind === "github" ? gt`GitHub` : source.kind === "catalog" ? gt`Catalog` : gt`Local`;
-    const entry = source.kind === "catalog" && !stale ? entries.get(record.id) : undefined;
+    const catalogItem = stale ? undefined : entries.get(record.id);
+    const repo = source.kind === "github" ? githubRepo(source.url) : undefined;
+    const entry =
+      source.kind === "catalog" ||
+      (repo && catalogItem?.entry.repoUrl && repo === githubRepo(catalogItem.entry.repoUrl))
+        ? catalogItem
+        : undefined;
     const selected = entry?.selectedVersion?.version;
     const newer =
+      !record.stagedVersion &&
       entry?.updateAvailable &&
       selected &&
       !record.versions.some((item) => item.version === selected)
@@ -117,7 +132,9 @@ export function InstalledPluginsList(props: Props) {
         newer,
         matches,
         search,
-        canUpdate: Boolean(record.activeVersion && (!entry || newer)),
+        canUpdate: Boolean(
+          record.activeVersion && !record.stagedVersion && (source.kind === "local" || newer),
+        ),
       },
     ];
   });
@@ -153,7 +170,7 @@ export function InstalledPluginsList(props: Props) {
   const shownFilters = filters.filter(
     ([id]) => id === "all" || filter === id || rows.some((row) => row.matches[id]),
   );
-  const hasCatalog = rows.some((row) => row.source.kind === "catalog");
+  const hasCatalog = rows.some((row) => row.source.kind !== "local");
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 px-3 py-3 sm:px-4">

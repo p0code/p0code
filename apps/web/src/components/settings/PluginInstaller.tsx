@@ -227,7 +227,6 @@ export function PluginInstaller({
               onClick={async () => {
                 refresh();
                 // Re-fetch the catalog too, so a release published in the last few minutes shows.
-                // A failed fetch marks the catalog stale, which keeps Update visible.
                 setBusy(true);
                 setError(null);
                 setNotice(null);
@@ -265,15 +264,11 @@ export function PluginInstaller({
                 }}
                 onUpdate={(record, origin) => {
                   setError(null);
-                  if (origin.kind === "github") {
-                    setUpdateId(record.id);
-                    setSource(origin.url);
-                    setMode("github");
-                  } else if (origin.kind === "local" && !origin.path) {
+                  if (origin.kind === "local" && !origin.path) {
                     setUpdateId(record.id);
                     setSource("");
                     setMode("local");
-                  } else if (origin.kind === "catalog") {
+                  } else if (origin.kind !== "local") {
                     void run(() => shopUpdate({ environmentId, input: { id: record.id } }));
                   } else {
                     void run(() => update({ environmentId, input: { id: record.id } }));
