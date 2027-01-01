@@ -287,6 +287,12 @@ export async function proxyHttpRequest(options: {
     options.onComplete?.({ status: 502, bytesOut: 0 });
     return;
   }
+  // A visitor who left during the dial fired "close" before anything below could listen for it.
+  if (response.destroyed) {
+    peerSocket.destroy();
+    options.onComplete?.({ status: 502, bytesOut: 0 });
+    return;
+  }
 
   let settled = false;
   let bytesOut = 0;
@@ -358,6 +364,12 @@ export async function proxyUpgradeRequest(options: {
   } catch {
     socket.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n");
     options.onHandshake?.({ status: 502 });
+    options.onClose?.();
+    return null;
+  }
+  if (socket.destroyed) {
+    peerSocket.destroy();
+    options.onClose?.();
     return null;
   }
 
