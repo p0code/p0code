@@ -635,8 +635,27 @@ export const make = Effect.gen(function* () {
         resolvedPath: realTargetPath,
       });
     }
-    return { relativePath: target.relativePath, realTargetPath };
+    return { relativePath: target.relativePath, realWorkspaceRoot, realTargetPath };
   });
+
+  // O_NOFOLLOW covers only the last path component, so a folder replaced after the check
+  // can send the open elsewhere.
+  const isOpenedInside = async (
+    handle: NodeFSP.FileHandle,
+    realWorkspaceRoot: string,
+    currentPath: string,
+  ) => {
+    const [opened, current] = await Promise.all([
+      handle.stat({ bigint: true }),
+      NodeFSP.lstat(currentPath, { bigint: true }),
+    ]);
+    return (
+      opened.dev === current.dev &&
+      opened.ino === current.ino &&
+      isInsideRealRoot(realWorkspaceRoot, currentPath) &&
+      !(await isInGitFolder(currentPath))
+    );
+  };
 
   const writeFile: WorkspaceFileSystem["Service"]["writeFile"] = Effect.fn(
     "WorkspaceFileSystem.writeFile",
@@ -673,26 +692,54 @@ export const make = Effect.gen(function* () {
           }),
       ),
     );
-    yield* Effect.tryPromise({
-      // A symlink swapped in after the check is not followed. Windows lacks O_NOFOLLOW.
-      try: () =>
-        NodeFSP.writeFile(realTargetPath, contents, {
-          flag:
-            NodeFS.constants.O_WRONLY |
+    const attemptWrite = <A>(run: () => Promise<A>) =>
+      Effect.tryPromise({
+        try: run,
+        catch: (cause) =>
+          new WorkspaceFileSystemOperationError({
+            workspaceRoot: input.cwd,
+            relativePath: input.relativePath,
+            resolvedPath: realTargetPath,
+            operationPath: realTargetPath,
+            operation: "write-file",
+            cause,
+          }),
+      });
+    yield* Effect.acquireUseRelease(
+      // A symlink swapped in after the check is not followed, and a FIFO with no reader fails
+      // instead of hanging. Windows lacks both flags.
+      attemptWrite(() =>
+        NodeFSP.open(
+          realTargetPath,
+          NodeFS.constants.O_WRONLY |
             NodeFS.constants.O_CREAT |
-            NodeFS.constants.O_TRUNC |
-            (NodeFS.constants.O_NOFOLLOW ?? 0),
-        }),
-      catch: (cause) =>
-        new WorkspaceFileSystemOperationError({
-          workspaceRoot: input.cwd,
-          relativePath: input.relativePath,
-          resolvedPath: realTargetPath,
-          operationPath: realTargetPath,
-          operation: "write-file",
-          cause,
-        }),
-    });
+            (NodeFS.constants.O_NOFOLLOW ?? 0) |
+            (NodeFS.constants.O_NONBLOCK ?? 0),
+        ),
+      ),
+      Effect.fnUntraced(function* (handle) {
+        const currentPath = yield* attemptWrite(() => NodeFSP.realpath(realTargetPath));
+        if (
+          !(yield* attemptWrite(() =>
+            isOpenedInside(handle, target.realWorkspaceRoot, currentPath),
+          )) ||
+          (yield* isServerInternalPath(currentPath))
+        ) {
+          return yield* new WorkspaceFilePathEscapeError({
+            workspaceRoot: input.cwd,
+            relativePath: input.relativePath,
+            resolvedWorkspaceRoot: target.realWorkspaceRoot,
+            resolvedPath: currentPath,
+          });
+        }
+        yield* attemptWrite(async () => {
+          await handle.truncate();
+          await handle.writeFile(contents);
+        });
+      }),
+      (handle) => attemptWrite(() => handle.close()),
+      // Stopping after the truncate would leave the file empty.
+    ).pipe(Effect.uninterruptible);
     // Editor autosave overwrites existing files, which leaves the indexed paths unchanged, and
     // fff's watcher applies the new contents on its own. A forced rescan re-walks the whole
     // workspace, and the save would wait for it.
