@@ -412,7 +412,12 @@ function applySync(
         );
         return command === undefined
           ? link
-          : { ...link, snapshot: command.snapshot, stack: command.stack };
+          : {
+              ...link,
+              url: command.url ?? link.url,
+              snapshot: command.snapshot,
+              stack: command.stack,
+            };
       }),
     })),
   };
@@ -835,6 +840,47 @@ describe("PullRequestSyncReactor", () => {
     }),
   );
 
+  it.effect("saves a merged link once when the host reports another address", () =>
+    Effect.gen(function* () {
+      const linkUrl = (number: number) => `http://127.0.0.1:3000/owner/repository/pulls/${number}`;
+      const subpathUrl = "http://127.0.0.1:3000/gitea/owner/repository/pulls/6";
+      const linkedThread = (id: string, number: number) =>
+        makeThread(id, {
+          pullRequests: [makeLink(number, null, { host: "127.0.0.1:3000", url: linkUrl(number) })],
+        });
+      const fixture = yield* makeHarness({
+        snapshot: makeSnapshot([linkedThread("other-host", 5), linkedThread("subpath", 6)]),
+        summary: (input) =>
+          Effect.succeed(
+            makeSummary(input, {
+              provider: SourceControlProviderKind.make("forgejo"),
+              url: input.number === 5 ? "http://forgejo:3000/owner/repository/pulls/5" : subpathUrl,
+              state: "merged",
+              mergedAt: "2026-08-27T00:00:00.000Z",
+            }),
+          ),
+      });
+
+      yield* Effect.gen(function* () {
+        const reactor = yield* startAndSweep(fixture);
+        const commands = yield* Ref.get(fixture.syncCommands);
+        assert.strictEqual(commands.length, 2);
+        yield* Ref.update(fixture.snapshots, (snapshot) => applySync(snapshot, commands));
+        yield* sweepAgain(fixture, reactor);
+
+        const { threads } = yield* Ref.get(fixture.snapshots);
+        assert.deepStrictEqual(
+          threads.map((thread) =>
+            thread.pullRequests.map((link) => [link.url, link.snapshot?.state]),
+          ),
+          [[[linkUrl(5), "merged"]], [[subpathUrl, "merged"]]],
+        );
+        assert.strictEqual((yield* Ref.get(fixture.syncCommands)).length, 2);
+        assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 2);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
   it.effect("keeps existing snapshots and continues when the host fails", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse(NOW));
@@ -1065,6 +1111,12 @@ describe("PullRequestSyncReactor", () => {
       output:
         "!3 Fix the thing (feature)\n https://gitlab.com/owner/repository/-/merge_requests/3\n",
       linked: [3],
+    },
+    {
+      name: "a create that unsets a token for the command",
+      input: "env -u GITHUB_TOKEN gh pr create --fill",
+      output: "https://github.com/owner/repository/pull/124",
+      linked: [124],
     },
     {
       name: "a create whose quoted heredoc body has a lone quote and mentions a listing command",

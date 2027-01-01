@@ -11,6 +11,7 @@ import {
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { normalizeFileMetadataPath } from "@t3tools/shared/path";
+import * as CliError from "effect/cli/CliError";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -78,6 +79,23 @@ export class ProjectLiveServerDeclaredResponseError extends Schema.TaggedError<P
 ) {
   override get message(): string {
     return `Server request failed (${this.code}, trace ${this.traceId}).`;
+  }
+}
+
+export class ProjectLiveServerRefusedError extends Schema.TaggedError<ProjectLiveServerRefusedError>()(
+  "ProjectLiveServerRefusedError",
+  {
+    detail: Schema.String,
+    traceId: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
   }
 }
 
@@ -216,6 +234,7 @@ export class ProjectPathTrailingWhitespaceError extends Schema.TaggedError<Proje
 export const ProjectCommandError = Schema.Union([
   ProjectCommandIdGenerationError,
   ProjectLiveServerDeclaredResponseError,
+  ProjectLiveServerRefusedError,
   ProjectLiveServerUndeclaredStatusError,
   ProjectTitleEmptyError,
   ProjectIdentifierEmptyError,
@@ -232,6 +251,13 @@ export type ProjectCommandError = typeof ProjectCommandError.Type;
 
 /** Names a server's error answer; unanswered requests pass through for `changeState`. */
 function projectCommandErrorFromServerAnswer<E>(cause: E) {
+  if (isEnvironmentRequestInvalidError(cause) && cause.detail !== undefined) {
+    return new ProjectLiveServerRefusedError({
+      detail: cause.detail,
+      traceId: cause.traceId,
+      cause,
+    });
+  }
   if (isEnvironmentHttpCommonError(cause)) {
     return new ProjectLiveServerDeclaredResponseError({
       operation: "callLiveServer",

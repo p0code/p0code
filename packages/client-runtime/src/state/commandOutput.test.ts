@@ -21,4 +21,21 @@ describe("applyCommandOutputFrame", () => {
     expect(view.output.text).toBe("install\n\u001b[0;32m100%\u001b[0m\n");
     expect(view.running).toBe(true);
   });
+
+  it("keeps scrollback when a resumed command clears its live screen again", () => {
+    const view = applyCommandOutputFrame(EMPTY_COMMAND_OUTPUT, {
+      kind: "replace",
+      text: "before" + "\n".repeat(64) + "\u001b[2Jafter",
+      truncated: false,
+      running: true,
+    });
+    expect(view.output.text).toBe("before\nafter");
+    const next = applyCommandOutputFrame(view, {
+      kind: "append",
+      text: "\u001b[2Jredrawn",
+      truncated: false,
+      running: true,
+    });
+    expect(next.output.text).toBe("before\nredrawn");
+  });
 });
