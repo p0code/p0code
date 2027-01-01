@@ -670,8 +670,7 @@ export const layer: Layer.Layer<
       // another thread's capture can end the backoff meanwhile.
       if (
         input.sourceOrdinalWithinScope === undefined &&
-        (oversizedScopes.has(input.scope.id) ||
-          (yield* FiberMap.has(preparations, input.scope.cwd)) ||
+        ((yield* FiberMap.has(preparations, input.scope.cwd)) ||
           (yield* hasRepeatedTimeouts(input.scope.cwd)))
       ) {
         return false;
@@ -1364,7 +1363,9 @@ export const layer: Layer.Layer<
     )(function* (input) {
       const [inherited, repositories] = yield* Effect.all(
         [
-          hasInheritedBaseline(input),
+          // In a shared checkout another thread can edit files between turns. Even with an
+          // inherited checkpoint we still need this turn's own start ref under the lock.
+          input.thread?.worktreePath === null ? Effect.succeed(false) : hasInheritedBaseline(input),
           input.thread === undefined
             ? Effect.succeed([])
             : repositoryScopes({ rootScope: input.scope, ...input.thread }),

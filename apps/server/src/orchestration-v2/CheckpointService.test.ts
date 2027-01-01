@@ -30,6 +30,20 @@ import * as CheckpointService from "./CheckpointService.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 
+const scopeFor = (name: string, cwd: string): OrchestrationV2CheckpointScope => ({
+  id: CheckpointScopeId.make(`checkpoint-scope:${name}`),
+  threadId: ThreadId.make(`thread:${name}`),
+  runId: RunId.make(`run:${name}:1`),
+  nodeId: NodeId.make(`node:${name}:1`),
+  parentScopeId: null,
+  providerThreadId: ProviderThreadId.make(`provider-thread:${name}`),
+  kind: "root_run",
+  ordinalWithinParent: 0,
+  advancesAppRunCount: true,
+  cwd,
+  createdAt: DateTime.makeUnsafe("2026-07-28T00:00:00.000Z"),
+});
+
 const layerNoTrackedFolders = Layer.merge(
   NodeServices.layer,
   Layer.mock(WorkspaceFolders.WorkspaceFolders)({
@@ -280,24 +294,20 @@ it.effect.each([
     source: 2,
     copy: true,
     shared: true,
-    calls: ["copy", "snapshot"],
+    calls: ["copy", "snapshot start"],
+  },
+  {
+    label: "an inherited snapshot in a shared checkout",
+    source: 2,
+    copy: false,
+    shared: true,
+    inherited: true,
+    calls: ["snapshot start"],
   },
   { label: "a declined copy", source: 2, copy: false, calls: ["copy", "snapshot"] },
 ])("baselines a turn after steered queued messages with $label", (row) =>
   Effect.gen(function* () {
-    const scope: OrchestrationV2CheckpointScope = {
-      id: CheckpointScopeId.make("checkpoint-scope:queue-gap"),
-      threadId: ThreadId.make("thread:queue-gap"),
-      runId: RunId.make("run:queue-gap:1"),
-      nodeId: NodeId.make("node:queue-gap:1"),
-      parentScopeId: null,
-      providerThreadId: ProviderThreadId.make("provider-thread:queue-gap"),
-      kind: "root_run",
-      ordinalWithinParent: 0,
-      advancesAppRunCount: true,
-      cwd: "/repo/queue-gap",
-      createdAt: DateTime.makeUnsafe("2026-07-28T00:00:00.000Z"),
-    };
+    const scope = scopeFor("queue-gap", "/repo/queue-gap");
     const calls = yield* Ref.make<ReadonlyArray<string>>([]);
     const record = (call: string) => Ref.update(calls, (current) => [...current, call]);
     const layerTest = CheckpointService.layer.pipe(
@@ -307,12 +317,16 @@ it.effect.each([
           layerNoTrackedFolders,
           Layer.mock(CheckpointStore.CheckpointStore)({
             isGitRepository: () => Effect.succeed(true),
-            hasCheckpointRef: () => Effect.succeed(false),
+            hasCheckpointRef: ({ checkpointRef }) =>
+              Effect.succeed(row.inherited === true && !checkpointRef.endsWith("-start")),
             copyCheckpointRef: () =>
               record("copy").pipe(
                 Effect.andThen(row.copy === undefined ? Effect.never : Effect.succeed(row.copy)),
               ),
-            captureCheckpoint: () => record("snapshot").pipe(Effect.as(null)),
+            captureCheckpoint: ({ checkpointRef }) =>
+              record(checkpointRef.endsWith("-start") ? "snapshot start" : "snapshot").pipe(
+                Effect.as(null),
+              ),
           }),
         ),
       ),
@@ -349,7 +363,7 @@ it.effect.each([
 ])("a baseline with $label looks for its snapshot beside the folder scan", (row) =>
   Effect.gen(function* () {
     const scope = scopeFor("inherited-baseline", "/wrapper");
-    const thread = { projectId: ProjectId.make("project:inherited"), worktreePath: null };
+    const thread = { projectId: ProjectId.make("project:inherited"), worktreePath: scope.cwd };
     const calls = yield* Ref.make<ReadonlyArray<string>>([]);
     const record = (call: string) => Ref.update(calls, (current) => [...current, call]);
     const checked = yield* Deferred.make<void>();
@@ -365,7 +379,8 @@ it.effect.each([
         Layer.mergeAll(
           IdAllocator.layer,
           NodeServices.layer,
-          workspaceFoldersTestLayer({
+          Layer.mock(WorkspaceFolders.WorkspaceFolders)({
+            namesCommands: () => Effect.succeed(false),
             // The scan ends only once the thread's folder has been checked beside it.
             forThread: () =>
               Deferred.await(checked).pipe(
@@ -376,7 +391,7 @@ it.effect.each([
               ),
             submodules: () => Effect.succeed([]),
           }),
-          checkpointStoreTestLayer({
+          Layer.mock(CheckpointStore.CheckpointStore)({
             isGitRepository: () => record("probe").pipe(Effect.andThen(answer(true))),
             hasCheckpointRef: () =>
               record("check").pipe(
@@ -417,14 +432,16 @@ it.effect("a turn takes its baseline when the folder recovers during the scan", 
         Layer.mergeAll(
           IdAllocator.layer,
           NodeServices.layer,
-          workspaceFoldersTestLayer({
+          Layer.mock(WorkspaceFolders.WorkspaceFolders)({
+            namesCommands: () => Effect.succeed(false),
+            submodules: () => Effect.succeed([]),
             forThread: () =>
               Deferred.succeed(scanStarted, undefined).pipe(
                 Effect.andThen(Deferred.await(scanned)),
                 Effect.as({ folders: [], extraRoots: [] }),
               ),
           }),
-          checkpointStoreTestLayer({
+          Layer.mock(CheckpointStore.CheckpointStore)({
             isGitRepository: () => Effect.succeed(true),
             hasCheckpointRef: () => Effect.succeed(false),
             captureCheckpoint: () =>
@@ -453,7 +470,7 @@ it.effect("a turn takes its baseline when the folder recovers during the scan", 
         .captureBaseline({
           scope,
           ordinalWithinScope: 3,
-          thread: { projectId: ProjectId.make("project:recovering"), worktreePath: null },
+          thread: { projectId: ProjectId.make("project:recovering"), worktreePath: cwd },
         })
         .pipe(Effect.forkChild);
       yield* Deferred.await(scanStarted);
