@@ -175,10 +175,13 @@ export function collectThreadFindRanges(container: HTMLElement, query: string): 
 
 const FOLD_SELECTOR = "[hidden], [data-thread-find-fold]";
 
+const rangeElement = (node: Node): Element | null =>
+  node.nodeType === 1 ? (node as Element) : node.parentElement;
+
 function foldsHiding(range: Range, container: HTMLElement): Element[] {
   const folds: Element[] = [];
   for (
-    let fold = range.startContainer.parentElement?.closest(FOLD_SELECTOR);
+    let fold = rangeElement(range.startContainer)?.closest(FOLD_SELECTOR);
     fold && container.contains(fold);
     fold = fold.parentElement?.closest(FOLD_SELECTOR)
   ) {
@@ -189,6 +192,23 @@ function foldsHiding(range: Range, container: HTMLElement): Element[] {
       folds.push(fold);
   }
   return folds;
+}
+
+/**
+ * Where a match is in its row, for choosing the first one in view. A match without a box, or in a
+ * `[hidden]` fold, is where the nearest rendered element around it is. The fold comes first:
+ * Chromium gives text in `hidden="until-found"` the box it would have if the fold were open.
+ */
+export function findMatchRect(range: Range, row: Element): DOMRect {
+  const start = rangeElement(range.startContainer);
+  let fold: Element | null = null;
+  for (let element = start; element && element !== row; element = element.parentElement) {
+    if (element.hasAttribute("hidden")) fold = element;
+  }
+  if (!fold && range.getClientRects().length > 0) return range.getBoundingClientRect();
+  let box = fold ? fold.parentElement : start;
+  while (box && box !== row && box.getClientRects().length === 0) box = box.parentElement;
+  return (box ?? row).getBoundingClientRect();
 }
 
 /** Asks the folds hiding a match to open; true when the match was hidden. */

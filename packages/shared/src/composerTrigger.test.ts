@@ -159,6 +159,7 @@ describe("detectComposerTrigger", () => {
   it.each([
     "budget $9.99",
     "予算 ￥１００",
+    "₹२०/माह",
     "price $١٬٢٣٤٫٥٠",
     "[budget $50]",
     "*about $20/month*",
@@ -173,6 +174,7 @@ describe("detectComposerTrigger", () => {
     "about $40mn",
     "worth $3tn.",
     "only $5+tax",
+    "¥5+税",
     "£20+VAT/month",
   ])("does not open the skill menu for the amount in %j", (text) =>
     expect(detectComposerTrigger(text, text.length)).toBeNull(),

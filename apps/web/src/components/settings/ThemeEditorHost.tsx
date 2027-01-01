@@ -27,7 +27,7 @@ function useThemeDefinition(id: string | null | undefined) {
 export function ThemeEditorHost() {
   const session = useThemeEditorStore((store) => store.session);
   const closeThemeEditor = useThemeEditorStore((store) => store.closeThemeEditor);
-  const { theme, setTheme, themeHalves, refreshTheme } = useTheme();
+  const { theme, setTheme, setThemeHalf, themeHalves, refreshTheme } = useTheme();
   const editingTheme = useThemeDefinition(session?.editingThemeId);
   const seedTheme = useThemeDefinition(session?.seedThemeId);
 
@@ -58,7 +58,7 @@ export function ThemeEditorHost() {
       return true;
     }
 
-    if (!setTheme(savedTheme.id)) {
+    if (!setThemeHalf(savedTheme.appearance, savedTheme.id)) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
