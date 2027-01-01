@@ -60,7 +60,7 @@ export interface SettingsSearchItem {
   readonly to: SettingsPath;
   /** An empty hash opens the section itself. */
   readonly targetId?: string;
-  readonly searchTerms?: ReadonlyArray<string>;
+  readonly searchTerms?: ReadonlyArray<string | Msg>;
   readonly scope?: SettingsSearchScope;
   readonly desktopOnly?: boolean;
   readonly macOnly?: boolean;
@@ -2158,7 +2158,7 @@ export function searchSettings(
         normalizeSearchText(translate(SETTINGS_SECTION_LABELS[item.to])),
         displayedNavLabel,
         englishNavLabel,
-        ...(item.searchTerms ?? []).map(normalizeSearchText),
+        ...(item.searchTerms ?? []).map((term) => normalizeSearchText(mFallback(term))),
         ...(item.searchTerms ?? []).map((term) => normalizeSearchText(translate(term))),
       ];
       if (!queryTokens.every((token) => fields.some((field) => field.includes(token)))) return [];
