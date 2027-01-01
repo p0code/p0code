@@ -264,3 +264,33 @@ it("surfaces a blocked PR ahead of passing checks and dismisses only that watch"
   await screen.getByRole("button", { name: "More" }).click();
   await expect.element(screen.getByText("All checks passed")).toBeVisible();
 });
+
+it("copies each watch's current status without changing the watch or sending markup", async () => {
+  using copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  state.remove.mockReset();
+  const watch = watchedPullRequest();
+  const workflow = run("12", { name: "Publish", headSha: "", status: "queued" });
+  await using screen = await render(dock([workflow], false, [watch]));
+  await screen.getByRole("button", { name: "Copy status for Publish" }).click();
+  expect(copy).toHaveBeenLastCalledWith(`Publish · Queued\n${workflow.url}`);
+  const updated = {
+    ...watch,
+    watch: { ...watch.watch!, headSha: "abcd12345678" },
+    snapshot: {
+      title: "Fix   the\npreview",
+      state: "open",
+      checksState: "failing",
+      headBranch: "example",
+      baseBranch: "main",
+      isDraft: false,
+      updatedAt: watch.linkedAt,
+      syncedAt: watch.linkedAt,
+    },
+  } as const;
+  await screen.rerender(dock([workflow], false, [updated]));
+  await screen.getByRole("button", { name: "Copy status for p0code/p0code#296" }).click();
+  expect(copy).toHaveBeenLastCalledWith(
+    `p0code/p0code#296 · Fix the preview · Checks failed · abcd123\n${watch.url}`,
+  );
+  expect(state.remove).not.toHaveBeenCalled();
+});
