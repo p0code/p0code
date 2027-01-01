@@ -1606,6 +1606,7 @@ describe("EnvironmentRegistry", () => {
           false,
         );
         expect(yield* permissions.get(entry)).toBe("off");
+        expect(yield* Ref.get(harness.ownedDataClears)).toEqual([]);
         expect(yield* registrySpanNames(registry.reconcilePlatform([]))).toEqual([]);
 
         yield* registry.reconcilePlatform([registration]);

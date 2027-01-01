@@ -729,7 +729,7 @@ const layerPlatformConnectionSource = Layer.effect(
         const rejected = yield* Ref.get(rejectedRef);
         const nextRejected = new Map<string, RejectedSecondaryBootstrap>();
         for (const bootstrap of topologyRead.secondaries) {
-          // Token rotation only controls exchange retries; dropping endpoint bearers also clears drafts.
+          // Token rotation only controls exchange retries; the endpoint decides whether a bearer is kept.
           const endpointSignature = `${bootstrap.httpBaseUrl}|${bootstrap.wsBaseUrl}`;
           const signature = `${endpointSignature}|${bootstrap.bootstrapToken ?? ""}`;
           const cached = previous.get(bootstrap.id);
