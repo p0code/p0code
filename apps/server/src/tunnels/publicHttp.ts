@@ -14,6 +14,7 @@ import { atExpiry } from "../selfRelay/expiry.ts";
 import {
   buildPublicProxyRequestHeaders,
   buildPublicProxyResponseHeaders,
+  createUnboundHttpServer,
   proxyHttpRequest,
   proxyUpgradeRequest,
   sameOriginLocation,
@@ -22,7 +23,6 @@ import { serveStaticTunnelRequest, type StaticFileIdentity } from "./staticFiles
 import type { PendingPublicTunnelVisit } from "./visitLog.ts";
 
 const HEADERS_TIMEOUT_MS = 10_000;
-const REQUEST_TIMEOUT_MS = 60_000;
 const KEEP_ALIVE_TIMEOUT_MS = 5_000;
 const MAX_CONCURRENT_PER_TUNNEL = 64;
 const RATE_LIMIT_RPS = 20;
@@ -55,6 +55,7 @@ interface PublicHttpOptions {
   readonly isGloballyAllowed: () => boolean;
   readonly validateLinkToken: (tunnelId: PublicTunnelId, token: string) => boolean;
   readonly recordVisit: (visit: PendingPublicTunnelVisit) => void;
+  readonly headersTimeoutMs?: number;
 }
 
 export interface PublicHttpServerHandle {
@@ -137,6 +138,7 @@ function sendUpgradeError(socket: NodeStream.Duplex, statusLine: string): void {
 }
 
 export function createPublicHttpServer(options: PublicHttpOptions): PublicHttpServerHandle {
+  const headersTimeoutMs = options.headersTimeoutMs ?? HEADERS_TIMEOUT_MS;
   const connections = new WeakMap<NodeStream.Duplex, ConnectionMetadata>();
   const socketsByTunnel = new Map<PublicTunnelId, Map<NodeStream.Duplex, () => void>>();
   const activeCountByTunnel = new Map<PublicTunnelId, number>();
@@ -382,7 +384,7 @@ export function createPublicHttpServer(options: PublicHttpOptions): PublicHttpSe
   const linkCookieHeader = (tunnelId: PublicTunnelId, token: string) =>
     `__Host-p0-t-${tunnelId}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax`;
 
-  const server = NodeHttp.createServer((request, response) => {
+  const server = createUnboundHttpServer((request, response) => {
     void (async () => {
       const resolved = resolveRequestTarget(request);
       if (!resolved.ok) {
@@ -527,10 +529,8 @@ export function createPublicHttpServer(options: PublicHttpOptions): PublicHttpSe
         response.end();
       }
     });
-  });
+  }, headersTimeoutMs);
 
-  server.headersTimeout = HEADERS_TIMEOUT_MS;
-  server.requestTimeout = REQUEST_TIMEOUT_MS;
   server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
 
   server.on("upgrade", (request, socket: NodeNet.Socket, head) => {

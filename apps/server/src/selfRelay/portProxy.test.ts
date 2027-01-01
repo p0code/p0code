@@ -5,6 +5,7 @@ import * as NodeEvents from "node:events";
 import type * as NodeTls from "node:tls";
 import WebSocket, { WebSocketServer } from "ws";
 import { expect, it, vi } from "vite-plus/test";
+import { createPublicHttpServer } from "../tunnels/publicHttp.ts";
 import { createPortProxy } from "./portProxy.ts";
 
 it("isolates forwarded origins, preserves app authentication, accepts WS token grants, and revokes live upgrades", async () => {
@@ -133,5 +134,51 @@ it("isolates forwarded origins, preserves app authentication, accepts WS token g
       ),
     );
     vi.useRealTimers();
+  }
+});
+
+it.each([
+  {
+    name: "forwarded port",
+    create: () =>
+      createPortProxy({
+        publicOrigin: async () => null,
+        authorize: async () => false,
+        headersTimeoutMs: 200,
+      }),
+  },
+  {
+    name: "public tunnel",
+    create: () =>
+      createPublicHttpServer({
+        now: () => 0,
+        ownPorts: () => new Set(),
+        resolveExpectedHost: () => null,
+        resolvePathTunnel: () => null,
+        resolveSubdomainTunnel: () => null,
+        isGloballyAllowed: () => true,
+        validateLinkToken: () => false,
+        recordVisit: () => {},
+        headersTimeoutMs: 200,
+      }),
+  },
+])("closes a $name connection whose request headers never finish", async ({ create }) => {
+  const proxy = create();
+  const listener = NodeNet.createServer((socket) =>
+    proxy.accept(socket as NodeTls.TLSSocket, { label: "3000-abcdef", port: 3000, kind: "tls" }),
+  );
+  listener.listen(0, "127.0.0.1");
+  await NodeEvents.EventEmitter.once(listener, "listening");
+  const bound = listener.address();
+  if (!bound || typeof bound === "string") throw new Error("Missing address");
+  const visitor = NodeNet.connect(bound.port, "127.0.0.1");
+  try {
+    visitor.resume();
+    visitor.write("GET / HTTP/1.1\r\nHost: 3000-abcdef.relay.test\r\n");
+    await NodeEvents.EventEmitter.once(visitor, "close");
+  } finally {
+    visitor.destroy();
+    proxy.close();
+    await new Promise<void>((resolve) => listener.close(() => resolve()));
   }
 });

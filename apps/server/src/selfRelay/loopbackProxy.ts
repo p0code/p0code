@@ -46,6 +46,23 @@ async function dialLoopbackSocket(port: number): Promise<NodeNet.Socket> {
   }
 }
 
+/**
+ * An HTTP server that is handed its sockets and never listens. Node starts checking
+ * `headersTimeout` on "listening", so that event is emitted here. `requestTimeout` stays off
+ * because it would also cut off long uploads.
+ */
+export function createUnboundHttpServer(
+  onRequest: NodeHttp.RequestListener,
+  headersTimeout: number,
+): NodeHttp.Server {
+  const server = NodeHttp.createServer(
+    { headersTimeout, requestTimeout: 0, connectionsCheckingInterval: headersTimeout / 2 },
+    onRequest,
+  );
+  server.emit("listening");
+  return server;
+}
+
 /** A redirect to `path` on this host: leading slashes would otherwise name another one. */
 export const sameOriginLocation = (path: string) => path.replace(/^[/\\]+/, "/");
 
