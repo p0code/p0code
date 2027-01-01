@@ -772,10 +772,13 @@ const make = Effect.gen(function* () {
     directory: string,
   ) {
     const snapshot = yield* approvalSnapshot(account.pluginId, directory);
-    const details =
-      input.storage === undefined
-        ? snapshot.details
-        : [...snapshot.details, `Persistent folders: ${input.storage.join(", ")}`];
+    // Names only: every client reads the card, and a value can be a credential.
+    const variables = Object.keys(input.envVars ?? {});
+    const details = [
+      ...snapshot.details,
+      ...(input.storage === undefined ? [] : [`Persistent folders: ${input.storage.join(", ")}`]),
+      ...(variables.length === 0 ? [] : [`Sets variables: ${variables.join(", ")}`]),
+    ];
     const approval: DeployPendingApproval = {
       id: yield* random.uuidV4(),
       operation: "deploy",

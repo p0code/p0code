@@ -2770,6 +2770,7 @@ describe("DeployService", () => {
   }> = [];
   const p0serverDeploys: Array<{
     readonly storage?: readonly string[];
+    readonly envVars?: Readonly<Record<string, string>>;
     readonly target: { readonly kind: string; readonly id: string };
   }> = [];
   const p0serverRollbacks: Array<{
@@ -2888,41 +2889,51 @@ describe("DeployService", () => {
       }).pipe(Effect.ensuring(resetP0Server)),
     );
 
-    it.effect("shows and preserves persistent folders through deployment approval", () =>
-      Effect.gen(function* () {
-        const deploy = yield* DeployService;
-        const store = yield* DeployStore.DeployStore;
-        const { accountId } = yield* deploy.link({ pluginId: "p0server", token: "connect-line" });
-        yield* store.setMapping({
-          projectId: SCRATCH_PROJECT,
-          accountId,
-          targetKind: "docker-app",
-          targetId: "scratch",
-          targetName: "scratch",
-          defaultEnvironment: "production",
-        });
-        threads[SCRATCH_B]!.runtimeMode = "auto-accept-edits";
-        const held = yield* deploy.start({
-          projectId: SCRATCH_PROJECT,
-          accountId,
-          sourceKind: "local-build",
-          threadId: SCRATCH_B,
-          storage: ["/data", "/srv/uploads"],
-        });
-        assert.strictEqual(held._tag, "approval-required");
-        if (held._tag !== "approval-required") return;
-        assert.deepStrictEqual(held.approval.details, ["Persistent folders: /data, /srv/uploads"]);
-        assert.strictEqual(p0serverDeploys.length, 0);
-        yield* deploy.decideApproval({ approvalId: held.approval.id, approve: true });
-        assert.deepStrictEqual(p0serverDeploys.at(-1)?.storage, ["/data", "/srv/uploads"]);
-      }).pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            threads[SCRATCH_B]!.runtimeMode = "full-access";
-          }),
+    it.effect(
+      "shows persistent folders and variable names on the approval, and deploys with both",
+      () =>
+        Effect.gen(function* () {
+          const deploy = yield* DeployService;
+          const store = yield* DeployStore.DeployStore;
+          const { accountId } = yield* deploy.link({ pluginId: "p0server", token: "connect-line" });
+          yield* store.setMapping({
+            projectId: SCRATCH_PROJECT,
+            accountId,
+            targetKind: "docker-app",
+            targetId: "scratch",
+            targetName: "scratch",
+            defaultEnvironment: "production",
+          });
+          threads[SCRATCH_B]!.runtimeMode = "auto-accept-edits";
+          const held = yield* deploy.start({
+            projectId: SCRATCH_PROJECT,
+            accountId,
+            sourceKind: "local-build",
+            threadId: SCRATCH_B,
+            storage: ["/data", "/srv/uploads"],
+            envVars: { DATABASE_URL: "postgres://private-value", LOG_LEVEL: "debug" },
+          });
+          assert.strictEqual(held._tag, "approval-required");
+          if (held._tag !== "approval-required") return;
+          assert.deepStrictEqual(held.approval.details, [
+            "Persistent folders: /data, /srv/uploads",
+            "Sets variables: DATABASE_URL, LOG_LEVEL",
+          ]);
+          assert.strictEqual(p0serverDeploys.length, 0);
+          yield* deploy.decideApproval({ approvalId: held.approval.id, approve: true });
+          assert.deepStrictEqual(p0serverDeploys.at(-1)?.storage, ["/data", "/srv/uploads"]);
+          assert.deepStrictEqual(p0serverDeploys.at(-1)?.envVars, {
+            DATABASE_URL: "postgres://private-value",
+            LOG_LEVEL: "debug",
+          });
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              threads[SCRATCH_B]!.runtimeMode = "full-access";
+            }),
+          ),
+          Effect.ensuring(resetP0Server),
         ),
-        Effect.ensuring(resetP0Server),
-      ),
     );
   });
 

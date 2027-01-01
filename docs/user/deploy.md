@@ -22,7 +22,7 @@ You can also ask a Full access agent to find an existing Vercel or Dokploy app a
 
 When you're ready, use **Deploy** in Thread details or ask the agent to deploy. If the project has no target and exactly one p0server is linked and enabled, an agent deployment can use that server automatically. [No project threads](./docker-deploys.md#deploy-from-no-project) each get their own app on p0server or Docker.
 
-Threads below Full access need your approval for deployments and rollbacks. Review the destination and source in **Project settings → Deploy**, or **Settings → Deploy** for No project threads. The agent can check progress and report the live URL. Reading logs requires Full access.
+Threads below Full access need your approval for deployments and rollbacks. Review the destination, source and any variable names the agent sets in **Project settings → Deploy**, or **Settings → Deploy** for No project threads. The agent can check progress and report the live URL. Reading logs requires Full access.
 
 To see open Dependabot alerts for projects you have deployed, turn on [Alerts for deployed projects](./source-control.md#alerts-for-deployed-projects-beta).
 
