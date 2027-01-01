@@ -2481,10 +2481,7 @@ const make = Effect.gen(function* () {
    */
   const dropViewerSize = async (tab: ServerTab) => {
     if (tab.closing) return;
-    await withinStatusDeadline(
-      applySetting(tab, tab.setting).catch(Function.constVoid),
-      Function.constVoid,
-    );
+    await withinStatusDeadline(applySetting(tab, tab.setting).catch(constVoid), constVoid);
   };
 
   const statusUrlOf = (tab: ServerTab, loadError = loadErrorOf(tab)): string | null => {

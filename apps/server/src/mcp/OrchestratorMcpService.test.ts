@@ -2879,6 +2879,61 @@ describe("OrchestratorMcpService provider resolution", () => {
       }),
   );
 
+  const retryTestLayer = (input: {
+    readonly name: string;
+    readonly providers: ReadonlyArray<ServerProvider>;
+    readonly settings: ReturnType<typeof ServerSettings.layerTest>;
+    readonly cwd?: string;
+  }) => {
+    const layerSettings = input.settings;
+    const layerRegistry = ProviderAdapterRegistry.layerFromAdapters(
+      input.providers.map(({ instanceId, driver }) => ({
+        instanceId,
+        driver,
+        getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+        planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+        openSession: () =>
+          Effect.die("These tests exercise committed commands before provider execution."),
+      })),
+    );
+    const layerDatabase = SqlitePersistence.layerMemory;
+    const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
+      {
+        name: input.name,
+        ...(input.cwd === undefined ? {} : { runtimePolicyOverride: { cwd: input.cwd } }),
+      },
+      layerRegistry,
+      { databaseLayer: layerDatabase, runEffectWorker: false },
+    );
+    const layerThreads = ThreadManagementService.layer.pipe(
+      Layer.provideMerge(layerOrchestrator),
+      Layer.provide(
+        LegacyV1ThreadImporter.layer.pipe(
+          Layer.provide(layerOrchestrator),
+          Layer.provide(layerDatabase),
+        ),
+      ),
+      Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
+      Layer.provideMerge(layerSettings),
+    );
+    return layerOrchestratorService.pipe(
+      Layer.provideMerge(layerThreads),
+      Layer.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          layerRegistry,
+          layerSettings,
+          providerRegistryLayer(input.providers),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        ),
+      ),
+    );
+  };
+
   it.effect.each([
     { name: "parent instance", parentEnabled: true, model: "gpt-5.4" },
     { name: "alternate instance", parentEnabled: false, model: "gpt-5.5" },
@@ -2889,22 +2944,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         const altInstanceId = ProviderInstanceId.make("codex-alt");
         const driver = ProviderDriverKind.make("codex");
         const cwd = yield* checkpointWorkspace("mcp-create-retry");
-        const layerRegistry = ProviderAdapterRegistry.layerFromAdapters(
-          [codexInstanceId, altInstanceId].map((instanceId) => ({
-            instanceId,
-            driver,
-            getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
-            planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
-            openSession: () =>
-              Effect.die("These tests exercise committed commands before provider execution."),
-          })),
-        );
-        const layerDatabase = SqlitePersistence.layerMemory;
-        const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
-          { name: "mcp-create-retry", runtimePolicyOverride: { cwd } },
-          layerRegistry,
-          { databaseLayer: layerDatabase, runEffectWorker: false },
-        );
         const layerSettings = ServerSettings.layerTest({
           providerInstances: {
             [codexInstanceId]: { driver: "codex", enabled: true },
@@ -2914,36 +2953,15 @@ describe("OrchestratorMcpService provider resolution", () => {
             [projectId]: { providerInstances: { [codexInstanceId]: { enabled: parentEnabled } } },
           },
         });
-        const layerThreads = ThreadManagementService.layer.pipe(
-          Layer.provideMerge(layerOrchestrator),
-          Layer.provide(
-            LegacyV1ThreadImporter.layer.pipe(
-              Layer.provide(layerOrchestrator),
-              Layer.provide(layerDatabase),
-            ),
-          ),
-          Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
-          Layer.provideMerge(layerSettings),
-        );
-        const layerTest = layerOrchestratorService.pipe(
-          Layer.provideMerge(layerThreads),
-          Layer.provide(
-            Layer.mergeAll(
-              NodeServices.layer,
-              NodeCrypto.layer,
-              layerRegistry,
-              layerSettings,
-              providerRegistryLayer([
-                providerSnapshot({ instanceId: codexInstanceId, driver, model: "gpt-5.4" }),
-                providerSnapshot({ instanceId: altInstanceId, driver, model: "gpt-5.5" }),
-              ]),
-              Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
-              Layer.mock(SecretRequests.SecretRequests)({}),
-              Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-            ),
-          ),
-        );
+        const layerTest = retryTestLayer({
+          name: "mcp-create-retry",
+          cwd,
+          settings: layerSettings,
+          providers: [
+            providerSnapshot({ instanceId: codexInstanceId, driver, model: "gpt-5.4" }),
+            providerSnapshot({ instanceId: altInstanceId, driver, model: "gpt-5.5" }),
+          ],
+        });
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -3176,14 +3194,13 @@ describe("OrchestratorMcpService provider resolution", () => {
       assert.equal(parent.subagents.length, 1);
     }).pipe(
       Effect.provide(
-        layerIsolatedMcpEnvironment({
+        retryTestLayer({
           name: "mcp-delegate-retry",
-          adapters: [makeStubAdapter(codexInstanceId, driver)],
-          settings: {
+          settings: ServerSettings.layerTest({
             providerInstances: { [codexInstanceId]: { driver: "codex", enabled: true } },
-          },
+          }),
           providers,
-        }),
+        }).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
       ),
     );
   });

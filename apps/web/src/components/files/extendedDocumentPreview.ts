@@ -876,7 +876,7 @@ export function openNotebook(bytes: ArrayBuffer): OfficeWorkerResult {
               return {
                 kind: "image" as const,
                 text: `data:${mime};base64,${base64}`,
-                fallback: raw.length > NOTEBOOK_TEXT_LIMIT ? "" : terminalOutputPlainText(raw),
+                fallback: raw.length > NOTEBOOK_TEXT_LIMIT ? "" : notebookPlainText(raw),
               };
             }
           }
