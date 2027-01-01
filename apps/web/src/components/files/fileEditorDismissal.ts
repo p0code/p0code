@@ -1,3 +1,18 @@
+import { isElementOfAnyWindow } from "../../lib/ownerWindow";
+
+/**
+ * An Escape that closed the code's search box must not also close the dialog or sheet around it.
+ * The code text marks every Escape as used, even with nothing to close, so that alone is not enough.
+ */
+export function isCodeSearchEscape(event: Event): boolean {
+  return (
+    event.defaultPrevented &&
+    event
+      .composedPath()
+      .some((node) => isElementOfAnyWindow(node) && node.matches("[data-search-panel]"))
+  );
+}
+
 interface FileEditorDismissalOptions {
   root: HTMLElement;
   editor: {
@@ -43,6 +58,7 @@ export function installFileEditorDismissal({
     if (event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     dismissFileEditorInteraction({ root, editor, onDismiss });
+    root.closest<HTMLElement>('[data-slot="dialog-popup"]')?.focus({ preventScroll: true });
   };
 
   document.addEventListener("pointerdown", handlePointerDown, true);

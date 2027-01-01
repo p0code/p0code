@@ -25,6 +25,9 @@ import {
 } from "../chat/ChatOverlayHosts";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
+import { isCodeSearchEscape } from "./fileEditorDismissal";
+import { passFindToCode } from "./filePreviewFind";
+import { FILE_PREVIEW_DIALOG_ID } from "../../lib/previewFocus";
 import { FileLinkOpenerContext } from "./fileLinkOpener";
 import {
   isMarkdownPreviewFile,
@@ -161,14 +164,18 @@ export function FilePreviewDialogHost(props: {
   return (
     <Dialog
       open={open}
-      onOpenChange={(nextOpen) => {
+      onOpenChange={(nextOpen, eventDetails) => {
         if (nextOpen) return;
+        if (eventDetails.reason === "escape-key" && isCodeSearchEscape(eventDetails.event))
+          return eventDetails.cancel();
         // A link clicked in the dialog may still be looking up its file; it must not reopen this.
         useRightPanelStore.getState().markUserAction(threadRef);
         closeThreadOverlay(filePreviewDialogAtom);
       }}
     >
       <DialogPopup
+        id={FILE_PREVIEW_DIALOG_ID}
+        onKeyDown={(event) => passFindToCode(event, props.keybindings)}
         className="h-[min(85dvh,56rem)] max-w-5xl overflow-hidden"
         closeButtonSize="icon-xs"
         finalFocus={() => refocusOpener(opener)}

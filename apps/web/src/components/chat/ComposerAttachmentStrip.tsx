@@ -1,3 +1,8 @@
+import { useAtomValue } from "@effect/atom-react";
+import { primaryServerKeybindingsAtom } from "~/state/server";
+import { isCodeSearchEscape } from "../files/fileEditorDismissal";
+import { passFindToCode } from "../files/filePreviewFind";
+import { COMPOSER_FILE_PREVIEW_DIALOG_ID } from "../../lib/previewFocus";
 import type {
   ChatAttachment,
   ChatFileAttachment,
@@ -618,15 +623,20 @@ export function ComposerFilePreviewDialog({
   readonly onPreviewFileIdChange: (fileId: string | null) => void;
 }) {
   const gt = useGT();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const onClose = () => onPreviewFileIdChange(null);
   return (
     <Dialog
       open
-      onOpenChange={(open) => {
+      onOpenChange={(open, eventDetails) => {
+        if (eventDetails.reason === "escape-key" && isCodeSearchEscape(eventDetails.event))
+          return eventDetails.cancel();
         if (!open) onClose();
       }}
     >
       <DialogPopup
+        id={COMPOSER_FILE_PREVIEW_DIALOG_ID}
+        onKeyDown={(event) => passFindToCode(event, keybindings)}
         {...composerFloatingLayerProps}
         className="h-[min(85vh,52rem)] max-w-4xl overflow-hidden"
         showCloseButton={false}
