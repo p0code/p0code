@@ -180,6 +180,8 @@ describe("GitHub repository page URLs", () => {
       "queue/main",
       "rules",
       "contributors",
+      "archive/refs/heads/main.zip",
+      "releases.atom",
     ]) {
       expect(repositoryUrl(`https://github.com/o/r/${page}`), page).toBe("https://github.com/o/r");
     }

@@ -63,6 +63,7 @@ const commonAttrs = [
   "id",
   "class",
   "lang",
+  "xml:lang",
   "dir",
   "title",
   "role",
@@ -965,14 +966,14 @@ export async function openEpub(archive: JSZip) {
       return cues;
     }
 
-    async function cssUrls(css: string, base: string) {
+    async function cssUrls(css: string, base: string, htmlSelectors = false) {
       let result = "";
       let end = 0;
       // Once a comment or string has no end, no later one of its kind has one either. Searching again
       // from each opener is quadratic.
       const unclosed = new Set<string>();
       const tokens =
-        /(\/\*|["'])|\burl\(\s*(?!\s)(?:"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|((?:\\(?:[\da-f]{6}|[\da-f]{1,5}(?![\da-f]))(?:\r\n|[ \t\r\n\f])?|\\[^\da-f]|[^\s()\\])*))\s*\)/gi;
+        /(\/\*|["'])|\burl\(\s*(?!\s)(?:"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|((?:\\(?:[\da-f]{6}|[\da-f]{1,5}(?![\da-f]))(?:\r\n|[ \t\r\n\f])?|\\[^\da-f]|[^\s()\\])*))\s*\)|(\[\s*xml\|lang\b)/gi;
       for (let match = tokens.exec(css); match; match = tokens.exec(css)) {
         const opener = match[1];
         if (opener) {
@@ -982,6 +983,12 @@ export async function openEpub(archive: JSZip) {
           rest.lastIndex = tokens.lastIndex;
           if (rest.test(css)) tokens.lastIndex = rest.lastIndex;
           else unclosed.add(opener);
+          continue;
+        }
+        if (match[5] && htmlSelectors) {
+          // The page is HTML, where this is a plain attribute name without a namespace.
+          result += bounded(css.slice(end, match.index) + match[5].replace("xml|", "xml\\:"));
+          end = tokens.lastIndex;
           continue;
         }
         const raw = match[2] ?? match[3] ?? match[4];
@@ -1069,7 +1076,7 @@ export async function openEpub(archive: JSZip) {
             namespaces +
             nested.reduceRight(
               (inner, prelude) => `${prelude}{${inner}}`,
-              await cssUrls(css.slice(namespaces.length), base),
+              await cssUrls(css.slice(namespaces.length), base, true),
             )
           )
             .replaceAll(/\bepub\|type\b/g, "epub\\:type")
