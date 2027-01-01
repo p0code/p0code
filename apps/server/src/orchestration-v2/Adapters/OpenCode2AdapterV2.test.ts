@@ -651,6 +651,16 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       },
     },
     {
+      name: "an overloaded model service reported as provider.rate-limit (429)",
+      failureClass: "provider_error",
+      error: {
+        type: "provider.rate-limit",
+        message: "The inference service is overloaded. Please try again later.",
+        status: 429,
+        response: { body: JSON.stringify({ error: { type: "server_error" } }) },
+      },
+    },
+    {
       name: "a provider.rate-limit failure (429)",
       failureClass: "usage_limit",
       error: {
