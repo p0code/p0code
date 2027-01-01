@@ -26,7 +26,8 @@ vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
   useServerConfigs: (() => new Map([["environment", {}]])) as never,
   useQuietThreadProjection: (() => ({ projection: state.projection })) as never,
-  useQuietThreadShell: () => null,
+  useQuietThreadShell: ((ref: { threadId: ThreadId } | null) =>
+    ref?.threadId === "remote-0" ? { title: "Review deployment logs" } : null) as never,
   useDescendantSubagentShells: () => [],
   useHiddenThreadKeys: () => new Set<string>(),
   useProjects: () => [],
@@ -39,6 +40,7 @@ vi.mock(import("../../state/environments"), async (original) => ({
   useEnvironment: (() => null) as never,
   useEnvironmentProvidersIgnoringCheckedAt: () => new Map(),
 }));
+vi.mock(import("../../state/linkedThreadView"), () => ({ useLinkedThreadOpener: () => null }));
 vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),
   useEnvironmentScope: () => false,
@@ -273,4 +275,34 @@ it("reveals matching agents in closed workflow phases and restores their expansi
   await expect.element(desktop).toBeVisible();
   await search.fill("mobile");
   await expect.element(screen.getByText("No matching subagents")).toBeVisible();
+});
+
+it("combines machine, model and task terms on the same subagent", async () => {
+  using _now = vi.spyOn(Date, "now").mockReturnValue(NOON);
+  const projection = projectionWithHistory(10);
+  const subagents = projection.subagents.map((agent, index) =>
+    index > 1
+      ? agent
+      : {
+          ...agent,
+          title: index === 0 ? "Check build" : "Review translations",
+          childThreadId: null,
+          remoteChild: {
+            environmentId: EnvironmentId.make("studio"),
+            label: "Mac Studio",
+            threadId: ThreadId.make(`remote-${index}`),
+          },
+        },
+  );
+  await using screen = await renderPanel(360, { ...projection, subagents });
+  const search = screen.getByRole("searchbox");
+  await search.fill("translations");
+  await expect.element(screen.getByText("Review deployment logs")).not.toBeInTheDocument();
+  await search.fill("studio logs");
+  await expect.element(screen.getByText("Review deployment logs")).toBeVisible();
+  await expect.element(screen.getByText("Review translations")).not.toBeInTheDocument();
+  await search.fill('GPT-5.4   "review translations" Studio');
+  await expect.element(screen.getByText("Review translations")).toBeVisible();
+  await search.fill('"review logs"');
+  await expect.element(screen.getByRole("button", { name: "Clear filters" })).toBeVisible();
 });

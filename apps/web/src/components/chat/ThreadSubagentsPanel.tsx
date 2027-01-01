@@ -140,6 +140,7 @@ const STATUS_FILTERS = [
 >;
 
 interface PanelCtxValue {
+  readonly rememberRemoteTitle: (rowKey: string, title: string | null) => void;
   readonly searchRef: RefObject<HTMLInputElement | null>;
   readonly focusFirstRef: RefObject<(() => void) | null>;
   readonly judges: ReturnType<typeof arrangeJudges>;
@@ -463,12 +464,14 @@ function RemoteSubagentRow(props: {
         })
       : null,
   );
-  const title = formatSubagentDisplayTitle(
-    nonEmptyTitle(childShell?.title) ??
-      nonEmptyTitle(titles.data?.[childRef.threadId]) ??
-      subagentRowTitle(row) ??
-      gt`Subagent`,
-  );
+  const resolved =
+    nonEmptyTitle(childShell?.title) ?? nonEmptyTitle(titles.data?.[childRef.threadId]);
+  const title = formatSubagentDisplayTitle(resolved ?? subagentRowTitle(row) ?? gt`Subagent`);
+  const { rememberRemoteTitle } = ctx;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- virtualized rows own the live title query, but search must still find it after the row scrolls away
+  useEffect(() => {
+    if (resolved || !titles.isPending) rememberRemoteTitle(row.key, resolved ? title : null);
+  }, [rememberRemoteTitle, resolved, row.key, title, titles.isPending]);
   const createdAt = ctx.createdAtOf(row);
   const opener = useLinkedThreadOpener(ctx.threadRef, remoteChild, title);
   const provider = ctx.providersByEnvironment
@@ -1313,6 +1316,16 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const [filteredExpanded, setFilteredExpanded] = useState<ReadonlyMap<string, boolean>>(
     () => new Map(),
   );
+  const [remoteTitles, setRemoteTitles] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const rememberRemoteTitle = useStableCallback((key: string, title: string | null) => {
+    setRemoteTitles((current) => {
+      if ((current.get(key) ?? null) === title) return current;
+      const next = new Map(current);
+      if (title === null) next.delete(key);
+      else next.set(key, title);
+      return next;
+    });
+  });
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<SubagentStatusFilter>("all");
   const today = localDayIndex(Date.parse(`${useNowMinute()}:00.000Z`));
@@ -1337,6 +1350,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const judges = arrangeJudges(overview.rows, expanded, filtering);
   const shellsById = new Map(descendantShells.map((shell) => [shell.id, shell]));
   const { lines, matches } = buildSubagentPanelLines({
+    remoteTitles,
     shellsById,
     rows: judges.visible,
     workflowMemberDescendants: overview.workflowMemberDescendants,
@@ -1429,6 +1443,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     <TooltipProvider>
       <PanelCtx
         value={{
+          rememberRemoteTitle,
           searchRef,
           focusFirstRef,
           threadRef,

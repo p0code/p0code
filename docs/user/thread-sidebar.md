@@ -296,6 +296,9 @@ own when proactive panels are on; once you close it, it stays closed for the sam
 subagents until a new one starts, and you can always open it yourself. Click a
 subagent to open it in the right panel, beside the thread you are in. See
 [Open a thread beside the one you are in](#open-a-thread-beside-the-one-you-are-in).
+
+In long lists, combine words in the **Subagents** search box. For example, `studio logs` finds a task named “Review deployment logs” on Mac Studio. All words must match the same agent. Use double quotes to keep a phrase together.
+
 On mobile, open a subagent from its conversation card or **Agents**. On iOS
 layouts with an inspector, its thread opens beside the parent. Maximize it to
 fill the screen; close the full-screen view to return to the parent and inspector.

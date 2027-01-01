@@ -308,12 +308,18 @@ function matchSubagents(
   shellsById: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>,
   query: string,
   filter: SubagentStatusFilter,
+  remoteTitles: ReadonlyMap<string, string> | undefined,
 ): SubagentMatches | null {
   if (query === "" && filter === "all") return null;
   const keptRows = new Set<string>();
   const keptMembers = new Set<string>();
-  const includes = (...values: ReadonlyArray<string | null | undefined>) =>
-    query === "" || values.some((value) => value?.toLowerCase().includes(query));
+  // Match every term on one agent, even when its title, machine and model each supply a term.
+  const terms = Array.from(query.matchAll(/"([^"]+)"|\S+/gu), (match) => match[1] ?? match[0]);
+  const includes = (...values: ReadonlyArray<string | null | undefined>) => {
+    if (!terms.length) return true;
+    const fields = values.map((value) => value?.toLowerCase());
+    return terms.every((term) => fields.some((field) => field?.includes(term)));
+  };
   const matchesStatus = (status: OrchestrationV2TurnItemStatus, childId: string | null) => {
     if (filter !== "attention") return filter === "all" || subagentStatusBucket(status) === filter;
     const shell = childId === null ? undefined : shellsById.get(childId as ThreadId);
@@ -329,6 +335,7 @@ function matchSubagents(
         row.depth === launcherDepth ||
         (matchesStatus(row.status, row.childThreadId) &&
           includes(
+            remoteTitles?.get(row.key),
             subagentRowTitle(row),
             subagent?.model,
             row.childShell?.modelSelection.model,
@@ -392,6 +399,7 @@ export function buildSubagentPanelLines(input: {
   >;
   readonly createdAtOf: (row: ThreadSubagentOverviewRow) => DateTime.Utc | null;
   readonly today: number;
+  readonly remoteTitles?: ReadonlyMap<string, string>;
   readonly query: string;
   readonly filter: SubagentStatusFilter;
 }): { readonly lines: ReadonlyArray<SubagentPanelLine>; readonly matches: SubagentMatches | null } {
@@ -401,6 +409,7 @@ export function buildSubagentPanelLines(input: {
     input.shellsById,
     input.query.trim().toLowerCase(),
     input.filter,
+    input.remoteTitles,
   );
   const families: Array<{
     readonly root: ThreadSubagentOverviewRow;
