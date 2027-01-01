@@ -640,6 +640,37 @@ it.effect("creates pull requests using the official REST payload shape", () => {
   }).pipe(Effect.provide(layer));
 });
 
+it.effect("reports rejected credentials on 401 without exposing the response", () => {
+  const { layer } = makeLayer({
+    response: () => new Response("private response", { status: 401 }),
+  });
+
+  return Effect.gen(function* () {
+    const bitbucket = yield* BitbucketApi.BitbucketApi;
+    const auth = yield* bitbucket.probeAuth;
+    const detail = Option.getOrElse(auth.detail, () => "");
+    assert.match(detail, /Bitbucket rejected the configured credentials/);
+    assert.strictEqual(detail.includes("private response"), false);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("keeps a repository token unverified when /user returns 403", () => {
+  const { layer } = makeLayer({
+    response: () => new Response(null, { status: 403 }),
+  });
+
+  return Effect.gen(function* () {
+    const settings = yield* TestSourceControlHost.TestSourceControlHostSettings;
+    yield* settings.update({
+      sourceControlHosts: { bitbucket: { accessToken: "repository-token" } },
+    });
+    const bitbucket = yield* BitbucketApi.BitbucketApi;
+    const auth = yield* bitbucket.probeAuth;
+    assert.strictEqual(auth.status, "unknown");
+    assert.deepStrictEqual(auth.detail, Option.some("An access token is configured."));
+  }).pipe(Effect.provide(layer));
+});
+
 it.effect("reports the account Bitbucket confirms for the configured credential", () => {
   const { layer } = makeLayer({
     response: () => Response.json({ username: "bitbucket-user" }),
