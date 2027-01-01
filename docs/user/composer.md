@@ -28,6 +28,10 @@ Choose **Draw**, sketch with your mouse, finger, or pen, then choose **Attach to
 The drawing appears as a PNG in your draft. Add any instructions before you send it
 to a model that accepts images.
 
+On web and desktop, press **R** while drawing or marking up an image, then drag
+between opposite corners to outline an area. To erase the rectangle, click
+its border with the eraser. Clicking inside erases any mark you touch there.
+
 You can drag or paste images into the web or desktop composer. HEIC and HEIF
 photos are converted to JPEG there and when selected from the mobile photo
 library; photos over the image limit are also resized to fit. On mobile, you can
