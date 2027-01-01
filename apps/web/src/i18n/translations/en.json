@@ -22191,6 +22191,7 @@
   "08edaeb8f59af541": ["Not authenticated · ", ["method"]],
   "95ed222ecd6d69b3": "Installed · Sign-in not checked",
   "d00ab2b8a6ef3eac": "Re-authenticate or start a turn to renew this sign-in.",
+  "fca5a757c1ad83cf": "Show machines with connection problems, available updates or severe resource pressure.",
   "969c6dfdfacd5f51": "Needs attention",
   "847d799e8022d258": "The provider is installed, but the server could not fully verify it.",
   "93195db6f63012c0": "Unavailable",
