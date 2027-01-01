@@ -21,7 +21,7 @@ const state = vi.hoisted(() => ({
     stale: boolean;
     error: string | null;
     entries: {
-      entry: { id: string };
+      entry: { id: string; repoUrl?: string };
       updateAvailable: boolean;
       selectedVersion: { version: string } | null;
     }[];
@@ -339,13 +339,26 @@ it("preserves pending consent on a dropped archive and activates only after expl
     input: { id: "fixture", version: "2.0.0", capabilities: ["network:outbound"] },
   });
 });
+function localUpload() {
+  const record = catalogRecord(["1.0.0"]);
+  state.data = {
+    ...state.data,
+    installations: [
+      {
+        ...record,
+        versions: record.versions.map((v) => ({ ...v, source: { kind: "local", path: "" } })),
+      },
+    ],
+  };
+}
 it("keeps invalid URLs and checksum failures out of the consent flow during GitHub updates", async () => {
   reset();
-  stage();
+  localUpload();
   await using screen = await render(
     <PluginInstaller environmentId={EnvironmentId.make("local")} />,
   );
   await screen.getByRole("button", { name: "Update", exact: true }).click();
+  await screen.getByRole("button", { name: "GitHub URL" }).click();
   await screen.getByRole("textbox", { name: "GitHub URL" }).fill("bad URL");
   await screen.getByRole("dialog").getByRole("button", { name: "Update", exact: true }).click();
   expect(state.commands.pluginsUpdate).not.toHaveBeenCalled();
@@ -403,20 +416,13 @@ it("updates an uploaded local plugin from a local pair without activating it", a
   );
   expect(state.commands.pluginsConsent).not.toHaveBeenCalled();
 });
-it("updates and rolls back installed versions and requires a separate purge choice for removal", async () => {
+it("rolls back installed versions and requires a separate purge choice for removal", async () => {
   reset();
   stage();
   await using screen = await render(
     <PluginInstaller environmentId={EnvironmentId.make("local")} />,
   );
-  await screen.getByRole("button", { name: "Update", exact: true }).click();
-  await screen.getByRole("textbox", { name: "GitHub URL" }).fill("owner/repo@v2");
-  await screen.getByRole("button", { name: "Update", exact: true }).click();
-  expect(state.commands.pluginsUpdate).toHaveBeenCalledWith({
-    environmentId: "local",
-    input: { id: "fixture", source: "owner/repo@v2" },
-  });
-  await screen.getByRole("button", { name: "Keep staged" }).click();
+  expect(updateButtons(screen)).toHaveLength(0);
   await screen.getByRole("button", { name: /Fixture/ }).click();
   await expect.element(screen.getByText("Version history")).toBeVisible();
   await screen.getByRole("button", { name: "Roll back 0.9.0" }).click();
@@ -530,11 +536,12 @@ it("hands the local desktop server the path of a dropped archive", async () => {
 
 it("ignores a drop while a dialog is open", async () => {
   reset();
-  stage();
+  localUpload();
   await using screen = await render(
     <PluginInstaller environmentId={EnvironmentId.make("remote")} />,
   );
   await screen.getByRole("button", { name: "Update", exact: true }).click();
+  await screen.getByRole("button", { name: "GitHub URL" }).click();
   dropOn(screen.getByTestId("plugin-drop-zone").element(), new File(["zip"], "plugin.zip"));
   await screen.getByRole("textbox", { name: "GitHub URL" }).fill("owner/repo");
   await screen.getByRole("dialog").getByRole("button", { name: "Update", exact: true }).click();
@@ -551,11 +558,12 @@ it("ignores a drop while a dialog is open", async () => {
 
 it("adds a dropped plugin even after an Update dialog was closed", async () => {
   reset();
-  stage();
+  localUpload();
   await using screen = await render(
     <PluginInstaller environmentId={EnvironmentId.make("remote")} />,
   );
   await screen.getByRole("button", { name: "Update", exact: true }).click();
+  await screen.getByRole("button", { name: "GitHub URL" }).click();
   await expect.element(screen.getByRole("textbox", { name: "GitHub URL" })).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(screen.getByRole("textbox", { name: "GitHub URL" })).not.toBeInTheDocument();
@@ -673,13 +681,13 @@ it("hides Update when the newer catalog release is already staged", async () => 
   expect(updateButtons(screen)).toHaveLength(0);
 });
 
-it("keeps Update while the catalog has no answer for the plugin", async () => {
+it("hides Update while the catalog has no answer for the plugin", async () => {
   reset();
   state.data = { ...state.data, installations: [catalogRecord(["1.0.0"])] };
   await using screen = await render(
     <PluginInstaller environmentId={EnvironmentId.make("local")} />,
   );
-  await expect.element(screen.getByRole("button", { name: "Update", exact: true })).toBeVisible();
+  expect(updateButtons(screen)).toHaveLength(0);
 });
 
 it("offers and runs Update when the catalog has a newer release", async () => {
@@ -702,6 +710,51 @@ it("offers and runs Update when the catalog has a newer release", async () => {
   });
 });
 
+it.each([
+  ["owner/repo", "1.0.0", false],
+  ["another/repo", "1.1.0", false],
+  ["owner/repo", "1.1.0", true],
+] as const)(
+  "checks GitHub installs against %s %s before offering an update",
+  async (repo, version, available) => {
+    reset();
+    const record = catalogRecord(["1.0.0"]);
+    state.data = {
+      ...state.data,
+      installations: [
+        {
+          ...record,
+          versions: record.versions.map((v) => ({
+            ...v,
+            source: { kind: "github", url: "owner/repo@v1.0.0" },
+          })),
+        },
+      ],
+    };
+    state.shop.entries = [
+      {
+        entry: { id: "fixture", repoUrl: "https://github.com/" + repo },
+        updateAvailable: version !== "1.0.0",
+        selectedVersion: { version },
+      },
+    ];
+    await using screen = await render(
+      <PluginInstaller environmentId={EnvironmentId.make("local")} />,
+    );
+    expect(updateButtons(screen)).toHaveLength(available ? 1 : 0);
+    if (available) {
+      await screen.getByRole("button", { name: "Update", exact: true }).click();
+      expect(state.commands.pluginsShopUpdate).toHaveBeenCalledWith({
+        environmentId: "local",
+        input: { id: "fixture" },
+      });
+      expect(state.commands.pluginsUpdate).not.toHaveBeenCalled();
+      await expect
+        .element(screen.getByRole("textbox", { name: "GitHub URL" }))
+        .not.toBeInTheDocument();
+    }
+  },
+);
 it("re-fetches the catalog when you refresh plugins", async () => {
   reset();
   await using screen = await render(
@@ -719,7 +772,7 @@ it("re-fetches the catalog when you refresh plugins", async () => {
   );
 });
 
-it("keeps Update when the catalog answer is stale from a failed fetch", async () => {
+it("hides Update when the catalog answer is stale from a failed fetch", async () => {
   reset();
   state.data = { ...state.data, installations: [catalogRecord(["1.0.0"])] };
   state.shop = {
@@ -732,10 +785,10 @@ it("keeps Update when the catalog answer is stale from a failed fetch", async ()
   await using screen = await render(
     <PluginInstaller environmentId={EnvironmentId.make("local")} />,
   );
-  await expect.element(screen.getByRole("button", { name: "Update", exact: true })).toBeVisible();
+  expect(updateButtons(screen)).toHaveLength(0);
 });
 
-it("keeps Update when the catalog query failed but still holds an older answer", async () => {
+it("hides Update when the catalog query failed but still holds an older answer", async () => {
   reset();
   state.data = { ...state.data, installations: [catalogRecord(["1.0.0"])] };
   state.shop = {
@@ -749,7 +802,7 @@ it("keeps Update when the catalog query failed but still holds an older answer",
   await using screen = await render(
     <PluginInstaller environmentId={EnvironmentId.make("local")} />,
   );
-  await expect.element(screen.getByRole("button", { name: "Update", exact: true })).toBeVisible();
+  expect(updateButtons(screen)).toHaveLength(0);
 });
 
 it("configures the running plugin in its own environment and retries unconfirmed settings", async () => {
