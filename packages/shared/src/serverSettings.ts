@@ -554,6 +554,12 @@ export function applyServerSettingsPatch(
   const next = deepMerge(current, patchForMerge);
   const nextWithReplacementsBase = {
     ...next,
+    // Profile definitions are shared. Repair the server default only if it no longer exists.
+    ...(patch.accountProfiles !== undefined &&
+    patch.activeAccountProfileId === undefined &&
+    !patch.accountProfiles.some((profile) => profile.id === current.activeAccountProfileId)
+      ? { activeAccountProfileId: patch.accountProfiles[0]?.id ?? null }
+      : {}),
     ...(threadTeamsPatch === undefined
       ? {}
       : {

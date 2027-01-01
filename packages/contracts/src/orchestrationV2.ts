@@ -1,3 +1,4 @@
+import { AccountProfileId } from "./accountProfile.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import { withCompactShellWire } from "./orchestrationV2ShellWire.ts";
@@ -2498,6 +2499,7 @@ export const OrchestrationV2DomainEvent = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("thread.created"),
+    accountProfileId: Schema.optionalKey(AccountProfileId),
     payload: OrchestrationV2AppThread,
   }),
   Schema.Struct({
@@ -3623,6 +3625,7 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("thread.created"),
+    accountProfileId: Schema.optionalKey(AccountProfileId),
     payload: OrchestrationV2AppThreadJson,
   }),
   Schema.Struct({

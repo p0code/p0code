@@ -260,6 +260,7 @@ import {
 import { newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { callerAccountProfileId } from "../auth/RpcCallerScopes.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -2067,8 +2068,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandId: command.commandId,
         }),
       );
+      // Filing runs on a separate event consumer, after the RPC context has gone away.
+      const accountProfileId =
+        event.type === "thread.created" ? yield* callerAccountProfileId : undefined;
       return {
         ...event,
+        ...(accountProfileId === undefined ? {} : { accountProfileId }),
         id: eventId,
       } as Event;
     });

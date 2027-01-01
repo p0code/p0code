@@ -21,11 +21,8 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readPrimaryEnvironmentId } from "./environments";
 import { environmentProjects, readEffectiveAccountProfileSettings } from "./projects";
 import { serverEnvironment } from "./server";
+import { rememberWindowProfile } from "./windowAccountProfile";
 
-/**
- * Quick switches act on the primary environment: it holds the accounts on this machine.
- * AccountProfileSyncCoordinator spreads the switch to the other connected environments.
- */
 function readPrimaryAccountProfiles() {
   const environmentId = readPrimaryEnvironmentId();
   const settings =
@@ -35,24 +32,16 @@ function readPrimaryAccountProfiles() {
   return environmentId === null || settings == null ? null : { environmentId, settings };
 }
 
-const switchingEnvironments = new Set<EnvironmentId>();
-
-export async function setActiveAccountProfile(
+export function setActiveAccountProfile(
   environmentId: EnvironmentId,
   activeAccountProfileId: AccountProfileId,
-) {
-  if (switchingEnvironments.has(environmentId)) return;
-  switchingEnvironments.add(environmentId);
-  try {
-    await runAtomCommand(
-      appAtomRegistry,
-      serverEnvironment.updateSettings,
-      { environmentId, input: { patch: { activeAccountProfileId } } },
-      { label: "switch account profile", reportFailure: true },
-    );
-  } finally {
-    switchingEnvironments.delete(environmentId);
-  }
+): Promise<void> {
+  rememberWindowProfile(
+    appAtomRegistry,
+    readPrimaryEnvironmentId() ?? environmentId,
+    activeAccountProfileId,
+  );
+  return Promise.resolve();
 }
 
 /** Browser-style profile shortcuts (previous/next, 1-8, last); the same switch as the sidebar menu. */

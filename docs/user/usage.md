@@ -254,7 +254,11 @@ create profiles in **Settings → Providers → Account profiles** to order them
 with no profiles; choose **Add profile** to add one (the first profile becomes active) and drag an
 account up to make it that profile's first choice.
 
-New threads, including ones agents and workflows start, use the active profile's first account
+In the desktop and web apps, switching profiles affects only the current window or tab.
+Reloading keeps your choice. Profile definitions and project and thread assignments stay
+shared. Workflows and agents running independently use the server's default profile.
+
+New threads use the active profile's first account
 that is not at its usage limit for the model you chose. Picking an account in the model picker
 always wins. Once an environment has two or more profiles, switch profiles from the icons at the
 bottom of the sidebar, the command palette (**Switch account profile**), `mod+alt+shift+p`, or

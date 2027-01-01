@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readEnvironment, useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
+import { rememberWindowProfile } from "../state/windowAccountProfile";
 import { serverEnvironment } from "../state/server";
 import { useEnvironmentsWithScope } from "../state/session";
 import { toastManager } from "./ui/toast";
@@ -40,6 +41,14 @@ export function AccountProfileSyncCoordinator() {
   const source =
     connected.find((environment) => environment.environmentId === primaryId)?.serverConfig
       ?.settings ?? null;
+  // Pin the initial default in this window. If its profile is deleted, adopt the new default.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persist the window selection across reloads as the primary connects or removes a profile.
+  useEffect(() => {
+    if (!primaryId || !source) return;
+    // A click may have changed the selection since this render.
+    const latest = appAtomRegistry.get(serverEnvironment.settingsValueAtom(primaryId));
+    if (latest) rememberWindowProfile(appAtomRegistry, primaryId, latest.activeAccountProfileId);
+  }, [primaryId, source]);
   const targets = connected.flatMap((environment) =>
     environment.environmentId !== primaryId &&
     writable.has(environment.environmentId) &&

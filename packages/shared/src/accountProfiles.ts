@@ -18,6 +18,20 @@ import {
 import { isModelSelectionProviderEnabled } from "./serverSettings.ts";
 import { exhaustedUsageWindow } from "./usageLimits.ts";
 
+/** Apply a caller's choice to a read without changing the machine default or accepting stale IDs. */
+export function withAccountProfile(
+  settings: ServerSettings,
+  profileId: AccountProfileId | undefined,
+): ServerSettings {
+  if (
+    profileId === undefined ||
+    profileId === settings.activeAccountProfileId ||
+    !settings.accountProfiles.some((profile) => profile.id === profileId)
+  )
+    return settings;
+  return { ...settings, activeAccountProfileId: profileId };
+}
+
 type ProfileSettings = Pick<
   ServerSettings,
   "accountProfiles" | "activeAccountProfileId" | "providerInstances" | "projectSettingsOverrides"
@@ -477,7 +491,7 @@ export function newThreadAccountProfilePatch(
   return { threadAccountProfileIds: { [thread.id]: active.id } };
 }
 
-type SyncedProfileSettings = Pick<ServerSettings, "accountProfiles" | "activeAccountProfileId">;
+type SyncedProfileSettings = Pick<ServerSettings, "accountProfiles">;
 
 /** Stable JSON: object keys sorted, so profiles decoded in a different key order still compare equal. */
 function canonicalJson(value: unknown): string {
@@ -496,7 +510,7 @@ function canonicalJson(value: unknown): string {
 export function syncedAccountProfilesPatch(
   source: SyncedProfileSettings,
   target: ServerSettings,
-): Pick<ServerSettingsPatch, "accountProfiles" | "activeAccountProfileId"> | undefined {
+): Pick<ServerSettingsPatch, "accountProfiles"> | undefined {
   if (source.accountProfiles.length === 0) return undefined;
   const accountProfiles = source.accountProfiles.map((profile): AccountProfile => {
     const existing = target.accountProfiles.find((candidate) => candidate.id === profile.id);
@@ -513,15 +527,9 @@ export function syncedAccountProfilesPatch(
       ? withoutModel
       : { ...withoutModel, defaultModelSelection: existing.defaultModelSelection };
   });
-  const patch: Pick<ServerSettingsPatch, "accountProfiles" | "activeAccountProfileId"> = {
-    ...(canonicalJson(accountProfiles) === canonicalJson(target.accountProfiles)
-      ? {}
-      : { accountProfiles }),
-    ...(source.activeAccountProfileId === target.activeAccountProfileId
-      ? {}
-      : { activeAccountProfileId: source.activeAccountProfileId }),
-  };
-  return Object.keys(patch).length === 0 ? undefined : patch;
+  return canonicalJson(accountProfiles) === canonicalJson(target.accountProfiles)
+    ? undefined
+    : { accountProfiles };
 }
 
 /** Profiles that list their machines but leave `environmentId` out, so its threads are hidden there. */

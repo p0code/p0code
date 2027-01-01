@@ -80,6 +80,7 @@ describe("AccountProfileThreadFiling", () => {
       const created = {
         id: EventId.make("created"),
         type: "thread.created",
+        accountProfileId: school,
         threadId: thread,
         occurredAt: DateTime.makeUnsafe(0),
         payload: {
@@ -112,7 +113,7 @@ describe("AccountProfileThreadFiling", () => {
           getSettings: Effect.succeed({
             ...twoProfiles,
             // A stale project-level entry must not move the whole No project.
-            projectAccountProfileIds: { [scratchProject]: school },
+            projectAccountProfileIds: { [scratchProject]: personal },
             threadAccountProfileIds: {},
           }),
           updateSettings: (patch) =>
@@ -130,7 +131,7 @@ describe("AccountProfileThreadFiling", () => {
         yield* Layer.build(AccountProfileThreadFiling.layer);
         yield* Deferred.await(saved);
       }).pipe(Effect.provide(dependencies));
-      expect(patches).toEqual([{ threadAccountProfileIds: { [thread]: personal } }]);
+      expect(patches).toEqual([{ threadAccountProfileIds: { [thread]: school } }]);
     }),
   );
 });

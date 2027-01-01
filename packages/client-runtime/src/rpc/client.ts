@@ -8,6 +8,8 @@ import {
   withI18nMessage,
 } from "../errors/translatable.ts";
 import {
+  ACCOUNT_PROFILE_RPC_HEADER,
+  type AccountProfileId,
   EnvironmentAuthorizationError,
   clientRpcRequiredScopes,
   authScopeRequiredResponse,
@@ -25,8 +27,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { RpcClientError } from "effect/rpc";
+import { RpcClient, RpcClientError } from "effect/rpc";
 
+import type { ConnectionTarget } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
@@ -39,6 +42,12 @@ export class EnvironmentRpcUnavailableError extends Schema.TaggedError<Environme
     i18nMessage: Schema.optionalKey(MarkedText),
   },
 ) {}
+
+export class WindowAccountProfile extends Context.Reference<{
+  readonly current: (target: ConnectionTarget) => AccountProfileId | null;
+}>("@t3tools/client-runtime/rpc/WindowAccountProfile", {
+  defaultValue: () => ({ current: () => null }),
+}) {}
 
 export interface EnvironmentRpcRequestObservation {
   readonly environmentId: string;
@@ -264,7 +273,15 @@ export const requestInSession = Effect.fn("EnvironmentRpc.request", { attributes
       environmentLabel: supervisor.target.label,
       method: tag,
     });
-    return yield* method(input).pipe(Effect.ensuring(completeObservation));
+    const profileId = (yield* WindowAccountProfile).current(supervisor.target);
+    const request = method(input);
+    return yield* (
+      profileId === null
+        ? request
+        : RpcClient.withHeaders(request, {
+            [ACCOUNT_PROFILE_RPC_HEADER]: profileId,
+          })
+    ).pipe(Effect.ensuring(completeObservation));
   },
 );
 

@@ -1,5 +1,5 @@
 import { isListedThreadLineage, type OrchestrationV2DomainEvent } from "@t3tools/contracts";
-import { newThreadAccountProfilePatch } from "@t3tools/shared/accountProfiles";
+import { newThreadAccountProfilePatch, withAccountProfile } from "@t3tools/shared/accountProfiles";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -37,10 +37,13 @@ export const layer = Layer.effectDiscard(
         )
           ? yield* folders.isScratchProject(event.payload.projectId)
           : undefined;
-        const patch = newThreadAccountProfilePatch(current, {
-          ...event.payload,
-          isScratchProject,
-        });
+        const patch = newThreadAccountProfilePatch(
+          withAccountProfile(current, event.accountProfileId),
+          {
+            ...event.payload,
+            isScratchProject,
+          },
+        );
         if (patch !== undefined) yield* settings.updateSettings(patch);
       } else if (event.type === "thread.deleted") {
         if (Option.isSome(keyStore))

@@ -1,4 +1,5 @@
 import { Connection, type ConnectionTarget } from "@t3tools/client-runtime/connection";
+import { WindowAccountProfile } from "@t3tools/client-runtime/rpc";
 import type { ServerConfigSubscriptionOptions } from "@t3tools/client-runtime/state/server";
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
 import {
@@ -10,6 +11,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { Atom } from "effect/reactivity";
 
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { windowAccountProfileAtom } from "../state/windowAccountProfile";
 import { isGuestPage } from "../guestPage";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 
@@ -64,6 +67,17 @@ const layerProvidedClientConnection = layerSnapshotLoader.pipe(
       Runtime.layer,
       layerProvidedConnectionPlatform,
       BackgroundActivityReporter.layerObserver,
+      Layer.succeed(WindowAccountProfile, {
+        current: (target) => {
+          const choice = appAtomRegistry.get(windowAccountProfileAtom);
+          if (
+            target._tag === "PrimaryConnectionTarget" &&
+            target.environmentId !== choice?.primaryId
+          )
+            return null;
+          return choice?.profileId ?? null;
+        },
+      }),
     ),
   ),
 );

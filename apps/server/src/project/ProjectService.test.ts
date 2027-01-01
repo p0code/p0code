@@ -8,6 +8,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AccountProfileId,
+  AuthSettingsWriteScope,
   CommandId,
   type Project,
   ProjectId,
@@ -38,6 +39,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { RpcCallerScopes } from "../auth/RpcCallerScopes.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
@@ -728,14 +730,22 @@ it.layer(layerTest)("ProjectService", (it) => {
             autoSwitchOnLimit: false,
           },
         ],
-        activeAccountProfileId: AccountProfileId.make("work"),
+        activeAccountProfileId: AccountProfileId.make("personal"),
       });
-      yield* service.create({
-        commandId: CommandId.make("command:profile:create"),
-        projectId,
-        title: "Profile",
-        workspaceRoot: "/work/profile",
-      });
+      yield* service
+        .create({
+          commandId: CommandId.make("command:profile:create"),
+          projectId,
+          title: "Profile",
+          workspaceRoot: "/work/profile",
+        })
+        .pipe(
+          Effect.provideService(RpcCallerScopes, {
+            scopes: [AuthSettingsWriteScope],
+            accountProfileId: AccountProfileId.make("work"),
+          }),
+        );
+      assert.strictEqual((yield* settings.getSettings).activeAccountProfileId, "personal");
       assert.strictEqual((yield* settings.getSettings).projectAccountProfileIds[projectId], "work");
       yield* service.delete({ commandId: CommandId.make("command:profile:delete"), projectId });
       assert.strictEqual(
