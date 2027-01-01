@@ -16,6 +16,7 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 ## Follow and manage subagents
 
 - **Inspect**: Click a subagent card in the conversation or open **Agents** in the thread to view its timeline.
+- On web and desktop, open **Details** beside the background work summary to see what the thread is waiting for. When some tasks can keep running after the thread finishes, choose **Blocking only** to hide them. Filtering leaves every task running.
 - **Side panel vs. main view**: On web and desktop, subagents open as a tab in the right panel by default (`Cmd`/`Ctrl`-click or middle-click opens in the main view). Change the default in **Settings → Chat → Open subagents and side chats in**.
 - **Fewer status updates**: Turn on **Settings → Labs → Fold background updates** on each device to fold short subagent, pull request and GitHub Actions updates once a newer reply replaces them. Answers to your messages and longer updates stay visible. Expand the work duration to see the folded updates.
 - **Stopping & archiving**: Pressing **Stop** on a parent thread also stops its delegated subagents. Wait for or cancel active delegated tasks before archiving the parent thread.

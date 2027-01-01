@@ -11,6 +11,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { T, useGT } from "gt-react";
+import { HourglassIcon, ListFilterIcon } from "lucide-react";
 import { useState } from "react";
 import type { CommandOutputView } from "@t3tools/client-runtime/state/command-output";
 
@@ -114,6 +115,7 @@ export function BackgroundWorkDetails(props: {
       !!remoteChild;
     return {
       task,
+      blocking: backgroundWorkHoldsCompletion([task]),
       item,
       command,
       title,
@@ -123,6 +125,13 @@ export function BackgroundWorkDetails(props: {
       addsToLine,
     };
   });
+  const [blockingOnly, setBlockingOnly] = useState(false);
+  const blockingSections = sections.filter((section) => section.blocking);
+  const mixed = blockingSections.length > 0 && blockingSections.length < sections.length;
+  if (blockingOnly && (!open || !mixed)) {
+    setBlockingOnly(false);
+  }
+  const visibleSections = blockingOnly ? blockingSections : sections;
   const [only] = sections.length === 1 ? sections : [];
   const [outputSeenFor, setOutputSeenFor] = useState<TurnItemId | null>(null);
   // Only the output says whether a running command has printed anything, so watch it until the
@@ -159,22 +168,54 @@ export function BackgroundWorkDetails(props: {
       </DialogTrigger>
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>
-            <T>Background work</T>
-          </DialogTitle>
+          <div className="flex flex-wrap items-center justify-between gap-2 pe-6">
+            <DialogTitle>
+              <T>Background work</T>
+            </DialogTitle>
+            {mixed ? (
+              <Button
+                size="compact"
+                variant={blockingOnly ? "default" : "outline"}
+                aria-pressed={blockingOnly}
+                onClick={() => setBlockingOnly(!blockingOnly)}
+              >
+                <ListFilterIcon aria-hidden />
+                {gt({
+                  context: "filter for background work holding up thread completion",
+                })`Blocking only`}
+                <span className="tabular-nums">
+                  {blockingSections.length}/{sections.length}
+                </span>
+              </Button>
+            ) : null}
+          </div>
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-5">
-            {sections.map(
-              ({ task, item, command, title, outputItemId, childThreadId, remoteChild }) => (
+            {visibleSections.map(
+              ({
+                task,
+                blocking,
+                item,
+                command,
+                title,
+                outputItemId,
+                childThreadId,
+                remoteChild,
+              }) => (
                 <section key={task.taskId} className="space-y-2 text-sm">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <h3 className="font-medium">{title}</h3>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {backgroundWorkHoldsCompletion([task])
-                        ? gt({ context: "status of background work" })`Waiting`
-                        : gt({ context: "status of background work" })`Running`}
-                    </span>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <h3 className="font-medium wrap-anywhere">{title}</h3>
+                    {blocking ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
+                        <HourglassIcon aria-hidden className="size-3" />
+                        {gt({ context: "status of background work" })`Blocking completion`}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">
+                        {gt({ context: "status of background work" })`Running`}
+                      </span>
+                    )}
                   </div>
                   {command ? (
                     <div className="rounded-md border border-border bg-muted/20 p-3 font-mono text-xs whitespace-pre-wrap break-words">

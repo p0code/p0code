@@ -41,21 +41,30 @@ import { backgroundWorkNowItem } from "./ThreadActivityBanners";
 import { CommandOutputPanel } from "./CommandOutputPanel";
 import { ThreadNow } from "./ThreadNow";
 
-it("offers to open a subagent running in a linked environment", async () => {
+it("keeps a linked subagent accessible when filtering to work that blocks completion", async () => {
   const remoteItemId = TurnItemId.make("subagent-item-1");
-  await using screen = await render(
+  const view = (latestRunBackgroundWake: boolean) => (
     <ThreadNow
       attention={null}
       goal={null}
       work={backgroundWorkNowItem({
         environmentId: EnvironmentId.make("mac"),
         threadId: ThreadId.make("parent"),
+        latestRunBackgroundWake,
         tasks: [
           {
             taskId: "remote-task",
             itemId: remoteItemId,
             kind: "subagent",
             description: "Implement Anzen",
+          },
+          { taskId: "preview", kind: "command", description: "Preview server" },
+          { taskId: "checks", kind: "command", description: "Release checks", awaited: true },
+          { taskId: "tail", kind: "monitor", description: "Release logs" },
+          {
+            taskId: "pull-request-watch:github.com/acme/app#1",
+            kind: "monitor",
+            description: "Watching pull request #1",
           },
         ],
         turnItems: [
@@ -94,12 +103,23 @@ it("offers to open a subagent running in a linked environment", async () => {
         onStop: async () => undefined,
         onOpenThread: () => undefined,
       })}
-    />,
+    />
   );
+  await using screen = await render(view(true));
   await screen.getByRole("button", { name: "Details", exact: true }).click();
-  await expect
-    .element(page.getByRole("dialog").getByRole("button", { name: "Open subagent" }))
-    .toBeVisible();
+  const dialog = page.getByRole("dialog");
+  const filter = dialog.getByRole("button", { name: /Blocking only/ });
+  await filter.click();
+  await expect.element(dialog.getByText("Preview server")).not.toBeInTheDocument();
+  await expect.element(dialog.getByText("Release checks")).toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: "Open subagent" })).toBeVisible();
+  await expect.element(dialog.getByText("Release logs")).toBeVisible();
+  await expect.element(dialog.getByText("Watching pull request #1")).not.toBeInTheDocument();
+  await screen.rerender(view(false));
+  await expect.element(dialog.getByText("Release logs")).not.toBeInTheDocument();
+  await filter.click();
+  await expect.element(dialog.getByText("Preview server")).toBeVisible();
+  await expect.element(dialog.getByText("Watching pull request #1")).toBeVisible();
 });
 
 it("offers Details for a task the line already shows only when the line is cut off", async () => {
@@ -111,6 +131,7 @@ it("offers Details for a task the line already shows only when the line is cut o
         work={backgroundWorkNowItem({
           environmentId: EnvironmentId.make("test"),
           threadId: ThreadId.make("thread"),
+          latestRunBackgroundWake: false,
           tasks: [
             {
               taskId: "shell-task",
