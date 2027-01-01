@@ -17,6 +17,7 @@ import {
 } from "./publicTunnels.ts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Record from "effect/Record";
 import * as Duration from "effect/Duration";
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
@@ -719,6 +720,18 @@ export const ClientSettingsSchema = Schema.Struct({
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 
 export const DEFAULT_CLIENT_SETTINGS: ClientSettings = Schema.decodeSync(ClientSettingsSchema)({});
+
+/** Reads saved client settings. A value this build cannot read uses its default; the rest load. */
+export const SavedClientSettings = ClientSettingsSchema.mapFields(
+  (fields) =>
+    Record.map(fields, (field: Schema.Top, key) =>
+      field.pipe(
+        Schema.catchDecoding(() =>
+          Effect.succeed(Option.fromUndefinedOr(DEFAULT_CLIENT_SETTINGS[key])),
+        ),
+      ),
+    ) as unknown as typeof fields,
+);
 
 const UsageModelTokenPrice = Schema.Number.check(
   Schema.isFinite(),
