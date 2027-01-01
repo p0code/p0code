@@ -2806,6 +2806,14 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     (effect) => Effect.ignore(effect),
   );
 
+  const fileStamp = ({ dev, ino, size, mtimeNs, ctimeNs }: NodeFS.BigIntStats) => ({
+    size,
+    mtimeNs,
+    key: `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`,
+  });
+  const readFileStamp = async (file: string) =>
+    fileStamp(await NodeFS.promises.stat(file, { bigint: true }));
+
   // Every background fetch runs this one file. The directory is named after its contents, so another
   // T3 version on the same state directory keeps its own.
   const statusFetchHookPath = yield* Effect.cached(
@@ -2947,7 +2955,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         // The stamp holds ctime: a mode that was changed and put back leaves no other trace.
         const hookState = (hook: string) =>
           Effect.tryPromise({
-            try: async () => (await indexFileStamp(hook)).key,
+            try: async () => (await readFileStamp(hook)).key,
             catch: () => null,
           }).pipe(Effect.orElseSucceed(() => null));
         const hookBefore = hook === null ? null : yield* hookState(hook);
@@ -4676,10 +4684,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   // while Git re-hashes files. Hard links and byte-identical swaps can both wake the index watcher.
   let indexRefreshCopies = 0;
   const saveIndexRefresh = (cwd: string, indexPath: string) => {
-    const stamp = (file: string) => {
-      const { dev, ino, size, mtimeNs, ctimeNs } = NodeFS.statSync(file, { bigint: true });
-      return { size, mtimeNs, key: `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}` };
-    };
+    const stamp = (file: string) => fileStamp(NodeFS.statSync(file, { bigint: true }));
     const saveFailed = (cause: unknown) =>
       new GitCommandError({
         operation: "GitVcsDriver.statusDetails.saveIndexRefresh",
@@ -4691,7 +4696,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     return Effect.acquireUseRelease(
       Effect.tryPromise({
         try: async () => {
-          const original = stamp(indexPath);
+          const original = await readFileStamp(indexPath);
           const copyPath = `${indexPath}.t3-refresh-${process.pid}-${++indexRefreshCopies}`;
           await NodeFS.promises.copyFile(indexPath, copyPath, NodeFS.constants.COPYFILE_EXCL);
           return { copyPath, original };
