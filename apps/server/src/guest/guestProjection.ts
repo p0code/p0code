@@ -7,6 +7,7 @@ import type {
   OrchestrationV2TurnItem,
   OrchestrationV2ProjectedTurnItem,
 } from "@t3tools/contracts";
+import { fileBasename } from "@t3tools/shared/path";
 
 export const guestAttachment = (attachment: ChatAttachment): ChatAttachment => ({
   type: attachment.type,
@@ -111,7 +112,8 @@ export function guestTurnItem(item: OrchestrationV2TurnItem): OrchestrationV2Tur
         startedAt: item.startedAt,
         completedAt: item.completedAt,
         updatedAt: item.updatedAt,
-        fileName: item.fileName,
+        // Providers report absolute paths, and some a title that contains one.
+        fileName: fileBasename(item.fileName).trim() || "file",
         additions: item.additions,
         deletions: item.deletions,
       };

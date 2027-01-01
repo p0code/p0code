@@ -503,8 +503,8 @@ it.effect("refuses command details and output, and redacts file diffs", () =>
       newStr: "export const key = 1;\n",
     });
     for (const [id, fileName] of [
-      [edit, "src/auth.ts"],
-      [write, "src/config.ts"],
+      [edit, "auth.ts"],
+      [write, "config.ts"],
     ] as const) {
       const change = (yield* guestShares.item(session, id)).item;
       assert.deepInclude(change, { type: "file_change", fileName });
@@ -561,7 +561,7 @@ it.effect("gives the guest a failed edit without the text it tried to write", ()
       [before, during],
     );
     for (const change of [...failed, detail]) {
-      assert.deepInclude(change, { status: "failed", fileName: "src/auth.ts" });
+      assert.deepInclude(change, { status: "failed", fileName: "auth.ts" });
       assert.doesNotHaveAnyKeys(change, ["diffStr", "oldStr", "newStr"]);
     }
   }).pipe(Effect.provide(layerTest)),

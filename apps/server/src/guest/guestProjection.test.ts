@@ -71,3 +71,18 @@ it("rebuilds every contract event and item without private keys or values", () =
     guestEvent({ type: "future.secret-event", payload } as unknown as OrchestrationV2DomainEvent),
   );
 });
+
+it("names a changed file without the folders it is in", () => {
+  for (const [fileName, shown] of [
+    ["src/index.ts", "index.ts"],
+    ["/Users/owner/worktrees/app/src/index.ts", "index.ts"],
+    ["C:\\Users\\owner\\app\\index.ts", "index.ts"],
+    ["Edit /Users/owner/app/index.ts", "index.ts"],
+    ["/Users/owner/app/ ", "file"],
+    ["index.ts", "index.ts"],
+  ]) {
+    const item = { ...payload, type: "file_change", fileName };
+    const projected = guestTurnItem(item as unknown as OrchestrationV2TurnItem);
+    assert.equal(projected?.type === "file_change" && projected.fileName, shown);
+  }
+});
