@@ -8,6 +8,8 @@ import * as NodeNet from "node:net";
 import * as NodeTls from "node:tls";
 import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
+import * as NodeV8 from "node:v8";
+import * as NodeVM from "node:vm";
 import WebSocket, { WebSocketServer } from "ws";
 import { expect, it, vi } from "vite-plus/test";
 import { generateEnvironmentKeyPair } from "@t3tools/relay-tunnel/auth";
@@ -760,6 +762,40 @@ it("spends the attempt budget only on tunnels that fail to authenticate", async 
   for (let attempt = 0; attempt < 10; attempt++)
     expect(await connect(wrong)).toContain("Authentication rejected");
   expect(await connect(wrong)).toContain("429");
+});
+
+it("holds only the received bytes of an unfinished message before authentication", async () => {
+  await using fixture = await startRelay();
+  const frame = (first: number, payload: Buffer) =>
+    Buffer.concat([Buffer.from([first, 0x80 | payload.length, 0, 0, 0, 0]), payload]);
+  const filler = Buffer.concat(Array<Buffer>(120).fill(frame(0x8a, Buffer.alloc(125))));
+  NodeV8.setFlagsFromString("--expose-gc");
+  const collect: () => void = NodeVM.runInNewContext("gc");
+  const buffered = () => {
+    collect();
+    return process.memoryUsage().arrayBuffers;
+  };
+  const ws = new WebSocket(`wss://relay.test:${fixture.tlsPort}/_hhh/tunnel`, {
+    rejectUnauthorized: false,
+    lookup,
+  });
+  let socket: NodeNet.Socket | undefined;
+  ws.once("upgrade", (response) => {
+    socket = response.socket;
+  });
+  await NodeEvents.EventEmitter.once(ws, "message");
+  const before = buffered();
+  for (let index = 0; index < 1000; index++) {
+    const fragment = frame(index === 0 ? 0x01 : 0x00, Buffer.from("a"));
+    if (!socket!.write(Buffer.concat([fragment, filler])))
+      await NodeEvents.EventEmitter.once(socket!, "drain");
+  }
+  // The relay answers a ping in order, so its reply proves every fragment was read.
+  const answered = NodeEvents.EventEmitter.once(ws, "pong");
+  ws.ping();
+  await answered;
+  expect(buffered() - before).toBeLessThan(4 * 1024 * 1024);
+  ws.terminate();
 });
 
 it("ends an unfinished request at its deadline and leaves tunnels open", async () => {
