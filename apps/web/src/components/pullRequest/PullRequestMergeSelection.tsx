@@ -1,9 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { msg, part, plural, select, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { ListChecksIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -27,9 +26,10 @@ import {
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
-import { changeRequestTermKind } from "./changeRequestTerm";
 import type { EnvironmentPullRequestEntry } from "./pullRequestList.logic";
 import {
+  judgeSelectionPrompt,
+  mergeOnlyBlockedReason,
   mergeReviewBlockedReason,
   mergeSelectionPrompt,
   pinMergeHeads,
@@ -81,7 +81,7 @@ export function PullRequestMergeSelectToggle({
   onToggle: () => void;
 }) {
   const gt = useGT();
-  const label = gt`Select pull requests to merge`;
+  const label = gt`Select pull requests`;
   return (
     <SharedTooltipTrigger
       render={
@@ -137,7 +137,7 @@ export function PullRequestMergeSelectionBar({
           setReviewing(true);
         }}
       >
-        <T>Review merge</T>
+        <T>Review selection</T>
       </Button>
       <Button size="icon-sm" variant="ghost" aria-label={gt`Cancel selection`} onClick={onClose}>
         <XIcon aria-hidden className="size-4" />
@@ -176,7 +176,7 @@ function MergeReview({
   const gt = useGT();
   const resolve = useMessages();
   const newThread = useNewThreadHandler();
-  const [opening, setOpening] = useState(false);
+  const [opening, setOpening] = useState<"judges" | "merge" | null>(null);
   const first = selection.values().next().value;
   const canStartThread = useEnvironmentScope(
     first?.environmentId ?? null,
@@ -191,26 +191,40 @@ function MergeReview({
       ? null
       : read.failed || detail === null
         ? gt`Could not be read`
-        : mergeReviewBlockedReason(detail, pins.get(key), details, resolve);
+        : (mergeOnlyBlockedReason(entry, resolve) ??
+          mergeReviewBlockedReason(detail, pins.get(key), details, resolve));
     return { key, entry, detail, pending, blocked };
   });
   const ready =
     canStartThread && rows.length > 0 && rows.every((row) => !row.pending && row.blocked === null);
-  const term = changeRequestTermKind(sourceControlClients.get(first?.provider).changeRequest);
-  const count = rows.length;
+  // Conflicts, failing CI and a lack of merge permission are valid reasons to request a review.
+  const judgePrompt =
+    canStartThread &&
+    rows.length > 0 &&
+    rows.every(
+      ({ pending, detail, key, entry }) =>
+        !pending &&
+        !reads.get(key)?.failed &&
+        detail?.state === "open" &&
+        detail.url === entry.url &&
+        detail.headSha === pins.get(key),
+    )
+      ? judgeSelectionPrompt(details)
+      : null;
 
-  const openDraft = async () => {
-    if (!ready || opening || first === undefined) return;
-    setOpening(true);
+  const openDraft = async (kind: "judges" | "merge") => {
+    const prompt = kind === "judges" ? judgePrompt : ready ? mergeSelectionPrompt(details) : null;
+    if (prompt === null || opening || first === undefined) return;
+    setOpening(kind);
     // A draft that already holds text is left alone and a fresh one opens, so an earlier
     // selection never ends up in the same message.
     const opened = await newThread(scopeProjectRef(first.environmentId, first.projectId), {
-      prompt: mergeSelectionPrompt(details),
+      prompt,
     }).then(
       (session) => session,
       () => null,
     );
-    setOpening(false);
+    setOpening(null);
     if (opened !== null) return;
     toastManager.add({
       type: "error",
@@ -223,16 +237,13 @@ function MergeReview({
     <>
       <DialogHeader>
         <DialogTitle>
-          {gt`Merge ${plural(
-            { count },
-            {
-              one: part`${{ count }} ${select({ term }, { mr: "merge request", cr: "change request", other: "pull request" })}`,
-              other: part`${{ count }} ${select({ term }, { mr: "merge requests", cr: "change requests", other: "pull requests" })}`,
-            },
-          )}`}
+          <T>Selected pull requests</T>
         </DialogTitle>
         <DialogDescription>
-          <T>An agent merges these once their checks pass. It starts when you send its message.</T>
+          <T>
+            Ask judges for recommendations or request a merge after checks pass. Review the draft
+            before sending.
+          </T>
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
@@ -287,9 +298,22 @@ function MergeReview({
         </ul>
       </DialogPanel>
       <DialogFooter>
-        <Button size="sm" disabled={!ready || opening} onClick={() => void openDraft()}>
-          {opening ? <Spinner size="xs" /> : null}
-          <T>Open agent draft</T>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={judgePrompt === null || opening !== null}
+          onClick={() => void openDraft("judges")}
+        >
+          {opening === "judges" ? <Spinner size="xs" /> : null}
+          <T>Draft judge review</T>
+        </Button>
+        <Button
+          size="sm"
+          disabled={!ready || opening !== null}
+          onClick={() => void openDraft("merge")}
+        >
+          {opening === "merge" ? <Spinner size="xs" /> : null}
+          <T>Draft merge</T>
         </Button>
       </DialogFooter>
     </>

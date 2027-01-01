@@ -242,6 +242,13 @@ Use a thread's Git actions to commit, push, and create a pull request. p0code ca
 messages, review titles, and descriptions from your changes. Descriptions also draw on the work in
 the thread, including the checks it ran.
 
+On web and desktop, choose **Select pull requests**, check open changes from one repository and
+choose **Review selection**. **Draft judge review** prepares a read-only request for the configured
+judges to recommend which changes to pick, hold or skip. It works even with failing checks or
+conflicts, and can include drafts and stacks. Review-only is an instruction to the agent. Panel permissions still follow your Judges settings.
+**Draft merge** prepares a separate request to merge once checks pass. Drafts and stack layers cannot be merged this way. Both open an
+editable message. Nothing starts until you send it. Reselect a change after a new commit.
+
 ### Review guides (beta)
 
 Turn on **Settings → Source control & issues → Review guides** to add a **Guide** tab to pull requests. Click **Write guide** to have Claude or Codex read the PR in a temporary read-only checkout and produce an ordered tour of the change (highlighting **Look closely** spots and grouping mechanical changes at the end).

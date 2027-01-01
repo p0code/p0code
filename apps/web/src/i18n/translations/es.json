@@ -11078,51 +11078,13 @@
   "6984eaf8ef935d1e": "Mover hilo",
   "66e4b3e778f6dc5b": ["Mover a ", ["machine"]],
   "5c22704c8f35eb62": "Continuar en otra máquina",
-  "35a1e7011bb1d820": "Seleccionar pull requests para fusionar",
+  "c781511aee0c204c": "Seleccionar pull requests",
   "328a20e633edc308": "Pull requests seleccionadas",
   "3d4100a88648be13": ["Selección: ", ["count"]],
   "80573729671bc914": "Cancelar selección",
   "310586b81f8214e9": "No se pudo leer",
-  "b0e5c62a64e1a9b7": [
-    "Fusionar ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          ["count"],
-          " ",
-          [
-            "term",
-            "select",
-            {
-              "cr": "solicitud de cambios",
-              "mr": "merge request",
-              "other": "pull request"
-            }
-          ]
-        ],
-        "other": [
-          ["count"],
-          " ",
-          [
-            "term",
-            "select",
-            {
-              "cr": "solicitudes de cambios",
-              "mr": "merge requests",
-              "other": "pull requests"
-            }
-          ]
-        ]
-      }
-    ]
-  ],
   "234fac2ecd5c6c22": "No se informó ningún commit",
   "d2c246e37330e119": ["Quitar #", ["number"]],
-  "a06584f643a66a85": "Revisar fusión",
-  "feb947df13f0cde0": "Un agente las fusiona cuando pasan sus comprobaciones. Empieza cuando envías su mensaje.",
-  "bfd11814782d03e6": "Abrir borrador del agente",
   "4f45e7200e7318c0": ["Seleccionar #", ["number"]],
   "4fcb0b52495d93a4": "No está abierta",
   "220414497ac0ac97": "Forma parte de una pila",
@@ -14891,6 +14853,11 @@
   "2533fb04e87ded96": "Buscando...",
   "abfc2d0b78393de8": "No se pudo buscar en el host",
   "c697fb7652f28276": "Ninguna issue ni solicitud de cambios coincide",
+  "9ec7cf2b349df8e2": "Revisar selección",
+  "0000bc17e6bd068f": "Pull requests seleccionadas",
+  "7e4fda8a777eac61": "Pide recomendaciones al panel o solicita la fusión cuando pasen las comprobaciones. Revisa el borrador antes de enviarlo.",
+  "5a4c8d9712b8242e": "Borrador de revisión",
+  "7068e3106080e2e3": "Borrador de fusión",
   "0637345f4c31d918": [
     [
       "count",

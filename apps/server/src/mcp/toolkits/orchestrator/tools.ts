@@ -98,7 +98,7 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
 
 const ConveneJudgesTool = Tool.make("convene_judges", {
   description:
-    "Convene the configured independent reviewer panel when the user asks for judges, reviewers, or a swarm of reviewers. Returns a coordinator task; it fans out read-only reviews and delivers one deduplicated severity-ranked report. Pass members to select an ad-hoc panel, e.g. only GPT and Opus. After the report arrives, validate and fix real findings and test the fixes. Only the panel coordinator sets asCoordinator:true. Do not poll running tasks.",
+    "Convene the configured independent reviewer panel when the user asks for judges, reviewers, or a swarm of reviewers. Returns a coordinator task; it fans out read-only reviews and delivers one deduplicated severity-ranked report. Pass members to select an ad-hoc panel, e.g. only GPT and Opus. Honor review-only requests. Otherwise, validate, fix and test real findings. Only the panel coordinator sets asCoordinator:true. Do not poll running tasks.",
   parameters: OrchestratorMcpConveneJudgesInput,
   success: Schema.Struct({
     tasks: Schema.Array(OrchestratorMcpDelegateTaskResult),
