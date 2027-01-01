@@ -375,7 +375,12 @@ async function serveOpenFile(options: {
     const cleanup = () => {
       stream.destroy();
       void fileHandle.close().catch(() => {});
+      resolve({ status, bytesOut });
     };
+    if (response.destroyed) {
+      cleanup();
+      return;
+    }
     stream.on("data", (chunk: string | Buffer) => {
       bytesOut += typeof chunk === "string" ? Buffer.byteLength(chunk) : chunk.length;
     });
@@ -384,10 +389,10 @@ async function serveOpenFile(options: {
       resolve({ status, bytesOut });
     });
     stream.once("error", () => {
+      resolve({ status: 500, bytesOut });
       cleanup();
       if (!response.headersSent) response.writeHead(500);
       response.end();
-      resolve({ status: 500, bytesOut });
     });
     response.once("close", cleanup);
     stream.pipe(response);

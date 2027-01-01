@@ -301,3 +301,77 @@ it("refuses denylist roots, state/secrets directories, home directories, and sym
     expect(validation).toMatchObject({ ok: false, reason: "denied" });
   });
 });
+
+it("finishes a download when the visitor disconnects partway", async () => {
+  await withTempDirs(async ({ served }) => {
+    const path = await NodeFSP.realpath(served);
+    await NodeFSP.writeFile(NodePath.join(path, "large.bin"), Buffer.alloc(32 * 1024 * 1024));
+    const finished = Promise.withResolvers<{ status: number; bytesOut: number }>();
+    const server = NodeHttp.createServer((request, response) => {
+      serveStaticTunnelRequest({
+        request,
+        response,
+        target: { kind: "folder", path, listing: false, spa: false },
+        rawSubpath: request.url ?? "/",
+      }).then(finished.resolve, finished.reject);
+    });
+    server.listen(0, "127.0.0.1");
+    await NodeEvents.EventEmitter.once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing server address");
+    try {
+      const request = NodeHttp.get({
+        host: "127.0.0.1",
+        port: address.port,
+        path: "/large.bin",
+        agent: false,
+      });
+      const [response] = (await NodeEvents.EventEmitter.once(request, "response")) as [
+        NodeHttp.IncomingMessage,
+      ];
+      response.on("error", () => {});
+      response.destroy();
+      const result = await finished.promise;
+      expect(result.status).toBe(200);
+      expect(result.bytesOut).toBeLessThan(32 * 1024 * 1024);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  });
+});
+
+it("finishes a download when the visitor left before the file opened", async () => {
+  await withTempDirs(async ({ served }) => {
+    const path = await NodeFSP.realpath(served);
+    await NodeFSP.writeFile(NodePath.join(path, "large.bin"), Buffer.alloc(1024 * 1024));
+    const finished = Promise.withResolvers<{ status: number; bytesOut: number }>();
+    const server = NodeHttp.createServer((request, response) => {
+      response.once("close", () => {
+        serveStaticTunnelRequest({
+          request,
+          response,
+          target: { kind: "folder", path, listing: false, spa: false },
+          rawSubpath: request.url ?? "/",
+        }).then(finished.resolve, finished.reject);
+      });
+      request.socket.destroy();
+    });
+    server.listen(0, "127.0.0.1");
+    await NodeEvents.EventEmitter.once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing server address");
+    try {
+      NodeHttp.get({
+        host: "127.0.0.1",
+        port: address.port,
+        path: "/large.bin",
+        agent: false,
+      }).on("error", () => {});
+      expect((await finished.promise).bytesOut).toBe(0);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  });
+});
