@@ -17,10 +17,6 @@ export const EMPTY_COMMAND_OUTPUT: CommandOutputView = {
   running: true,
 };
 
-// Servers through 0.1.17 scrolled history out of a 64-row screen with 63 blank
-// rows and erased them. Keep the newline that ended the last history line.
-const LEGACY_SCROLL_PADDING = "\n".repeat(64) + "\u001b[2J";
-
 /**
  * Applies one server frame. A `replace` carries the whole bounded tail (the
  * first frame, a viewer that fell behind, or the final output); an `append`
@@ -34,9 +30,7 @@ export function applyCommandOutputFrame(
   return {
     output: appendTerminalOutput(
       { ...base, truncated: base.truncated || frame.truncated },
-      frame.kind === "replace" && frame.running
-        ? frame.text.replace(LEGACY_SCROLL_PADDING, "\n")
-        : frame.text,
+      frame.text,
     ),
     running: frame.running,
   };

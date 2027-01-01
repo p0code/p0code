@@ -22,17 +22,20 @@ describe("applyCommandOutputFrame", () => {
     expect(view.running).toBe(true);
   });
 
-  it("removes the old server's scroll padding only from a running replacement", () => {
-    const padding = "\n".repeat(63);
-    const text = `before\n${padding}\u001b[2Jafter`;
-    const frame = { kind: "replace", text, truncated: false, running: true } as const;
-    expect(applyCommandOutputFrame(EMPTY_COMMAND_OUTPUT, frame).output.text).toBe("before\nafter");
-    const plain = `before\n${padding}after`;
-    for (const other of [
-      { ...frame, kind: "append" as const },
-      { ...frame, running: false },
-    ]) {
-      expect(applyCommandOutputFrame(EMPTY_COMMAND_OUTPUT, other).output.text).toBe(plain);
-    }
+  it("keeps scrollback when a resumed command clears its live screen again", () => {
+    const view = applyCommandOutputFrame(EMPTY_COMMAND_OUTPUT, {
+      kind: "replace",
+      text: "before" + "\n".repeat(64) + "\u001b[2Jafter",
+      truncated: false,
+      running: true,
+    });
+    expect(view.output.text).toBe("before\nafter");
+    const next = applyCommandOutputFrame(view, {
+      kind: "append",
+      text: "\u001b[2Jredrawn",
+      truncated: false,
+      running: true,
+    });
+    expect(next.output.text).toBe("before\nredrawn");
   });
 });
