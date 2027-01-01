@@ -607,11 +607,13 @@ function RightPanelEmptyState(props: {
               <div
                 key={action.label}
                 className="group relative"
-                onMouseEnter={() => {
-                  if (rowIndex(view.document.activeElement) === -1) setHighlight(action.shortcut);
+                onMouseEnter={(event) => {
+                  if (rowIndex(event.currentTarget.ownerDocument.activeElement) === -1)
+                    setHighlight(action.shortcut);
                 }}
-                onMouseLeave={() => {
-                  if (rowIndex(view.document.activeElement) === -1) setHighlight(null);
+                onMouseLeave={(event) => {
+                  if (rowIndex(event.currentTarget.ownerDocument.activeElement) === -1)
+                    setHighlight(null);
                 }}
               >
                 <button

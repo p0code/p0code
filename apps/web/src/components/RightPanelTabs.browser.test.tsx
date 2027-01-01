@@ -29,6 +29,7 @@ const DIFF_SURFACE: RightPanelSurface = { id: "diff", kind: "diff" };
 function panel(
   activeSurface: RightPanelSurface,
   surfaces: RightPanelSurface[] = [BROWSER_SURFACE, DIFF_SURFACE],
+  overrides: Partial<RightPanelTabsProps> = {},
 ) {
   const noop = () => {};
   const props: RightPanelTabsProps = {
@@ -82,7 +83,7 @@ function panel(
       </div>
     ),
   };
-  return <RightPanelTabs {...props} />;
+  return <RightPanelTabs {...props} {...overrides} />;
 }
 
 // Chromium focuses on an uncancelled mousedown and runs history back/forward on an
