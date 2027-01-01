@@ -35,6 +35,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { isBuiltinDeployProviderId } from "../deploy/BuiltinDeployProviders.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type { FailedInstallation } from "./loader.ts";
+import { readTestVmConfig, testVmPlugin } from "./testVm.ts";
 
 /** How a running plugin reaches the server; the live binding lives in `bindings.ts`. */
 export class PluginHostBindings extends Context.Service<
@@ -355,6 +356,18 @@ const make = Effect.gen(function* () {
         return yield* SubscriptionRef.get(snapshotRef);
       }
       const plugin = yield* pluginById(input.pluginId);
+      // A failed paid opt-in must not silently become effective on a later server restart.
+      // Start reads the file again, including for settings saved by older clients.
+      if (input.enabled && plugin === testVmPlugin) {
+        const context = yield* bindings.contextFor(plugin.manifest, () => Effect.void);
+        yield* readTestVmConfig(context.dataDir).pipe(
+          Effect.provideContext(platform),
+          Effect.mapError(
+            (error) =>
+              new PluginOperationError({ pluginId: input.pluginId, message: error.message }),
+          ),
+        );
+      }
       const settings = yield* settingsService
         .updateSettings({ plugins: { [plugin.manifest.id]: { enabled: input.enabled } } })
         .pipe(

@@ -1,3 +1,4 @@
+import { APP_REPOSITORY_URL } from "@t3tools/shared/appRepository";
 import { Link } from "@tanstack/react-router";
 import type { EnvironmentId, PluginCapability, PluginInfo, PluginState } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -11,9 +12,32 @@ import { pluginInstallError } from "./pluginInstall.logic";
 import { pluginConfiguration } from "./pluginPanels";
 import { SettingsSearchTarget } from "./settingsLayout";
 
-export type PluginStatus = PluginState | "review" | "inactive";
+export type PluginStatus = PluginState | "setup" | "review" | "inactive";
+
+export function bundledStatus(plugin: PluginInfo): PluginStatus {
+  return plugin.origin === "bundled" &&
+    plugin.manifest.id === "test-vms" &&
+    plugin.state === "failed" &&
+    plugin.message?.startsWith("Check plugins/test-vms/config.json")
+    ? "setup"
+    : plugin.state;
+}
+
+export function TestVmGuide() {
+  return (
+    <a
+      href={`${APP_REPOSITORY_URL}/blob/main/docs/user/test-vms.md`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-primary underline underline-offset-2"
+    >
+      <T>Setup guide and example configuration</T>
+    </a>
+  );
+}
 
 const STATUS = {
+  setup: { label: msg("Setup required"), dot: "bg-warning" },
   running: { label: msg("Running"), dot: "bg-success" },
   starting: { label: msg("Starting…"), dot: "bg-warning" },
   failed: { label: msg("Failed"), dot: "bg-destructive" },
@@ -35,7 +59,7 @@ export function PluginStatusLabel({ status }: { readonly status: PluginStatus })
 /** A plugin's own status line, or why it failed. */
 export function PluginMessage({ plugin }: { readonly plugin: PluginInfo }) {
   const m = useMessages();
-  if (!plugin.message) return null;
+  if (!plugin.message || bundledStatus(plugin) === "setup") return null;
   return plugin.state === "failed" ? (
     <p role="alert" className="text-xs wrap-anywhere text-destructive">
       {m(pluginInstallError(plugin.message))}
