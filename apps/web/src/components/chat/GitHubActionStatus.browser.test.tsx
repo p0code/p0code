@@ -64,9 +64,12 @@ it("follows a run from queued to its conclusion on one line beside Stash", async
   await expect.element(screen.getByText("Checking…")).toBeVisible();
   await screen.rerender(dock([run("1", { name, status: "queued" })]));
   await expect.element(screen.getByText("Queued")).toBeVisible();
+  const trigger = screen.getByRole("button", { name: "Workflow runs · Queued" });
+  await trigger.click();
   const link = screen.getByRole("link", { name });
   await expect.element(link).toHaveAttribute("href", run("1").url);
 
+  await trigger.click();
   const status = screen.container.querySelector("[data-github-action-status]")!;
   const stash = screen.container.querySelector("[data-composer-shoulder-tab]")!;
   expect(status.getBoundingClientRect().right).toBeLessThanOrEqual(
@@ -89,9 +92,31 @@ it("follows a run from queued to its conclusion on one line beside Stash", async
   }
 
   await screen.rerender(dock([run("1", { name })], false));
+  await screen.getByRole("button", { name: "Workflow runs · Running" }).click();
+  await expect.element(link).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: /Stop tracking/ }))
     .not.toBeInTheDocument();
+});
+
+it("summarizes repeated successes and keeps individual runs behind one control", async () => {
+  const runs = ["f5d0024", "0ad4177", "cca9139", "bfcc05b"].map((headSha, i) =>
+    run(String(i + 1), {
+      name: "Test and publish",
+      headSha,
+      status: "completed",
+      conclusion: "success",
+    }),
+  );
+  await using screen = await render(dock(runs));
+  const summary = screen.getByRole("button", { name: "Workflow runs · 4 passed" });
+  await expect.element(summary).toHaveAttribute("aria-expanded", "false");
+  await expect.element(screen.getByText("f5d0024")).not.toBeInTheDocument();
+  await summary.click();
+  await expect.element(screen.getByText("f5d0024")).toBeVisible();
+  await expect.element(screen.getByText("bfcc05b")).toBeVisible();
+  await summary.click();
+  await expect.element(summary).toHaveAttribute("aria-expanded", "false");
 });
 
 it("leads with the failed run and stops tracking only the run the user dismisses", async () => {
@@ -112,14 +137,20 @@ it("leads with the failed run and stops tracking only the run the user dismisses
     conclusion: "failure",
   });
   await using screen = await render(dock([running, failed]));
-  await expect.element(screen.getByText("ac3fe73")).toBeVisible();
+  await expect.element(screen.getByText("1 of 2 failing")).toBeVisible();
   await expect.element(screen.getByText("ad4bd06")).not.toBeInTheDocument();
 
-  await screen.getByRole("button", { name: "Other workflow runs: 1" }).click();
+  await screen.getByRole("button", { name: /1 of 2 failing/ }).click();
+  await expect.element(screen.getByText("ac3fe73")).toBeVisible();
   await expect.element(screen.getByText("ad4bd06")).toBeVisible();
   // A status refresh must not change which run an expanded row dismisses.
-  const runOrder = () => Array.from(screen.container.querySelectorAll("a"), (link) => link.href);
+  const runOrder = () =>
+    Array.from(
+      document.querySelectorAll<HTMLAnchorElement>("[data-slot=popover-popup] a"),
+      (link) => link.href,
+    );
   const before = runOrder();
+  expect(before).toEqual([running.url, failed.url]);
   await screen.rerender(dock([running, { ...failed, conclusion: "success" }]));
   await expect.element(screen.getByText("Passed")).toBeVisible();
   expect(runOrder()).toEqual(before);
@@ -167,11 +198,10 @@ it("groups PR and workflow watches without hiding unrelated work or stopping the
   ).toBe(false);
   state.remove.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   await using screen = await render(dock([workflow], true, [pr], 800));
+  await screen.getByRole("button", { name: /1 of 2 pending/ }).click();
   const prLink = screen.getByRole("link", { name: "p0code/p0code#296" });
   await expect.element(prLink).toHaveAttribute("href", pr.url);
   await expect.element(screen.getByText("Queued")).toBeVisible();
-  const rows = screen.container.querySelectorAll("[data-composer-banner-row]");
-  expect(rows[0]!.getBoundingClientRect().top).toBeCloseTo(rows[1]!.getBoundingClientRect().top, 0);
   await screen.getByRole("button", { name: "Stop watching #296" }).click();
   expect(state.remove).toHaveBeenCalledExactlyOnceWith({
     environmentId: threadRef.environmentId,
@@ -191,7 +221,7 @@ it("groups PR and workflow watches without hiding unrelated work or stopping the
     screen.container.querySelector("[data-composer-shoulder-tab]")!.getBoundingClientRect().left,
   );
   await screen.rerender(dock([], true, [pr]));
-  await expect.element(screen.getByText("Watching")).toBeVisible();
+  await expect.element(screen.getByText("#296 · Watching")).toBeVisible();
 });
 
 function watchedPullRequest(): ThreadPullRequestLink {
@@ -239,10 +269,11 @@ it("surfaces a blocked PR ahead of passing checks and dismisses only that watch"
   } as const;
   state.remove.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   await using screen = await render(dock([], true, [passing, failed]));
+  await screen.getByRole("button", { name: /1 of 2 failing/ }).click();
   await expect
     .element(screen.getByRole("link", { name: "p0code/p0code#302" }))
     .toHaveAttribute("href", failed.url);
-  await expect.element(screen.getByText("Failed")).toBeVisible();
+  await expect.element(screen.getByText("Checks failed")).toBeVisible();
   await screen.getByRole("button", { name: "Stop watching #302" }).click();
   expect(state.remove).toHaveBeenCalledExactlyOnceWith({
     environmentId: threadRef.environmentId,
@@ -261,6 +292,6 @@ it("surfaces a blocked PR ahead of passing checks and dismisses only that watch"
     ]),
   );
   await expect.element(screen.getByText("Has conflicts")).toBeVisible();
-  await screen.getByRole("button", { name: "More" }).click();
+
   await expect.element(screen.getByText("All checks passed")).toBeVisible();
 });
