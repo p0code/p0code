@@ -14501,7 +14501,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             latestRequest = { messageId: message.event.message.id, at: yield* DateTime.now };
           } else if (
             message.type === "assistant" &&
-            latestRequest?.messageId === message.message.id
+            latestRequest !== undefined &&
+            latestRequest.messageId === message.message.id
           ) {
             answerRequestedAt.set(message, latestRequest.at);
           }
