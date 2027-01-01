@@ -426,8 +426,12 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
             className={cn("data-open:pointer-events-auto", state.className)}
             onWheel={(event) => {
               // The popup is portaled, so the wheel cannot chain to the list under it.
-              if (event.ctrlKey || holdsSelection()) return;
-              if (scrollsInside(event.currentTarget, event.target)) return;
+              const popup = event.currentTarget;
+              if (event.ctrlKey || scrollsInside(popup, event.target)) return;
+              // Dismissing the popup also removes any text selected for copying.
+              const selection = popup.ownerDocument.getSelection();
+              if (selection && !selection.isCollapsed && popup.contains(selection.anchorNode))
+                return;
               api.dismiss(state.anchor);
             }}
             onMouseEnter={() => api.holdOpen()}
