@@ -8,7 +8,9 @@ import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   EventId,
+  type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
+  ProjectId,
   ProviderInstanceId,
   ProviderThreadId,
   type ResolvedMcpServer,
@@ -18,6 +20,7 @@ import {
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -241,26 +244,40 @@ const registry = Layer.succeed(
   }),
 );
 
-const projections = Layer.mock(ProjectionStore.ProjectionStoreV2)({
-  getThreadShell: (threadId) =>
-    Effect.succeed(
-      threadId === threadA || threadId === threadB
-        ? ({ projectId: null, toolOverrides: undefined } as never)
-        : null,
-    ),
-  getThreadRecords: () =>
-    Effect.succeed({
-      runs: [
-        {
-          id: RunId.make("run-a"),
-          status: "running",
-          rootNodeId: null,
-          providerThreadId: ProviderThreadId.make("provider-thread-a"),
-          providerInstanceId: claude,
-        },
-      ],
-    } as never),
-});
+const mockProjections = (deletedThread?: ThreadId) =>
+  Layer.mock(ProjectionStore.ProjectionStoreV2)({
+    findThread: (threadId) =>
+      Effect.succeed(
+        threadId === threadA || threadId === threadB
+          ? ({
+              id: threadId,
+              projectId: ProjectId.make("project-a"),
+              providerInstanceId: claude,
+              deletedAt: threadId === deletedThread ? DateTime.makeUnsafe(0) : null,
+            } as OrchestrationV2AppThread)
+          : null,
+      ),
+    getThreadShell: (threadId) =>
+      Effect.succeed(
+        threadId === threadA || threadId === threadB
+          ? ({ projectId: null, toolOverrides: undefined } as never)
+          : null,
+      ),
+    getThreadRecords: () =>
+      Effect.succeed({
+        runs: [
+          {
+            id: RunId.make("run-a"),
+            status: "running",
+            rootNodeId: null,
+            providerThreadId: ProviderThreadId.make("provider-thread-a"),
+            providerInstanceId: claude,
+          },
+        ],
+      } as never),
+  });
+
+const projections = mockProjections();
 
 /** Events the relay writes to threads, such as its Sign in notices. */
 const written: Array<OrchestrationV2DomainEvent> = [];
@@ -290,6 +307,7 @@ const shared = McpGateway.layer.pipe(
 const handlerFor = (
   services: Context.Context<McpGateway.McpGateway | McpClientOAuth.McpClientOAuth>,
   options: { readonly enabled: boolean; readonly servers: ReadonlyArray<ResolvedMcpServer> },
+  store = projections,
 ) =>
   Effect.acquireRelease(
     Effect.sync(() =>
@@ -297,9 +315,9 @@ const handlerFor = (
         McpGatewayHttp.layer.pipe(
           Layer.provide(Layer.succeedContext(services)),
           Layer.provide(registry),
-          Layer.provide(projections),
+          Layer.provide(store),
           Layer.provide(
-            McpSignInNotices.layer.pipe(Layer.provide(Layer.mergeAll(projections, eventSink, ids))),
+            McpSignInNotices.layer.pipe(Layer.provide(Layer.mergeAll(store, eventSink, ids))),
           ),
           Layer.provide(
             ServerSettings.ServerSettingsService.layerTest({
@@ -616,22 +634,12 @@ it.live("refuses every request it can't tie to the routed session and current se
       413,
     );
     // A deleted thread keeps its row, but its credential reaches nothing.
-    const thread = yield* Context.get(services, ProjectionStore.ProjectionStoreV2).getThread(
-      threadA,
+    const { handler: deleted } = yield* handlerFor(
+      services,
+      { enabled: true, servers },
+      mockProjections(threadA),
     );
-    yield* Context.get(services, EventSink.EventSinkV2).write({
-      commandId: CommandId.make("command:delete:thread-a"),
-      events: [
-        {
-          id: EventId.make("event:delete:thread-a"),
-          type: "thread.deleted",
-          threadId: threadA,
-          occurredAt: thread.updatedAt,
-          payload: { ...thread, deletedAt: thread.updatedAt },
-        },
-      ],
-    });
-    assert.strictEqual(yield* status(handler, "/mcp/up/logs", { bearer: "session-a" }), 404);
+    assert.strictEqual(yield* status(deleted, "/mcp/up/logs", { bearer: "session-a" }), 404);
     assert.deepStrictEqual(upstream.hits, []);
   }).pipe(Effect.scoped),
 );
