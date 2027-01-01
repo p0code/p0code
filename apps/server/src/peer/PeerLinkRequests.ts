@@ -6,8 +6,8 @@ import * as ServerSettings from "../serverSettings.ts";
  * `PeerLinks.link`, never into the transcript or the agent's context. Asking does not wait
  * (provider CLIs abandon a long tool call): the answer reaches the agent as a notification.
  */
-import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import {
+  type AuthMcpClientAccess,
   CommandId,
   type EnvironmentId,
   MessageId,
