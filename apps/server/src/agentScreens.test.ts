@@ -13,6 +13,7 @@ import {
   AgentScreens,
   DesktopControl,
   makeDesktopViewer,
+  makeHostScreens,
   readAgentScreen,
 } from "./agentScreens.ts";
 
@@ -214,4 +215,60 @@ it.effect("closes a failed, timed out or interrupted launch and allows retry", (
     yield* Fiber.interrupt(cancelled);
     expect(sockets.at(-1)?.destroyed).toBe(true);
   }),
+);
+
+it.effect(
+  "starts one private desktop on explicit launch without an adapter and expires its controls",
+  () =>
+    Effect.gen(function* () {
+      let starts = 0;
+      let stops = 0;
+      let refused = false;
+      const host = makeHostScreens(
+        async () => {
+          if (!refused) return new Response(null, { status: 503 });
+          throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+        },
+        async () => {
+          starts++;
+          let alive = true;
+          return {
+            env: { DISPLAY: ":151", XAUTHORITY: "/test/auth" },
+            controlId: String(starts).repeat(64),
+            alive: () => alive,
+            frame: async () => "jpeg",
+            stop: () => {
+              alive = false;
+              stops++;
+            },
+          };
+        },
+      );
+      const scope = yield* Scope.make();
+      const view = yield* Scope.provide(
+        makeDesktopViewer.pipe(Effect.provideService(AgentScreens, host)),
+        scope,
+      );
+      expect(yield* view(launch)).toEqual({ status: "unavailable" });
+      refused = true;
+      expect(yield* view({})).toEqual(empty);
+      expect(yield* view({ ...launch, screenId: "0" })).toEqual({ status: "unavailable" });
+      expect(starts).toBe(0);
+      const [first, second] = yield* Effect.all([view(launch), view(launch)], {
+        concurrency: "unbounded",
+      });
+      expect(first).toEqual(second);
+      if (first.status !== "ready" || !first.leaseId) throw new Error("Missing lease");
+      expect(first.ownedScreenId).toBe("0");
+      expect(starts).toBe(1);
+      expect(yield* host.read({ screenId: "0" })).toEqual({ status: "frame", jpeg: "jpeg" });
+      expect(yield* view({ screenId: "0" })).toMatchObject({ controlId: "1".repeat(64) });
+      expect(yield* view({ stopId: "0", leaseId: first.leaseId })).toEqual(empty);
+      yield* view(launch);
+      yield* view({ stopId: "0", leaseId: first.leaseId });
+      expect(stops).toBe(1);
+      expect(yield* view({ screenId: "0" })).toMatchObject({ controlId: "2".repeat(64) });
+      yield* Scope.close(scope, Exit.void);
+      expect(stops).toBe(2);
+    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
 );

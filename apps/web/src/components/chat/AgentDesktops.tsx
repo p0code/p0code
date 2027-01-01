@@ -220,7 +220,8 @@ function DesktopSession({ read, control, visible, threadRef }: SessionProps) {
           >
             {list.screens.map(({ id, label }) => (
               <option key={id} value={id}>
-                {id} · {label || gt`Desktop`}
+                {id === "0" ? null : `${id} · `}
+                {label || gt`Desktop`}
               </option>
             ))}
           </select>
@@ -281,7 +282,7 @@ function DesktopSession({ read, control, visible, threadRef }: SessionProps) {
         <p
           role="alert"
           className="border-b px-3 py-2 text-xs text-destructive"
-        >{gt`Control stopped. Check that agent-screens and xdotool are available on this machine, then try again.`}</p>
+        >{gt`Control stopped. Check that the desktop is running and xdotool is installed.`}</p>
       )}
       <div className="relative flex min-h-0 flex-1 items-center justify-center bg-muted/20">
         {control && controlling && controlling === controlId && current && (
@@ -310,7 +311,7 @@ function DesktopSession({ read, control, visible, threadRef }: SessionProps) {
                 : status === "unavailable"
                   ? gt`Can’t reach agent-screens. Check that the adapter is running on this machine.`
                   : status === "launchFailed"
-                    ? gt`To start a desktop, run the agent-screens daemon and p0code as the same user on Linux.`
+                    ? gt`Couldn’t start the desktop. Check the Linux desktop packages or the agent-screens service on this machine.`
                     : status === "stopFailed"
                       ? gt`Couldn’t stop this desktop.`
                       : status === "stopping"

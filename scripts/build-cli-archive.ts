@@ -647,6 +647,10 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   const executablePath = path.join(contentDir, executableName);
   if (input.platform === "linux") {
     yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
+    yield* fs.copyFile(
+      path.join(repoRoot, "scripts/install-linux-desktop.sh"),
+      path.join(contentDir, "install-linux-desktop.sh"),
+    );
   }
   if (input.platform === "linux" && input.arch === "arm64") {
     const bytes = yield* fs.readFile(executablePath);

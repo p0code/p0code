@@ -20,18 +20,47 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { startLinuxDesktop, type LinuxDesktop } from "./linuxDesktop.ts";
 import * as ProcessRunner from "./processRunner.ts";
 
 type AdapterResult =
-  | typeof AgentScreenList.Type
+  | (typeof AgentScreenList.Type & { readonly native?: true })
   | Extract<AgentScreenResult, { status: "frame" }>
   | { readonly status: "missing" | "unavailable" };
 
-export class AgentScreens extends Context.Reference<{
+interface HostScreens {
+  readonly native?: { current?: LinuxDesktop; readonly start: typeof startLinuxDesktop };
   readonly read: (input: AgentScreenInput) => Effect.Effect<AdapterResult>;
-}>("p0/AgentScreens", {
-  defaultValue: () => ({ read: readAgentScreen }),
+}
+export class AgentScreens extends Context.Reference<HostScreens>("p0/AgentScreens", {
+  defaultValue: () => makeHostScreens(),
 }) {}
+
+// Slot zero is reserved for the in-process launcher. The external daemon uses 1..40.
+// Share the read path with the read-only MCP tool, never its launch or input rights.
+export function makeHostScreens(
+  send: typeof fetch = fetch,
+  start = startLinuxDesktop,
+): HostScreens {
+  const native: { current?: LinuxDesktop; start: typeof startLinuxDesktop } = { start };
+  const read = Effect.fn("AgentScreens.read")(function* (
+    input: AgentScreenInput,
+  ): Effect.fn.Return<AdapterResult> {
+    const desktop = native.current;
+    if (desktop?.alive()) {
+      if (input.screenId === undefined)
+        return { status: "ready", screens: [{ id: "0", label: "p0code" }] };
+      if (input.screenId !== "0") return { status: "missing" };
+      return yield* Effect.tryPromise({
+        try: async () => ({ status: "frame" as const, jpeg: await desktop.frame() }),
+        catch: () => "capture failed" as const,
+      }).pipe(Effect.orElseSucceed(() => ({ status: "unavailable" as const })));
+    }
+    const platform = yield* HostProcess.Platform;
+    return yield* readAgentScreen(input, send, platform === "linux");
+  });
+  return { native, read };
+}
 
 const decodeScreens = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
@@ -59,7 +88,11 @@ async function readBody(response: Response, limit: number) {
 }
 
 // Only these two GETs to the environment's local agent-screens adapter are supported.
-export function readAgentScreen({ screenId }: AgentScreenInput, send: typeof fetch = fetch) {
+export function readAgentScreen(
+  { screenId }: AgentScreenInput,
+  send: typeof fetch = fetch,
+  allowNative = false,
+) {
   return Effect.tryPromise({
     try: async (signal): Promise<AdapterResult> => {
       if (screenId !== undefined && !validId(screenId)) return { status: "missing" };
@@ -93,8 +126,22 @@ export function readAgentScreen({ screenId }: AgentScreenInput, send: typeof fet
         return { status: "unavailable" };
       return { status: "frame", jpeg: jpeg.toString("base64") };
     },
-    catch: () => "adapter unavailable" as const,
-  }).pipe(Effect.orElseSucceed(() => ({ status: "unavailable" }) as const));
+    // A missing listener allows native startup. Never replace an adapter that
+    // answered with an error, timed out, or returned a malformed list.
+    catch: (error): AdapterResult => {
+      const cause = error instanceof Error ? error.cause : undefined;
+      if (
+        allowNative &&
+        screenId === undefined &&
+        cause &&
+        typeof cause === "object" &&
+        "code" in cause &&
+        cause.code === "ECONNREFUSED"
+      )
+        return { status: "ready", screens: [], native: true };
+      return { status: "unavailable" };
+    },
+  }).pipe(Effect.catch(Effect.succeed));
 }
 
 export const DesktopControl = Context.Reference<() => NodeStream.Duplex | undefined>(
@@ -158,8 +205,17 @@ export const makeDesktopViewer = Effect.gen(function* () {
   let closed = false;
   // The daemon destroys only the desktop created on this connection when it closes.
   let control: DesktopConnection | undefined;
-  const liveLease = () => (control?.socket.destroyed ? undefined : control?.lease);
+  let local:
+    | { desktop: LinuxDesktop; lease: { ownedScreenId: string; leaseId: string } }
+    | undefined;
+  const liveLease = () =>
+    local?.desktop.alive() ? local.lease : control?.socket.destroyed ? undefined : control?.lease;
   const release = () => {
+    if (local) {
+      local.desktop.stop();
+      if (adapter.native?.current === local.desktop) delete adapter.native.current;
+      local = undefined;
+    }
     control?.socket.destroy();
     control = undefined;
   };
@@ -170,8 +226,11 @@ export const makeDesktopViewer = Effect.gen(function* () {
     }),
   );
 
-  const list = Effect.fn("DesktopViewer.list")(function* (): Effect.fn.Return<AgentScreenResult> {
-    const result = yield* adapter.read({});
+  const list = Effect.fn("DesktopViewer.list")(function* (
+    known?: AdapterResult,
+  ): Effect.fn.Return<AgentScreenResult> {
+    const result = known ?? (yield* adapter.read({}));
+    if (result.status === "ready" && result.native) return { status: "ready", screens: [] };
     const owner = liveLease();
     if (
       result.status === "ready" &&
@@ -191,11 +250,26 @@ export const makeDesktopViewer = Effect.gen(function* () {
         return yield* list();
       }
 
-      const current = yield* list();
+      const current = yield* adapter.read({});
       if (current.status !== "ready" || current.screens.length > 0 || liveLease()) {
-        return current;
+        return yield* list(current);
       }
       if (closed || platform !== "linux") return { status: "launchFailed" };
+      if (current.native && adapter.native) {
+        const native = adapter.native;
+        const desktop = yield* Effect.tryPromise({
+          try: (signal) => native.start(signal),
+          catch: () => "desktop unavailable" as const,
+        }).pipe(Effect.orElseSucceed(() => undefined));
+        if (!desktop) return { status: "launchFailed" };
+        if (closed) {
+          desktop.stop();
+          return { status: "launchFailed" };
+        }
+        native.current = desktop;
+        local = { desktop, lease: { ownedScreenId: "0", leaseId: NodeCrypto.randomUUID() } };
+        return yield* list();
+      }
       const socket = yield* Effect.try({
         try: connect,
         catch: () => "control unavailable" as const,
@@ -212,7 +286,7 @@ export const makeDesktopViewer = Effect.gen(function* () {
     },
     Effect.ensuring(
       Effect.sync(() => {
-        if (!control?.lease) release();
+        if (!liveLease()) release();
       }),
     ),
     lock.withPermits(1),
@@ -222,7 +296,12 @@ export const makeDesktopViewer = Effect.gen(function* () {
     input: AgentDesktopInput,
   ): Effect.fn.Return<AgentScreenResult> {
     if (input.screenId !== undefined) {
-      const controlId = platform === "linux" ? yield* desktopGeneration(input.screenId) : undefined;
+      const controlId =
+        platform !== "linux"
+          ? undefined
+          : input.screenId === "0"
+            ? adapter.native?.current?.controlId
+            : yield* desktopGeneration(input.screenId);
       const result = yield* adapter.read({ screenId: input.screenId });
       return controlId && result.status === "frame" ? { ...result, controlId } : result;
     }
@@ -240,7 +319,7 @@ const desktopGeneration = Effect.fnUntraced(function* (id: string) {
   const now = yield* Clock.currentTimeMillis;
   return yield* Effect.tryPromise({
     try: async () => {
-      if (!validSlot(id)) return undefined;
+      if (id === "0" || !validSlot(id)) return undefined;
       const stat = await NodeFSP.lstat(`/tmp/.X11-unix/X${100 + Number(id)}`, { bigint: true });
       const uid = process.getuid?.();
       if (!stat.isSocket() || uid === undefined || stat.uid !== BigInt(uid)) return undefined;
@@ -297,6 +376,7 @@ const inputTool = (home: string, architecture: NodeJS.Architecture) =>
   }).pipe(Effect.orElseSucceed(() => ({ command: "xdotool", env: {} })));
 
 export const makeDesktopController = Effect.gen(function* () {
+  const { native } = yield* AgentScreens;
   const runner = yield* ProcessRunner.make();
   const tool = yield* Effect.cached(
     inputTool(yield* HostProcess.HomeDirectory, yield* HostProcess.Architecture),
@@ -308,16 +388,29 @@ export const makeDesktopController = Effect.gen(function* () {
     function* (input: AgentDesktopControlInput) {
       if (platform !== "linux" || !validInput(input)) return false;
       const { screenId, controlId, action } = input;
-      if (!(yield* registered(connect, screenId))) return false;
+      const desktop = screenId === "0" ? native?.current : undefined;
+      if (
+        screenId === "0"
+          ? !desktop?.alive() || desktop.controlId !== controlId
+          : !(yield* registered(connect, screenId))
+      )
+        return false;
 
-      const { command, env } = yield* tool;
+      const { command, env } = desktop
+        ? { command: "/usr/bin/xdotool", env: desktop.env }
+        : yield* tool;
       const execute = Effect.fnUntraced(function* (args: string[], stdin?: string) {
-        if ((yield* desktopGeneration(screenId)) !== controlId) return undefined;
+        if (
+          desktop
+            ? !desktop.alive() || native?.current !== desktop
+            : (yield* desktopGeneration(screenId)) !== controlId
+        )
+          return undefined;
         const result = yield* runner.run({
           command,
           args,
           stdin,
-          env: { ...env, DISPLAY: `:${100 + Number(screenId)}` },
+          env: desktop ? desktop.env : { ...env, DISPLAY: `:${100 + Number(screenId)}` },
           timeout: "2 seconds",
           maxOutputBytes: 1024,
         });

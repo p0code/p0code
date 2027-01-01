@@ -2992,6 +2992,14 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ],
       // Debian 13 and Ubuntu 24.04 use 64-bit-time names; retain old-name fallbacks.
       depends: [
+        "xvfb",
+        "icewm",
+        "xterm",
+        "xdotool",
+        "dbus-daemon",
+        "imagemagick",
+        "xfonts-base",
+        "x11-xserver-utils",
         "libasound2t64 | libasound2",
         "libatspi2.0-0t64 | libatspi2.0-0",
         "libgbm1",
@@ -3013,6 +3021,13 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ],
       // Fedora package names for the same libraries the deb depends on.
       depends: [
+        "xorg-x11-server-Xvfb",
+        "icewm",
+        "xterm",
+        "xdotool",
+        "dbus-daemon",
+        "ImageMagick",
+        "xsetroot",
         "alsa-lib",
         "at-spi2-core",
         "gtk3",
@@ -4153,6 +4168,8 @@ UNIT_PATH="$SYSTEMD_USER_DIR/${P0D_SYSTEMD_UNIT_NAME}"
 mkdir -p "$INSTALL_DIR" "$HOME/.p0code/bin" "$HOME_DIR" "$SYSTEMD_USER_DIR"
 cp -R "$SCRIPT_DIR/." "$INSTALL_DIR/"
 
+sh "$INSTALL_DIR/install-linux-desktop.sh" || echo "Desktop setup failed. You can retry the package command above." >&2
+
 LEGACY_CMD="node $INSTALL_DIR/sidecar/apps/server/dist/bin.mjs"
 if [ -x "$INSTALL_DIR/bin/p0d" ]; then
   ln -sf "$INSTALL_DIR/bin/p0d" "$HOME/.p0code/bin/p0d"
@@ -4298,6 +4315,10 @@ export const buildBackendArtifact = Effect.fn("buildBackendArtifact")(function* 
     );
     const installPath = path.join(packageRoot, "install.sh");
     const uninstallPath = path.join(packageRoot, "uninstall.sh");
+    yield* fs.copyFile(
+      path.join(input.repoRoot, "scripts/install-linux-desktop.sh"),
+      path.join(packageRoot, "install-linux-desktop.sh"),
+    );
     yield* fs.writeFileString(installPath, renderLinuxBackendInstallScript());
     yield* fs.writeFileString(uninstallPath, renderLinuxBackendUninstallScript());
     yield* fs.chmod(installPath, 0o755).pipe(Effect.ignore);

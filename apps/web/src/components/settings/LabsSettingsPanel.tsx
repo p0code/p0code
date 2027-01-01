@@ -232,7 +232,7 @@ function AgentScreensRow() {
       serverScoped
       {...searchableSetting("agent-screens")}
       settingKeys={["agentScreensEnabled"]}
-      description={gt`Let full-access agents list desktops and view screenshots through this machine’s agent-screens adapter, even when the viewer is closed.`}
+      description={gt`Let full-access agents list virtual desktops and view screenshots even when the viewer is closed.`}
       control={
         <ScopedSwitch
           settingKeys={["agentScreensEnabled"]}

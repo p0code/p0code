@@ -1413,6 +1413,11 @@ it.effect(
       assert.include(macEntries, `p0d-0.2.0-darwin-arm64/service/${P0D_LAUNCHD_LABEL}.plist`);
       assert.include(macEntries, "p0d-0.2.0-darwin-arm64/install.sh");
 
+      yield* fs.makeDirectory(path.join(root, "scripts"), { recursive: true });
+      yield* fs.copyFile(
+        path.join(import.meta.dirname, "install-linux-desktop.sh"),
+        path.join(root, "scripts/install-linux-desktop.sh"),
+      );
       const linuxArchive = yield* buildBackendArtifact({
         repoRoot: root,
         serverDistDir,
@@ -1441,6 +1446,7 @@ it.effect(
       assert.equal(Number(yield* linuxList.exitCode), 0);
       assert.include(linuxEntries, `p0d-0.2.0-linux-x64/service/${P0D_SYSTEMD_UNIT_NAME}`);
       assert.include(linuxEntries, "p0d-0.2.0-linux-x64/install.sh");
+      assert.include(linuxEntries, "p0d-0.2.0-linux-x64/install-linux-desktop.sh");
 
       const winArchive = yield* buildBackendArtifact({
         repoRoot: root,

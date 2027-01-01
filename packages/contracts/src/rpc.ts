@@ -1734,7 +1734,7 @@ const desktopCoordinate = Schema.Number.check(Schema.isBetween({ minimum: 0, max
 const desktopPoint = { x: desktopCoordinate, y: desktopCoordinate };
 const desktopControlId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
 export const AgentDesktopControlInput = Schema.Struct({
-  screenId: Schema.String.check(Schema.isPattern(/^(?:[1-9]|[1-3][0-9]|40)$/)),
+  screenId: Schema.String.check(Schema.isPattern(/^(?:[0-9]|[1-3][0-9]|40)$/)),
   controlId: desktopControlId,
   action: Schema.Union([
     Schema.Struct({ type: Schema.Literal("move"), ...desktopPoint }),

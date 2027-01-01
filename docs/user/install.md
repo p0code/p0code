@@ -91,6 +91,12 @@ WSL is optional. To run agents inside a Linux distro, see
 
 ### Linux
 
+The DEB and RPM packages install the tools for [Agent Desktops](./outside-agents.md#view-and-control-agent-desktops).
+The Linux shell installers offer them during setup. For unattended installs, set
+`P0CODE_LINUX_DESKTOP=1` with package manager privileges or `0` to skip.
+AppImage users and existing CLI installations can install these tools separately.
+The virtual display starts only when you open Desktops.
+
 AppImage and `.deb` downloads are available for x86_64 and ARM64. Check your
 architecture with `uname -m`: for `x86_64`, choose a file ending in
 `x86_64.AppImage` or `amd64.deb`; for `aarch64`, choose `arm64.AppImage` or
