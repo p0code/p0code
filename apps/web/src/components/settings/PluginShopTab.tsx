@@ -38,6 +38,8 @@ import { PluginConsentDialog } from "./PluginConsentDialog";
 import { MultiRegionSetup } from "./MultiRegionSetup";
 import { PluginEnableDialog } from "./PluginEnableDialog";
 import {
+  bundledStatus,
+  TestVmGuide,
   PluginConfigureButton,
   PluginMessage,
   PluginPermissionList,
@@ -422,7 +424,7 @@ export function PluginShopTab({
                       plugin.state === "disabled" ? (
                         plugin.manifest.description
                       ) : (
-                        <PluginStatusLabel status={plugin.state} />
+                        <PluginStatusLabel status={bundledStatus(plugin)} />
                       ),
                     ariaLabel: gt`${{ name: plugin.manifest.name }}, included with p0code`,
                   })),
@@ -637,6 +639,7 @@ function BundledPluginDetail({
   const gt = useGT();
   const { manifest } = plugin;
   const deploy = isDeployPlugin(plugin);
+  const needsSetup = bundledStatus(plugin) === "setup";
   const Icon = deploy ? RocketIcon : PuzzleIcon;
   return (
     <div className="space-y-6 px-4 sm:px-5">
@@ -653,12 +656,12 @@ function BundledPluginDetail({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {deploy ? (
+          {deploy || needsSetup ? (
             <Button
               size="sm"
               disabled={disabled}
               aria-label={gt`Set up ${{ name: manifest.name }}`}
-              onClick={onSetUp}
+              onClick={deploy ? onSetUp : onTurnOn}
             >
               {working ? <Spinner /> : null}
               <T>Set up</T>
@@ -687,7 +690,7 @@ function BundledPluginDetail({
             </Button>
           ) : null}
           <span className="text-xs text-muted-foreground">
-            <PluginStatusLabel status={plugin.state} />
+            <PluginStatusLabel status={bundledStatus(plugin)} />
           </span>
         </div>
         {deploy && plugin.state !== "running" ? (
@@ -699,6 +702,7 @@ function BundledPluginDetail({
       </div>
       <p className="text-sm whitespace-pre-line">{manifest.description}</p>
       {manifest.id === "multi-region" ? <MultiRegionSetup /> : null}
+      {manifest.id === "test-vms" ? <TestVmGuide /> : null}
       <PluginPermissionList
         capabilities={manifest.capabilities}
         externalServices={manifest.externalServices}

@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { requiredScopesForRpcCall } from "../auth/RpcAuthorization.ts";
+import { testVmPlugin } from "./testVm.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   BundledPlugins,
@@ -211,6 +212,7 @@ const layerHost = pluginHostLayer.pipe(
         plugins: [
           echo,
           broken,
+          testVmPlugin,
           advisor,
           undeclaredAdvisor,
           routesWithoutCapability,
@@ -282,6 +284,18 @@ describe("PluginHost", () => {
         assert.include(events, "stop:echo");
         assert.deepStrictEqual(revoked, ["echo"]);
         assert.isNull(yield* host.route("/api/echo/ping"));
+      }),
+    );
+
+    it.effect("does not persist paid VM activation without a valid configuration", () =>
+      Effect.gen(function* () {
+        const host = yield* PluginHost;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const pluginId = testVmPlugin.manifest.id;
+        const error = yield* host.setEnabled({ pluginId, enabled: true }).pipe(Effect.flip);
+        assert.include(error.message, "plugins/test-vms/config.json");
+        assert.isUndefined((yield* settings.getSettings).plugins[pluginId]);
+        assert.strictEqual((yield* snapshotOf(pluginId))?.state, "disabled");
       }),
     );
 

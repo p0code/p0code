@@ -21,7 +21,13 @@ import {
 import { PluginEnableDialog } from "./PluginEnableDialog";
 import { PluginInstaller } from "./PluginInstaller";
 import { MultiRegionSetup } from "./MultiRegionSetup";
-import { PluginConfigureButton, PluginMessage, PluginPermissionList, PluginRow } from "./PluginRow";
+import {
+  bundledStatus,
+  PluginConfigureButton,
+  PluginMessage,
+  PluginPermissionList,
+  PluginRow,
+} from "./PluginRow";
 import { PluginSettingsPanel } from "./PluginSettingsPanel";
 import { PluginSignInPanel } from "./PluginSignInPanel";
 import { PluginShopTab } from "./PluginShopTab";
@@ -223,6 +229,7 @@ function PluginRows({
       <div className="divide-y divide-border/50">
         {plugins.map((plugin) => {
           const { manifest } = plugin;
+          const status = bundledStatus(plugin);
           const open = openId === manifest.id;
           const Panel = plugin.state === "running" ? PLUGIN_PANELS[manifest.id]?.Panel : undefined;
           return (
@@ -231,7 +238,7 @@ function PluginRows({
               id={manifest.id}
               icon={manifest.capabilities.includes("deploy:provider") ? RocketIcon : PuzzleIcon}
               name={manifest.name}
-              status={plugin.state}
+              status={status}
               meta={<span className="font-mono wrap-anywhere">{manifest.version}</span>}
               description={manifest.description}
               permissions={plugin.enabled ? [] : manifest.capabilities}
@@ -239,7 +246,17 @@ function PluginRows({
               onOpenChange={(next) => onOpenIdChange(next ? manifest.id : null)}
               actions={
                 <>
-                  {plugin.state === "failed" && plugin.enabled ? (
+                  {status === "setup" ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!canManage}
+                      aria-label={gt`Set up ${{ name: manifest.name }}`}
+                      onClick={() => setEnabling(plugin)}
+                    >
+                      <T>Set up</T>
+                    </Button>
+                  ) : plugin.state === "failed" && plugin.enabled ? (
                     <Button
                       size="sm"
                       variant="outline"
@@ -262,19 +279,36 @@ function PluginRows({
                       onOpenRow={() => onOpenIdChange(manifest.id)}
                     />
                   )}
-                  <Switch
-                    checked={plugin.enabled}
-                    disabled={!canManage || plugin.state === "starting"}
-                    aria-label={manifest.name}
-                    onCheckedChange={(enabled) => {
-                      if (enabled) setEnabling(plugin);
-                      else
+                  {status === "setup" ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!canManage}
+                      aria-label={gt`Turn off ${{ name: manifest.name }}`}
+                      onClick={() =>
                         void setEnabled({
                           environmentId,
-                          input: { pluginId: manifest.id, enabled },
-                        });
-                    }}
-                  />
+                          input: { pluginId: manifest.id, enabled: false },
+                        })
+                      }
+                    >
+                      <T>Turn off</T>
+                    </Button>
+                  ) : (
+                    <Switch
+                      checked={plugin.enabled}
+                      disabled={!canManage || plugin.state === "starting"}
+                      aria-label={manifest.name}
+                      onCheckedChange={(enabled) => {
+                        if (enabled) setEnabling(plugin);
+                        else
+                          void setEnabled({
+                            environmentId,
+                            input: { pluginId: manifest.id, enabled },
+                          });
+                      }}
+                    />
+                  )}
                 </>
               }
               details={

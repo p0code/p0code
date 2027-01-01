@@ -251,6 +251,16 @@ export const makeTestVms = Effect.fn("testVm.make")(function* (
   };
 });
 
+export const readTestVmConfig = Effect.fn("testVm.readConfig")(function* (dataDir: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+
+  return yield* fs.readFileString(path.join(dataDir, "config.json")).pipe(
+    Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(testVmConfig))),
+    Effect.mapError(() => fail("Check plugins/test-vms/config.json and the paid creation opt-in.")),
+  );
+});
+
 export const testVmPlugin = definePlugin({
   manifest: {
     id: "test-vms",
@@ -266,15 +276,8 @@ export const testVmPlugin = definePlugin({
   actions: testVmActions,
   start: Effect.gen(function* () {
     const context = yield* PluginContext;
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
+    const config = yield* readTestVmConfig(context.dataDir);
     const random = yield* SecureRandom.SecureRandom;
-    const config = yield* fs.readFileString(path.join(context.dataDir, "config.json")).pipe(
-      Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(testVmConfig))),
-      Effect.mapError(() =>
-        fail("Check plugins/test-vms/config.json and the paid creation opt-in."),
-      ),
-    );
     const { actions, expire } = yield* makeTestVms(
       config,
       context.storage,
