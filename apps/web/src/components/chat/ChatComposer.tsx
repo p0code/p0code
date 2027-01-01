@@ -121,6 +121,7 @@ import {
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import { observeResize } from "~/lib/observeResize";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
+import { isHTMLElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { threadContextAttachment } from "~/lib/threadContextAttachment";
 import { cn, isMacPlatform, randomUUID } from "~/lib/utils";
 
@@ -695,6 +696,7 @@ function createComposerCitationVoiceDraft(input: {
 }
 
 export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps) {
+  const view = useOwnerWindow();
   const gt = useGT();
   const m = useMessages();
   const {
@@ -2688,7 +2690,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerBlurFrameRef.current = null;
     }
     const activeElement = view.document.activeElement;
-    if (activeElement instanceof HTMLElement) {
+    if (isHTMLElementOfAnyWindow(activeElement)) {
       activeElement.blur();
     }
     setIsComposerFocused(false);
@@ -4075,7 +4077,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return;
       }
       if (
-        activeElement instanceof Node &&
+        activeElement !== null &&
         ((composerSurface && composerSurface.contains(activeElement)) ||
           (composerForm && composerForm.contains(activeElement)))
       ) {
