@@ -1275,6 +1275,11 @@ export function createServerEnvironmentAtoms<R, E>(
     E
   >,
   options: {
+    readonly viewSettings?: (
+      get: Atom.AtomContext,
+      environmentId: EnvironmentId,
+      settings: ServerConfig["settings"],
+    ) => ServerConfig["settings"];
     readonly initialConfigValueAtom: (
       environmentId: EnvironmentId,
     ) => Atom.Atom<ServerConfig | null>;
@@ -1371,10 +1376,12 @@ export function createServerEnvironmentAtoms<R, E>(
         config,
         get(fetchedWorkspaceSnapshotsAtom(environmentId)),
       );
-      if (merged === config) return config;
+      const settings =
+        options.viewSettings?.(get, environmentId, merged.settings) ?? merged.settings;
+      if (merged === config) return settings === config.settings ? config : { ...config, settings };
       // Keep provider identities stable across config events; the projection already reuses the rest.
       previousProviders = reuseUnchanged(previousProviders, merged.providers);
-      return { ...merged, providers: previousProviders };
+      return { ...merged, settings, providers: previousProviders };
     }).pipe(Atom.withLabel(`environment-data:server:config:${environmentId}`));
   });
   const updateStateValueAtom = Atom.family((environmentId: EnvironmentId) =>

@@ -1,4 +1,6 @@
 import {
+  AccountProfileId,
+  ACCOUNT_PROFILE_RPC_HEADER,
   AuthEnvironmentMaintainScope,
   AuthAdministrativeClientScopes,
   AuthPluginsManageScope,
@@ -37,6 +39,8 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import { newAccountProfile } from "@t3tools/shared/accountProfiles";
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as RpcTest from "effect/rpc/RpcTest";
 
 import {
@@ -494,6 +498,55 @@ describe("settings mutation authorization", () => {
     operation: "remove" as const,
     instanceId: ProviderInstanceId.make("codex_work"),
   };
+
+  it.effect("scopes a window profile to its authorized request without changing the default", () =>
+    Effect.gen(function* () {
+      const personal = AccountProfileId.make("personal");
+      const work = AccountProfileId.make("work");
+      const settings = yield* ServerSettingsService;
+      yield* settings.updateSettings({
+        accountProfiles: [
+          newAccountProfile(personal, "Personal", []),
+          newAccountProfile(work, "Work", []),
+        ],
+        activeAccountProfileId: personal,
+      });
+      const clientWith = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+        RpcTest.makeClient(group).pipe(
+          Effect.provide(
+            Layer.merge(
+              group.toLayerHandler(WS_METHODS.serverUpdateSettings, () =>
+                settings.getSettings.pipe(Effect.orDie),
+              ),
+              RpcAuthorization.layer(scopes),
+            ),
+          ),
+        );
+      const client = yield* clientWith([AuthSettingsWriteScope]);
+      const results = yield* Effect.forEach(
+        [work, personal, "deleted", ""],
+        (id) =>
+          client[WS_METHODS.serverUpdateSettings](
+            { patch: {} },
+            { headers: { [ACCOUNT_PROFILE_RPC_HEADER]: id } },
+          ),
+        { concurrency: "unbounded" },
+      );
+      expect(results.map((result) => result.activeAccountProfileId)).toEqual([
+        work,
+        personal,
+        personal,
+        personal,
+      ]);
+      const limited = yield* clientWith([AuthProvidersManageScope]);
+      const result = yield* limited[WS_METHODS.serverUpdateSettings](
+        { patch: {}, providerInstanceMutation },
+        { headers: { [ACCOUNT_PROFILE_RPC_HEADER]: work } },
+      );
+      expect(result.activeAccountProfileId).toBe(personal);
+      expect((yield* settings.getSettings).activeAccountProfileId).toBe(personal);
+    }).pipe(Effect.provide(ServerSettingsService.layerTest())),
+  );
 
   it.effect("allows provider-only mutations while denying mixed settings without their grant", () =>
     Effect.gen(function* () {

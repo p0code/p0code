@@ -1,4 +1,6 @@
 import {
+  ACCOUNT_PROFILE_RPC_HEADER,
+  AccountProfileId,
   CLIENT_GUARDED_RPC_SCOPES,
   type DeviceListInput,
   clientRpcRequiredScopes,
@@ -46,6 +48,8 @@ import * as Layer from "effect/Layer";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 import { isProviderSignOutPrompt } from "../orchestration-v2/CommandPolicy.ts";
 import { RpcCallerScopes } from "./RpcCallerScopes.ts";
+
+const isAccountProfileId = Schema.is(AccountProfileId);
 
 type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
@@ -486,7 +490,7 @@ export const layer = (
   scopes: ReadonlyArray<AuthEnvironmentScope>,
   onAuthorized?: (method: string, payload: unknown) => Effect.Effect<void>,
 ) =>
-  Layer.succeed(RpcScopeAuthorization)((effect, { rpc, payload }) => {
+  Layer.succeed(RpcScopeAuthorization)((effect, { rpc, payload, headers }) => {
     const requiredScopes = requiredScopesForRpcCall(rpc._tag, payload);
     const requiredScope = requiredScopes.find((scope) => !scopes.includes(scope));
     if (requiredScope !== undefined) return Effect.fail(rpcAuthorizationError(requiredScope));
@@ -494,7 +498,18 @@ export const layer = (
       onAuthorized === undefined
         ? effect
         : Effect.tap(effect, () => onAuthorized(rpc._tag, payload));
-    return Effect.provideService(authorized, RpcCallerScopes, RpcCallerScopes.of({ scopes }));
+    // Only callers who could change the shared default can select a profile for a request.
+    const profileId = headers[ACCOUNT_PROFILE_RPC_HEADER];
+    return Effect.provideService(
+      authorized,
+      RpcCallerScopes,
+      RpcCallerScopes.of({
+        scopes,
+        ...(scopes.includes(AuthSettingsWriteScope) && isAccountProfileId(profileId)
+          ? { accountProfileId: profileId }
+          : {}),
+      }),
+    );
   });
 
 /** Retrying can install or restart tools even though ordinary listing is readable. */

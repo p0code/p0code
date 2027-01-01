@@ -31,9 +31,16 @@ import { environmentAtomList } from "./environmentAtomList";
 import { primaryEnvironmentIdAtom, localEnvironmentIdAtom } from "./primaryEnvironment";
 import { environmentSession } from "./session";
 import { reuseProvidersIgnoringCheckedAt } from "./serverProviders.logic";
+import { windowAccountProfileAtom, windowProfileSettings } from "./windowAccountProfile";
 
 export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRuntime, {
   initialConfigValueAtom: environmentSession.initialConfigValueAtom,
+  viewSettings: (get, environmentId, settings) =>
+    windowProfileSettings(
+      settings,
+      get(primaryEnvironmentIdAtom) ?? environmentId,
+      get(windowAccountProfileAtom),
+    ),
   ...WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS,
   omitRefreshedProviders: true,
 });

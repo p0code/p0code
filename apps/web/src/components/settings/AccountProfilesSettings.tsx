@@ -33,6 +33,7 @@ import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PlusIcon, Trash2Icon } fr
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 
+import { setActiveAccountProfile } from "../../state/accountProfiles";
 import { accountProfileShortcutLabel } from "../../accountProfileShortcuts";
 import {
   updateClientSettings,
@@ -107,21 +108,12 @@ export function AccountProfilesSettings({
         machines.map((machine) => machine.environmentId),
       ),
     ];
-    const hasActive = profiles.some((profile) => profile.id === settings.activeAccountProfileId);
-    updateSettings({
-      accountProfiles: nextProfiles,
-      ...(!hasActive ? { activeAccountProfileId: id } : {}),
-    });
+    saveProfiles(nextProfiles);
     setEditingId(id);
   };
   const removeProfile = (id: AccountProfileId) => {
     const remaining = profiles.filter((profile) => profile.id !== id);
-    updateSettings({
-      accountProfiles: remaining,
-      ...(settings.activeAccountProfileId === id
-        ? { activeAccountProfileId: remaining[0]?.id ?? null }
-        : {}),
-    });
+    saveProfiles(remaining);
     setEditingId(null);
   };
 
@@ -146,7 +138,7 @@ export function AccountProfilesSettings({
             value={settings.activeAccountProfileId ?? null}
             disabled={readOnly || profiles.length === 0}
             onValueChange={(value) => {
-              if (value !== null) updateSettings({ activeAccountProfileId: value });
+              if (value !== null) void setActiveAccountProfile(environmentId, value);
             }}
           >
             <SelectTrigger size="sm" className="w-40" aria-label={gt`Active profile`}>

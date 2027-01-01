@@ -49,6 +49,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import { withAccountProfile } from "@t3tools/shared/accountProfiles";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
 import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
@@ -61,6 +62,7 @@ import {
   fallbackTextGenerationModelSelection,
   isModelSelectionProviderEnabled,
 } from "@t3tools/shared/serverSettings";
+import { callerAccountProfileId } from "./auth/RpcCallerScopes.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import { isInsideDirectory, resolveProjectsRoot } from "./project/projectsRoot.ts";
@@ -428,6 +430,13 @@ export class ServerSettingsService extends Context.Service<
   ) => layerTest(overrides, managedPolicy);
 }
 
+// Apply the caller's choice after the shared cache and outside the persistence path.
+function forCaller<E>(read: Effect.Effect<ServerSettings, E>) {
+  return Effect.flatMap(read, (settings) =>
+    Effect.map(callerAccountProfileId, (profileId) => withAccountProfile(settings, profileId)),
+  );
+}
+
 const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   overrides: DeepPartial<ServerSettings> = {},
   managedPolicy?: ManagedPolicySummary,
@@ -470,7 +479,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     managedPolicy,
     start: Effect.void,
     ready: Effect.void,
-    getSettings,
+    getSettings: forCaller(getSettings),
     updateSettings: (patch, guard) =>
       updateTestSettings(
         (currentSettings) => Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
@@ -1833,7 +1842,7 @@ const make = Effect.gen(function* () {
     managedPolicy,
     start,
     ready: Deferred.await(startedDeferred),
-    getSettings: getMaterializedSettings,
+    getSettings: forCaller(getMaterializedSettings),
     updateSettings: (patch, guard) =>
       updateAndPersistSettings(
         patch,

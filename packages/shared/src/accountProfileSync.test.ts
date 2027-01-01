@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { applyServerSettingsPatch } from "./serverSettings.ts";
 import { syncedAccountProfilesPatch } from "./accountProfiles.ts";
 
 const personalId = AccountProfileId.make("profile-1");
@@ -69,10 +70,11 @@ describe("syncedAccountProfilesPatch", () => {
       ],
       activeAccountProfileId: personalId,
     });
-    expect(syncedAccountProfilesPatch(withOrder, settings({}))).toEqual({
-      accountProfiles: [personal, work],
-      activeAccountProfileId: personalId,
-    });
+    const patch = syncedAccountProfilesPatch(withOrder, settings({}));
+    expect(patch).toEqual({ accountProfiles: [personal, work] });
+    expect(applyServerSettingsPatch(settings({}), patch ?? {}).activeAccountProfileId).toBe(
+      personalId,
+    );
   });
 
   it("renames while keeping the target's account order and exclusions", () => {
@@ -98,11 +100,9 @@ describe("syncedAccountProfilesPatch", () => {
     });
   });
 
-  it("follows the active profile switch", () => {
+  it("ignores the active profile switch", () => {
     const switched = settings({ ...source, activeAccountProfileId: workId });
-    expect(syncedAccountProfilesPatch(switched, source)).toEqual({
-      activeAccountProfileId: workId,
-    });
+    expect(syncedAccountProfilesPatch(switched, source)).toBeUndefined();
   });
 
   it("removes a deleted profile and moves the target off it", () => {
@@ -111,10 +111,12 @@ describe("syncedAccountProfilesPatch", () => {
       accountProfiles: [personal],
       activeAccountProfileId: personalId,
     });
-    expect(syncedAccountProfilesPatch(afterDelete, target)).toEqual({
-      accountProfiles: [personal],
-      activeAccountProfileId: personalId,
-    });
+    const patch = syncedAccountProfilesPatch(afterDelete, target);
+    expect(patch).toEqual({ accountProfiles: [personal] });
+    expect(applyServerSettingsPatch(target, patch ?? {}).activeAccountProfileId).toBe(personalId);
+    expect(
+      applyServerSettingsPatch(target, { accountProfiles: [] }).activeAccountProfileId,
+    ).toBeNull();
   });
 
   it("never touches project or thread filing", () => {
@@ -124,9 +126,7 @@ describe("syncedAccountProfilesPatch", () => {
       projectAccountProfileIds: { [ProjectId.make("project")]: workId },
       threadAccountProfileIds: { [ThreadId.make("thread")]: workId },
     });
-    expect(syncedAccountProfilesPatch(source, target)).toEqual({
-      activeAccountProfileId: personalId,
-    });
+    expect(syncedAccountProfilesPatch(source, target)).toBeUndefined();
   });
 
   it("keeps the target's default model when it can't run the source's", () => {

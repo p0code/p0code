@@ -198,8 +198,11 @@ export function useConnectMachine({
           return { type: "cancelled" };
         }
         if (
-          saved.value.activeAccountProfileId !== profile.id ||
-          !isEnvironmentAllowedInActiveProfile(saved.value, machine.environmentId)
+          readEnvironment(via)?.serverConfig?.settings.activeAccountProfileId !== profile.id ||
+          !isEnvironmentAllowedInActiveProfile(
+            { ...saved.value, activeAccountProfileId: profile.id },
+            machine.environmentId,
+          )
         )
           return profileBlocked();
       }

@@ -46,7 +46,7 @@ describe("createAccountProfileSync", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("coalesces quick switches into one write per target", async () => {
+  it("does not write profile selections to connected machines or on reconnect", async () => {
     const { sync, writes } = harness();
     const targets = [
       { environmentId: remote, settings: settings(personal) },
@@ -56,12 +56,19 @@ describe("createAccountProfileSync", () => {
     sync.update({ source: settings(personal), targets });
     sync.update({ source: settings(work), targets });
     await vi.runAllTimersAsync();
-    expect(writes).toEqual([[remote, { activeAccountProfileId: work }]]);
+    sync.update({ source: settings(personal), targets: [] });
+    await vi.runAllTimersAsync();
+    sync.update({ source: settings(work), targets });
+    await vi.runAllTimersAsync();
+    expect(writes).toEqual([]);
   });
 
   it("writes once per source change, not on every target update", async () => {
     const { sync, writes } = harness();
-    const source = settings(work);
+    const source = {
+      ...settings(personal),
+      accountProfiles: settings(personal).accountProfiles.slice(0, 1),
+    };
     sync.update({ source, targets: [{ environmentId: remote, settings: settings(personal) }] });
     await vi.runAllTimersAsync();
     // The target changing on its own (or the write not landing yet) does not re-trigger.
@@ -72,7 +79,10 @@ describe("createAccountProfileSync", () => {
 
   it("syncs again after the target reconnects", async () => {
     const { sync, writes } = harness();
-    const source = settings(work);
+    const source = {
+      ...settings(personal),
+      accountProfiles: settings(personal).accountProfiles.slice(0, 1),
+    };
     const target = { environmentId: remote, settings: settings(personal) };
     sync.update({ source, targets: [target] });
     await vi.runAllTimersAsync();
@@ -92,10 +102,13 @@ describe("createAccountProfileSync", () => {
 
   it("reports a failing environment once", async () => {
     const { sync, failed } = harness(false);
-    const targets = [{ environmentId: remote, settings: settings(personal) }];
+    const targets = [{ environmentId: remote, settings: DEFAULT_SERVER_SETTINGS }];
     sync.update({ source: settings(work), targets });
     await vi.runAllTimersAsync();
-    sync.update({ source: { ...settings(work), activeAccountProfileId: null }, targets });
+    sync.update({
+      source: { ...settings(work), accountProfiles: settings(work).accountProfiles.slice(1) },
+      targets,
+    });
     await vi.runAllTimersAsync();
     expect(failed).toEqual([remote]);
   });

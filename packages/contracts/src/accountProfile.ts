@@ -11,6 +11,9 @@ export const AccountProfileId = TrimmedNonEmptyString.check(Schema.isMaxLength(6
 );
 export type AccountProfileId = typeof AccountProfileId.Type;
 
+/** A window's selection applies to a single RPC, never to the shared settings stream. */
+export const ACCOUNT_PROFILE_RPC_HEADER = "x-p0code-account-profile";
+
 /**
  * A named profile over provider instances and settings, such as "Personal" or "Work". Profiles
  * live in the environment's server settings, not in a client, because the server acts on the

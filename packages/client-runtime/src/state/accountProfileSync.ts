@@ -37,7 +37,7 @@ export function createAccountProfileSync(options: {
       if (!present.has(environmentId)) syncedSourceByTarget.delete(environmentId);
     }
     if (source === null) return;
-    const sourceKey = JSON.stringify([source.accountProfiles, source.activeAccountProfileId]);
+    const sourceKey = JSON.stringify(source.accountProfiles);
     for (const { environmentId, settings } of targets) {
       if (syncedSourceByTarget.get(environmentId) === sourceKey) continue;
       syncedSourceByTarget.set(environmentId, sourceKey);

@@ -1,4 +1,6 @@
 import {
+  ACCOUNT_PROFILE_RPC_HEADER,
+  AccountProfileId,
   EnvironmentId,
   type ServerConfig,
   type ServerLifecycleStreamEvent,
@@ -17,7 +19,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
-import { RpcClientError } from "effect/rpc";
+import { RpcClient, RpcClientError } from "effect/rpc";
 
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -28,7 +30,7 @@ import {
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
-import { subscribe, refreshVcsBranch } from "./client.ts";
+import { WindowAccountProfile, requestInSession, subscribe, refreshVcsBranch } from "./client.ts";
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),
@@ -74,6 +76,24 @@ const makeHarness = Effect.fn("TestEnvironmentRpc.makeHarness")(function* () {
     supervisor,
   };
 });
+
+it.effect("reads the window profile on each request without changing the session", () =>
+  Effect.gen(function* () {
+    const { supervisor } = yield* makeHarness();
+    const client = session({
+      [WS_METHODS.serverGetSettings]: () =>
+        Effect.map(RpcClient.CurrentHeaders, (headers) => headers[ACCOUNT_PROFILE_RPC_HEADER]),
+    } as unknown as WsRpcProtocolClient);
+    const current = yield* Ref.make<AccountProfileId | null>(AccountProfileId.make("work"));
+    const read = requestInSession(client, WS_METHODS.serverGetSettings, {}).pipe(
+      Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      Effect.provideService(WindowAccountProfile, { current: () => Ref.getUnsafe(current) }),
+    );
+    expect(yield* read).toBe("work");
+    yield* Ref.set(current, null);
+    expect(yield* read).toBeUndefined();
+  }),
+);
 
 it.effect.each([true, false])(
   "refreshes branches using the connected server capability (%s)",
