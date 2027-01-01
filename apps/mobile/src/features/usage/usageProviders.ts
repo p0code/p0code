@@ -32,6 +32,7 @@ export const PROVIDER_LABEL: Record<UsageProviderKind, string> = {
   antigravity: "Antigravity",
   pi: "Pi",
   githubCopilot: "GitHub Copilot",
+  tokscale: "Tokscale",
   muse: "Muse Code",
 };
 

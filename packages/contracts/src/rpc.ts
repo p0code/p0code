@@ -586,6 +586,8 @@ import {
   CloudAgentSummary,
 } from "./cloudAgent.ts";
 import {
+  TokscaleUsage,
+  TokscaleUsageInput,
   UsageDetails,
   UsageDetailsInput,
   ProjectCost,
@@ -947,6 +949,7 @@ export const WS_METHODS = {
 
   pluginsSetEnabled: "plugins.setEnabled",
   pluginsInvoke: "plugins.invoke",
+  pluginsTokscaleUsage: "plugins.tokscaleUsage",
   t3ConnectSubscribe: "t3Connect.subscribe",
   t3ConnectInvoke: "t3Connect.invoke",
   t3ConnectListDevices: "t3Connect.listDevices",
@@ -2024,6 +2027,11 @@ const WsPluginsSubscribeRpc = Rpc.make(WS_METHODS.pluginsSubscribe, {
 const WsPluginsSetEnabledRpc = Rpc.make(WS_METHODS.pluginsSetEnabled, {
   payload: PluginSetEnabledInput,
   success: PluginsSnapshot,
+  error: Schema.Union([PluginOperationError, EnvironmentAuthorizationError]),
+});
+const WsPluginsTokscaleUsageRpc = Rpc.make(WS_METHODS.pluginsTokscaleUsage, {
+  payload: TokscaleUsageInput,
+  success: TokscaleUsage,
   error: Schema.Union([PluginOperationError, EnvironmentAuthorizationError]),
 });
 const WsPluginsInvokeRpc = Rpc.make(WS_METHODS.pluginsInvoke, {
@@ -3772,6 +3780,7 @@ export const WsRpcGroup = RpcGroup.make(
 
   WsPluginsSetEnabledRpc,
   WsPluginsInvokeRpc,
+  WsPluginsTokscaleUsageRpc,
   WsT3ConnectSubscribeRpc,
   WsT3ConnectInvokeRpc,
   WsT3ConnectListDevicesRpc,

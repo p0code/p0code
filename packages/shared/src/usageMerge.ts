@@ -449,9 +449,67 @@ const EMPTY_MERGED: MergedUsage = {
   contractMismatches: [],
 };
 
+// The account contains submissions from this machine too. Tokscale has no session IDs,
+// so use each daily model total as a floor after claiming shared transcript folders.
+function missingAccountUsage(
+  account: readonly UsageBucket[],
+  local: readonly { readonly buckets: readonly UsageBucket[] }[],
+): UsageBucket[] {
+  const key = (b: UsageBucket) => JSON.stringify([b.day, b.provider, b.model]);
+  const remaining = new Map<string, UsageBucket>();
+  const adjust = (bucket: UsageBucket, sign: number) => {
+    const id = key(bucket);
+    const prev = remaining.get(id);
+    if (!prev) {
+      if (sign > 0) remaining.set(id, bucket);
+      return;
+    }
+    const totals = { ...prev.totals };
+    for (const part of Object.keys(totals) as (keyof UsageTokenTotals)[]) {
+      totals[part] += sign * bucket.totals[part];
+    }
+    remaining.set(id, {
+      ...prev,
+      totals,
+      records: prev.records + sign * bucket.records,
+      costUsd: prev.costUsd + sign * bucket.costUsd,
+    });
+  };
+  for (const bucket of account) adjust(bucket, 1);
+  for (const { buckets } of local) for (const bucket of buckets) adjust(bucket, -1);
+  const extra: UsageBucket[] = [];
+  for (const bucket of remaining.values()) {
+    const gap = bucketTokens(bucket);
+    if (gap <= 0) continue;
+    // Different scanners can classify the same input differently. Never add more than the gap.
+    let left = gap;
+    const take = (n: number) => {
+      const amount = Math.min(left, Math.max(0, n));
+      left -= amount;
+      return amount;
+    };
+    const outputTokens = take(bucket.totals.outputTokens);
+    extra.push({
+      ...bucket,
+      sessions: 0,
+      costUsd: Math.max(0, bucket.costUsd),
+      records: Math.max(0, bucket.records),
+      totals: {
+        outputTokens,
+        reasoningTokens: Math.min(outputTokens, Math.max(0, bucket.totals.reasoningTokens)),
+        cachedInputTokens: take(bucket.totals.cachedInputTokens),
+        cacheCreationTokens: take(bucket.totals.cacheCreationTokens),
+        uncachedInputTokens: take(bucket.totals.uncachedInputTokens),
+      },
+    });
+  }
+  return extra;
+}
+
 export function mergeUsage(
   environments: readonly EnvironmentUsage[],
   expectedContractVersion: number,
+  accountBuckets: readonly UsageBucket[] = [],
 ): MergedUsage {
   if (environments.length === 0) return EMPTY_MERGED;
 
@@ -537,16 +595,23 @@ export function mergeUsage(
   >();
   const contributingEnvironments: EnvironmentId[] = [];
 
-  for (const environment of current) {
-    const { buckets, sessionsByProvider } = ownedContribution(
+  const contributions = current.map((environment) => {
+    const owned = ownedContribution(
       environment,
       ownerScanByFingerprint,
       supplementalBucketsByEnvironment.get(environment.environmentId) ?? new Set(),
       sessionsByFingerprint,
       sourceKey,
     );
-    if (buckets.length > 0) contributingEnvironments.push(environment.environmentId);
-
+    if (owned.buckets.length > 0) contributingEnvironments.push(environment.environmentId);
+    return owned;
+  });
+  if (accountBuckets.length > 0)
+    contributions.push({
+      buckets: missingAccountUsage(accountBuckets, contributions),
+      sessionsByProvider: new Map(),
+    });
+  for (const { buckets, sessionsByProvider } of contributions) {
     for (const [providerKind, providerSessions] of sessionsByProvider) {
       sessions += providerSessions;
       if (providerSessions === 0) continue;

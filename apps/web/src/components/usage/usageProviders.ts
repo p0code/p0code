@@ -10,6 +10,8 @@ type UsageProviderPresentation = {
   readonly driverKind: ProviderDriverKind;
 };
 
+const TOKSCALE_NAME = "Tokscale";
+
 export const PROVIDER_PRESENTATION = {
   codex: {
     label: "Codex",
@@ -50,6 +52,11 @@ export const PROVIDER_PRESENTATION = {
     label: "GitHub Copilot",
     color: "#be62bb",
     driverKind: ProviderDriverKind.make("githubCopilot"),
+  },
+  tokscale: {
+    label: TOKSCALE_NAME,
+    color: "#6495ed",
+    driverKind: ProviderDriverKind.make("tokscale"),
   },
   muse: {
     label: "Muse Code",

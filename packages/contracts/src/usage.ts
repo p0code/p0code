@@ -31,6 +31,7 @@ export const UsageProviderKind = Schema.Literals([
   "pi",
   "muse",
   "githubCopilot",
+  "tokscale",
 ]);
 export type UsageProviderKind = typeof UsageProviderKind.Type;
 
@@ -101,6 +102,22 @@ export const UsageBucket = Schema.Struct({
   sessions: NonNegativeInt,
 });
 export type UsageBucket = typeof UsageBucket.Type;
+
+export const TokscaleUsageInput = Schema.Struct({
+  sinceDay: UsageDay,
+  untilDay: UsageDay,
+});
+export type TokscaleUsageInput = typeof TokscaleUsageInput.Type;
+
+// Account history is display-only. Keep it out of the summaries plugins publish.
+export const TokscaleUsage = Schema.Struct({
+  account: Schema.NullOr(Schema.String),
+  autoPublish: Schema.Boolean,
+  lastRun: Schema.NullOr(Schema.Struct({ at: Schema.String, ok: Schema.Boolean })),
+  state: Schema.Literals(["ready", "signedOut", "unavailable"]),
+  buckets: Schema.Array(UsageBucket),
+});
+export type TokscaleUsage = typeof TokscaleUsage.Type;
 
 export const UsageSourceFingerprint = Schema.Struct({
   hostId: TrimmedNonEmptyString,
