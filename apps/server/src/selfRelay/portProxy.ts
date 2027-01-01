@@ -110,6 +110,7 @@ export function createPortProxy(options: {
           .end();
         return;
       }
+      if (response.destroyed) return;
       response.once(
         "close",
         watchGrant(auth.port, auth.token, () => response.destroy()),
@@ -134,6 +135,7 @@ export function createPortProxy(options: {
           socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
           return;
         }
+        if (socket.destroyed) return;
         const stopWatching = watchGrant(auth.port, auth.token, () => socket.destroy());
         void proxyUpgradeRequest({
           request,
