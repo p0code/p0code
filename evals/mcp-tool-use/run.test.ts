@@ -915,3 +915,29 @@ it.effect("fleet case worlds survive decoding and reach the product-backed runne
     }
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
+
+it("replays a prior tool call from an MCP server absent from the template", () => {
+  const tool = "mcp__linear__get_issue";
+  const sample = makeSample(
+    {
+      ...childCase,
+      setup: {
+        ...childCase.setup,
+        priorTurns: [
+          {
+            role: "assistant",
+            toolCalls: [{ tool, input: { id: "ENG-142" }, result: { error: "Bad Gateway" } }],
+          },
+        ],
+      },
+    },
+    buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false }),
+  );
+  const messages = buildMessages(sample);
+  assert.isTrue(sample.tools.some((entry) => entry.name === tool));
+  assert.isTrue(
+    messages.some((message) =>
+      message.content.some((block) => block.type === "tool_use" && block.name === tool),
+    ),
+  );
+});

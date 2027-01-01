@@ -8,7 +8,7 @@
     "build:ghostty-wasm": "bash scripts/build-libghostty-wasm.sh",
     "dev": "vp dev",
     "dev:built": "vp build --watch",
-    "build": "vp build",
+    "build": "MIMALLOC_ALLOW_THP=0 vp build",
     "i18n:generate": "gt generate",
     "preview": "vp preview",
     "test": "vp test run --passWithNoTests --project unit --project browser",

@@ -272,6 +272,7 @@ function Probe(props: {
   readonly showWizard?: boolean;
   readonly ownerKey?: string;
   readonly persistent?: boolean;
+  readonly keepFirstSubmission?: boolean;
 }) {
   const value = useEnvironmentSpeechInput({
     environmentId: THREAD_ENV as EnvironmentId,
@@ -279,6 +280,7 @@ function Probe(props: {
     projectName: props.projectName,
     cleanup: props.cleanup,
     ownerKey: props.ownerKey ?? "draft",
+    keepFirstSubmission: props.keepFirstSubmission,
     persistentDraft: props.persistent
       ? {
           readStoredText: () => mocks.storedDraft,
@@ -673,6 +675,20 @@ it("cleans text on a cloud-only draft environment only while cleanup is separate
   await screen.rerender(<Probe />);
   await act(() => mocks.voice.stop());
   expect(mocks.cleanupCalls).toHaveLength(1);
+});
+
+it("keeps the first chat action when a second submit arrives during dictation", async () => {
+  setup({ destination: "env-a" });
+  const steer = vi.fn();
+  const queue = vi.fn();
+  await using _screen = await render(<Probe keepFirstSubmission />);
+  await act(() => mocks.voice.start());
+  await act(() => {
+    mocks.voice.submitAfterDictation(steer);
+    mocks.voice.submitAfterDictation(queue);
+  });
+  await vi.waitFor(() => expect(steer).toHaveBeenCalledExactlyOnceWith("dictated"));
+  expect(queue).not.toHaveBeenCalled();
 });
 
 it("delivers a queued submission for a persistent draft after switching owners", async () => {

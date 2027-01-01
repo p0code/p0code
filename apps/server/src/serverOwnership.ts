@@ -13,6 +13,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
+import * as CliError from "effect/cli/CliError";
 
 import {
   BOOT_SERVICE_LAUNCHD_LABEL,
@@ -52,6 +53,10 @@ export class ServerAlreadyRunningError extends Schema.TaggedError<ServerAlreadyR
   override get message(): string {
     return `A p0code server already owns ${this.stateDir}. Stop that server, or use a separate T3 home and pair with it, then retry. No server was stopped. server-owner.sqlite is the ownership lock; do not delete it while a server is running.`;
   }
+
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
 }
 
 export class OlderBootServiceError extends Schema.TaggedError<OlderBootServiceError>()(
@@ -63,6 +68,10 @@ export class OlderBootServiceError extends Schema.TaggedError<OlderBootServiceEr
   override get message(): string {
     return `A p0code background service set up for ${this.baseDir} may still run a release without the ownership lock. On that machine, try \`p0 update\` and let it restart (or run \`p0 service restart\` if the update is already installed). If the older launcher cannot update, run \`p0 service uninstall\`, then reinstall with \`p0 service install\` from a current CLI. You can also leave the service uninstalled. Pass \`--base-dir ${this.baseDir}\` to each command, and if \`p0\` is not installed or is outdated, install it with \`curl -fsSL ${APP_INSTALL_SCRIPT_URL} | sh\`. Then retry. No server was stopped.`;
   }
+
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
 }
 
 export class BootServiceUpdatingError extends Schema.TaggedError<BootServiceUpdatingError>()(
@@ -73,6 +82,10 @@ export class BootServiceUpdatingError extends Schema.TaggedError<BootServiceUpda
 
   override get message(): string {
     return `The p0code background service for ${this.baseDir} is updating. Wait for the update to finish or roll back, then retry.`;
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
   }
 }
 
