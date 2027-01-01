@@ -137,6 +137,46 @@ it("isolates forwarded origins, preserves app authentication, accepts WS token g
   }
 });
 
+it("answers 502 when a forwarded app sends a status no HTTP response can carry", async () => {
+  const app = NodeNet.createServer((socket) => {
+    socket.on("error", () => {});
+    socket.once("data", () => socket.end("HTTP/1.1 000 Unknown\r\nContent-Length: 0\r\n\r\n"));
+  });
+  app.listen(0, "127.0.0.1");
+  await NodeEvents.EventEmitter.once(app, "listening");
+  const address = app.address();
+  if (!address || typeof address === "string") throw new Error("Missing address");
+  const onComplete = vi.fn();
+  const front = NodeHttp.createServer((request, response) => {
+    void proxyHttpRequest({
+      request,
+      response,
+      port: address.port,
+      path: "/",
+      headers: {},
+      transformResponseHeaders: () => ({}),
+      onComplete,
+    });
+  });
+  front.listen(0, "127.0.0.1");
+  await NodeEvents.EventEmitter.once(front, "listening");
+  const bound = front.address();
+  if (!bound || typeof bound === "string") throw new Error("Missing address");
+  try {
+    const request = NodeHttp.get({ host: "127.0.0.1", port: bound.port, agent: false });
+    const [response] = (await NodeEvents.EventEmitter.once(request, "response")) as [
+      NodeHttp.IncomingMessage,
+    ];
+    response.resume();
+    expect(response.statusCode).toBe(502);
+    expect(onComplete).toHaveBeenCalledExactlyOnceWith({ status: 502, bytesOut: 0 });
+  } finally {
+    front.close();
+    front.closeAllConnections();
+    app.close();
+  }
+});
+
 it("stops checking a visitor's access once their connection fails or closes", async () => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   const app = NodeNet.createServer();

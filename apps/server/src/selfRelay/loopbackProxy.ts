@@ -306,6 +306,13 @@ export async function proxyHttpRequest(options: {
     },
     (result) => {
       statusCode = result.statusCode ?? 502;
+      // Node parses a status such as 000 but throws when asked to write it.
+      if (statusCode < 100) {
+        upstream.destroy();
+        response.writeHead(502).end();
+        finish(502);
+        return;
+      }
       response.writeHead(statusCode, options.transformResponseHeaders(result.headers));
       result.on("data", (chunk: Buffer) => {
         bytesOut += chunk.length;
