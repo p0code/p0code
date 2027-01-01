@@ -2048,6 +2048,7 @@ export class GhosttyTerminalSurface {
     this.scrollbar.addEventListener("pointermove", this.onScrollbarPointerMove);
     this.scrollbar.addEventListener("pointerup", this.onScrollbarPointerUp);
     this.scrollbar.addEventListener("pointercancel", this.onScrollbarPointerUp);
+    this.scrollbar.addEventListener("lostpointercapture", this.onScrollbarPointerUp);
     this.scrollbar.addEventListener("keydown", this.onScrollbarKeyDown);
     window.addEventListener("pointerup", this.onWindowPointerRelease);
     window.addEventListener("pointercancel", this.onWindowPointerRelease);
@@ -2080,6 +2081,7 @@ export class GhosttyTerminalSurface {
     this.scrollbar.removeEventListener("pointermove", this.onScrollbarPointerMove);
     this.scrollbar.removeEventListener("pointerup", this.onScrollbarPointerUp);
     this.scrollbar.removeEventListener("pointercancel", this.onScrollbarPointerUp);
+    this.scrollbar.removeEventListener("lostpointercapture", this.onScrollbarPointerUp);
     this.scrollbar.removeEventListener("keydown", this.onScrollbarKeyDown);
     window.removeEventListener("pointerup", this.onWindowPointerRelease);
     window.removeEventListener("pointercancel", this.onWindowPointerRelease);
