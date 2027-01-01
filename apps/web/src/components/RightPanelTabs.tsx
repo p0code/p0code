@@ -8,7 +8,7 @@ import {
 import { m, type MessageResolver } from "../i18n/messages";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
-  threadRuntimeIsActive,
+  threadFollowsConnection,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import {
@@ -879,7 +879,7 @@ function sideChatTabState(shell: EnvironmentThreadShell | null) {
   if (shell.hasPendingUserInput || shell.pendingSubagentRequest === "user_input") {
     return "needs input";
   }
-  return threadRuntimeIsActive(shell.runtime) ? "running" : null;
+  return threadFollowsConnection(shell) || shell.remoteWorking ? "running" : null;
 }
 
 // Static dots: a side chat or subagent tab can stay open for a whole run.
