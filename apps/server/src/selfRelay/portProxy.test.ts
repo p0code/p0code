@@ -5,7 +5,7 @@ import * as NodeEvents from "node:events";
 import type * as NodeTls from "node:tls";
 import WebSocket, { WebSocketServer } from "ws";
 import { expect, it, vi } from "vite-plus/test";
-import { proxyHttpRequest } from "./loopbackProxy.ts";
+import { proxyHttpRequest, proxyUpgradeRequest } from "./loopbackProxy.ts";
 import { createPortProxy } from "./portProxy.ts";
 
 it("isolates forwarded origins, preserves app authentication, accepts WS token grants, and revokes live upgrades", async () => {
@@ -174,5 +174,103 @@ it("answers 502 when a forwarded app sends a status no HTTP response can carry",
     front.close();
     front.closeAllConnections();
     app.close();
+  }
+});
+
+it("stops checking a visitor's access once their connection fails or closes", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const app = NodeNet.createServer();
+  app.listen(0, "127.0.0.1");
+  await NodeEvents.EventEmitter.once(app, "listening");
+  const address = app.address();
+  if (!address || typeof address === "string") throw new Error("Missing address");
+  const port = address.port;
+  // Nothing listens on the forwarded port any more.
+  await new Promise<void>((resolve) => app.close(() => resolve()));
+
+  const authorizing = Promise.withResolvers<void>();
+  const granted = Promise.withResolvers<boolean>();
+  const proxy = createPortProxy({
+    publicOrigin: async () => "https://abcdef.relay.test",
+    authorize: async (_, token) => {
+      if (token === "grant") return true;
+      authorizing.resolve();
+      return granted.promise;
+    },
+  });
+  const accepted: NodeNet.Socket[] = [];
+  const listener = NodeNet.createServer((socket) => {
+    accepted.push(socket);
+    socket.on("error", () => {});
+    proxy.accept(socket as NodeTls.TLSSocket, { label: `${port}-abcdef`, port, kind: "tls" });
+  });
+  listener.listen(0, "127.0.0.1");
+  await NodeEvents.EventEmitter.once(listener, "listening");
+  const bound = listener.address();
+  if (!bound || typeof bound === "string") throw new Error("Missing address");
+  const connect = (token: string) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${bound.port}/`, {
+      headers: { cookie: `__Host-hhh-port=${token}`, origin: `https://${port}-abcdef.relay.test` },
+    });
+    ws.on("error", () => {});
+    return ws;
+  };
+  try {
+    const failed = connect("grant");
+    const [, response] = (await NodeEvents.EventEmitter.once(failed, "unexpected-response")) as [
+      unknown,
+      NodeHttp.IncomingMessage,
+    ];
+    expect(response.statusCode).toBe(502);
+    expect(vi.getTimerCount()).toBe(0);
+    failed.terminate();
+
+    const leaving = connect("slow");
+    await authorizing.promise;
+    const socket = accepted.at(-1)!;
+    const closed = NodeEvents.EventEmitter.once(socket, "close");
+    leaving.terminate();
+    socket.destroy();
+    await closed;
+    granted.resolve(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    proxy.close();
+    await new Promise<void>((resolve) => listener.close(() => resolve()));
+    vi.useRealTimers();
+  }
+});
+
+it("completes a proxied connection whose visitor left before the app was reached", async () => {
+  const reached: NodeNet.Socket[] = [];
+  const app = NodeNet.createServer((socket) => void reached.push(socket.on("error", () => {})));
+  app.listen(0, "127.0.0.1");
+  await NodeEvents.EventEmitter.once(app, "listening");
+  const address = app.address();
+  if (!address || typeof address === "string") throw new Error("Missing address");
+  const target = {
+    port: address.port,
+    path: "/",
+    headers: {},
+    transformResponseHeaders: () => ({}),
+  };
+  try {
+    const request = new NodeHttp.IncomingMessage(new NodeNet.Socket());
+    request.method = "GET";
+    const response = new NodeHttp.ServerResponse(request);
+    response.destroy();
+    const onComplete = vi.fn();
+    await proxyHttpRequest({ ...target, request, response, onComplete });
+    expect(onComplete).toHaveBeenCalledOnce();
+
+    const socket = new NodeNet.Socket();
+    socket.destroy();
+    const onClose = vi.fn();
+    await proxyUpgradeRequest({ ...target, request, socket, head: Buffer.alloc(0), onClose });
+    expect(onClose).toHaveBeenCalledOnce();
+  } finally {
+    for (const socket of reached) socket.destroy();
+    await new Promise<void>((resolve) => app.close(() => resolve()));
   }
 });
