@@ -71,3 +71,21 @@ it("activates the focused action with Space or Enter", async () => {
   press("Enter");
   await expect(second).resolves.toBe("rename");
 });
+
+it("does not activate a focused action after it scrolls out of view", async () => {
+  using _fixture = setup();
+  const result = showContextMenuFallback(
+    Array.from({ length: 30 }, (_, index) => ({ id: String(index), label: "Action " + index })),
+  );
+  const first = document.activeElement!;
+  const list = first.parentElement!;
+  list.style.maxHeight = "80px";
+  list.style.overflowY = "auto";
+  list.scrollTop = list.scrollHeight;
+  expect(first.getBoundingClientRect().bottom).toBeLessThan(list.getBoundingClientRect().top);
+  list.dispatchEvent(new Event("scroll"));
+  press("Enter");
+  expect(isContextMenuOpen()).toBe(true);
+  press("Escape");
+  await expect(result).resolves.toBeNull();
+});

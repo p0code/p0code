@@ -53,7 +53,7 @@ import {
 } from "lucide-react";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import { Button, InlineButton } from "../ui/button";
-import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
+import { SideThreadsOpenContext, useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { observeResize } from "../../lib/observeResize";
 import { useQuietThreadShell } from "../../state/entities";
@@ -419,6 +419,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     ctx.activeThreadEnvironmentId,
     ctx.threadRef !== null,
   );
+  const canOpenThreads = use(SideThreadsOpenContext);
   const createdThread =
     workEntry.projectedItem?.item.type === "thread_created"
       ? workEntry.projectedItem.item
