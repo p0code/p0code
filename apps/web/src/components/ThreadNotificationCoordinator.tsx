@@ -361,10 +361,7 @@ export function startThreadNotifications(
         continue;
       }
       const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
-      // A waiting guest must not hide a side chat's result, or answering them announces it again.
-      let status = resolveThreadListStatus(
-        sideChat ? { ...thread, pendingGuestMessageCount: 0 } : thread,
-      );
+      let status = resolveThreadListStatus(thread);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
       const needsAttention =
         status === "input" ||
