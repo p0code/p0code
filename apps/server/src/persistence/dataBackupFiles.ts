@@ -294,6 +294,8 @@ const tunnelIdentity =
   "json_array(id, slug, rid, expires_at, link_secret_id, target_json, target_dev, target_ino)";
 const guestIdentity = `json_array(thread_id, json_extract(payload_json, '$.guestShare.id'),
   json_extract(payload_json, '$.guestShare.guestName'))`;
+const webhookIdentity = (enabled: string) =>
+  `json_array(task_id, webhook_token, webhook_secret, ${enabled})`;
 
 // Access in the backup that may have ended since. Each query lists what is still open.
 const LIVE_ACCESS = [
@@ -329,6 +331,18 @@ const LIVE_ACCESS = [
       WHERE json_extract(payload_json, '$.guestShare.expiresAt') > :now
         AND ${guestIdentity} NOT IN (SELECT value FROM json_each(:open))
       RETURNING thread_id, json_extract(payload_json, '$.guestShare.id') AS share_id`,
+  },
+  {
+    // Created together with the webhook columns, which an older backup's scheduled_tasks lacks.
+    table: "scheduled_task_webhook_deliveries",
+    // A task that is on now may come back on or paused; one that is paused now only paused.
+    open: `SELECT ${webhookIdentity("state.value")} AS id
+      FROM scheduled_tasks, json_each('[0,1]') AS state
+      WHERE webhook_token IS NOT NULL AND state.value <= enabled`,
+    // Without a token no URL works until the owner rotates or saves the task.
+    end: `UPDATE scheduled_tasks SET webhook_token = NULL
+      WHERE :now IS NOT NULL AND webhook_token IS NOT NULL
+        AND ${webhookIdentity("enabled")} NOT IN (SELECT value FROM json_each(:open))`,
   },
 ] as const;
 

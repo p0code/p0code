@@ -86,7 +86,9 @@ address senders can reach from the internet, such as the environment's
 [self-hosted relay](./remote-access.md#self-hosted-relay) public origin; after
 you save the task, copy its URL from the editor. Without one, the editor shows
 only the URL's path.
-**Rotate** replaces the URL and the old one stops working.
+**Rotate** replaces the URL and the old one stops working. Restoring a backup
+also ends a URL you have since rotated, paused or deleted; open the task and save
+it to get a new one.
 
 The prompt decides what the agent sees. Placeholders pull values out of the
 request: `{{body.path}}` for a JSON or form field, `{{headers.name}}`,

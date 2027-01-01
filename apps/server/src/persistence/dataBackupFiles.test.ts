@@ -145,6 +145,12 @@ it.each([false, true])(
         archived_at TEXT, deleted_at TEXT);
       CREATE TABLE orchestration_events (stream_id TEXT, application_event_version INTEGER,
         aggregate_kind TEXT, payload_json TEXT);
+      CREATE TABLE scheduled_tasks (task_id TEXT PRIMARY KEY, enabled INTEGER, webhook_token TEXT,
+        webhook_secret TEXT);
+      CREATE TABLE scheduled_task_webhook_deliveries (delivery_id TEXT PRIMARY KEY);
+      INSERT INTO scheduled_tasks VALUES ('kept', 1, 'url', 'secret'), ('rotated', 1, 'url', NULL),
+        ('deleted', 1, 'url', NULL), ('signed-later', 1, 'url', NULL), ('paused-later', 1, 'url', NULL),
+        ('resumed-later', 0, 'url', NULL);
       INSERT INTO orchestration_v2_projection_threads (thread_id, payload_json)
         SELECT value, json_object('guestShare', json_object('id', value, 'expiresAt', '2099-01-01T00:00:00.000Z',
           'guestName', NULL, 'messages', json_array('waiting')))
@@ -164,6 +170,11 @@ it.each([false, true])(
       DELETE FROM auth_connect_devices WHERE proof_key_thumbprint = 'removed-later';
       UPDATE public_tunnels SET status = 'closed' WHERE id = 'closed-later';
       UPDATE public_tunnels SET link_secret_id = 'new' WHERE id = 'rotated';
+      UPDATE scheduled_tasks SET webhook_token = 'new' WHERE task_id = 'rotated';
+      DELETE FROM scheduled_tasks WHERE task_id = 'deleted';
+      UPDATE scheduled_tasks SET webhook_secret = 'new' WHERE task_id = 'signed-later';
+      UPDATE scheduled_tasks SET enabled = 0 WHERE task_id = 'paused-later';
+      UPDATE scheduled_tasks SET enabled = 1 WHERE task_id = 'resumed-later';
       UPDATE orchestration_v2_projection_threads SET payload_json = '{}' WHERE thread_id = 'closed';
       UPDATE orchestration_v2_projection_threads SET archived_at = '2026-01-01' WHERE thread_id = 'archived';
       UPDATE orchestration_v2_projection_threads
@@ -188,6 +199,9 @@ it.each([false, true])(
       expect(ids("SELECT id FROM auth_pairing_links WHERE revoked_at IS NULL")).toEqual([]);
       expect(ids("SELECT proof_key_thumbprint AS id FROM auth_connect_devices")).toEqual(kept);
       expect(ids("SELECT id FROM public_tunnels WHERE status = 'live'")).toEqual(kept);
+      expect(
+        ids("SELECT task_id AS id FROM scheduled_tasks WHERE webhook_token IS NOT NULL"),
+      ).toEqual(unreadable ? [] : ["kept", "resumed-later"]);
       const stillOpen = "json_extract(payload_json, '$.guestShare.expiresAt') > '2098-01-01'";
       expect(
         ids(`SELECT thread_id AS id FROM orchestration_v2_projection_threads WHERE ${stillOpen}`),
