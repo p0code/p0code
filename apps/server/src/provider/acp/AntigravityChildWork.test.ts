@@ -1,4 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off -- fixtures name transcript files by URL.
+// @effect-diagnostics nodeBuiltinImport:off -- fixtures name transcripts by URL and count real inbox file opens.
+import * as NodeFS from "node:fs";
+import * as NodeModule from "node:module";
 import * as NodeURL from "node:url";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -6,6 +8,7 @@ import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import { vi } from "vite-plus/test";
 
 import {
   antigravitySubagentLaunches,
@@ -689,7 +692,7 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
         rootSessionId: ROOT,
       });
       expect({
-        atWork: report.atWork,
+        atWork: report,
         adopted: adopted.map((child) => child.nativeTaskId),
       }).toEqual({ atWork: ["call_alive"], adopted: ["call_alive"] });
 
@@ -716,7 +719,7 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
         rootSessionId: ROOT,
         toolCallIds: ["call_alive"],
       });
-      expect((yield* poll).atWork).toEqual([]);
+      expect(yield* poll).toEqual([]);
       const rootOpens = openSpy.mock.calls.filter(
         ([target]) =>
           path.basename(path.dirname(String(target))) === "messages" &&
@@ -725,7 +728,7 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
       );
       expect(rootOpens).toHaveLength(1);
       yield* fs.remove(reportFile);
-      expect((yield* poll).atWork).toEqual(["call_alive"]);
+      expect(yield* poll).toEqual(["call_alive"]);
     }),
   );
 
