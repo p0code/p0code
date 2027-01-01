@@ -29,6 +29,7 @@ const DIFF_SURFACE: RightPanelSurface = { id: "diff", kind: "diff" };
 function panel(
   activeSurface: RightPanelSurface,
   surfaces: RightPanelSurface[] = [BROWSER_SURFACE, DIFF_SURFACE],
+  overrides: Partial<RightPanelTabsProps> = {},
 ) {
   const noop = () => {};
   const props: RightPanelTabsProps = {
@@ -82,7 +83,7 @@ function panel(
       </div>
     ),
   };
-  return <RightPanelTabs {...props} />;
+  return <RightPanelTabs {...props} {...overrides} />;
 }
 
 // Chromium focuses on an uncancelled mousedown and runs history back/forward on an
@@ -138,6 +139,30 @@ async function pressModT() {
 }
 
 describe("add surface launcher", () => {
+  it("opens the surface the arrow keys moved to, also from an unavailable one", async () => {
+    const onAddTerminal = vi.fn();
+    const onAddFiles = vi.fn();
+    await using screen = await render(
+      panel(DIFF_SURFACE, [], {
+        open: true,
+        activeSurfaceId: null,
+        children: null,
+        browserAvailable: false,
+        onAddTerminal,
+        onAddFiles,
+      }),
+    );
+    const launcher = screen.getByRole("group", { name: "Open a surface" });
+    launcher.element().focus();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(launcher.getByRole("button", { name: /^Browser/ })).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect.element(launcher.getByRole("button", { name: /^Terminal/ })).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(onAddTerminal).not.toHaveBeenCalled();
+    expect(onAddFiles).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps menu focus and surface shortcuts working when Mod+T is pressed again while the Add menu is open", async () => {
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     const onAddFiles = vi.fn();
