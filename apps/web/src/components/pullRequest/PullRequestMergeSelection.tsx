@@ -4,9 +4,10 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, part, plural, select, T, useGT, useMessages } from "gt-react";
-import { ListChecksIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { CheckIcon, CopyIcon, ListChecksIcon, XIcon } from "lucide-react";
+import { useRef, useState } from "react";
 
+import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { m } from "~/i18n/messages";
 import { pullRequestEnvironment } from "~/state/pullRequests";
@@ -14,6 +15,10 @@ import { useEnvironmentQueryRefreshIfShown } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { textDirection } from "~/textDirection";
 
+import {
+  ANCHORED_COPY_TOAST_TIMEOUT_MS,
+  showAnchoredCopyErrorToast,
+} from "../ui/anchoredCopyToast";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -196,16 +201,17 @@ function MergeReview({
   });
   const ready =
     canStartThread && rows.length > 0 && rows.every((row) => !row.pending && row.blocked === null);
+  const prompt = ready ? mergeSelectionPrompt(details) : null;
   const term = changeRequestTermKind(sourceControlClients.get(first?.provider).changeRequest);
   const count = rows.length;
 
   const openDraft = async () => {
-    if (!ready || opening || first === undefined) return;
+    if (prompt === null || opening || first === undefined) return;
     setOpening(true);
     // A draft that already holds text is left alone and a fresh one opens, so an earlier
     // selection never ends up in the same message.
     const opened = await newThread(scopeProjectRef(first.environmentId, first.projectId), {
-      prompt: mergeSelectionPrompt(details),
+      prompt,
     }).then(
       (session) => session,
       () => null,
@@ -287,11 +293,36 @@ function MergeReview({
         </ul>
       </DialogPanel>
       <DialogFooter>
+        {/* A changed selection must never show a previous copy's success. */}
+        <CopyMergeMessage key={prompt} prompt={prompt} opening={opening} />
         <Button size="sm" disabled={!ready || opening} onClick={() => void openDraft()}>
           {opening ? <Spinner size="xs" /> : null}
           <T>Open agent draft</T>
         </Button>
       </DialogFooter>
     </>
+  );
+}
+
+function CopyMergeMessage({ prompt, opening }: { prompt: string | null; opening: boolean }) {
+  const gt = useGT();
+  const ref = useRef<HTMLButtonElement>(null);
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    timeout: ANCHORED_COPY_TOAST_TIMEOUT_MS,
+    onError: (error) => showAnchoredCopyErrorToast(ref, error),
+  });
+  return (
+    <Button
+      ref={ref}
+      size="sm"
+      variant="outline"
+      disabled={prompt === null || opening}
+      onClick={() => {
+        if (prompt !== null) copyToClipboard(prompt);
+      }}
+    >
+      {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
+      <span aria-live="polite">{isCopied ? gt`Copied` : gt`Copy message`}</span>
+    </Button>
   );
 }
