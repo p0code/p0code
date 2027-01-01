@@ -246,7 +246,13 @@ export const make = Effect.gen(function* () {
           ? finish(projectId, "done", null)
           : Cause.hasInterruptsOnly(exit.cause)
             ? finish(projectId, "cancelled", null)
-            : finish(projectId, "failed", describeCloneFailure(exit.cause)),
+            : // Only now is the folder certain to hold git's leftovers rather than the user's own files.
+              repositories
+                .discardClone(tracked.input.destinationPath)
+                .pipe(
+                  Effect.ignore,
+                  Effect.andThen(finish(projectId, "failed", describeCloneFailure(exit.cause))),
+                ),
       ),
       Effect.flatMap(() =>
         tracked.hooks
@@ -385,7 +391,7 @@ export const make = Effect.gen(function* () {
         Effect.gen(function* () {
           yield* Fiber.interrupt(tracked.fiber!);
           const after = yield* get(projectId);
-          if (after?.phase === "done") return;
+          if (after?.phase === "done" || after?.phase === "failed") return;
           if (after?.phase === "running") yield* finish(projectId, "cancelled", null);
           yield* repositories.discardClone(tracked.input.destinationPath).pipe(Effect.ignore);
         }),
@@ -404,7 +410,11 @@ export const make = Effect.gen(function* () {
       ) {
         return false;
       }
-      yield* repositories.discardClone(tracked.input.destinationPath);
+      // The user may have put files here since the clone ended, so this refuses an occupied folder.
+      yield* repositories.prepareClone({
+        remoteUrl: tracked.input.cloneUrl,
+        destinationPath: tracked.input.destinationPath,
+      });
       const startedAt = yield* nowIso;
       yield* modify(projectId, (entry) => ({
         ...entry,
@@ -435,7 +445,12 @@ export const make = Effect.gen(function* () {
     // Git may have finished while the interrupt was landing; the project
     // is going away either way, but a complete checkout is the user's.
     const after = yield* get(projectId);
-    if (after?.phase !== "done") {
+    // A clone that had already ended left nothing behind; what is there now is the user's too.
+    if (
+      tracked.snapshot.phase === "running" &&
+      after?.phase !== "done" &&
+      after?.phase !== "failed"
+    ) {
       yield* repositories.discardClone(tracked.input.destinationPath).pipe(Effect.ignore);
     }
     yield* clearRetention(projectId);

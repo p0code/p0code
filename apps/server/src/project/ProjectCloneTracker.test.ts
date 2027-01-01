@@ -176,6 +176,67 @@ describe("ProjectCloneTracker", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 
+  it.effect.each(["failed", "cancelled"] as const)(
+    "keeps files added to the destination after a %s clone",
+    (phase) => {
+      const destination = { contents: "empty" };
+      const layer = ProjectCloneTracker.layer.pipe(
+        Layer.provide(
+          Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({
+            prepareClone: (input) =>
+              destination.contents === "empty"
+                ? Effect.succeed({
+                    destinationPath: input.destinationPath,
+                    remoteUrl: input.remoteUrl ?? "",
+                    cloneUrl: input.remoteUrl ?? "",
+                    repository: null,
+                  })
+                : Effect.fail(
+                    new SourceControlRepositoryError({
+                      operation: "cloneRepository",
+                      provider: SourceControlProviderKind.make("unknown"),
+                      detail: "Destination path already exists and is not empty.",
+                    }),
+                  ),
+            cloneRepository: () =>
+              Effect.suspend(() => {
+                destination.contents = "partial clone";
+                return phase === "cancelled"
+                  ? Effect.never
+                  : Effect.fail(
+                      new SourceControlRepositoryError({
+                        operation: "cloneRepository",
+                        provider: SourceControlProviderKind.make("unknown"),
+                        detail: "fatal: unable to checkout working tree",
+                      }),
+                    );
+              }),
+            discardClone: () =>
+              Effect.sync(() => {
+                destination.contents = "empty";
+              }),
+          }),
+        ),
+      );
+      return Effect.gen(function* () {
+        const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+        yield* tracker.start(startInput, makeHarness().hooks);
+        yield* Effect.yieldNow;
+        if (phase === "cancelled") yield* tracker.cancel(projectId);
+        expect((yield* tracker.get(projectId))?.phase).toBe(phase);
+        expect(destination.contents).toBe("empty");
+
+        destination.contents = "the user's own repository";
+        const error = yield* Effect.flip(tracker.retry(projectId));
+        expect(error.message).toContain("not empty");
+        expect((yield* tracker.get(projectId))?.phase).toBe(phase);
+        yield* tracker.discard(projectId);
+        expect(yield* tracker.get(projectId)).toBeNull();
+        expect(destination.contents).toBe("the user's own repository");
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
   it.effect("hands git the credential-bearing URL while snapshots carry the redacted one", () => {
     const cloneUrls: Array<string> = [];
     const harness = makeHarness({
