@@ -7,33 +7,35 @@ import * as Layer from "effect/Layer";
 import * as IssueService from "../issue/IssueService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import * as forgeApi from "./forgeApi.ts";
 import { StepReferences } from "./runReferences.ts";
 import * as WorkflowForge from "./WorkflowForge.ts";
 import type { ReferenceInput } from "./WorkflowStore.ts";
 
 const projectId = ProjectId.make("project-1");
-const forge = WorkflowForge.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      Layer.mock(IssueService.IssueService)({ comment: () => Effect.void }),
-      Layer.mock(PullRequestService.PullRequestService)({
-        runAction: () => Effect.void as never,
-        detail: () =>
-          Effect.succeed({
-            projectId,
-            repository: "Me/App",
-            number: 7,
-            title: "Minutes wrap at the hour",
-            url: "https://github.com/Me/App/pull/7",
-            state: "merged",
-          } as never),
-      }),
-      Layer.mock(ProjectService.ProjectService)({
-        getByWorkspaceRoot: () => Effect.succeedSome({ id: projectId } as never),
-      }),
+const makeForge = (onAction: (sha: string | undefined) => void) =>
+  WorkflowForge.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(IssueService.IssueService)({ comment: () => Effect.void }),
+        Layer.mock(PullRequestService.PullRequestService)({
+          runAction: (input) => Effect.sync(() => onAction(input.expectedHeadSha)) as never,
+          detail: () =>
+            Effect.succeed({
+              projectId,
+              repository: "Me/App",
+              number: 7,
+              title: "Minutes wrap at the hour",
+              url: "https://github.com/Me/App/pull/7",
+              state: "merged",
+            } as never),
+        }),
+        Layer.mock(ProjectService.ProjectService)({
+          getByWorkspaceRoot: () => Effect.succeedSome({ id: projectId } as never),
+        }),
+      ),
     ),
-  ),
-);
+  );
 
 it.effect("what a step does through the forge is kept against it, one key per thing", () =>
   Effect.gen(function* () {
@@ -82,5 +84,22 @@ it.effect("what a step does through the forge is kept against it, one key per th
       repository: "me/app",
       number: 7,
     });
-  }).pipe(Effect.provide(forge)),
+  }).pipe(Effect.provide(makeForge(() => {}))),
 );
+
+it.effect("workflow merges forward the reviewed head and reject empty pins", () => {
+  const seen: Array<string | undefined> = [];
+  const pr = { project: "/home/me/app", url: "https://github.com/Me/App/pull/7" };
+  const sha = "1".repeat(40);
+  return Effect.gen(function* () {
+    for (const expectedHeadSha of [undefined, "  "]) {
+      assert.throws(
+        () => forgeApi.pullRequests.act(pr, "merge", { expectedHeadSha }),
+        /expectedHeadSha/,
+      );
+    }
+    yield* forgeApi.pullRequests.act(pr, "merge", { expectedHeadSha: sha });
+    yield* forgeApi.pullRequests.act(pr, "merge");
+    assert.deepStrictEqual(seen, [sha, undefined]);
+  }).pipe(Effect.provide(makeForge((head) => seen.push(head))));
+});
