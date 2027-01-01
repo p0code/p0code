@@ -606,12 +606,7 @@ it("does not call a declined edit's message an unsupported diff", async () => {
   await using screen = await render(
     <RegistryContext.Provider value={context.registry}>
       <div className="flex h-[600px] flex-col">
-        <DiffPanel
-          threadRef={context.threadRef}
-          composerDraftTarget={context.threadRef}
-          workspaceMutationId={null}
-          visible
-        />
+        <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
       </div>
     </RegistryContext.Provider>,
   );
