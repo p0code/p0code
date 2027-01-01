@@ -1,8 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- bounded archive download and filesystem link management.
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeStreamPromises from "node:stream/promises";
+import * as NodeZlib from "node:zlib";
 import {
   AgentToolsListError,
   type SkillManagerInput,
@@ -25,6 +28,7 @@ const optional = async <T>(promise: Promise<T>) =>
     throw error;
   });
 const limit = 32 * 1024 * 1024;
+const tooLarge = "Repository too large. Use a local skills folder.";
 
 async function repository(source: string, temp: string) {
   const repo = /^(?:https:\/\/github\.com\/)?([\w-]+)\/([\w.-]+?)\/?$/.exec(source);
@@ -51,12 +55,27 @@ async function repository(source: string, temp: string) {
   } finally {
     await out.close();
   }
+  // tar inflates its whole read buffer before its filter runs, so the size is bounded here.
+  const expanded = NodePath.join(temp, "archive.tar");
+  let expandedBytes = 0;
+  await NodeStreamPromises.pipeline(
+    NodeFS.createReadStream(file),
+    NodeZlib.createGunzip(),
+    async function* (chunks: AsyncIterable<Buffer>) {
+      for await (const chunk of chunks) {
+        expandedBytes += chunk.byteLength;
+        if (expandedBytes > limit * 4) throw new Error(tooLarge);
+        yield chunk;
+      }
+    },
+    NodeFS.createWriteStream(expanded, { flags: "wx" }),
+  );
   const cwd = NodePath.join(temp, "source");
   await NodeFSP.mkdir(cwd);
   let files = 0;
   let rejected = false;
   await Tar.x({
-    file,
+    file: expanded,
     cwd,
     strip: 1,
     strict: true,
@@ -68,15 +87,14 @@ async function repository(source: string, temp: string) {
         path.split("/").includes("..")
       )
         return false;
-      bytes += item.size;
-      if (bytes > limit * 4 || ++files > 20000) {
+      if (++files > 20000) {
         rejected = true;
         return false;
       }
       return true;
     },
   });
-  if (rejected) throw new Error("Repository too large. Use a local skills folder.");
+  if (rejected) throw new Error(tooLarge);
   return cwd;
 }
 

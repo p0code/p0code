@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
 import * as Tar from "tar";
 import { test, expect, vi } from "vite-plus/test";
 import { runSkillManager } from "./skillManager.ts";
@@ -100,5 +101,29 @@ test("checks the GitHub archive again and installs just the selected skill", asy
   expect(download).toHaveBeenCalledWith(
     "https://codeload.github.com/example/repo/tar.gz/HEAD",
     expect.objectContaining({ redirect: "error" }),
+  );
+});
+
+test("counts skipped files toward the expanded size limit of a repository", async ({
+  onTestFinished,
+}) => {
+  const { run, clean } = await fixture();
+  onTestFinished(clean);
+  const size = 129 * 1024 * 1024;
+  const header = Buffer.alloc(512);
+  new Tar.Header({ path: "repo/skipped\\file", mode: 0o644, size, type: "File" }).encode(header);
+  // Gzip members concatenate, so one compressed MiB stands in for the whole file.
+  const mebibyte = NodeZlib.gzipSync(Buffer.alloc(1024 * 1024));
+  const archive = Buffer.concat([
+    NodeZlib.gzipSync(header),
+    ...Array<Buffer>(129).fill(mebibyte),
+    NodeZlib.gzipSync(Buffer.alloc(1024)),
+  ]);
+  vi.stubGlobal("fetch", () => Promise.resolve(new Response(new Uint8Array(archive))));
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  await expect(run({ action: "scan", source: "example/repo" })).rejects.toThrow(
+    "Repository too large",
   );
 });
