@@ -12,12 +12,17 @@ import { expect, it } from "@effect/vitest";
 import {
   allowsPublicTunnels,
   AuthAccessWriteScope,
+  type AuthEnvironmentScope,
   AuthFilesystemReadScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
   AuthSessionId,
   AuthTerminalOperateScope,
   CommandId,
+  EnvironmentAuthenticatedAuth,
+  EnvironmentAuthenticatedPrincipal,
+  EnvironmentHttpApi,
+  EnvironmentId,
   EventId,
   IsoDateTime,
   type ManagedPolicyDocument,
@@ -33,12 +38,18 @@ import { memoryKeychainStore } from "@t3tools/shared/credentialKeychain";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as HttpApi from "effect/http-api/HttpApi";
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as Etag from "effect/http/Etag";
+import * as HttpPlatform from "effect/http/HttpPlatform";
+import * as HttpRouter from "effect/http/HttpRouter";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 import WebSocket, { WebSocketServer } from "ws";
 import { requiredScopesForRpcCall, rpcAuthorizationError } from "../auth/RpcAuthorization.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectStoreV2 from "../orchestration-v2/ProjectStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -50,6 +61,8 @@ import * as SelfRelay from "../selfRelay/SelfRelay.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import * as PublicTunnels from "./PublicTunnels.ts";
 import * as TunnelsRpc from "./rpc.ts";
+
+class TunnelsTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.tunnels) {}
 
 interface FakeRelayHooksRef {
   hooks: SelfRelay.SelfRelayPublicTunnelsHooks | undefined;
@@ -853,3 +866,71 @@ it.effect(
     }).pipe(Effect.provide(harness.layer));
   },
 );
+
+it.effect("reads and rotates a tunnel's link only with access to what the tunnel serves", () => {
+  const harness = makeTestHarness();
+  return Effect.gen(function* () {
+    const tunnels = yield* PublicTunnels.PublicTunnels;
+    const { tunnel } = yield* tunnels.create(
+      { target: { kind: "port", port: 4301 }, access: "link" },
+      userCaller,
+    );
+    const handlersWith = (...scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+      TunnelsRpc.createTunnelsWsHandlers({
+        publicTunnels: tunnels,
+        sessionId,
+        scopes: new Set([AuthRelayReadScope, AuthRelayWriteScope, AuthAccessWriteScope, ...scopes]),
+      });
+    const denied = { _tag: "EnvironmentAuthorizationError", requiredScope: "terminal:operate" };
+
+    const narrow = handlersWith(AuthFilesystemReadScope);
+    expect(yield* narrow.link({ id: tunnel.id }).pipe(Effect.flip)).toMatchObject(denied);
+    expect(yield* narrow.rotate({ id: tunnel.id }).pipe(Effect.flip)).toMatchObject(denied);
+    expect((yield* tunnels.get(tunnel.id)).rid).toBe(tunnel.rid);
+
+    const full = handlersWith(AuthTerminalOperateScope);
+    expect((yield* full.link({ id: tunnel.id })).url).toContain("?t=");
+    expect((yield* full.rotate({ id: tunnel.id })).accessUrl).toContain("?t=");
+
+    const post = (action: string, scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+      Effect.gen(function* () {
+        const routes = HttpApiBuilder.layer(TunnelsTestApi).pipe(
+          Layer.provide(TunnelsRpc.layer),
+          Layer.provide(Layer.succeed(PublicTunnels.PublicTunnels, tunnels)),
+          Layer.provide(
+            Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+              getEnvironmentId: Effect.succeed(EnvironmentId.make("tunnels-http-test")),
+            }),
+          ),
+          Layer.provide(
+            Layer.succeed(EnvironmentAuthenticatedAuth, (effect) =>
+              effect.pipe(
+                Effect.provideService(EnvironmentAuthenticatedPrincipal, {
+                  sessionId,
+                  subject: "test",
+                  method: "bearer-access-token",
+                  scopes: new Set(scopes),
+                }),
+              ),
+            ),
+          ),
+          Layer.provide(HttpPlatform.layer),
+          Layer.provide(Etag.layerWeak),
+          Layer.provide(NodeServices.layer),
+        );
+        const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true });
+        yield* Effect.addFinalizer(() => Effect.promise(dispose));
+        const response = yield* Effect.promise(() =>
+          handler(
+            new Request(`http://localhost/api/tunnels/${tunnel.id}/${action}`, { method: "POST" }),
+          ),
+        );
+        return response.status;
+      });
+    const sharing = [AuthRelayReadScope, AuthRelayWriteScope, AuthAccessWriteScope];
+    for (const action of ["link", "rotate"]) {
+      expect(yield* post(action, [...sharing, AuthFilesystemReadScope])).toBe(403);
+      expect(yield* post(action, [...sharing, AuthTerminalOperateScope])).toBe(200);
+    }
+  }).pipe(Effect.provide(harness.layer));
+});

@@ -69,36 +69,37 @@ export function createTunnelsWsHandlers(options: {
     }
   });
 
+  const assertTargetScope = Effect.fn("TunnelsRpc.assertTargetScope")(function* (
+    id: PublicTunnelId,
+  ) {
+    const existing = yield* publicTunnels.get(id);
+    yield* assertWsScopes([targetResourceScope(existing.target.kind)]);
+  });
+
   return {
     list: (input: PublicTunnelListInput) => publicTunnels.list(input),
     create: (input: PublicTunnelCreateInput) =>
       publicTunnels.create(input, { kind: "user", sessionId }),
     update: Effect.fn("TunnelsRpc.ws.update")(function* (input: PublicTunnelUpdateInput) {
       if (input.enabled === true || input.expiresAt !== undefined) {
-        const existing = yield* publicTunnels.get(input.id);
-        yield* assertWsScopes([
-          AuthRelayWriteScope,
-          AuthAccessWriteScope,
-          targetResourceScope(existing.target.kind),
-        ]);
+        yield* assertWsScopes([AuthRelayWriteScope, AuthAccessWriteScope]);
+        yield* assertTargetScope(input.id);
       }
       return yield* publicTunnels.update(input);
     }),
-    rotate: (input: PublicTunnelIdInput) => publicTunnels.rotate(input.id),
+    rotate: (input: PublicTunnelIdInput) =>
+      assertTargetScope(input.id).pipe(Effect.andThen(publicTunnels.rotate(input.id))),
     remove: (input: PublicTunnelIdInput) => publicTunnels.remove(input.id),
     stopAll: () => publicTunnels.stopAll(),
     visits: (input: PublicTunnelVisitsInput) => publicTunnels.visits(input),
-    link: (input: PublicTunnelIdInput) => publicTunnels.link(input.id),
+    link: (input: PublicTunnelIdInput) =>
+      assertTargetScope(input.id).pipe(Effect.andThen(publicTunnels.link(input.id))),
     decideRequest: Effect.fn("TunnelsRpc.ws.decideRequest")(function* (
       input: PublicTunnelDecideRequestInput,
     ) {
       if (input.approve) {
-        const existing = yield* publicTunnels.get(input.id);
-        yield* assertWsScopes([
-          AuthRelayWriteScope,
-          AuthAccessWriteScope,
-          targetResourceScope(existing.target.kind),
-        ]);
+        yield* assertWsScopes([AuthRelayWriteScope, AuthAccessWriteScope]);
+        yield* assertTargetScope(input.id);
       }
       return yield* publicTunnels.decideRequest(input, sessionId);
     }),
@@ -111,6 +112,12 @@ export const layer = HttpApiBuilder.group(
   "tunnels",
   Effect.fnUntraced(function* (handlers) {
     const publicTunnels = yield* PublicTunnels.PublicTunnels;
+    const requireTargetScope = Effect.fn("TunnelsRpc.requireTargetScope")(function* (
+      id: PublicTunnelId,
+    ) {
+      const existing = yield* publicTunnels.get(id);
+      yield* requireEnvironmentScope(targetResourceScope(existing.target.kind));
+    });
     return handlers
       .handle("list", () =>
         requireEnvironmentScope(AuthRelayReadScope).pipe(
@@ -134,10 +141,9 @@ export const layer = HttpApiBuilder.group(
           const id = params.id as PublicTunnelId;
           if (payload.enabled === true || payload.expiresAt !== undefined) {
             yield* requireEnvironmentScope(AuthAccessWriteScope);
-            const existing = yield* publicTunnels
-              .get(id)
-              .pipe(Effect.catchTags({ PublicTunnelOperationError: mapHttpTunnelError }));
-            yield* requireEnvironmentScope(targetResourceScope(existing.target.kind));
+            yield* requireTargetScope(id).pipe(
+              Effect.catchTags({ PublicTunnelOperationError: mapHttpTunnelError }),
+            );
           }
           return yield* publicTunnels
             .update({ ...payload, id })
@@ -148,6 +154,7 @@ export const layer = HttpApiBuilder.group(
         requireEnvironmentScope(AuthRelayWriteScope).pipe(
           // It answers with a working link, as `link` does.
           Effect.andThen(requireEnvironmentScope(AuthAccessWriteScope)),
+          Effect.andThen(requireTargetScope(params.id as PublicTunnelId)),
           Effect.andThen(publicTunnels.rotate(params.id as PublicTunnelId)),
           Effect.catchTags({ PublicTunnelOperationError: mapHttpTunnelError }),
         ),
@@ -179,6 +186,7 @@ export const layer = HttpApiBuilder.group(
       .handle("link", ({ params }) =>
         requireEnvironmentScope(AuthAccessWriteScope).pipe(
           Effect.andThen(requireEnvironmentScope(AuthRelayReadScope)),
+          Effect.andThen(requireTargetScope(params.id as PublicTunnelId)),
           Effect.andThen(publicTunnels.link(params.id as PublicTunnelId)),
           Effect.catchTags({ PublicTunnelOperationError: mapHttpTunnelError }),
         ),
@@ -189,10 +197,9 @@ export const layer = HttpApiBuilder.group(
           const id = params.id as PublicTunnelId;
           if (payload.approve) {
             yield* requireEnvironmentScope(AuthAccessWriteScope);
-            const existing = yield* publicTunnels
-              .get(id)
-              .pipe(Effect.catchTags({ PublicTunnelOperationError: mapHttpTunnelError }));
-            yield* requireEnvironmentScope(targetResourceScope(existing.target.kind));
+            yield* requireTargetScope(id).pipe(
+              Effect.catchTags({ PublicTunnelOperationError: mapHttpTunnelError }),
+            );
           }
           return yield* publicTunnels
             .decideRequest({ ...payload, id }, session.sessionId)
