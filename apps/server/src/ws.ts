@@ -4,10 +4,11 @@ import * as PluginInstaller from "./plugins/installer.ts";
 import * as PluginShopService from "./plugins/shop.ts";
 import { DataBackup } from "./persistence/DataBackup.ts";
 import { PublicOrigin } from "./selfRelay/PublicOrigin.ts";
-import { ServerSettingsError } from "@t3tools/contracts";
+import { PluginOperationError, ServerSettingsError } from "@t3tools/contracts";
 import * as SelfRelay from "./selfRelay/SelfRelay.ts";
 import * as PublicTunnels from "./tunnels/PublicTunnels.ts";
 import * as TunnelsRpc from "./tunnels/rpc.ts";
+import { readTokscaleUsage } from "./usage/tokscale.ts";
 import { PluginHost } from "./plugins/PluginHost.ts";
 import { type DeployRef, DeployService } from "./deploy/DeployService.ts";
 import { DockerDeploy } from "./deploy/docker/DockerDeploy.ts";
@@ -4015,6 +4016,17 @@ export const layerWsRpc = (
         [WS_METHODS.pluginsUpdate]: (input) => pluginInstaller.update(input),
         [WS_METHODS.pluginsRemove]: (input) => pluginInstaller.remove(input),
         [WS_METHODS.pluginsRollback]: (input) => pluginInstaller.rollback(input),
+        [WS_METHODS.pluginsTokscaleUsage]: (input) =>
+          serverSettings.getSettings.pipe(
+            Effect.mapError(
+              () =>
+                new PluginOperationError({
+                  pluginId: "tokscale-auto-publish",
+                  message: "Could not read usage settings.",
+                }),
+            ),
+            Effect.flatMap((settings) => readTokscaleUsage(pluginHost, input, settings)),
+          ),
         [WS_METHODS.pluginsInvoke]: (input) => pluginHost.invoke(input),
         [WS_METHODS.t3ConnectSubscribe]: () => t3Connect.changes,
         [WS_METHODS.t3ConnectInvoke]: (input) => t3Connect.invoke(input),

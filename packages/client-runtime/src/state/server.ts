@@ -10,6 +10,7 @@ import {
   type DesktopUpdateChannel,
   type EnvironmentId,
   type PluginShopEntryInput,
+  type TokscaleUsageInput,
   type PluginShopListInput,
   type ProjectId,
   type ThreadId,
@@ -2088,6 +2089,13 @@ export function createServerEnvironmentAtoms<R, E>(
     dataRestoreCancel: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:restore:cancel",
       tag: WS_METHODS.dataRestoreCancel,
+    }),
+    pluginsTokscaleUsage: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:pluginsTokscaleUsage",
+      staleTimeMs: 60_000,
+      refreshIntervalMs: 5 * 60_000,
+      execute: (input: TokscaleUsageInput) =>
+        requestGuarded(WS_METHODS.pluginsTokscaleUsage, input),
     }),
     pluginsInstalledList: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:pluginsInstalledList",

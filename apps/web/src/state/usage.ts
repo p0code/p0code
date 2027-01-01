@@ -1,10 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  AuthPluginsManageScope,
   AuthProvidersManageScope,
   AuthDiagnosticsReadScope,
   USAGE_CONTRACT_VERSION,
   type EnvironmentId,
   type UsageBucket,
+  type TokscaleUsage,
   type UsageAccessRequest,
   type UsageSummary,
   type UsageProviderKind,
@@ -39,11 +41,18 @@ export interface EnvironmentUsageStatus {
   readonly isConnected: boolean;
   readonly error: string | null;
   readonly summary: UsageSummary | null;
+  readonly tokscale?: TokscaleUsage | "loading" | "error";
 }
+
+const accountQuery = (environmentId: EnvironmentId, { sinceDay, untilDay }: UsageSummaryInput) =>
+  serverEnvironment.pluginsTokscaleUsage({ environmentId, input: { sinceDay, untilDay } });
 
 const usageByWindowAtom = Atom.family((windowKey: string) =>
   Atom.make((get): readonly EnvironmentUsageStatus[] => {
-    const input = JSON.parse(windowKey) as UsageSummaryInput;
+    const { input, syncAccount } = JSON.parse(windowKey) as {
+      input: UsageSummaryInput;
+      syncAccount: boolean;
+    };
     const presentations = get(environmentPresentations.presentationsAtom);
     const hiddenEnvironments = get(profileHiddenEnvironmentIdsAtom);
 
@@ -84,7 +93,27 @@ const usageByWindowAtom = Atom.family((windowKey: string) =>
         }),
       );
       const summary = AsyncResult.getOrElse(result, () => null);
+      let tokscale: EnvironmentUsageStatus["tokscale"];
+      if (syncAccount && isConnected && sessionHasScope(sessionResult, AuthPluginsManageScope)) {
+        const plugins = get(serverEnvironment.plugins({ environmentId, input: {} }));
+        if (
+          AsyncResult.getOrElse(plugins, () => null)?.plugins.some(
+            (p) =>
+              p.origin === "installed" &&
+              p.manifest.id === "tokscale-auto-publish" &&
+              p.enabled &&
+              p.state === "running",
+          )
+        ) {
+          const account = get(accountQuery(environmentId, input));
+          tokscale =
+            account._tag === "Failure"
+              ? "error"
+              : AsyncResult.getOrElse(account, () => "loading" as const);
+        }
+      }
       statuses.push({
+        ...(tokscale ? { tokscale } : {}),
         environmentId,
         label: presentation.entry.target.label,
         pinned: presentation.entry.pinned === true,
@@ -140,7 +169,15 @@ export function mergeAnsweredUsage(
           },
         ],
   );
-  return mergeUsage(answered, USAGE_CONTRACT_VERSION);
+  // Several selected machines can publish to the same account. Count each profile once.
+  const accounts = new Map<string, readonly UsageBucket[]>();
+  for (const { tokscale } of environments) {
+    if (typeof tokscale !== "object" || tokscale.state !== "ready" || !tokscale.account) continue;
+    const key = tokscale.account.toLowerCase();
+    if (!accounts.has(key))
+      accounts.set(key, keepBucket ? tokscale.buckets.filter(keepBucket) : tokscale.buckets);
+  }
+  return mergeUsage(answered, USAGE_CONTRACT_VERSION, [...accounts.values()].flat());
 }
 
 const NO_HIDDEN_PROVIDERS: ReadonlySet<UsageProviderKind> = new Set();
@@ -159,22 +196,26 @@ function withoutProviders(
   hiddenProviders: ReadonlySet<UsageProviderKind>,
 ): readonly EnvironmentUsageStatus[] {
   if (hiddenProviders.size === 0) return environments;
-  return environments.map((environment) =>
-    environment.summary === null
-      ? environment
-      : {
-          ...environment,
-          summary: {
-            ...environment.summary,
-            buckets: environment.summary.buckets.filter(
-              (bucket) => !hiddenProviders.has(bucket.provider),
-            ),
-            sources: environment.summary.sources.filter(
+  const visible = (bucket: UsageBucket) => !hiddenProviders.has(bucket.provider);
+  return environments.map(({ summary, tokscale, ...environment }) => ({
+    ...environment,
+    ...(tokscale && {
+      tokscale:
+        typeof tokscale === "object"
+          ? { ...tokscale, buckets: tokscale.buckets.filter(visible) }
+          : tokscale,
+    }),
+    summary:
+      summary === null
+        ? null
+        : {
+            ...summary,
+            buckets: summary.buckets.filter(visible),
+            sources: summary.sources.filter(
               (source) => !hiddenProviders.has(source.fingerprint.provider),
             ),
           },
-        },
-  );
+  }));
 }
 
 function deriveSelection(
@@ -199,14 +240,18 @@ export function useUsage(
   input: UsageSummaryInput,
   selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null = null,
   hiddenProviders: ReadonlySet<UsageProviderKind> = NO_HIDDEN_PROVIDERS,
+  overview = true,
 ): UsageView {
   const windowKey = JSON.stringify({
-    sinceDay: input.sinceDay,
-    untilDay: input.untilDay,
-    timeZone: input.timeZone,
-    resolution: input.resolution,
-    sinceTime: input.sinceTime,
-    untilTime: input.untilTime,
+    syncAccount: overview && selectedEnvironmentIds === null && input.resolution !== "hour",
+    input: {
+      sinceDay: input.sinceDay,
+      untilDay: input.untilDay,
+      timeZone: input.timeZone,
+      resolution: input.resolution,
+      sinceTime: input.sinceTime,
+      untilTime: input.untilTime,
+    },
   });
   const atom = usageByWindowAtom(windowKey);
   const environments = useAtomValue(atom);
@@ -225,8 +270,12 @@ export function useUsage(
   }
   const { selectedEnvironments, merged } = current;
 
-  const refresh = (nextInput?: UsageSummaryInput) =>
-    refreshUsage({
+  const refresh = (nextInput: UsageSummaryInput = input) => {
+    for (const environment of selectedEnvironments) {
+      if (environment.tokscale)
+        appAtomRegistry.refresh(accountQuery(environment.environmentId, nextInput));
+    }
+    return refreshUsage({
       registry: appAtomRegistry,
       server: serverEnvironment,
       presentations: environmentPresentations,
@@ -237,8 +286,9 @@ export function useUsage(
             readEnvironmentScope(environment.environmentId, AuthDiagnosticsReadScope),
         )
         .map(({ environmentId }) => environmentId),
-      input: nextInput ?? (JSON.parse(windowKey) as UsageSummaryInput),
+      input: nextInput,
     });
+  };
 
   const answeredCount = selectedEnvironments.filter(
     (environment) => environment.summary !== null,

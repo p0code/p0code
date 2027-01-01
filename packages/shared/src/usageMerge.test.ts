@@ -82,6 +82,51 @@ function environment(id: string, usageSummary: UsageSummary): EnvironmentUsage {
 }
 
 describe("mergeUsage", () => {
+  it("fills only the daily model gap after claiming shared scans, without adding sessions", () => {
+    const local = summary([bucket()], [{ provider: "claude", hostId: "same", homePath: "/home" }]);
+    const account = bucket({
+      totals: { ...bucket().totals, outputTokens: 150 },
+      costUsd: 12,
+      records: 6,
+      cacheSavingsUsd: 0,
+    });
+    const merged = mergeUsage(
+      [environment("a", local), environment("b", local)],
+      USAGE_CONTRACT_VERSION,
+      [account, bucket({ model: "other", costUsd: 4, cacheSavingsUsd: 0 })],
+    );
+    expect(merged).toMatchObject({
+      totalTokens: 2420,
+      costUsd: 16,
+      sessions: 1,
+      records: 11,
+      outputTokens: 200,
+    });
+    expect(merged.daily).toMatchObject([{ totalTokens: 2420, costUsd: 16 }]);
+    expect(merged.models.find((row) => row.model === account.model)).toMatchObject({
+      totalTokens: 1260,
+      costUsd: 12,
+    });
+  });
+
+  it("keeps unpublished local changes and never stacks differences in token classifications", () => {
+    const host = environment(
+      "a",
+      summary([bucket()], [{ provider: "claude", hostId: "a", homePath: "/home" }]),
+    );
+    const changed = bucket({
+      totals: { ...bucket().totals, uncachedInputTokens: 500, cachedInputTokens: 300 },
+    });
+    expect(mergeUsage([host], USAGE_CONTRACT_VERSION, [changed])).toMatchObject({
+      totalTokens: 1160,
+      costUsd: 10,
+    });
+    expect(
+      mergeUsage([host], USAGE_CONTRACT_VERSION, [
+        { ...changed, totals: { ...changed.totals, uncachedInputTokens: 900 } },
+      ]),
+    ).toMatchObject({ totalTokens: 1260, costUsd: 10 });
+  });
   it("distinguishes missing rates from zero savings across servers", () => {
     const reported = bucket({ costSource: "providerReported", cacheSavingsUsd: 0 });
     const costs = (...buckets: UsageBucket[]) =>

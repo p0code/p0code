@@ -19,6 +19,20 @@ The submission includes a device identifier and daily totals broken down by clie
 It excludes prompts, code, thread titles, project names and paths. **Sign out** stops scheduled
 publishing on that machine. Previously published data stays on Tokscale.
 
+## See account usage
+
+With the plugin running and signed in, open **Usage → All environments** as an owner.
+The daily **Tokens** and **Cost** charts include your public Tokscale profile. The status
+line shows whether auto-publish is on and when the plugin last checked for changes.
+Opening Usage reads your profile from tokscale.ai without sending credentials or publishing.
+
+p0code counts each account once across machines. For each day, provider and model, it
+keeps the higher token count and includes the corresponding additional cost. This is
+an estimate because public totals have no session IDs. Separate activity in the same
+group can overlap, and different time zones or model names can split a group.
+Session counts, the past 24 hours and individual machine views use local scans.
+If the profile is unavailable, you can still see those scans.
+
 ## If publishing is unavailable
 
 - **No Configure button** — Make sure the plugin is running, you have owner access and you

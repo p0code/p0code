@@ -245,7 +245,12 @@ export function UsagePage() {
     shown,
     isPartial,
     refresh,
-  } = useUsage(window, selectedEnvironmentIds, hiddenProviders);
+  } = useUsage(
+    window,
+    selectedEnvironmentIds,
+    hiddenProviders,
+    metric === "tokens" || metric === "cost",
+  );
   const merged = shown?.merged ?? answeredUsage;
   const shownWindow = shown?.window ?? window;
   const shownHourly = shownWindow.resolution === "hour";
@@ -449,6 +454,11 @@ export function UsagePage() {
         {hasOwnFilters ? null : (
           <WorkspaceBreadcrumbItem current className="min-w-10">
             <UsageProviderFilter
+              showTokscale={selectedEnvironments.some(
+                ({ tokscale }) =>
+                  typeof tokscale === "object" &&
+                  tokscale.buckets.some((bucket) => bucket.provider === "tokscale"),
+              )}
               hiddenProviders={hiddenProviders}
               onChange={(next) => updatePreferences({ hiddenProviders: next })}
             />
@@ -767,6 +777,41 @@ function UsageOverview({
 
   return (
     <div aria-busy={loadingPartial} className="flex flex-col gap-6">
+      {selectedEnvironments.map(({ environmentId, label, tokscale }) => {
+        if (!tokscale) return null;
+        const account = typeof tokscale === "object" ? tokscale : null;
+        return (
+          <div
+            key={environmentId}
+            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
+            role="status"
+          >
+            <span className="font-medium text-foreground">
+              {PROVIDER_PRESENTATION.tokscale.label}
+              {account?.account ? " @" + account.account : ""}
+            </span>
+            {selectedEnvironments.length > 1 && <span>{label}</span>}
+            <span>
+              {tokscale === "loading"
+                ? gt`Syncing…`
+                : account?.state === "ready"
+                  ? gt`Synced · Local session counts`
+                  : account?.state === "signedOut"
+                    ? gt`Not signed in`
+                    : gt`Sync failed · Showing local usage`}
+            </span>
+            {account && (
+              <span>· {account.autoPublish ? gt`Auto-publish on` : gt`Auto-publish off`}</span>
+            )}
+            {account?.lastRun && (
+              <span className={account.lastRun.ok ? "" : "text-destructive"}>
+                · {account.lastRun.ok ? gt`Last publish check` : gt`Publish failed`}{" "}
+                {new Date(account.lastRun.at).toLocaleString(locale)}
+              </span>
+            )}
+          </div>
+        );
+      })}
       {sourceMessages.map((message) => (
         <p key={message} className="mb-4 text-sm text-muted-foreground">
           {message}
@@ -858,7 +903,7 @@ function UsageOverview({
                           awaitingData && "invisible",
                         )}
                       >
-                        {sessionLabel}
+                        {providerSessions > 0 ? sessionLabel : null}
                       </span>
                     </span>
                   </dt>
@@ -1490,16 +1535,19 @@ function UsageEnvironmentFilter({
 }
 
 function UsageProviderFilter({
+  showTokscale,
   hiddenProviders,
   onChange,
 }: {
+  readonly showTokscale: boolean;
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly onChange: (hiddenProviders: readonly UsageProviderKind[]) => void;
 }) {
   const gt = useGT();
-  const visible = PROVIDER_ORDER.filter((provider) => !hiddenProviders.has(provider));
+  const options = PROVIDER_ORDER.filter((provider) => provider !== "tokscale" || showTokscale);
+  const visible = options.filter((provider) => !hiddenProviders.has(provider));
   const label =
-    visible.length === PROVIDER_ORDER.length
+    visible.length === options.length
       ? gt`All providers`
       : visible.length === 0
         ? gt`No providers`
@@ -1524,21 +1572,21 @@ function UsageProviderFilter({
       </MenuTrigger>
       <MenuPopup align="start">
         <MenuCheckboxItem
-          checked={hiddenProviders.size === 0}
+          checked={visible.length === options.length}
           closeOnClick={false}
-          onCheckedChange={(checked) => onChange(checked ? [] : PROVIDER_ORDER)}
+          onCheckedChange={(checked) => onChange(checked ? [] : options)}
         >
           <T>All providers</T>
         </MenuCheckboxItem>
         <MenuSeparator />
-        {PROVIDER_ORDER.map((provider) => (
+        {options.map((provider) => (
           <MenuCheckboxItem
             key={provider}
             checked={!hiddenProviders.has(provider)}
             closeOnClick={false}
             onCheckedChange={(checked) =>
               onChange(
-                PROVIDER_ORDER.filter((entry) =>
+                options.filter((entry) =>
                   entry === provider ? !checked : hiddenProviders.has(entry),
                 ),
               )

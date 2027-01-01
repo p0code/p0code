@@ -69,6 +69,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.pluginsRollback]: AuthPluginsManageScope,
   [WS_METHODS.pluginsSetEnabled]: AuthPluginsManageScope,
   [WS_METHODS.pluginsInvoke]: AuthPluginsManageScope,
+  [WS_METHODS.pluginsTokscaleUsage]: AuthPluginsManageScope,
   [WS_METHODS.t3ConnectSubscribe]: AuthRelayConfigureScope,
   [WS_METHODS.t3ConnectInvoke]: AuthRelayConfigureScope,
   [WS_METHODS.t3ConnectPair]: AuthRelayConfigureScope,
