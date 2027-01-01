@@ -2061,6 +2061,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:t3-connect:devices",
       tag: WS_METHODS.t3ConnectListDevices,
     }),
+    controlAgentDesktop: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:agent-screen:control",
+      tag: WS_METHODS.serverControlAgentDesktop,
+    }),
     readAgentScreen: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:agent-screen:read",
       tag: WS_METHODS.serverReadAgentScreen,

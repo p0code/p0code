@@ -1,4 +1,9 @@
 {
+  "ad5cdccd801befec": "Zum Beenden der Steuerung Esc drücken",
+  "7f71dbac32d29d54": "Diesen Desktop mit Maus und Tastatur steuern",
+  "c7b56cc412ba2a1c": "Steuerung beenden",
+  "16c8ae36fb79d740": "Steuern",
+  "895e277af20a9144": "Steuerung beendet. Prüfe, ob der Desktop läuft und xdotool installiert ist.",
   "c0d2b5c889bfab8f": "Dieser Computer gehört nicht zum aktiven Profil. Wechsle zu einem Profil, das ihn enthält, und versuche es erneut.",
   "bf04bf0766da347d": [
     ["machine"],
@@ -9523,7 +9528,7 @@
   "434e56cd74e98446": "Pausieren",
   "576ef1bc4da4c843": "Es sind keine Agenten-Desktops aktiv.",
   "8239987e1a38a181": "Verbindung zu agent-screens fehlgeschlagen. Prüfe, ob der Adapter auf diesem Rechner läuft.",
-  "1c075c514d26ba64": "Um einen Desktop zu starten, führe den agent-screens-Dienst und p0code unter Linux als derselbe Benutzer aus.",
+  "c803d08746a99e5e": "Desktop konnte nicht gestartet werden. Prüfe die Linux-Desktop-Pakete oder den Dienst agent-screens auf diesem Rechner.",
   "97d478daa71fbfc8": "Dieser Desktop konnte nicht gestoppt werden.",
   "e116b89250c67c23": "Desktop wird gestoppt…",
   "69608b2fd5567a53": "Desktop wird geöffnet…",
@@ -25704,7 +25709,7 @@
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
   "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
-  "4944cf568389dd49": "Agenten mit Vollzugriff dürfen über den agent-screens-Adapter dieses Rechners Desktops auflisten und Screenshots ansehen, auch wenn die Desktopansicht geschlossen ist.",
+  "ca38e751a1722063": "Agenten mit Vollzugriff dürfen virtuelle Desktops auflisten und Screenshots ansehen, auch wenn die Ansicht geschlossen ist.",
   "ed088616dda5b0bb": "Zugriff auf Agenten-Desktops",
   "23ec8a7292ec71a0": "Wähle die Kurzbefehle für die Seitenleiste auf diesem Gerät. Du kannst die Liste auch per Rechtsklick auf einen Kurzbefehl bearbeiten. Wenn du „Einstellungen“ ausblendest, findest du den Eintrag unter „Mehr“.",
   "4f3db115b0a32a6a": "Die neue Plugin-Version konnte nicht starten. Die vorherige Version läuft wieder.",

@@ -10,6 +10,7 @@
 #   T3CODE_VERSION           exact version to install (overrides T3CODE_CHANNEL)
 #   P0CODE_HOME             p0code home directory (default: ~/.p0code; legacy T3CODE_HOME is honored)
 #   T3CODE_INSTALL_BIN_DIR   where the `p0` command goes (default: ~/.local/bin)
+#   P0CODE_LINUX_DESKTOP    install virtual desktop packages (1), skip (0), or offer interactively (default)
 #   T3CODE_RELEASE_BASE_URL  mirror for releases/download (default: GitHub)
 #
 # The archive is unpacked into <home>/runtime/versions/<version>, the
@@ -354,6 +355,9 @@ launchers="${t3_home}/runtime/launchers"
 grep -qxF "$launcher" "$launchers" 2>/dev/null || printf '%s\n' "$launcher" >> "$launchers"
 if "$interactive"; then printf '\r\033[2K' >&2; fi
 printf '  %sInstalled p0code %s%s\n\n' "$green" "$version" "$reset" >&2
+if [ "$platform" = linux ] && [ -f "$target_dir/install-linux-desktop.sh" ]; then
+  sh "$target_dir/install-linux-desktop.sh" || printf "Desktop setup failed. You can retry the package command above.\n" >&2
+fi
 # The folder a shell reads its startup file from: $1 when set and safe to paste, else $2 when
 # unset. A set but unsafe folder prints nothing, since the default would never be read.
 read_from() {

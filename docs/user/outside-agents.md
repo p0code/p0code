@@ -223,16 +223,42 @@ unarchived threads, so it won't show every process on the machine. Add
 `--json` for one object per task with the project and thread IDs and the full
 description when available.
 
-## View agent desktops
+## View and control agent desktops
 
-If the optional `agent-screens` adapter is running on the environment host,
-open **Desktops** from the right panel’s **+** menu in p0code web or desktop.
-The viewer opens the first available desktop. It pauses when hidden, requires
-full access to the environment and sends no keyboard or mouse input.
+Open **Desktops** from the right panel’s **+** menu in p0code web or desktop.
+The viewer requires full access to the environment. It opens in view-only mode
+and pauses when hidden.
 
-If the adapter reports no desktops on Linux, opening the panel asks the local
-agent-screens daemon to start one. Run the adapter, daemon and p0code as the
-same user. The desktop stays open when you close the tab or disconnect.
+On Linux, opening the panel starts a private virtual display with an IceWM
+taskbar, application menu and terminal. No physical display or separate viewer
+service is required. The session has its own display, settings and D-Bus session.
+It runs as the p0code server user and shares that user’s files and permissions.
+
+The Linux DEB and RPM packages include the desktop dependencies. The CLI and
+p0d installers offer to install missing packages on Debian, Ubuntu, Fedora
+and Arch Linux. Set `P0CODE_LINUX_DESKTOP=1` for unattended setup with package
+manager privileges or `P0CODE_LINUX_DESKTOP=0` to skip it. For AppImage or
+existing servers, install the dependencies once on the Linux host. For example,
+on Debian or Ubuntu run
+
+```sh
+sudo apt-get install --no-install-recommends xvfb icewm xterm xdotool dbus-daemon imagemagick xfonts-base x11-xserver-utils
+```
+
+The server starts the desktop on demand and never asks for sudo.
+
+On Linux, select a desktop and choose **Control** to click, drag, scroll and
+type. Drags are sent when you release the mouse. Press **Esc**, click **Stop
+control** or focus another window to release control. Pausing, losing the
+connection or switching desktops also releases control. Choose **Control**
+again to resume. The agent can still use the same desktop while you control it.
+
+If you already run an `agent-screens` adapter, p0code uses it first. Run the
+adapter, daemon and p0code as the same user. Control requires xdotool on the
+host or in the portable runtime beside the agent-screens launcher. Adapters
+without a matching local virtual display remain view-only.
+
+The desktop stays open when you close the tab or disconnect.
 **Stop desktop** closes the desktop p0code started and all its applications.
 Save your work first. Stopping the p0code server also closes that desktop.
 Desktops started by other applications remain under their control.

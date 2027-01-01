@@ -65,20 +65,30 @@ it("requires operate permission for tool updates even alongside a read-only chec
   expect(requiredScopeForDeviceList({ updateTool: "hub" })).toBe(AuthOrchestrationOperateScope);
 });
 
-it.effect("only full sessions can list, launch, view or stop agent desktops", () =>
+it.effect("only full sessions can view, manage or control agent desktops", () =>
   Effect.gen(function* () {
     const method = WS_METHODS.serverReadAgentScreen;
+    const control = WS_METHODS.serverControlAgentDesktop;
     const group = WsRpcGroup.omit(
       ...[...WsRpcGroup.requests.keys()].filter(
-        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method | typeof control> =>
+          tag !== method && tag !== control,
       ),
     );
     let calls = 0;
-    const handlers = group.toLayerHandler(method, () =>
-      Effect.sync(() => {
-        calls++;
-        return { status: "ready", screens: [] } as const;
-      }),
+    const handlers = Layer.merge(
+      group.toLayerHandler(control, () =>
+        Effect.sync(() => {
+          calls++;
+          return true;
+        }),
+      ),
+      group.toLayerHandler(method, () =>
+        Effect.sync(() => {
+          calls++;
+          return { status: "ready", screens: [] } as const;
+        }),
+      ),
     );
     const client = (scopes: ReadonlyArray<(typeof AuthStandardClientScopes)[number]>) =>
       RpcTest.makeClient(group).pipe(
@@ -99,8 +109,19 @@ it.effect("only full sessions can list, launch, view or stop agent desktops", ()
         requiredPermission: AuthAccessWriteScope,
       });
     }
+    const command = {
+      screenId: "1",
+      controlId: "a".repeat(64),
+      action: { type: "key", key: "Return" },
+    } as const;
+    expect(clientRpcRequiredScopes(control, command)).toEqual(AuthStandardClientScopes);
+    expect(yield* limited[control](command).pipe(Effect.flip)).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthAccessWriteScope,
+    });
     expect(calls).toBe(0);
     const full = yield* client(AuthStandardClientScopes);
+    expect(yield* full[control](command)).toBe(true);
     expect(yield* full[method]({})).toEqual({ status: "ready", screens: [] });
   }),
 );

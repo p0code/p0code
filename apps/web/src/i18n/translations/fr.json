@@ -1,4 +1,9 @@
 {
+  "ad5cdccd801befec": "Appuyez sur Échap pour arrêter le contrôle",
+  "7f71dbac32d29d54": "Contrôler ce bureau avec la souris et le clavier",
+  "c7b56cc412ba2a1c": "Arrêter le contrôle",
+  "16c8ae36fb79d740": "Contrôler",
+  "895e277af20a9144": "Contrôle interrompu. Vérifiez que le bureau est actif et que xdotool est installé.",
   "c0d2b5c889bfab8f": "Cette machine ne fait pas partie du profil actif. Passez à un profil qui l’inclut et réessayez.",
   "bf04bf0766da347d": [
     "Ajouter ",
@@ -9505,7 +9510,7 @@
   "434e56cd74e98446": "Pause",
   "576ef1bc4da4c843": "Aucun bureau d’agent actif.",
   "8239987e1a38a181": "Impossible de joindre agent-screens. Vérifiez que l’adaptateur est en cours d’exécution sur cette machine.",
-  "1c075c514d26ba64": "Pour démarrer un bureau, lancez le service agent-screens et p0code avec le même compte Linux.",
+  "c803d08746a99e5e": "Impossible de démarrer le bureau. Vérifiez les paquets du bureau Linux ou le service agent-screens sur cette machine.",
   "97d478daa71fbfc8": "Impossible d’arrêter ce bureau.",
   "e116b89250c67c23": "Arrêt du bureau…",
   "69608b2fd5567a53": "Ouverture du bureau…",
@@ -25754,7 +25759,7 @@
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
   "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
-  "4944cf568389dd49": "Autoriser les agents avec accès complet à lister les bureaux et à voir des captures d’écran via l’adaptateur agent-screens de cette machine, même si la visionneuse est fermée.",
+  "ca38e751a1722063": "Autoriser les agents avec accès complet à lister les bureaux virtuels et à voir les captures même lorsque la visionneuse est fermée.",
   "ed088616dda5b0bb": "Accès aux bureaux des agents",
   "23ec8a7292ec71a0": "Choisissez les raccourcis de la barre latérale sur cet appareil. Vous pouvez aussi modifier la liste en faisant un clic droit sur un raccourci. Si vous masquez Paramètres, vous le retrouverez dans Plus.",
   "4f3db115b0a32a6a": "La nouvelle version de l’extension n’a pas démarré. La version précédente fonctionne à nouveau.",

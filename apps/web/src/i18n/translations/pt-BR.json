@@ -1,4 +1,9 @@
 {
+  "ad5cdccd801befec": "Pressione Esc para parar de controlar",
+  "7f71dbac32d29d54": "Controlar esta área de trabalho com o mouse e o teclado",
+  "c7b56cc412ba2a1c": "Parar de controlar",
+  "16c8ae36fb79d740": "Controlar",
+  "895e277af20a9144": "Controle interrompido. Verifique se a área de trabalho está em execução e se o xdotool está instalado.",
   "c0d2b5c889bfab8f": "Esta máquina não faz parte do perfil ativo. Mude para um perfil que a inclua e tente de novo.",
   "bf04bf0766da347d": [
     "Adicionar ",
@@ -9498,7 +9503,7 @@
   "434e56cd74e98446": "Pausar",
   "576ef1bc4da4c843": "Nenhuma área de trabalho de agente está ativa.",
   "8239987e1a38a181": "Não foi possível acessar o agent-screens. Verifique se o adaptador está em execução nesta máquina.",
-  "1c075c514d26ba64": "Para iniciar uma área de trabalho, execute o serviço agent-screens e o p0code com o mesmo usuário no Linux.",
+  "c803d08746a99e5e": "Não foi possível iniciar a área de trabalho. Verifique os pacotes de área de trabalho do Linux ou o serviço agent-screens nesta máquina.",
   "97d478daa71fbfc8": "Não foi possível parar esta área de trabalho.",
   "e116b89250c67c23": "Parando a área de trabalho…",
   "69608b2fd5567a53": "Abrindo a área de trabalho…",
@@ -25683,7 +25688,7 @@
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
   "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
-  "4944cf568389dd49": "Permitir que agentes com acesso total listem áreas de trabalho e vejam capturas de tela pelo adaptador agent-screens desta máquina, mesmo com o visualizador fechado.",
+  "ca38e751a1722063": "Permita que agentes com acesso total listem áreas de trabalho virtuais e vejam capturas de tela mesmo com o visualizador fechado.",
   "ed088616dda5b0bb": "Acesso às áreas de trabalho dos agentes",
   "23ec8a7292ec71a0": "Escolha os atalhos da barra lateral neste dispositivo. Você também pode clicar com o botão direito em um atalho para editar a lista. Se ocultar Configurações, a opção aparecerá em Mais.",
   "4f3db115b0a32a6a": "A nova versão do plugin não iniciou. A versão anterior está em execução novamente.",

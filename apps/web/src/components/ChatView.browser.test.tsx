@@ -1,6 +1,7 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  type AgentDesktopControlInput,
   type AgentDesktopInput,
   ORCHESTRATION_V2_WS_METHODS,
   NodeId,
@@ -984,12 +985,21 @@ it("opens an agent desktop from the surface launcher by click and shortcut", asy
   const ref = scopeThreadRef(ENVIRONMENT_ID, thread.id);
   using _environment = installFakeEnvironment([thread]);
   const calls: AgentDesktopInput[] = [];
+  const sent: AgentDesktopControlInput[] = [];
+  const controlId = "a".repeat(64);
+  using _control = answerRpc(
+    WS_METHODS.serverControlAgentDesktop,
+    (input: AgentDesktopControlInput) => {
+      sent.push(input);
+      return Effect.succeed(true);
+    },
+  );
   const jpeg = document.createElement("canvas").toDataURL("image/jpeg").split(",")[1]!;
   using _screens = answerRpc(WS_METHODS.serverReadAgentScreen, (input: AgentDesktopInput) => {
     calls.push(input);
     return Effect.succeed(
       input.screenId
-        ? { status: "frame", jpeg }
+        ? { status: "frame", jpeg, controlId }
         : { status: "ready", screens: [{ id: "3", label: "Workbench" }] },
     );
   });
@@ -1022,6 +1032,16 @@ it("opens an agent desktop from the surface launcher by click and shortcut", asy
       document.querySelector('[data-chat-column-maximized-away="true"]') !== null;
     expect(chatHidden()).toBe(true);
     if (action === "click") {
+      const enable = page.getByRole("button", { name: "Control" });
+      await userEvent.click(enable);
+      await userEvent.keyboard("{Control>}a{/Control}");
+      await vi.waitFor(() =>
+        expect(sent).toEqual([
+          { screenId: "3", controlId, action: { type: "key", key: "ctrl+a" } },
+        ]),
+      );
+      await userEvent.keyboard("{Escape}");
+      await expect.element(enable).toBeVisible();
       await userEvent.click(page.getByRole("button", { name: "Return to chat" }));
       await vi.waitFor(() => expect(chatHidden()).toBe(false));
       await expect.element(page.getByRole("img", { name: "Workbench" })).toBeVisible();

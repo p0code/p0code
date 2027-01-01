@@ -132,6 +132,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverRefreshUsageRates]: "server",
   [WS_METHODS.serverGetUsageDetails]: "server",
   [WS_METHODS.serverGetProjectCost]: "server",
+  [WS_METHODS.serverControlAgentDesktop]: "server",
   [WS_METHODS.serverReadAgentScreen]: "server",
   [WS_METHODS.serverGetWrappedYear]: "server",
   [WS_METHODS.serverGetWrappedHistory]: "server",

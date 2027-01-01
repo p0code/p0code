@@ -1,4 +1,9 @@
 {
+  "ad5cdccd801befec": "Pulsa Esc para dejar de controlar el escritorio",
+  "7f71dbac32d29d54": "Controlar este escritorio con el ratón y el teclado",
+  "c7b56cc412ba2a1c": "Dejar de controlar",
+  "16c8ae36fb79d740": "Controlar",
+  "895e277af20a9144": "Control detenido. Comprueba que el escritorio esté en ejecución y que xdotool esté instalado.",
   "c0d2b5c889bfab8f": "Este equipo no está en el perfil activo. Cambia a un perfil que lo incluya y vuelve a intentarlo.",
   "bf04bf0766da347d": [
     "¿Añadir ",
@@ -9457,7 +9462,7 @@
   "434e56cd74e98446": "Pausar",
   "576ef1bc4da4c843": "No hay escritorios de agentes activos.",
   "8239987e1a38a181": "No se pudo conectar con agent-screens. Comprueba que el adaptador esté en ejecución en este equipo.",
-  "1c075c514d26ba64": "Para iniciar un escritorio, ejecuta el servicio agent-screens y p0code con el mismo usuario de Linux.",
+  "c803d08746a99e5e": "No se pudo iniciar el escritorio. Comprueba los paquetes de escritorio de Linux o el servicio agent-screens en este equipo.",
   "97d478daa71fbfc8": "No se pudo detener este escritorio.",
   "e116b89250c67c23": "Deteniendo el escritorio…",
   "69608b2fd5567a53": "Abriendo el escritorio…",
@@ -25678,7 +25683,7 @@
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
   "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
-  "4944cf568389dd49": "Permite que los agentes con acceso total enumeren los escritorios y vean capturas mediante el adaptador agent-screens de esta máquina, incluso con el visor cerrado.",
+  "ca38e751a1722063": "Permite a los agentes con acceso completo listar escritorios virtuales y ver capturas incluso con el visor cerrado.",
   "ed088616dda5b0bb": "Acceso a los escritorios de agentes",
   "23ec8a7292ec71a0": "Elige los accesos directos de la barra lateral para este dispositivo. También puedes hacer clic derecho en un acceso directo para editar la lista. Si ocultas Ajustes, lo encontrarás en Más.",
   "4f3db115b0a32a6a": "La nueva versión del complemento no se inició. La versión anterior vuelve a estar en ejecución.",
