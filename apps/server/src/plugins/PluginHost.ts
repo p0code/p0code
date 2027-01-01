@@ -230,9 +230,6 @@ const make = Effect.gen(function* () {
       return publish;
     });
 
-  const holdsDeviceAccess = (plugin: Plugin) =>
-    plugin.manifest.capabilities.includes("auth:issue-device-credentials");
-
   const start = Effect.fn("PluginHost.start")(function* (plugin: Plugin) {
     const id = plugin.manifest.id;
     yield* updateInfo(id, { enabled: true, state: "starting", message: null });
@@ -281,7 +278,7 @@ const make = Effect.gen(function* () {
     );
     starting = false;
     if (Exit.isFailure(exit)) {
-      if (holdsDeviceAccess(plugin)) yield* issuance.withPermits(1)(bindings.revokeIssued(id));
+      yield* issuance.withPermits(1)(bindings.revokeIssued(id));
       yield* Scope.close(scope, exit).pipe(Effect.timeout(STOP_TIMEOUT), Effect.ignore);
       yield* Effect.logWarning("Plugin failed to start", { plugin: id, cause: exit.cause });
       return yield* updateInfo(id, { state: "failed", message: failureMessage(exit.cause) });
@@ -302,8 +299,9 @@ const make = Effect.gen(function* () {
         ),
       );
     }
-    // Sessions outlive the plugin's scope, so the host ends them even if the plugin forgot.
-    if (holdsDeviceAccess(plugin)) yield* issuance.withPermits(1)(bindings.revokeIssued(id));
+    // Sessions outlive the plugin's scope, and the version that issued them may not be the one
+    // loaded now, so the host always ends them and never goes by this manifest.
+    yield* issuance.withPermits(1)(bindings.revokeIssued(id));
     yield* updateInfo(id, { enabled: false, state: "disabled", message: null });
   });
 
@@ -483,16 +481,8 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed((): PluginSettings => ({})),
   );
   yield* Effect.forEach(
-    plugins.filter(
-      (plugin) => holdsDeviceAccess(plugin) && !isEnabled(initial, plugin.manifest.id),
-    ),
-    (plugin) => bindings.revokeIssued(plugin.manifest.id),
-    { discard: true },
-  );
-  // The version that failed to load may not be the one that issued them, so its manifest is no guide.
-  yield* Effect.forEach(
-    hosted.failures.filter((failure) => !isEnabled(initial, failure.manifest.id)),
-    (failure) => bindings.revokeIssued(failure.manifest.id),
+    [...plugins, ...hosted.failures].filter(({ manifest }) => !isEnabled(initial, manifest.id)),
+    ({ manifest }) => bindings.revokeIssued(manifest.id),
     { discard: true },
   );
   yield* Effect.addFinalizer(() =>
