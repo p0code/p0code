@@ -6,9 +6,11 @@ import {
   ChevronDownIcon,
   ChevronUpIcon,
   CopyIcon,
+  ListPlusIcon,
   RefreshCwIcon,
 } from "lucide-react";
 import { type RefObject, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { deployEnvironment } from "../../state/deploy";
 import { useEnvironmentQuery } from "../../state/query";
@@ -73,14 +75,23 @@ export interface LogSelection {
 }
 
 // Keep only offsets. A short query can match thousands of times in a single log line.
-function findLogMatches(fullLog: string, query: string) {
+function findLogMatches(fullLog: string, query: string, showContext: boolean) {
   if (!query) return { output: fullLog, offsets: [] };
   const literal = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const pattern = new RegExp(literal, "iu");
-  const output = fullLog
-    .split("\n")
-    .filter((line) => pattern.test(line))
-    .join("\n");
+  const lines = fullLog.split("\n");
+  const context = showContext ? 2 : 0;
+  const visible: string[] = [];
+  let nextLine = 0;
+  for (const [index, line] of lines.entries()) {
+    if (!pattern.test(line)) continue;
+    // Adjacent matches often share context. Emit each source line only once.
+    nextLine = Math.max(nextLine, index - context);
+    while (nextLine <= index + context && nextLine < lines.length) {
+      visible.push(lines[nextLine++]!);
+    }
+  }
+  const output = visible.join("\n");
   const offsets = Array.from(output.matchAll(new RegExp(literal, "giu")), (match) => match.index);
   return { output, offsets };
 }
@@ -111,11 +122,19 @@ export function DeployLogViewer({
   );
   const state = status.data?.state ?? deployment.state;
   const [filter, setFilter] = useState("");
+  const [showContext, setShowContext] = useState(false);
   const query = filter.trim();
   // Freeze the log while reading older lines, even if the live buffer rolls over.
   const [pausedLog, setPausedLog] = useState<string | null>(null);
+  const wasAboveBottom = useRef(false);
+  const toggleContext = () => {
+    // Toggling context can clamp the viewport to the bottom. Record that position
+    // before the browser's scroll event so only a return to the bottom resumes live logs.
+    flushSync(() => setShowContext(!showContext));
+    wasAboveBottom.current = (outputRef.current?.scrollTop ?? 0) < -1;
+  };
   const fullLog = pausedLog ?? logs.data?.join("\n") ?? "";
-  const { output, offsets } = findLogMatches(fullLog, query);
+  const { output, offsets } = findLogMatches(fullLog, query, showContext);
   const [selected, setSelected] = useState<number | null>(null);
   const current = Math.min(selected ?? offsets.length - 1, offsets.length - 1);
   const start = offsets[current];
@@ -186,6 +205,7 @@ export function DeployLogViewer({
               value={filter}
               onChange={(event) => {
                 setFilter(event.target.value);
+                if (!event.target.value.trim()) setShowContext(false);
                 jumpToLatest();
               }}
               onKeyDown={(event) => {
@@ -202,6 +222,16 @@ export function DeployLogViewer({
             />
             {query ? (
               <InputGroupAddon align="inline-end" inset="pill">
+                <Button
+                  size="icon-xs"
+                  variant={showContext ? "default" : "ghost"}
+                  aria-label={gt`Show surrounding lines`}
+                  title={gt`Show surrounding lines`}
+                  aria-pressed={showContext}
+                  onClick={toggleContext}
+                >
+                  <ListPlusIcon aria-hidden />
+                </Button>
                 <span
                   aria-live="polite"
                   className="text-xs tabular-nums text-muted-foreground"
@@ -262,7 +292,10 @@ export function DeployLogViewer({
         ref={outputRef}
         onScroll={(event) => {
           // In a reverse column, the bottom is zero and scrolling up makes scrollTop negative.
-          setPausedLog(event.currentTarget.scrollTop < -1 ? fullLog : null);
+          const aboveBottom = event.currentTarget.scrollTop < -1;
+          if (aboveBottom) setPausedLog(fullLog);
+          else if (wasAboveBottom.current) setPausedLog(null);
+          wasAboveBottom.current = aboveBottom;
         }}
         role="region"
         aria-labelledby={titleId}
@@ -275,7 +308,7 @@ export function DeployLogViewer({
             <>
               {output.slice(0, start)}
               <mark
-                key={`${query}:${selected}`}
+                key={`${query}:${selected}:${showContext}`}
                 ref={revealLogMatch}
                 className="rounded-xs bg-warning/40 text-foreground"
               >
