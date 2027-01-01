@@ -326,6 +326,18 @@ describe("PluginHost", () => {
       }),
     );
 
+    it.effect("ends issued access on disable even when the running version cannot issue any", () =>
+      Effect.gen(function* () {
+        const host = yield* PluginHost;
+        // An earlier version may have declared the capability this one lacks.
+        revoked.length = 0;
+        yield* host.setEnabled({ pluginId: "advisor", enabled: true });
+        assert.deepStrictEqual(revoked, []);
+        yield* host.setEnabled({ pluginId: "advisor", enabled: false });
+        assert.deepStrictEqual(revoked, ["advisor"]);
+      }),
+    );
+
     it.effect("rejects unknown plugins", () =>
       Effect.gen(function* () {
         const host = yield* PluginHost;
@@ -451,6 +463,14 @@ describe("PluginHost", () => {
       }),
     );
   });
+
+  it.effect("ends access left behind by every plugin that is off at startup", () =>
+    Effect.gen(function* () {
+      revoked.length = 0;
+      yield* Layer.build(layerHost);
+      assert.includeMembers(revoked, ["echo", "advisor", "unloaded"]);
+    }).pipe(Effect.scoped),
+  );
 
   it("requires the owner plugin scope for plugin RPCs and settings patches", () => {
     assert.deepStrictEqual(
