@@ -420,6 +420,12 @@ interface WholeWordPrefilter {
   readonly overlapping: boolean;
 }
 
+// In plain mode a lone word and bare brace globs are search text.
+function isPlainGrepFilterWord(word: string, wordCount: number): boolean {
+  if (wordCount === 1 || !isGrepFilterWord(word)) return false;
+  return !isGrepGlob(word) || word.includes("/") || /^(?:!|\*\.)/.test(word);
+}
+
 // The ends of "user.id" and "WHERE thread" need word boundaries just like a bare word. File filters
 // around the text (`src/ WHERE thread *.sql`) stay apart for fff. Leave filters inside the text,
 // escapes (such as \n) and unusual spacing to its query parser.
