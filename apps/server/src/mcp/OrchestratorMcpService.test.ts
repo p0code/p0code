@@ -4019,6 +4019,13 @@ describe("OrchestratorMcpService provider resolution", () => {
 
     it.effect.each([
       {
+        name: "no remote, only trunk",
+        remote: null,
+        remoteDefault: null,
+        refs: ["refs/heads/trunk"],
+        baseRef: "trunk",
+      },
+      {
         name: "no remote, only master",
         remote: null,
         remoteDefault: null,
@@ -4059,6 +4066,13 @@ describe("OrchestratorMcpService provider resolution", () => {
                   remote === null
                     ? Effect.fail(gitFailure(cwd, "No git remote is configured."))
                     : Effect.succeed(remote),
+                listLocalBranchNames: () =>
+                  Effect.succeed([
+                    "(HEAD detached at 1234567)",
+                    ...refs
+                      .filter((ref) => ref.startsWith("refs/heads/"))
+                      .map((ref) => ref.slice(11)),
+                  ]),
                 resolveDefaultBranchName: () => Effect.succeed(remoteDefault),
                 resolveCommit: ({ cwd, revision }) =>
                   refs.includes(revision)
