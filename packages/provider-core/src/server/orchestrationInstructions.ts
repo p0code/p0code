@@ -35,7 +35,7 @@ Use native tools for ordinary work, even when T3 tools are missing.
 
 - ${T3_CODE_COMPUTER_USE_INSTRUCTIONS}
 - Answer data with a trend or comparison with a chart and show any visual the user asks for here: pass an HTML file path or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Never use them to show results. Asked for an image to post, send or use elsewhere: a \`.png\` file and its path, never \`html_render\`.
-- Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
+- Use shared \`preview_*\` for browser work, including recording and checks of your own webpage edits even if unasked. Don't check by default or repeat prior actions. No headless Chrome, ad hoc Playwright or browser CLI. Run project tests normally. Fetch/search public facts, never fetch for requested browser work. Close your tabs before replying unless requested or in use.`,
 ];
 
 export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = `
@@ -47,7 +47,7 @@ export const T3_CODE_BROWSER_TOOL_INSTRUCTIONS = `
 
 ## p0code browser
 
-When browser work was asked, \`preview_*\` is the browser you share with the user: \`preview_status\` first, then \`preview_open\` if no tab can be automated. Prefer snapshot locators over coordinates. Switch browsers only if the tools are absent or \`preview_open\` says unsupported, the user asks, or two preview calls fail on one step. Then quote the error and switch.
+\`preview_status\` first, then \`preview_open\` if no controllable tab. Prefer snapshot locators. Reuse a running URL. Instead of \`file://\`, serve only build output on loopback if allowed, then stop it. If blocked, report skipped checks. Switch only by user choice or for requested work after quoting the error (tools absent, \`preview_open\` unsupported or two failures on one step).
 `;
 
 const T3_CODE_DEVICE_TOOLS = ["device_list", "device_open", "device_screenshot", "device_close"];
