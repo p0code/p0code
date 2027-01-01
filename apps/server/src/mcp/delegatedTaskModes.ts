@@ -114,28 +114,40 @@ const isAgentModePick = (
   descriptors.some((descriptor) => descriptor.id === selection.id && descriptor.role === "mode");
 
 /**
- * An agent's own session mode can skip the approvals a runtime mode asks for, and T3 cannot rank
- * it against one. So only a full-access caller may pick one. `held` is the selection the caller
- * already runs with or the thread already has; repeating it grants nothing new.
+ * An agent's own session mode can skip the approvals a runtime mode asks for, so only a full-access
+ * caller may pick one it does not already hold. Adapters also apply options the probe never
+ * reported: callers that do not run `validateModelOptions` set `refuseUnadvertised`.
  */
 export function refuseAgentModePick(input: {
   readonly callerRuntimeMode: RuntimeMode;
   readonly picked: ReadonlyArray<ProviderOptionSelection> | undefined;
   readonly descriptors: ReadonlyArray<ProviderOptionDescriptor>;
   readonly held: ReadonlyArray<ProviderOptionSelection> | undefined;
+  readonly refuseUnadvertised?: true;
 }): Effect.Effect<void, OrchestratorMcpFailure> {
   if (input.callerRuntimeMode === "full-access") return Effect.void;
-  const pick = input.picked?.find(
+  const added = input.picked?.filter(
     (selection) =>
-      isAgentModePick(selection, input.descriptors) &&
       !input.held?.some((held) => held.id === selection.id && held.value === selection.value),
   );
-  return pick === undefined
+  const pick = added?.find((selection) => isAgentModePick(selection, input.descriptors));
+  if (pick !== undefined) {
+    return Effect.fail(
+      new OrchestratorMcpFailure({
+        code: "runtime_mode_escalation_denied",
+        message: `Option ${pick.id} sets the agent's own mode, which T3 cannot hold to ${input.callerRuntimeMode}. Only a full-access caller may set it; leave it out.`,
+      }),
+    );
+  }
+  const unadvertised = added?.find(
+    (selection) => !input.descriptors.some((descriptor) => descriptor.id === selection.id),
+  );
+  return unadvertised === undefined || input.refuseUnadvertised !== true
     ? Effect.void
     : Effect.fail(
         new OrchestratorMcpFailure({
-          code: "runtime_mode_escalation_denied",
-          message: `Option ${pick.id} sets the agent's own mode, which T3 cannot hold to ${input.callerRuntimeMode}. Only a full-access caller may set it; leave it out.`,
+          code: "invalid_request",
+          message: `The provider does not advertise option ${unadvertised.id}, so T3 cannot hold it to ${input.callerRuntimeMode}. Leave it out.`,
         }),
       );
 }

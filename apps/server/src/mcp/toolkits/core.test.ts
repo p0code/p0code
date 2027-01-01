@@ -616,6 +616,7 @@ it.effect("only a full-access outside client may change or clear a thread's sess
       mode: string | null,
       model = "default",
       optionId = "_t3/session-mode",
+      invocation = clientScope(access),
     ) =>
       server
         .callTool({
@@ -630,18 +631,17 @@ it.effect("only a full-access outside client may change or clear a thread's sess
           },
         })
         .pipe(
-          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope(access)),
+          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
           Effect.provideService(McpSchema.McpServerClient, client),
           Effect.provideService(
             ThreadManagement.ThreadManagementService,
             ThreadManagement.ThreadManagementService.of({
               getThreadShell: () =>
                 Effect.succeed({
-                  id: ThreadId.make("agent-thread"),
+                  ...McpToolAccessTestkit.liveThreadShell(ThreadId.make("agent-thread"), {
+                    runtimeMode: "approval-required",
+                  }),
                   projectId: "project",
-                  runtimeMode: "approval-required",
-                  interactionMode: "default",
-                  deletedAt: null,
                 } as never),
               getProjectThreadRecords: () =>
                 Effect.succeed({
@@ -688,6 +688,16 @@ it.effect("only a full-access outside client may change or clear a thread's sess
     expect(declaredFailure(yield* configure("approval-required", null))).toMatchObject({
       code: "runtime_mode_escalation_denied",
     });
+    expect(picks).toEqual([]);
+
+    // Nor may the thread itself pick an option its provider does not advertise (yet).
+    const itself = {
+      ...scope,
+      thread: { ...scope.thread!, threadId: ThreadId.make("agent-thread") },
+    };
+    expect(
+      declaredFailure(yield* configure("approval-required", "yolo", "default", "mode", itself)),
+    ).toMatchObject({ code: "invalid_request" });
     expect(picks).toEqual([]);
 
     // The mode the thread already runs in can be sent again.

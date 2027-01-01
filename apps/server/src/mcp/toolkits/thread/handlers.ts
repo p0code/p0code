@@ -363,6 +363,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             thread.modelSelection.instanceId === modelSelection.instanceId
               ? thread.modelSelection.options
               : undefined,
+          refuseUnadvertised: true,
         });
         // A replacement also clears omitted options. Checking only new picks misses removals.
         if (

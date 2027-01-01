@@ -723,6 +723,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           picked: input.modelSelection.options,
           descriptors: providerOptionDescriptors(provider),
           held: undefined,
+          refuseUnadvertised: true,
         });
         // A mode this provider does not offer steps down, so the thread shows what it runs in.
         const offeredMode = yield* resolveRuntimeMode(runtimeMode, undefined, {
