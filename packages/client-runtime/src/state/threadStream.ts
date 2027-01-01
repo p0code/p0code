@@ -124,5 +124,6 @@ export function prependThreadHistory(
       history.items,
     ),
     historyCursor: nextCursor,
+    partial: nextCursor === null ? null : state.partial,
   };
 }
