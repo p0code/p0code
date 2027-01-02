@@ -23628,6 +23628,7 @@
   "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "0-$-Limit",
   "3da5b37c0ca3a403": "Sortieren nach",
+  "78559fb351093d3c": "Nach Konto oder Rechner suchen",
   "9840df5b75b814b7": "Guthaben",
   "809a44f7d19a7a67": "Nutzung verwalten",
   "79dc57b3b1a40f91": [
@@ -23650,6 +23651,7 @@
       "v": "v"
     }
   ],
+  "1d6bc629e48f898d": "Keine passenden Konten.",
   "8bd6f07136317c8f": "Kein Anbieter in den ausgewählten Umgebungen meldet Abo-Limits.",
   "87f5d0c61b335f38": "Nutzung in ChatGPT mit deinem verbundenen Konto ansehen.",
   "f22f04439026c7a9": "Tokens",

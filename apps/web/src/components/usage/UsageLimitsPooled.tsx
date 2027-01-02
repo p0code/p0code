@@ -24,7 +24,9 @@ import {
   ArrowUpIcon,
   ChevronsUpDownIcon,
   ExternalLinkIcon,
+  SearchIcon,
   TicketIcon,
+  XIcon,
 } from "lucide-react";
 import {
   createContext,
@@ -39,11 +41,13 @@ import {
 
 import { ensureLocalApi } from "../../localApi";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
-import { cn } from "../../lib/utils";
+import { cn, normalizeSearchText } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
+import { useUsageFind } from "./useUsageFind";
 import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
@@ -773,19 +777,99 @@ export function UsageLimitsPooled({
   const usageDisplayMode = useClientSettings((settings) => settings.usageDisplayMode);
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
-  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
-  const quotaSources = collectHttpQuotaSources(presentations);
+  const [query, setQuery] = useState("");
+  const searchRef = useUsageFind();
+  const accounts = collectLimitAccounts(presentations);
+  const sources = collectHttpQuotaSources(presentations);
   const notices = collectLimitNotices(presentations, m);
-  const externalLinks = collectExternalUsageLinks(presentations, m);
+  const links = collectExternalUsageLinks(presentations, m);
+  const accountCount =
+    accounts.length +
+    sources.reduce((sum, source) => sum + (source.quotaAccounts?.length ?? 0), 0) +
+    links.reduce((sum, link) => sum + link.accounts.length, 0);
+  const search = normalizeSearchText(query);
+  const terms = search.split(" ");
+  // Only match public labels. Account keys can also contain a redacted email.
+  function matches(...labels: (string | null)[]) {
+    const text = normalizeSearchText(labels.join(" "));
+    return terms.every((term) => text.includes(term));
+  }
+  const pools = collectLimitPools(
+    search
+      ? accounts.filter((account) =>
+          matches(
+            providerClients.get(account.driver)?.label ?? account.driver,
+            account.displayName,
+            accountLocation(account),
+          ),
+        )
+      : accounts,
+    now,
+  );
+  const quotaSources = search
+    ? sources.flatMap((source) => {
+        const quotaAccounts = source.quotaAccounts?.filter((account) =>
+          matches(source.label, account.label, ...source.environmentLabels),
+        );
+        return quotaAccounts?.length ? [{ ...source, quotaAccounts }] : [];
+      })
+    : sources;
+  const externalLinks = search
+    ? links.flatMap((link) => {
+        const names = link.accounts.filter((name) => matches(link.label, name));
+        return names.length ? [{ ...link, accounts: names }] : [];
+      })
+    : links;
+  const searchLabel = gt`Search by account or machine`;
+  function clearSearch() {
+    setQuery("");
+    searchRef.current?.focus();
+  }
   const expiredCredentials = collectExpiredCredentialAccounts(presentations).length > 0;
   return (
     <div className="flex flex-col gap-8">
       {expiredCredentials ? <ExpiredCredentialNotices presentations={presentations} /> : null}
-      {pools.length === 0 &&
-      notices.length === 0 &&
-      externalLinks.length === 0 &&
-      quotaSources.length === 0 &&
-      !expiredCredentials ? (
+      {accountCount > 1 || query ? (
+        <InputGroup className="-mb-4 max-w-72">
+          <InputGroupAddon>
+            <SearchIcon aria-hidden />
+          </InputGroupAddon>
+          <InputGroupInput
+            size="sm"
+            type="search"
+            ref={searchRef}
+            autoComplete="off"
+            aria-label={searchLabel}
+            placeholder={searchLabel}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && query && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.stopPropagation();
+                clearSearch();
+              }
+            }}
+          />
+          {query ? (
+            <InputGroupAddon align="inline-end" inset="pill">
+              <Button
+                variant="ghost"
+                size="icon-micro"
+                aria-label={gt`Clear search`}
+                onClick={clearSearch}
+              >
+                <XIcon aria-hidden />
+              </Button>
+            </InputGroupAddon>
+          ) : null}
+        </InputGroup>
+      ) : null}
+      {search && pools.length === 0 && externalLinks.length === 0 && quotaSources.length === 0 ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          <T>No matching accounts.</T>
+        </p>
+      ) : accountCount === 0 && notices.length === 0 && !expiredCredentials ? (
         <p className="text-sm text-muted-foreground">
           <T>No provider on the selected environments reports subscription limits.</T>
         </p>

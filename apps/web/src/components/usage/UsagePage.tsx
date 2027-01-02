@@ -31,7 +31,7 @@ import {
   type MergedUsage,
 } from "@t3tools/shared/usageMerge";
 
-import { cn, isMacPlatform } from "../../lib/utils";
+import { cn } from "../../lib/utils";
 import {
   handleHighlightedPinKeyDown,
   isPinnedSectionBoundary,
@@ -92,6 +92,7 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
+import { useUsageFind } from "./useUsageFind";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
@@ -743,23 +744,7 @@ function UsageOverview({
       ? sortModelsByTokens(merged.models)
       : merged.models;
   const [modelSearch, setModelSearch] = useState("");
-  const searchRef = useRef<HTMLInputElement>(null);
-  const onFindKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    const mod = isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey;
-    if (!mod || event.shiftKey || event.altKey || event.key.toLowerCase() !== "f") return;
-    if (event.defaultPrevented || isCommandPaletteOpen() || isModelPickerOpen()) return;
-    // Capture phase, so the chat's own find does not open behind the Usage page.
-    event.preventDefault();
-    event.stopPropagation();
-    setBreakdown("model");
-    // The box mounts with the model view, so focus it after that renders.
-    requestAnimationFrame(() => searchRef.current?.select());
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window capture keydown listener for find
-  useEffect(() => {
-    window.addEventListener("keydown", onFindKeyDown, true);
-    return () => window.removeEventListener("keydown", onFindKeyDown, true);
-  }, []);
+  const searchRef = useUsageFind(() => setBreakdown("model"));
   const modelQuery = modelSearch.trim().toLowerCase();
   // Rows keep the rank and bar they have in the whole list.
   const shownModels = breakdownModels

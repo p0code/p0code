@@ -458,6 +458,7 @@ export function collectHttpQuotaSources(presentations: Parameters<typeof collect
   return [...sources].map(([key, { source, environmentLabels }]) => ({
     ...source,
     key,
+    environmentLabels: [...environmentLabels],
     label:
       presentations.size > 1 && environmentLabels.size === 1
         ? `${[...environmentLabels][0]} · ${source.label}`

@@ -23612,6 +23612,7 @@
   "a8a79aa2f38c0d46": "Segmento",
   "6bbf019322d4310a": "Limite de $0",
   "3da5b37c0ca3a403": "Ordenar por",
+  "78559fb351093d3c": "Buscar por conta ou máquina",
   "9840df5b75b814b7": "Saldo",
   "809a44f7d19a7a67": "Gerenciar uso",
   "79dc57b3b1a40f91": [
@@ -23634,6 +23635,7 @@
       "v": "v"
     }
   ],
+  "1d6bc629e48f898d": "Nenhuma conta encontrada.",
   "8bd6f07136317c8f": "Nenhum provedor nos ambientes selecionados informa limites de assinatura.",
   "87f5d0c61b335f38": "Veja o uso no ChatGPT com sua conta conectada.",
   "f22f04439026c7a9": "Tokens",

@@ -3,7 +3,7 @@
 Track token usage, cache hit rates, estimated API-equivalent costs, pooled subscription quotas, and p0code home storage across all connected environments.
 
 - **Open Usage**: Click **Usage** in the sidebar, press `mod+u` (web/desktop outside terminals), or pick **Usage** on mobile.
-- **Quick shortcuts** (web/desktop on Usage): `C` (Cost), `T` (Tokens), `L` (Limits), `mod+f` (Search models), `mod+Shift+1/2/3/4/5` (24h / 7d / 30d / 90d / 365d), `Esc` (back). On macOS, screenshot shortcuts can intercept `Cmd+Shift+3/4/5`. Use the period selector or assign different shortcuts in **Settings → Keybindings**.
+- **Quick shortcuts** (web/desktop on Usage): `C` (Cost), `T` (Tokens), `L` (Limits), `mod+f` (Search models or accounts), `mod+Shift+1/2/3/4/5` (24h / 7d / 30d / 90d / 365d), `Esc` (back). On macOS, screenshot shortcuts can intercept `Cmd+Shift+3/4/5`. Use the period selector or assign different shortcuts in **Settings → Keybindings**.
 
 ## Wrapped 2026
 
@@ -155,6 +155,10 @@ To count only some models, or to leave some out, add `usageModelFilter` to the s
 or Claude accounts across your enabled environments and hubs you read one number per window rather than a
 list. Each window card shows how much of the pool is left. On web and desktop each account has
 a separate bar labelled with its machine or hub. Account numbers match across windows.
+When you have multiple accounts on web or desktop, press `mod+f` and type an account or machine
+name. Totals reflect only matching accounts. Hidden email addresses stay out of search. Press
+`Esc` in the search box to clear the filter.
+
 Accounts are ordered by their next 5-hour refill, soonest
 first. For an account with no weekly quota left, this is when its session becomes usable again.
 The first available window is used when no account reports a 5-hour limit.
