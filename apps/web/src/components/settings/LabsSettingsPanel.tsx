@@ -83,12 +83,12 @@ function BotsRow() {
     <SettingsRow
       {...searchableSetting("bots")}
       devicePreference
-      description={gt`Show a Bots section in settings to create and manage long-running agents. Turning this off only hides the section. Existing bots keep working.`}
+      description={gt`Preview T3 Captains. A captain coordinates worker threads and summarizes their results. Turning this off hides the settings section. Existing captains keep working.`}
       control={
         <Switch
           checked={settings.botsEnabled}
           onCheckedChange={(checked) => updateSettings({ botsEnabled: Boolean(checked) })}
-          aria-label={gt`Bots`}
+          aria-label={gt`Captains`}
         />
       }
     />

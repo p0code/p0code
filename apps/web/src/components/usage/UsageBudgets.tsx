@@ -116,9 +116,9 @@ export function UsageBudgets({
                   <p className="text-xs text-muted-foreground">
                     <T>
                       Budgets are reminders on this device. They never stop agents. Each machine
-                      counts recorded chats visible in the current profile. Bot totals cover the bot
-                      thread only. Account totals follow the provider instance, even after a sign-in
-                      change.
+                      counts recorded chats visible in the current profile. Captain totals cover the
+                      captain thread only. Account totals follow the provider instance, even after a
+                      sign-in change.
                     </T>
                   </p>
                   <p className="text-xs text-muted-foreground">
@@ -225,7 +225,12 @@ function MachineBudgets({
       thread.archivedAt === null &&
       settings.botThreads?.[thread.id]
     ) {
-      targets.set("bot:" + thread.id, gt`Bot · ${{ name: thread.title }}`);
+      targets.set(
+        "bot:" + thread.id,
+        settings.botThreads[thread.id]?.captain
+          ? gt`Captain · ${{ name: thread.title }}`
+          : gt`Bot · ${{ name: thread.title }}`,
+      );
     }
   }
   for (const provider of providers) {

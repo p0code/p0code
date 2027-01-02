@@ -290,6 +290,7 @@ export const make = Effect.gen(function* () {
       threadPinReorder: true,
       threadActiveReorder: true,
       threadAutoSettleOptOut: true,
+      captains: true,
       threadProjectFromScratch: true,
       threadMoveToProject: true,
       threadTitleRegeneration: true,

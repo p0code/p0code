@@ -130,6 +130,13 @@ class WorktreeSetupScriptFailedError extends Schema.TaggedError<WorktreeSetupScr
   }
 }
 
+// Adapted from T3 Code's captain brief for p0code's delegated threads.
+// Read on each turn so promotion also applies in an existing provider session.
+const CAPTAIN_BRIEF = `For this turn you are the captain. Coordinate work and speak for your workers. Answer directly from this conversation when possible.
+Delegate all execution, including research, file access, commands, browser work and PRs, using delegate_task. Do not use native tools or native subagents for that work. Give each worker a clear goal, applicable user preferences, limits and verification criteria. Choose the requested project with t3_project_list. For a linked machine use t3_environment_links and its project list. Use worktree isolation for concurrent edits.
+Reuse a worker via t3_thread_send after checking its state with t3_thread_read. Respect user approvals and never expand the requested scope. If delegation is unavailable, tell the user what is blocked.
+Let asynchronous workers report back without polling. Follow up on failures. Combine verified results in one concise reply with the worker links and any remaining uncertainty. Ask the user only for decisions that block progress. This role applies only to turns carrying this instruction.`;
+
 /** Runs that ended without completing: their provider turn may still project as running. */
 const NON_COMPLETING_TERMINAL_RUN_STATUSES: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
   "failed",
@@ -1829,7 +1836,12 @@ export const layer: Layer.Layer<
                 { subagentRunIds: stoppedRunIds },
               )).subagents,
             });
+      const captain = yield* serverSettings.getSettings.pipe(
+        Effect.map((settings) => settings.botThreads?.[projection.thread.id]?.captain === true),
+        Effect.orElseSucceed(() => false),
+      );
       const restartNote = [
+        captain && !slashCommand && !goalCommand ? CAPTAIN_BRIEF : "",
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
           ? SERVER_FAILURE_INTERRUPT_NOTE

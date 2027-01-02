@@ -151,15 +151,20 @@ export async function setThreadAccountProfile(
   threadRef: ScopedThreadRef,
   profileId: AccountProfileId,
 ) {
+  const registration = readEffectiveAccountProfileSettings(appAtomRegistry, threadRef.environmentId)
+    ?.botThreads?.[threadRef.threadId];
   await runAtomCommand(
     appAtomRegistry,
     serverEnvironment.updateSettings,
     {
       environmentId: threadRef.environmentId,
       input: {
-        patch: readEffectiveAccountProfileSettings(appAtomRegistry, threadRef.environmentId)
-          ?.botThreads?.[threadRef.threadId]
-          ? { botThreads: { [threadRef.threadId]: { profileId, allowMessages: false } } }
+        patch: registration
+          ? {
+              botThreads: {
+                [threadRef.threadId]: { ...registration, profileId, allowMessages: false },
+              },
+            }
           : { threadAccountProfileIds: { [threadRef.threadId]: profileId } },
       },
     },

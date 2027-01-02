@@ -47,6 +47,7 @@ import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
 
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
+import { CAPTAIN_TOOLS, CAPTAIN_TOOL_REFUSAL } from "./captainTools.ts";
 import * as McpClientInput from "./McpClientInput.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
@@ -344,12 +345,14 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const runtimeModeCeiling = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
   const settingsFlags = serverSettings.getSettings.pipe(
     Effect.map((settings) => ({
+      botThreads: settings.botThreads,
       linkedEnvironments: settings.linkedEnvironmentsEnabled,
       agentScreens: settings.agentScreensEnabled,
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
     })),
     Effect.orElseSucceed(() => ({
+      botThreads: undefined,
       linkedEnvironments: false,
       agentScreens: false,
       workflows: false,
@@ -432,7 +435,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const { linkedEnvironments, workflows, threadGroups, agentScreens } = yield* settingsFlags;
+    const { linkedEnvironments, workflows, threadGroups, agentScreens, botThreads } =
+      yield* settingsFlags;
     if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     // A hung forge CLI must not hold the request past the client's connect timeout, and an
@@ -449,6 +453,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
+      captain:
+        limited.thread !== undefined && botThreads?.[limited.thread.threadId]?.captain === true,
       linkedEnvironments,
       workflows,
       threadGroups,
@@ -1704,10 +1710,28 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
   });
 });
 
+const isCaptain = Effect.map(
+  Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+  Option.exists((scope) => scope.captain === true),
+);
+
+/** A thread that became a captain can still name a tool from its earlier turns. */
+const layerCaptainCalls = McpServer.middleware()(
+  (effect, { method, target }) =>
+    method !== "tools/call" || CAPTAIN_TOOLS.has(target)
+      ? effect
+      : Effect.flatMap(isCaptain, (captain) =>
+          captain
+            ? Effect.fail(new McpSchema.InvalidParams({ message: CAPTAIN_TOOL_REFUSAL }))
+            : effect,
+        ),
+  { global: true },
+);
+
 /**
  * A provider session sending `MCP_TOOL_EXPOSURE_HEADER` (`deferred` or `deferred-proxy`)
  * lists only its core set (plus any tools dynamically loaded in `deferred` mode).
- * Calls are never gated, and every other client lists everything except `tool_search`/`tool_call`.
+ * Captains get their coordination tools regardless of the discovery mode.
  */
 const layerDeferredListing = McpServer.visibility(
   Effect.gen(function* () {
@@ -1744,8 +1768,9 @@ const layerDeferredListing = McpServer.visibility(
         return false;
       }
       const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
-      const listed =
-        mode === undefined || providerSessionId === undefined
+      const listed = currentScope?.captain
+        ? CAPTAIN_TOOLS.has(target)
+        : mode === undefined || providerSessionId === undefined
           ? target !== McpToolExposure.TOOL_SEARCH && target !== McpToolExposure.TOOL_CALL
           : exposure.isListed(providerSessionId, target, mode);
       const tokens = listing?.sizes.get(target);
@@ -1761,6 +1786,7 @@ export const layerToolSearch = Layer.mergeAll(
   toolkitRegistration(ToolSearchToolkit, ToolSearchHandlers.layer),
   Layer.effectDiscard(registerToolCall()),
   layerDeferredListing,
+  layerCaptainCalls,
 ).pipe(Layer.provide(layerToolExposure));
 
 /**

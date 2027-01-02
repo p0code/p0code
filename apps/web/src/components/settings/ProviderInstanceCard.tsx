@@ -1536,7 +1536,7 @@ export function ProviderInstanceCard({
         {instance.driver === "acpRegistry" ? (
           <SettingsRow
             title={gt`Show in thread model picker`}
-            description={gt`Turn off to keep this account available for bots and existing threads without listing it in other threads.`}
+            description={gt`Turn off to keep this account available for captains and existing threads without listing it in other threads.`}
             control={
               <Switch
                 checked={!instance.hideFromComposer}

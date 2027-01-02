@@ -4426,6 +4426,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : null
                           }
                           activeGroup={outline?.active}
+                          captain={
+                            serverConfigs.get(thread.environmentId)?.settings?.botThreads?.[
+                              thread.id
+                            ]?.captain === true
+                          }
                           botStyle={
                             pinnedBotKeys.has(threadKey) ? "tile" : isBot ? "row" : undefined
                           }

@@ -41,7 +41,7 @@ import { scheduledTaskDefaultModel } from "./scheduledTasksSettings.logic";
 import { SettingsRow, SETTINGS_PICKER_TRIGGER_CLASSNAME } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
-import { BOT_AVATARS, botTitlePrefix, legacyBotPrefix } from "../botTitles";
+import { legacyBotPrefix } from "../botTitles";
 import { useProfileBots } from "./useProfileBots";
 
 const noProviders = Atom.make(null);
@@ -60,7 +60,8 @@ export function BotsSettingsRow() {
   const destinations = environments.flatMap(
     ({ environmentId, label, connection, serverConfig }) => {
       if (
-        !serverConfig?.environment.capabilities.threadAutoSettleOptOut ||
+        !serverConfig?.environment.capabilities.captains ||
+        !serverConfig.environment.capabilities.threadAutoSettleOptOut ||
         !availableScratchWorkspaceRoot(connection.phase, serverConfig) ||
         !writable.has(environmentId) ||
         !configurable.has(environmentId)
@@ -80,7 +81,7 @@ export function BotsSettingsRow() {
   const bots = useProfileBots();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
-  const [avatar, setAvatar] = useState("🤖");
+
   const [instructions, setInstructions] = useState("");
   const [destination, setDestination] = useState<EnvironmentId | null>(null);
   const [profileId, setProfileId] = useState<AccountProfileId | null>(null);
@@ -137,7 +138,7 @@ export function BotsSettingsRow() {
 
   function resetForm() {
     setEditing(false);
-    setAvatar("🤖");
+
     setName("");
     setInstructions("");
     setDestination(null);
@@ -150,7 +151,7 @@ export function BotsSettingsRow() {
     const result = await pinThread(ref);
     if (result._tag === "Success") return true;
     setError(
-      gt`Bot saved. Choose Pin thread in the thread menu to show it with your pinned threads.`,
+      gt`Thread saved. Choose Pin thread in the thread menu to show it with your pinned threads.`,
     );
     return false;
   }
@@ -174,7 +175,7 @@ export function BotsSettingsRow() {
         input: {
           threadId,
           projectId: scratch.value.id,
-          title: botTitlePrefix(avatar) + name.trim(),
+          title: name.trim(),
           modelSelection,
           interactionMode: "default",
           runtimeMode: "approval-required",
@@ -194,21 +195,25 @@ export function BotsSettingsRow() {
         input: {
           patch: {
             botThreads: {
-              [threadId]: { profileId: activeProfile?.id ?? null, allowMessages: false },
+              [threadId]: {
+                captain: true,
+                profileId: activeProfile?.id ?? null,
+                allowMessages: false,
+              },
             },
           },
         },
       });
       if (registered._tag !== "Success") {
         setError(
-          gt`Thread created. Use Save bot to profile below to retry after checking the host version and permissions.`,
+          gt`Thread created without a captain. Open the thread and choose Make captain in the command palette to retry.`,
         );
         return;
       }
       const pinned = await pinBot(ref);
       if (result._tag !== "Success") {
         setError(
-          gt`Bot created. Choose Mark as long-running in the thread menu to prevent automatic settlement.`,
+          gt`Captain created. Choose Mark as long-running in the thread menu to prevent automatic settlement.`,
         );
         return;
       }
@@ -229,10 +234,10 @@ export function BotsSettingsRow() {
     <SettingsRow
       {...searchable("manage-bots")}
       className={editing ? "pb-4" : undefined}
-      title={editing ? gt`New bot` : gt`Bots`}
+      title={editing ? gt`New captain` : gt`Captains · Preview`}
       description={
         !editing &&
-        gt`Keep an agent in a long-running thread. Work continues when you close the client if the host stays online.`
+        gt`Give a captain a goal. It delegates work to other threads and reports back here. Open Agents in the chat to follow their progress.`
       }
       control={
         !editing && (
@@ -246,7 +251,7 @@ export function BotsSettingsRow() {
               setEditing(true);
             }}
           >
-            <T>New bot</T>
+            <T>New captain</T>
           </Button>
         )
       }
@@ -260,10 +265,10 @@ export function BotsSettingsRow() {
           }}
         >
           <fieldset disabled={pending} className="min-w-0 space-y-4 text-sm">
-            <div className="grid gap-3 @min-[26rem]:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="grid gap-3">
               <label className="grid min-w-0 gap-1.5">
                 <span className="font-medium">
-                  <T>Bot name</T>
+                  <T>Captain name</T>
                 </span>
                 <Input
                   value={name}
@@ -271,28 +276,6 @@ export function BotsSettingsRow() {
                   onChange={(event) => setName(event.target.value)}
                 />
               </label>
-              <fieldset>
-                <legend className="mb-1.5 font-medium">
-                  <T>Bot avatar</T>
-                </legend>
-                <div className="flex gap-1">
-                  {BOT_AVATARS.map((icon) => (
-                    <label key={icon} className="cursor-pointer">
-                      <input
-                        className="peer sr-only"
-                        type="radio"
-                        name="avatar"
-                        value={icon}
-                        checked={avatar === icon}
-                        onChange={() => setAvatar(icon)}
-                      />
-                      <span className="flex size-9 items-center justify-center rounded-lg border border-transparent text-lg hover:bg-muted peer-checked:border-primary peer-checked:bg-primary/10 peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-ring">
-                        {icon}
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
             </div>
             {destinations.length > 0 ? (
               <div
@@ -353,8 +336,8 @@ export function BotsSettingsRow() {
             ) : (
               <p className="text-sm text-muted-foreground">
                 <T>
-                  Connect a machine that supports No project and long-running threads. You need
-                  access to create threads and change settings.
+                  Connect a machine with Captains support. You need access to create threads and
+                  change settings.
                 </T>
               </p>
             )}
@@ -400,7 +383,7 @@ export function BotsSettingsRow() {
               </span>
               <Textarea
                 aria-label={gt`Starting instructions`}
-                placeholder={gt`What should this bot help with?`}
+                placeholder={gt`What should this captain coordinate?`}
                 rows={3}
                 value={instructions}
                 onChange={(event) => setInstructions(event.target.value)}
@@ -427,9 +410,12 @@ export function BotsSettingsRow() {
           {error}
         </p>
       )}
-      {bots.length > 0 && (
+      {bots.some(
+        (bot) =>
+          !hosts.get(bot.environmentId)?.serverConfig?.settings.botThreads?.[bot.id]?.captain,
+      ) && (
         <p className="mt-3 text-xs text-muted-foreground">
-          <T>Drop text or files onto a bot to review them in its draft before sending.</T>
+          <T>Existing bots keep their behavior until you choose Make captain.</T>
         </p>
       )}
       {bots.map((bot) => {
@@ -452,6 +438,7 @@ export function BotsSettingsRow() {
             pinBot={pinBot}
             titlePrefix={legacyBotPrefix(bot.title)}
             registration={registration}
+            supportsCaptains={host?.serverConfig?.environment.capabilities.captains === true}
             profiles={profiles}
             profile={profile}
             host={host?.label}
