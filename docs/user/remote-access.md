@@ -494,6 +494,11 @@ standard input. It prints a result per line, leaves machines already linked as
 they are, and exits non-zero if any line failed, so the same file can be run
 again with fresh codes for the failures.
 
+Run `p0 environment list --status unreachable --status expired` to find links
+that need attention. Repeat `--status` to include multiple states, or use
+`--status reachable` to see which machines answer now. Add `--json` for scripts.
+Without a filter, `p0 environment list` shows every link.
+
 You can also ask an agent to link a machine by name, such as "delegate this to
 my vps". It shows a card in the thread where you pick the machine the same way
 and the access, then approve. An address the agent gives that this app does
