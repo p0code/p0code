@@ -45,6 +45,7 @@ import {
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
   BotIcon,
+  CompassIcon,
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
@@ -741,6 +742,7 @@ type SidebarThreadRowProps = {
   dragInGroup?: boolean | null | undefined;
   /** Outline rows: the open thread is in this group. */
   activeGroup?: boolean | undefined;
+  captain?: boolean;
   botStyle?: "tile" | "row" | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
@@ -1939,7 +1941,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
             {bot ? (
-              <BotAvatar avatar={bot.avatar} compact />
+              <BotAvatar avatar={bot.avatar} captain={props.captain} compact />
             ) : inFolder ? null : (
               <span
                 className={cn(
@@ -2186,7 +2188,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 "ring-2 ring-primary ring-offset-2 ring-offset-sidebar",
             )}
           >
-            <span aria-hidden>{pinnedBot.avatar}</span>
+            {props.captain ? (
+              <CompassIcon aria-hidden className="size-7 text-primary" />
+            ) : (
+              <span aria-hidden>{pinnedBot.avatar}</span>
+            )}
             {botStatus ? (
               <span
                 className={cn(
@@ -2264,7 +2270,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {bot ? (
             <span className="absolute start-(--sidebar-row-content-inset) top-[calc(var(--sidebar-content-inset)+0.25rem)] flex">
-              <BotAvatar avatar={bot.avatar} />
+              <BotAvatar avatar={bot.avatar} captain={props.captain} />
             </span>
           ) : null}
           <div

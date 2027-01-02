@@ -171,7 +171,7 @@ function BotActivityDetails({
         {projection === null ? (
           <Detail label={gt`Recent turns`}>
             {error ??
-              (connected ? gt`Loading…` : gt`Connect this machine to load the bot's history.`)}
+              (connected ? gt`Loading…` : gt`Connect this machine to load the thread history.`)}
           </Detail>
         ) : (
           <>

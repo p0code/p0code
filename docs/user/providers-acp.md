@@ -33,9 +33,9 @@ provider instance's environment overrides to use ACP v1.
    locally on that environment. If `hermes` is outside the server's PATH, open **Show more** and
    enter the full executable path. No separate registry installation is needed.
 3. Choose **Next**, name the account, and select **Add instance**. Once the ACP check succeeds,
-   select the account in a thread or in your bot's model picker. Your chosen model provider may charge for use.
+   select the account in a thread or in your captain's model picker. Your chosen model provider may charge for use.
 
-To keep an ACP account for bots, turn off **Show in thread model picker** in that account's settings.
+To keep an ACP account for captains, turn off **Show in thread model picker** in that account's settings.
 It stays available in threads already using it. This setting changes visibility only. It does not
 disable the account or change which profiles can access it.
 

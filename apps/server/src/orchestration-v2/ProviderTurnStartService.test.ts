@@ -96,7 +96,7 @@ const normalize = (target: string) => {
   }
   return `/${parts.join("/")}`;
 };
-const layerWorktreeLocation = (worktreesDir = managedWorktreesDir) =>
+const layerWorktreeLocation = (worktreesDir = managedWorktreesDir, captainId?: ThreadId) =>
   Layer.mergeAll(
     Path.layer,
     NodeCrypto.layer,
@@ -104,7 +104,11 @@ const layerWorktreeLocation = (worktreesDir = managedWorktreesDir) =>
       worktreesDir,
       stateDir: "/tmp/provider-turn-start-state",
     } as ServerConfig.ServerConfig["Service"]),
-    ServerSettings.layerTest(),
+    ServerSettings.layerTest(
+      captainId
+        ? { botThreads: { [captainId]: { profileId: null, allowMessages: false, captain: true } } }
+        : {},
+    ),
     BackgroundCompactionService.layer,
   );
 
@@ -563,6 +567,7 @@ it.each([
 });
 
 function makeLocalCommandHarness(input: {
+  readonly captain?: boolean;
   readonly text: string;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
@@ -1633,7 +1638,7 @@ function makeLocalCommandHarness(input: {
               };
             }),
         }),
-        layerWorktreeLocation(input.worktreesDir),
+        layerWorktreeLocation(input.worktreesDir, input.captain ? threadId : undefined),
         layerNoTaskFolders,
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
@@ -1786,6 +1791,22 @@ const enqueueStart = (
     ]);
     return { storedEffect: outbox.get("effect:failed-start").pipe(Effect.map(Option.getOrThrow)) };
   });
+
+effectIt.effect("briefs only the captain and preserves the user request", () =>
+  Effect.gen(function* () {
+    for (const captain of [true, false]) {
+      const harness = makeLocalCommandHarness({
+        text: "Review changes",
+        captain,
+        recoveryAfterRollback: true,
+      });
+      yield* harness.start;
+      const text = harness.startTurn.mock.calls[0]?.[0].message.text;
+      expect(text?.includes("delegate_task")).toBe(captain);
+      expect(text?.endsWith("Review changes")).toBe(true);
+    }
+  }),
+);
 
 effectIt.effect(
   "settles an exhausted start effect without claiming an external turn stopped",

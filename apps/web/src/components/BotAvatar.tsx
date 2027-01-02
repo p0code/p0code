@@ -1,6 +1,27 @@
-import { BotIcon } from "lucide-react";
+import { BotIcon, CompassIcon } from "lucide-react";
 
-export function BotAvatar({ avatar, compact = false }: { avatar: string; compact?: boolean }) {
+export function BotAvatar({
+  avatar,
+  captain = false,
+  compact = false,
+}: {
+  avatar: string;
+  captain?: boolean | undefined;
+  compact?: boolean;
+}) {
+  if (captain)
+    return (
+      <span
+        aria-hidden
+        className={
+          compact
+            ? "grid size-6 place-items-center text-primary"
+            : "grid size-9 place-items-center rounded-full bg-primary/10 text-primary"
+        }
+      >
+        <CompassIcon className={compact ? "size-4" : "size-5"} />
+      </span>
+    );
   return (
     <span
       aria-hidden

@@ -8,7 +8,7 @@ export function BotsSettingsPanel() {
   const gt = useGT();
   return (
     <SettingsPageContainer>
-      <SettingsSection title={gt`Bots`} hideTitle>
+      <SettingsSection title={gt`Captains`} hideTitle>
         <BotsSettingsRow />
       </SettingsSection>
       <BotActivityHistory />

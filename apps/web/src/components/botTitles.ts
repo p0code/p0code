@@ -1,5 +1,5 @@
-export const BOT_AVATARS = ["🤖", "🦊", "🦉", "🐙"];
-export const botTitlePrefix = (avatar: string) => `${avatar} Bot · `;
+const BOT_AVATARS = ["🤖", "🦊", "🦉", "🐙"];
+const botTitlePrefix = (avatar: string) => `${avatar} Bot · `;
 
 // Earlier clients identify bots by this prefix, including after a rename.
 const legacyPrefixes = BOT_AVATARS.map(botTitlePrefix);

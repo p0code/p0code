@@ -2045,6 +2045,20 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       yield* settings.updateSettings({ agentScreensEnabled: false });
       expect(yield* other.listed).not.toContain("agent_screens");
       expect((yield* other.call("agent_screens", {})).error).toBeDefined();
+      // Promotion applies even to previously listed tools in a live session.
+      const worker = ThreadId.make("thread-otherToken");
+      yield* settings.updateSettings({
+        botThreads: { [worker]: { profileId: null, allowMessages: false, captain: true } },
+      });
+      expect(yield* other.listed).toEqual(["delegate_task", "schedule_task"]);
+      expect((yield* other.call("preview_open", {})).error?.message).toContain("Captains");
+      expect((yield* other.call("delegate_task", {})).result?.structuredContent).toEqual({
+        ok: true,
+      });
+      expect(yield* deferring.listed).toContain("tool_search");
+      yield* settings.updateSettings({ botThreads: { [worker]: null } });
+      expect(yield* other.listed).toContain("preview_open");
+
       // Unlisted tools stay callable.
       expect((yield* deferring.call("schedule_task", {})).result?.structuredContent).toEqual({
         ok: true,

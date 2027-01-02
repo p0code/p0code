@@ -55,6 +55,8 @@ import { resolveThreadReferenceCopyTarget } from "@t3tools/client-runtime/thread
 import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
+  resolveActiveAccountProfile,
   AuthSourceControlWriteScope,
   isOpenEndedSnooze,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
@@ -72,6 +74,7 @@ import {
   ArrowLeftIcon,
   BellDotIcon,
   BotIcon,
+  CompassIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CalendarRangeIcon,
@@ -1695,6 +1698,56 @@ function OpenCommandPaletteDialog(props: {
   });
   actionItems.push(agentActivityItem);
 
+  const updateCaptain = useAtomCommand(serverEnvironment.updateSettings);
+  const canConfigureCaptain = useEnvironmentScope(
+    activeThread?.environmentId ?? null,
+    AuthSettingsWriteScope,
+  );
+  if (
+    clientSettings.botsEnabled &&
+    activeThread &&
+    activeThreadServerConfig?.environment.capabilities.captains &&
+    canConfigureCaptain &&
+    writable.has(activeThread.environmentId) &&
+    threads.some(
+      (thread) =>
+        thread.id === activeThread.id && thread.environmentId === activeThread.environmentId,
+    )
+  ) {
+    const { environmentId, id } = activeThread;
+    const settings = activeThreadServerConfig.settings;
+    const previous = settings.botThreads?.[id];
+    const profile = resolveActiveAccountProfile(profileVisibility.primarySeparating ?? settings);
+    actionItems.push({
+      kind: "action",
+      value: "action:captain",
+      searchTerms: ["captain", "bot", "coordinate", "delegate"],
+      title: previous?.captain ? gt`Stop being a captain` : gt`Make captain`,
+      description: previous?.captain
+        ? gt`Return to working directly in this thread`
+        : gt`Delegate work to other threads and report back here`,
+      icon: <CompassIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await updateCaptain({
+          environmentId,
+          input: {
+            patch: {
+              botThreads: {
+                [id]: previous?.captain
+                  ? null
+                  : {
+                      profileId: previous?.profileId ?? profile?.id ?? null,
+                      allowMessages: false,
+                      captain: true,
+                    },
+              },
+            },
+          },
+        });
+      },
+    });
+  }
+
   // Reuse the active profile's searchable thread rows, including unpinned bots.
   const botHosts = new Map(profileEnvironments.map((host) => [host.environmentId, host]));
   const botItems = clientSettings.botsEnabled
@@ -1708,16 +1761,16 @@ function OpenCommandPaletteDialog(props: {
         );
       })
     : [];
-  const botGroups = [{ value: "profile-bots", label: gt`Bots`, items: botItems }];
+  const botGroups = [{ value: "profile-bots", label: gt`Captains`, items: botItems }];
   if (botItems.length > 0) {
     actionItems.push({
       kind: "submenu",
       value: "action:profile-bots",
-      title: gt`Bots`,
+      title: gt`Captains`,
       description: gt`Open thread`,
-      searchTerms: ["bot", "bots", "open bot"],
-      icon: <BotIcon className={ITEM_ICON_CLASS} />,
-      addonIcon: <BotIcon className={ADDON_ICON_CLASS} />,
+      searchTerms: ["bot", "bots", "open bot", "captain"],
+      icon: <CompassIcon className={ITEM_ICON_CLASS} />,
+      addonIcon: <CompassIcon className={ADDON_ICON_CLASS} />,
       groups: botGroups,
     });
   }

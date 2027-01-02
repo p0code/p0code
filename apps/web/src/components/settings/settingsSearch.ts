@@ -123,7 +123,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
-  "/settings/bots": msg("Bots"),
+  "/settings/bots": msg("Captains"),
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
@@ -621,9 +621,9 @@ const SETTINGS_ROW_SEARCH_ITEMS = [
   },
   {
     id: "bots",
-    title: msg("Bots"),
+    title: msg("Captains"),
     to: "/settings/labs",
-    searchTerms: [msg("agent persistent chat team share scheduled tasks")],
+    searchTerms: [msg("bots captain agent persistent chat team share scheduled tasks")],
   },
   {
     id: "thread-tree-cli",
@@ -634,10 +634,10 @@ const SETTINGS_ROW_SEARCH_ITEMS = [
   },
   {
     id: "manage-bots",
-    title: msg("Bots"),
+    title: msg("Captains"),
     to: "/settings/bots",
     targetId: "",
-    searchTerms: [msg("agent persistent chat team share scheduled tasks")],
+    searchTerms: [msg("bots captain agent persistent chat team share scheduled tasks")],
     botsOnly: true,
   },
   {

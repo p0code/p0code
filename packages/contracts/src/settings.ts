@@ -1678,6 +1678,8 @@ export const DEFAULT_JUDGES: ReadonlyArray<JudgeMember> = [
 ];
 
 const BotThreadSettings = Schema.Struct({
+  // Unset on legacy bots. Only an explicit promotion changes how they work.
+  captain: Schema.optionalKey(Schema.Boolean),
   profileId: Schema.NullOr(AccountProfileId),
   allowMessages: Schema.Boolean,
 });

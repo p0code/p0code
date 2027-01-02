@@ -60,6 +60,7 @@ interface ChatHeaderProps {
   activeThreadId: ThreadId;
   activeThreadTitle: string;
   registeredBot?: boolean;
+  captain?: boolean;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
@@ -86,6 +87,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadId,
   activeThreadTitle: storedTitle,
   registeredBot,
+  captain,
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
@@ -361,7 +363,7 @@ export const ChatHeader = memo(function ChatHeader({
           <WorkspaceBreadcrumbItem className="shrink-0">
             {botsEnabled ? (
               <SharedTooltipTrigger
-                label={<T>Manage bot</T>}
+                label={<T>Manage thread</T>}
                 render={
                   <Link
                     to="/settings/bots"
@@ -371,16 +373,21 @@ export const ChatHeader = memo(function ChatHeader({
                   />
                 }
               >
-                <BotAvatar avatar={bot.avatar} compact />
+                <BotAvatar avatar={bot.avatar} captain={captain} compact />
                 <span className="sr-only">
-                  <T>Manage bot</T>
+                  <T>Manage thread</T>
                 </span>
               </SharedTooltipTrigger>
             ) : (
-              <BotAvatar avatar={bot.avatar} compact />
+              <BotAvatar avatar={bot.avatar} captain={captain} compact />
             )}
           </WorkspaceBreadcrumbItem>
         ) : null}
+        {captain && (
+          <span className="shrink-0 text-xs font-medium text-primary">
+            <T>Captain</T>
+          </span>
+        )}
         <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
           {renamingTitle !== null ? (
             <input

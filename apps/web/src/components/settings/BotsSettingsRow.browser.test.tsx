@@ -28,7 +28,7 @@ vi.mock("./SettingsScopeContext", () => ({
       connection: { phase: "connected" },
       serverConfig: {
         scratchWorkspaceRoot: "/scratch",
-        environment: { capabilities: { threadAutoSettleOptOut: true } },
+        environment: { capabilities: { threadAutoSettleOptOut: true, captains: true } },
         settings: {
           ...DEFAULT_SERVER_SETTINGS,
           accountProfiles: [
@@ -49,7 +49,7 @@ vi.mock("./SettingsScopeContext", () => ({
             },
           ],
           activeAccountProfileId: "school",
-          botThreads: { existing: { profileId: "school", allowMessages: true } },
+          botThreads: { existing: { captain: true, profileId: "school", allowMessages: true } },
         },
       },
     }));
@@ -168,8 +168,8 @@ async function setup(personal = false) {
   vi.clearAllMocks();
   state.pin.mockResolvedValue(AsyncResult.success({}));
   const screen = await render(<BotsSettingsRow />);
-  await screen.getByRole("button", { name: "New bot" }).click();
-  await screen.getByRole("textbox", { name: "Bot name" }).fill("Scout");
+  await screen.getByRole("button", { name: "New captain" }).click();
+  await screen.getByRole("textbox", { name: "Captain name" }).fill("Scout");
   await screen
     .getByRole("textbox", { name: "Starting instructions" })
     .fill("Review incoming changes.");
@@ -197,7 +197,7 @@ it("creates a long-running thread only on the chosen host, with instructions lef
   expect(state.create).toHaveBeenCalledExactlyOnceWith({
     environmentId: "remote",
     input: expect.objectContaining({
-      title: "🤖 Bot · Scout",
+      title: "Scout",
       projectId: "scratch",
       runtimeMode: "approval-required",
       modelSelection: expect.objectContaining({ instanceId: "hermes", model: "example" }),
@@ -206,7 +206,11 @@ it("creates a long-running thread only on the chosen host, with instructions lef
   const threadId: string = state.create.mock.calls[0]![0].input.threadId;
   expect(state.update).toHaveBeenCalledExactlyOnceWith({
     environmentId: "remote",
-    input: { patch: { botThreads: { [threadId]: { profileId: "school", allowMessages: false } } } },
+    input: {
+      patch: {
+        botThreads: { [threadId]: { captain: true, profileId: "school", allowMessages: false } },
+      },
+    },
   });
   expect(state.settle).toHaveBeenCalledExactlyOnceWith(
     { environmentId: "remote", threadId },
@@ -235,8 +239,8 @@ it("offers a machine with no projects and creates with just a name and machine",
   state.update.mockResolvedValue(AsyncResult.success({}));
   state.pin.mockResolvedValue(AsyncResult.success({}));
   await using screen = await render(<BotsSettingsRow />);
-  await screen.getByRole("button", { name: "New bot" }).click();
-  await screen.getByRole("textbox", { name: "Bot name" }).fill("Daily notes");
+  await screen.getByRole("button", { name: "New captain" }).click();
+  await screen.getByRole("textbox", { name: "Captain name" }).fill("Daily notes");
   await screen.getByRole("combobox", { name: "Machine" }).click();
   await expect.element(page.getByRole("option", { name: "local" })).not.toBeInTheDocument();
   await page.getByRole("option", { name: "empty" }).click();
@@ -262,7 +266,11 @@ it("files a new bot in the chosen profile without switching the workspace profil
   const threadId: string = state.create.mock.calls[0]![0].input.threadId;
   expect(state.update).toHaveBeenCalledExactlyOnceWith({
     environmentId: "remote",
-    input: { patch: { botThreads: { [threadId]: { profileId: "home", allowMessages: false } } } },
+    input: {
+      patch: {
+        botThreads: { [threadId]: { captain: true, profileId: "home", allowMessages: false } },
+      },
+    },
   });
   expect(screen.router?.state.location.href).toContain(threadId);
 });
@@ -274,7 +282,7 @@ it("keeps the draft and never falls back to a repository if No project fails", a
     .element(screen.getByRole("alert"))
     .toHaveTextContent("Could not start without a project");
   expect(state.create).not.toHaveBeenCalled();
-  await expect.element(screen.getByRole("textbox", { name: "Bot name" })).toHaveValue("Scout");
+  await expect.element(screen.getByRole("textbox", { name: "Captain name" })).toHaveValue("Scout");
 });
 
 it("keeps the form and avoids side effects on a rejected create", async () => {
@@ -285,7 +293,7 @@ it("keeps the form and avoids side effects on a rejected create", async () => {
   expect(state.settle).not.toHaveBeenCalled();
   expect(state.pin).not.toHaveBeenCalled();
   expect(state.update).not.toHaveBeenCalled();
-  await expect.element(screen.getByRole("textbox", { name: "Bot name" })).toHaveValue("Scout");
+  await expect.element(screen.getByRole("textbox", { name: "Captain name" })).toHaveValue("Scout");
 });
 
 it("navigates to the scoped bot before opening guest sharing", async () => {
@@ -308,16 +316,20 @@ it("navigates to the scoped bot before opening guest sharing", async () => {
   expect(screen.router?.state.location.pathname).toBe("/remote/existing");
 });
 
-it("keeps renamed bots and disables messages on profile moves", async () => {
+it("keeps the captain role and disables messages on profile moves", async () => {
   vi.clearAllMocks();
   state.update.mockResolvedValue(AsyncResult.success({}));
   await using screen = await render(<BotsSettingsRow />);
-  await screen.getByText("Manage bot").click();
-  await screen.getByRole("combobox", { name: "Move bot to profile" }).click();
+  await screen.getByText("Manage thread").click();
+  await screen.getByRole("combobox", { name: "Move to profile" }).click();
   await page.getByRole("option", { name: "Personal" }).click();
   expect(state.update).toHaveBeenCalledExactlyOnceWith({
     environmentId: "remote",
-    input: { patch: { botThreads: { existing: { profileId: "home", allowMessages: false } } } },
+    input: {
+      patch: {
+        botThreads: { existing: { captain: true, profileId: "home", allowMessages: false } },
+      },
+    },
   });
 });
 
@@ -325,11 +337,15 @@ it("updates only this bot's messaging setting", async () => {
   vi.clearAllMocks();
   state.update.mockResolvedValue(AsyncResult.success({}));
   await using screen = await render(<BotsSettingsRow />);
-  await screen.getByText("Manage bot").click();
-  await screen.getByRole("switch", { name: "Allow messages with other bots" }).click();
+  await screen.getByText("Manage thread").click();
+  await screen.getByRole("switch", { name: "Allow messages between assistants" }).click();
   expect(state.update).toHaveBeenCalledExactlyOnceWith({
     environmentId: "remote",
-    input: { patch: { botThreads: { existing: { profileId: "school", allowMessages: false } } } },
+    input: {
+      patch: {
+        botThreads: { existing: { captain: true, profileId: "school", allowMessages: false } },
+      },
+    },
   });
 });
 
@@ -377,14 +393,18 @@ it("registers an earlier title-based bot with messages off and preserves its thr
   state.update.mockResolvedValue(AsyncResult.success({}));
   await using screen = await render(<BotsSettingsRow />);
   state.pin.mockResolvedValue(AsyncResult.success({}));
-  await screen.getByRole("button", { name: "Save bot to profile" }).click();
+  await screen.getByRole("button", { name: "Make captain · Legacy" }).click();
   expect(state.pin).toHaveBeenCalledExactlyOnceWith({
     environmentId: "remote",
     threadId: "legacy",
   });
   expect(state.update).toHaveBeenCalledExactlyOnceWith({
     environmentId: "remote",
-    input: { patch: { botThreads: { legacy: { profileId: "school", allowMessages: false } } } },
+    input: {
+      patch: {
+        botThreads: { legacy: { captain: true, profileId: "school", allowMessages: false } },
+      },
+    },
   });
   expect(state.create).not.toHaveBeenCalled();
 });
@@ -393,8 +413,8 @@ it("removes just the registration when a bot has already been renamed", async ()
   vi.clearAllMocks();
   state.update.mockResolvedValue(AsyncResult.success({}));
   await using screen = await render(<BotsSettingsRow />);
-  await screen.getByText("Manage bot").click();
-  await screen.getByRole("button", { name: "Remove bot and keep thread" }).click();
+  await screen.getByText("Manage thread").click();
+  await screen.getByRole("button", { name: "Keep as regular thread" }).click();
   expect(state.update).toHaveBeenCalledExactlyOnceWith({
     environmentId: "remote",
     input: { patch: { botThreads: { existing: null } } },
@@ -409,8 +429,8 @@ it("keeps the draft and points to registration retry when only settings fail", a
   state.update.mockResolvedValue({ _tag: "Failure" });
   await using screen = await setup();
   await expect.element(screen.getByRole("alert")).toBeVisible();
-  expect(screen.getByRole("alert").element().textContent).toContain("Save bot to profile");
+  expect(screen.getByRole("alert").element().textContent).toContain("Make captain");
   expect(state.create).toHaveBeenCalledTimes(1);
   expect(state.draft).toHaveBeenCalledTimes(1);
-  await expect.element(screen.getByRole("button", { name: "New bot" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "New captain" })).toBeVisible();
 });

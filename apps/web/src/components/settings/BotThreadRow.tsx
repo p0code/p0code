@@ -32,6 +32,7 @@ export function BotThreadRow({
   bot,
   pinBot,
   registration,
+  supportsCaptains,
   profiles,
   profile,
   host,
@@ -44,6 +45,7 @@ export function BotThreadRow({
   bot: EnvironmentThreadShell;
   pinBot: (ref: ScopedThreadRef) => Promise<boolean>;
   registration: BotSettings | undefined;
+  supportsCaptains: boolean;
   profiles: ReadonlyArray<AccountProfile>;
   profile: AccountProfile | undefined;
   host: string | undefined;
@@ -144,11 +146,12 @@ export function BotThreadRow({
     >
       <div className="flex flex-wrap items-center gap-2">
         <Link {...target} className="flex min-w-0 flex-1 items-center gap-2">
-          <BotAvatar avatar={identity.avatar} />
+          <BotAvatar avatar={identity.avatar} captain={registration?.captain} />
           <div className="min-w-0">
             <div className="truncate text-sm font-medium hover:underline">{identity.name}</div>
             <div className="truncate text-xs text-muted-foreground">
               {[
+                registration?.captain ? gt`Captain` : null,
                 profile?.name,
                 bot.modelSelection.model,
                 project,
@@ -207,14 +210,22 @@ export function BotThreadRow({
               <T>Share with guest</T>
             </Button>
           )}
-          {canManage && !registration && (
+          {canManage && supportsCaptains && !registration?.captain && (
             <Button
               size="sm"
               variant="outline"
+              aria-label={gt`Make captain` + " · " + identity.name}
               disabled={saving}
-              onClick={() => void save({ profileId: profile?.id ?? null, allowMessages: false })}
+              onClick={() =>
+                void save({
+                  profileId: profile?.id ?? null,
+                  ...registration,
+                  captain: true,
+                  allowMessages: false,
+                })
+              }
             >
-              <T>Save bot to profile</T>
+              <T>Make captain</T>
             </Button>
           )}
         </div>
@@ -222,7 +233,7 @@ export function BotThreadRow({
       {canManage && registration && (
         <details open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
           <summary className="cursor-pointer text-xs font-medium">
-            <T>Manage bot</T>
+            <T>Manage thread</T>
           </summary>
           <div className="mt-2 space-y-2 text-sm">
             {profiles.length > 1 && (
@@ -233,10 +244,10 @@ export function BotThreadRow({
                   disabled={saving}
                   onValueChange={(profileId) => {
                     if (profileId && profileId !== profile?.id)
-                      void save({ profileId, allowMessages: false });
+                      void save({ ...registration, profileId, allowMessages: false });
                   }}
                 >
-                  <SelectTrigger aria-label={gt`Move bot to profile`}>
+                  <SelectTrigger aria-label={gt`Move to profile`}>
                     <SelectValue>{profile?.name}</SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
@@ -255,12 +266,14 @@ export function BotThreadRow({
                   </SelectPopup>
                 </Select>
                 <p className="basis-full text-xs text-muted-foreground">
-                  <T>Moving keeps the same project and history and turns off bot messages.</T>
+                  <T>
+                    Moving keeps the project and history and turns off messages between assistants.
+                  </T>
                 </p>
               </div>
             )}
             <label className="flex items-center justify-between gap-2">
-              <T>Allow messages with other bots</T>
+              <T>Allow messages between assistants</T>
               <Switch
                 checked={registration.allowMessages}
                 disabled={saving}
@@ -268,10 +281,10 @@ export function BotThreadRow({
               />
             </label>
             <p className="text-xs text-muted-foreground">
-              <T>Both bots must opt in on the same machine and profile.</T>
+              <T>Both assistants must opt in on the same machine and profile.</T>
             </p>
             <Button size="sm" variant="outline" disabled={saving} onClick={() => void save(null)}>
-              <T>Remove bot and keep thread</T>
+              <T>Keep as regular thread</T>
             </Button>
           </div>
         </details>
