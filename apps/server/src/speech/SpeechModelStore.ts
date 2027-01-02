@@ -20,7 +20,10 @@ import { expandHomePath } from "../os-jank.ts";
 import type { SpeechModel } from "./model.ts";
 
 /** `filename` is the path inside the Hugging Face repository; `url` replaces that source. */
-export type ModelFile = Pick<SpeechModel, "id" | "filename" | "revision" | "size" | "sha256"> & {
+export type ModelFile = Pick<
+  SpeechModel,
+  "id" | "filename" | "revision" | "size" | "sha256" | "compatibleFiles"
+> & {
   readonly url?: string;
   readonly repository?: string;
 };
@@ -121,9 +124,13 @@ const make = Effect.gen(function* () {
   // Files whose digest failed, by identity, so status polls stop calling them ready.
   const corrupt = new Map<string, string>();
 
+  // File size selects a pinned digest. Verification still checks the file contents.
+  const fileVersion = (model: ModelFile, size: number) =>
+    [model, ...(model.compatibleFiles ?? [])].find((version) => version.size === size);
+
   const identity = (model: ModelFile, info: FileSystem.File.Info) =>
     [
-      model.sha256,
+      fileVersion(model, Number(info.size))?.sha256,
       info.size,
       Option.getOrUndefined(info.mtime)?.getTime(),
       info.dev,
@@ -135,17 +142,17 @@ const make = Effect.gen(function* () {
   const expectedFile = (model: ModelFile, file: string) =>
     statFile(file).pipe(
       Effect.map((info) =>
-        info?.type === "File" && Number(info.size) === model.size ? info : undefined,
+        info?.type === "File" && fileVersion(model, Number(info.size)) ? info : undefined,
       ),
     );
 
   const digestMatches = Effect.fn("SpeechModelStore.digest")(
-    function* (model: ModelFile, file: string) {
+    function* (sha256: string, file: string) {
       const hash = NodeCrypto.createHash("sha256");
       yield* fs
         .stream(file)
         .pipe(Stream.runForEach((chunk) => Effect.sync(() => void hash.update(chunk))));
-      return hash.digest("hex") === model.sha256;
+      return hash.digest("hex") === sha256;
     },
     Effect.orElseSucceed(() => false),
   );
@@ -165,7 +172,7 @@ const make = Effect.gen(function* () {
       .pipe(Effect.orElseSucceed(() => undefined));
     if (recorded === marker) return file;
     onVerificationStart?.();
-    const valid = yield* digestMatches(model, file);
+    const valid = yield* digestMatches(fileVersion(model, Number(info.size))!.sha256, file);
     if (!valid) corrupt.set(file, marker);
     const current = yield* expectedFile(model, file);
     if (!valid || !current || identity(model, current) !== marker) return undefined;
@@ -259,13 +266,14 @@ const make = Effect.gen(function* () {
       const linked = new Set<ModelFile>();
       for (const { file, size } of yield* filesUnder(root)) {
         for (const model of models) {
-          if (model.size !== size || linked.has(model)) continue;
+          const version = fileVersion(model, size);
+          if (!version || linked.has(model)) continue;
           const finalPath = modelPath(model);
           // Pointing at T3 Code's own model folder must not replace a file with a link to itself.
           if ((yield* realPath(file)) === (yield* realPath(finalPath))) continue;
           if (yield* verifiedPath(model, finalPath)) continue;
           const hashed = yield* expectedFile(model, file);
-          if (!hashed || !(yield* digestMatches(model, file))) continue;
+          if (!hashed || !(yield* digestMatches(version.sha256, file))) continue;
           // Staged then renamed, so a failed link never removes the file already installed.
           const staged = `${finalPath}.${yield* random.uuidV4()}.part`;
           // Windows grants symlinks only to privileged accounts; a hard link also shares the bytes.
@@ -338,7 +346,7 @@ const make = Effect.gen(function* () {
         }
         progress.onVerificationStart?.();
         const complete = yield* expectedFile(model, partialPath);
-        if (!complete || !(yield* digestMatches(model, partialPath)))
+        if (!complete || !(yield* digestMatches(model.sha256, partialPath)))
           return yield* new SpeechModelDownloadError({ modelId: model.id, reason: "verification" });
         yield* fs.rename(partialPath, finalPath);
         yield* fs.remove(`${finalPath}.source`, { force: true }).pipe(Effect.ignore);
