@@ -1,3 +1,4 @@
+import { instaboxPlugin } from "./instabox/plugin.ts";
 import { AuthPluginsManageScope, type PluginManifest, WS_METHODS } from "@t3tools/contracts";
 import { definePlugin, PluginContext, PluginError, type PluginServices } from "@t3tools/plugin-api";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
@@ -213,6 +214,7 @@ const layerHost = pluginHostLayer.pipe(
           echo,
           broken,
           testVmPlugin,
+          instaboxPlugin,
           advisor,
           undeclaredAdvisor,
           routesWithoutCapability,
@@ -291,11 +293,12 @@ describe("PluginHost", () => {
       Effect.gen(function* () {
         const host = yield* PluginHost;
         const settings = yield* ServerSettings.ServerSettingsService;
-        const pluginId = testVmPlugin.manifest.id;
-        const error = yield* host.setEnabled({ pluginId, enabled: true }).pipe(Effect.flip);
-        assert.include(error.message, "plugins/test-vms/config.json");
-        assert.isUndefined((yield* settings.getSettings).plugins[pluginId]);
-        assert.strictEqual((yield* snapshotOf(pluginId))?.state, "disabled");
+        for (const pluginId of [testVmPlugin.manifest.id, instaboxPlugin.manifest.id]) {
+          const error = yield* host.setEnabled({ pluginId, enabled: true }).pipe(Effect.flip);
+          assert.include(error.message, "plugins/" + pluginId + "/config.json");
+          assert.isUndefined((yield* settings.getSettings).plugins[pluginId]);
+          assert.strictEqual((yield* snapshotOf(pluginId))?.state, "disabled");
+        }
       }),
     );
 

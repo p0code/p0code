@@ -16,17 +16,18 @@ export type PluginStatus = PluginState | "setup" | "review" | "inactive";
 
 export function bundledStatus(plugin: PluginInfo): PluginStatus {
   return plugin.origin === "bundled" &&
-    plugin.manifest.id === "test-vms" &&
+    ["test-vms", "instabox"].includes(plugin.manifest.id) &&
     plugin.state === "failed" &&
-    plugin.message?.startsWith("Check plugins/test-vms/config.json")
+    plugin.message?.startsWith("Check plugins/" + plugin.manifest.id + "/config.json")
     ? "setup"
     : plugin.state;
 }
 
-export function TestVmGuide() {
+export function ComputeGuide({ id }: { id: string }) {
+  if (id !== "test-vms" && id !== "instabox") return null;
   return (
     <a
-      href={`${APP_REPOSITORY_URL}/blob/main/docs/user/test-vms.md`}
+      href={`${APP_REPOSITORY_URL}/blob/main/docs/user/${id}.md`}
       target="_blank"
       rel="noopener noreferrer"
       className="text-primary underline underline-offset-2"

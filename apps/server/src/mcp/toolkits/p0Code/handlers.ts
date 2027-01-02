@@ -13,8 +13,18 @@ import { P0CodeToolkit } from "./tools.ts";
 
 const HELP = "help";
 const MAX_FAILURE_LOG_CHARS = 1_000;
-// Only calls that start a code runner or KiCad check can exceed the usual five seconds.
-const EXTENDED_TIMEOUT = { paths: ["kicad.drc", "sandbox.run"], timeoutMs: 60_000 };
+// Only calls that start a code runner, remote box or KiCad check can exceed the usual five seconds.
+const EXTENDED_TIMEOUT = {
+  paths: [
+    "kicad.drc",
+    "sandbox.run",
+    "instabox.create",
+    "instabox.status",
+    "instabox.destroy",
+    "instabox.exec",
+  ],
+  timeoutMs: 60_000,
+};
 
 const decodeResult = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 

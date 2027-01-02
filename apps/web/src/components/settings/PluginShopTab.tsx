@@ -39,7 +39,7 @@ import { MultiRegionSetup } from "./MultiRegionSetup";
 import { PluginEnableDialog } from "./PluginEnableDialog";
 import {
   bundledStatus,
-  TestVmGuide,
+  ComputeGuide,
   PluginConfigureButton,
   PluginMessage,
   PluginPermissionList,
@@ -702,7 +702,7 @@ function BundledPluginDetail({
       </div>
       <p className="text-sm whitespace-pre-line">{manifest.description}</p>
       {manifest.id === "multi-region" ? <MultiRegionSetup /> : null}
-      {manifest.id === "test-vms" ? <TestVmGuide /> : null}
+      <ComputeGuide id={manifest.id} />
       <PluginPermissionList
         capabilities={manifest.capabilities}
         externalServices={manifest.externalServices}

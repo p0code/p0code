@@ -1,3 +1,4 @@
+import { instaboxPlugin, readInstaBoxConfig } from "./instabox/plugin.ts";
 import {
   HttpQuotaAccount,
   type PluginInfo,
@@ -358,9 +359,13 @@ const make = Effect.gen(function* () {
       const plugin = yield* pluginById(input.pluginId);
       // A failed paid opt-in must not silently become effective on a later server restart.
       // Start reads the file again, including for settings saved by older clients.
-      if (input.enabled && plugin === testVmPlugin) {
+      if (input.enabled && (plugin === testVmPlugin || plugin === instaboxPlugin)) {
         const context = yield* bindings.contextFor(plugin.manifest, () => Effect.void);
-        yield* readTestVmConfig(context.dataDir).pipe(
+        const validate =
+          plugin === testVmPlugin
+            ? Effect.asVoid(readTestVmConfig(context.dataDir))
+            : Effect.asVoid(readInstaBoxConfig(context.dataDir));
+        yield* validate.pipe(
           Effect.provideContext(platform),
           Effect.mapError(
             (error) =>
