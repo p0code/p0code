@@ -20,6 +20,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-execution";
 import { childThreadInputsTitle } from "@t3tools/client-runtime/state/threads";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
+import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
 import { msg, T, Var } from "gt-react";
@@ -235,6 +236,7 @@ export function backgroundWorkNowItem(
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId;
     readonly tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>;
+    readonly latestRunBackgroundWake: boolean;
     readonly turnItems: ThreadStructure["turnItems"];
     readonly stopDisabled: boolean;
     readonly stopping: boolean;
@@ -247,8 +249,16 @@ export function backgroundWorkNowItem(
   },
   resolve: MessageResolver = m,
 ): ThreadNowItem | null {
-  const { onOpenThread } = input;
-  const presentation = presentPendingBackgroundWork(input.tasks, resolve);
+  const { onOpenThread, latestRunBackgroundWake } = input;
+  // A line monitor holds a wake even without an explicit wait. Keep the summary and Details in sync.
+  const tasks = latestRunBackgroundWake
+    ? input.tasks.map((task) =>
+        monitorHoldsWakeCompletion({ latestRunBackgroundWake, pendingBackgroundTasks: [task] })
+          ? { ...task, awaited: true as const }
+          : task,
+      )
+    : input.tasks;
+  const presentation = presentPendingBackgroundWork(tasks, resolve);
   if (presentation === null) return null;
   const rows = presentation.items.map((task) => {
     const itemKey =
@@ -330,7 +340,7 @@ export function backgroundWorkNowItem(
         <BackgroundWorkDetails
           environmentId={input.environmentId}
           threadId={input.threadId}
-          tasks={input.tasks}
+          tasks={tasks}
           turnItems={input.turnItems}
           onOpenThread={onOpenThread}
           lineLabel={only?.task.label}

@@ -655,6 +655,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
             environmentId,
             threadId: activeThread.id,
             tasks: activeBackgroundTasks,
+            latestRunBackgroundWake: activeThreadShell?.source.latestRunBackgroundWake === true,
             turnItems,
             // Interrupt stops the active run first, not this work; the composer owns that Stop.
             stopDisabled: runIsLive || !canOperateThread || isStoppingBackgroundWork,
