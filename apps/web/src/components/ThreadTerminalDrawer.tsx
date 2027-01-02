@@ -1,3 +1,4 @@
+import { TerminalOutputFind } from "./TerminalOutputFind";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -466,6 +467,7 @@ export type TerminalContextMenuAction =
   | "copy"
   | "paste"
   | "select-all"
+  | "find-output"
   | "scroll-to-bottom";
 
 function terminalSelectionMenuItems(options?: {
@@ -494,6 +496,7 @@ function terminalContextMenuItems(options: {
     })),
     { id: "paste", label: m(msg("Paste")), ...(options.readOnly ? { disabled: true } : {}) },
     { id: "select-all", label: m(msg({ context: "select all terminal text" })`Select all`) },
+    { id: "find-output", label: m(msg("Find in terminal output")) },
     { id: "scroll-to-bottom", label: m(msg("Jump to latest")) },
   ];
 }
@@ -587,6 +590,14 @@ function TerminalSessionViewport({
   const containerRef = useRef<HTMLDivElement>(null);
   const autoFocusedRef = useRef(false);
   const terminalRef = useRef<GhosttyTerminalSurface | null>(null);
+  const [snapshot, setSnapshot] = useState<{ text: string; time: string } | null>(null);
+  if (!visible && snapshot) setSnapshot(null);
+  const findOutput = () => {
+    const surface = terminalRef.current;
+    if (surface)
+      setSnapshot({ text: surface.getScrollbackText(), time: new Date().toLocaleTimeString() });
+  };
+  const openFind = useEffectEvent(findOutput);
   const visibleRef = useRef(visible);
   const environmentId = threadRef.environmentId;
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
@@ -1051,6 +1062,9 @@ function TerminalSessionViewport({
             terminalRef.current?.selectAll();
             focusIfCurrent(requestId);
             return;
+          case "find-output":
+            openFind();
+            return;
           case "scroll-to-bottom":
             terminalRef.current?.scrollToBottom();
             focusIfCurrent(requestId);
@@ -1214,6 +1228,19 @@ function TerminalSessionViewport({
           return false;
         }
 
+        // Leave Ctrl+F to readline.
+        if (
+          !event.isComposing &&
+          !event.altKey &&
+          event.key.toLowerCase() === "f" &&
+          ((event.metaKey && !event.shiftKey && !event.ctrlKey) ||
+            (event.ctrlKey && event.shiftKey && !event.metaKey))
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          openFind();
+          return false;
+        }
         const activeTerminal = terminalRef.current;
         const navigationData = activeTerminal
           ? terminalPromptNavigationData(activeTerminal, event)
@@ -1391,11 +1418,20 @@ function TerminalSessionViewport({
     };
   };
   return (
-    <div
-      ref={attachContainer}
-      tabIndex={-1}
-      className="relative h-full w-full overflow-hidden bg-(--terminal-background)"
-    />
+    <>
+      <div
+        ref={attachContainer}
+        tabIndex={-1}
+        className="relative h-full w-full overflow-hidden bg-(--terminal-background)"
+      />
+      {snapshot && visible ? (
+        <TerminalOutputFind
+          snapshot={snapshot}
+          onRefresh={findOutput}
+          onClose={() => setSnapshot(null)}
+        />
+      ) : null}
+    </>
   );
 }
 

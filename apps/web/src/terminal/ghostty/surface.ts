@@ -1083,6 +1083,10 @@ export class GhosttyTerminalSurface {
     return this.core.selectionText().length > 0;
   }
 
+  getScrollbackText(): string {
+    return this.core.selectionText({ scrollback: true });
+  }
+
   getSelection(): string {
     return this.core.selectionText();
   }

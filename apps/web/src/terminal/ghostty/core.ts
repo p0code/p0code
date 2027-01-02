@@ -1178,7 +1178,10 @@ export class GhosttyTerminalCore {
   }
 
   /** With `unwrap` off, each soft-wrapped row is its own line. */
-  selectionText({ unwrap = true }: { unwrap?: boolean } = {}): string {
+  selectionText({
+    unwrap = true,
+    scrollback = false,
+  }: { unwrap?: boolean; scrollback?: boolean } = {}): string {
     this.ensureActive();
     const selectionSize = this.runtime.layout("GhosttySelection").size;
     const selection = this.runtime.alloc(selectionSize);
@@ -1186,14 +1189,16 @@ export class GhosttyTerminalCore {
     const written = this.runtime.alloc(USIZE_BYTES);
     let formatter = 0;
     try {
-      if (
-        this.runtime.call(
-          "ghostty_terminal_get",
-          this.terminal,
-          TERMINAL_DATA.selection,
-          selection,
-        ) !== GHOSTTY_SUCCESS
-      ) {
+      // Ask Ghostty for the full range without installing it as the user's selection.
+      const result = scrollback
+        ? this.runtime.call("ghostty_terminal_select_all", this.terminal, selection)
+        : this.runtime.call(
+            "ghostty_terminal_get",
+            this.terminal,
+            TERMINAL_DATA.selection,
+            selection,
+          );
+      if (result !== GHOSTTY_SUCCESS) {
         return "";
       }
       this.assertSuccess(
