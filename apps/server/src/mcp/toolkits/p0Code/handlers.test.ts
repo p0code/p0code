@@ -116,7 +116,7 @@ const layerFor = (
         Layer.mock(PluginInstaller.PluginInstaller)({}),
         Layer.mock(PluginHost)({
           invoke: ({ pluginId, input }) =>
-            pluginId === "test-vms"
+            pluginId === "test-vms" || pluginId === "instabox"
               ? Effect.succeed({
                   status:
                     typeof input === "object" &&
@@ -125,7 +125,8 @@ const layerFor = (
                     input.threadId === threadId
                       ? "running"
                       : "wrong-owner",
-                  id: 44,
+                  id: pluginId === "instabox" ? "79ca4516-d8d1-4025-9448-cad79e40432a" : 44,
+                  provider: "ssh",
                   ipv4: "192.0.2.3",
                   expiresAt: null,
                 })
@@ -202,7 +203,7 @@ it.live("returns the API declarations from p0.help", () =>
     expect(result).toEqual({
       result: [
         declarationsFor(P0_NAMESPACES, "cost"),
-        "No p0 API matches. Namespaces: usage, tunnels, plugins, proxmox, testVm, regions, kicad, sandbox.",
+        "No p0 API matches. Namespaces: usage, tunnels, plugins, proxmox, testVm, regions, kicad, sandbox, instabox.",
       ],
     });
   }),
@@ -303,6 +304,20 @@ it.live("binds paid VM requests to the active local thread and enforces its acce
   }),
 );
 
+it.live("binds InstaBox to local Full access callers", () =>
+  Effect.gen(function* () {
+    const create = 'return await p0.instabox.create({provider:"ssh",threadId:"other"});';
+    expect(yield* callTool(create)).toMatchObject({
+      result: { status: "running", provider: "ssh" },
+    });
+    for (const scope of [
+      { runtimeModeCeiling: "auto" as const },
+      { client: { sessionId: "outside", label: "Outside", access: "full-access" as const } },
+    ]) {
+      expect(yield* callTool(create, scope)).toMatchObject({ code: "invalid_request" });
+    }
+  }),
+);
 it.live("keeps sandbox code and configuration behind the local Full access boundary", () =>
   Effect.gen(function* () {
     const api = declarationsFor(P0_NAMESPACES, "sandbox");

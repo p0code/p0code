@@ -89,7 +89,7 @@ export function PluginSettingsPanel({
         <Switch
           aria-label={label}
           checked={values[key]}
-          disabled={busy}
+          disabled={busy || (manifest.id === "instabox" && values.canSwitch === false)}
           onCheckedChange={(value) => changeSetting({ key, value })}
         />
       }

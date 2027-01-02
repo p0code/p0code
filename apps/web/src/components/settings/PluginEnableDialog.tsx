@@ -17,7 +17,7 @@ import {
 import { Spinner } from "../ui/spinner";
 import { pluginInstallError } from "./pluginInstall.logic";
 import { PLUGIN_PANELS } from "./pluginPanels";
-import { PluginPermissionList, TestVmGuide } from "./PluginRow";
+import { PluginPermissionList, ComputeGuide } from "./PluginRow";
 import { MultiRegionSetup } from "./MultiRegionSetup";
 
 /** Bundled plugins have no install step, so this is where someone sees what one may do. */
@@ -86,7 +86,7 @@ export function PluginEnableDialog({
             {manifest.id === "multi-region" && shown.origin === "bundled" ? (
               <MultiRegionSetup />
             ) : null}
-            {manifest.id === "test-vms" && shown.origin === "bundled" ? <TestVmGuide /> : null}
+            {shown.origin === "bundled" ? <ComputeGuide id={manifest.id} /> : null}
             <PluginPermissionList
               capabilities={manifest.capabilities}
               externalServices={manifest.externalServices}

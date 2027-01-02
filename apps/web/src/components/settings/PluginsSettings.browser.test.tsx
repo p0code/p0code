@@ -30,6 +30,7 @@ vi.mock("../../state/server", async () => {
         state.pluginSubscribes += 1;
         return undefined;
       },
+      pluginsInvoke: { permissionAtom: () => Atom.make(state.canManage) },
       pluginsSetEnabled: { permissionAtom: () => Atom.make(state.canManage) },
     },
   };
@@ -73,6 +74,7 @@ vi.mock("./settingsLayout", async () => {
   const { useLocation } = await import("@tanstack/react-router");
   return {
     useSettingsSearchTargetId: () => useLocation({ select: ({ hash }) => hash || null }),
+    SettingsRow: ({ control }: { control: ReactNode }) => control,
     SettingsSearchTarget: ({ children, id }: { children: ReactNode; id: string }) => (
       <div id={id}>{children}</div>
     ),
@@ -259,38 +261,80 @@ it("passes nativeTarget to PluginShopTab when switching to the Shop view", async
   expect(state.shopProps).toMatchObject({ environmentId: "local", nativeTarget: "local" });
 });
 
-it("offers setup or turn off for an earlier incomplete paid VM activation", async () => {
+it.each([true, false])(
+  "allows selecting the default backend only when both are configured (canSwitch=%s)",
+  async (canSwitch) => {
+    const label = "Use hosted InstaBox by default";
+    state.plugins = [
+      {
+        ...backup(true),
+        manifest: {
+          ...backup(true).manifest,
+          id: "instabox",
+          name: "InstaBox",
+          settings: [{ key: "hostedDefault", type: "boolean", label }],
+        },
+      },
+    ];
+    state.setEnabled = vi
+      .fn()
+      .mockResolvedValueOnce({ _tag: "Success", value: { hostedDefault: false, canSwitch } })
+      .mockResolvedValueOnce({ _tag: "Success", value: { hostedDefault: true, canSwitch } });
+    await using screen = await render(<PluginsSettingsPanel />);
+    await screen.getByText("InstaBox", { exact: true }).click();
+    const toggle = screen.getByRole("switch", { name: label });
+    await expect.element(toggle).not.toBeChecked();
+    if (!canSwitch) {
+      await expect.element(toggle).toBeDisabled();
+      return;
+    }
+    await toggle.click();
+    await expect.element(toggle).toBeChecked();
+    expect(state.setEnabled).toHaveBeenLastCalledWith({
+      environmentId: "local",
+      input: {
+        pluginId: "instabox",
+        action: "settings.set",
+        input: { key: "hostedDefault", value: true },
+      },
+    });
+  },
+);
+it.each([
+  ["test-vms", "Disposable test VMs"],
+  ["instabox", "InstaBox"],
+])("offers setup or turn off for an incomplete %s activation", async (id, name) => {
   state.plugins = [
     {
       ...backup(true),
       manifest: {
         ...backup(true).manifest,
-        id: "test-vms",
-        name: "Disposable test VMs",
+        id,
+        name,
         description:
           "Allow local Full access agents to create and permanently delete paid Hetzner Cloud test servers with operator-defined limits.",
         capabilities: ["network:outbound", "agent:instructions"],
         externalServices: ["Hetzner Cloud"],
       },
       state: "failed",
-      message: "Check plugins/test-vms/config.json and the paid creation opt-in.",
+      message: "Check plugins/" + id + "/config.json.",
     },
   ];
   state.setEnabled = vi.fn();
   await using screen = await render(<PluginsSettingsPanel />);
-  await expect.element(screen.getByText("Disposable test VMs")).toBeVisible();
+  await expect.element(screen.getByText(name)).toBeVisible();
   await expect.element(screen.getByRole("button", { name: /Retry/ })).not.toBeInTheDocument();
   await expect.element(screen.getByText("Setup required")).toBeVisible();
-  await screen.getByRole("button", { name: "Set up Disposable test VMs" }).click();
+  await screen.getByRole("button", { name: "Set up " + name }).click();
   const dialog = screen.getByRole("dialog");
   await expect
     .element(dialog.getByRole("link", { name: "Setup guide and example configuration" }))
-    .toHaveAttribute("href", "https://github.com/p0code/p0code/blob/main/docs/user/test-vms.md");
+    .toHaveAttribute("href", "https://github.com/p0code/p0code/blob/main/docs/user/" + id + ".md");
   expect(state.setEnabled).not.toHaveBeenCalled();
   await dialog.getByRole("button", { name: "Cancel" }).click();
-  await screen.getByRole("button", { name: "Turn off Disposable test VMs" }).click();
+  await screen.getByRole("button", { name: "Turn off " + name }).click();
   expect(state.setEnabled).toHaveBeenCalledWith({
     environmentId: "local",
-    input: { pluginId: "test-vms", enabled: false },
+    input: { pluginId: id, enabled: false },
   });
 });

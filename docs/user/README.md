@@ -80,6 +80,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [Project configuration (`t3.json`) and actions](./t3-json.md) — Checked-in repo config, setup/dev/settle scripts, and schema reference.
 - [Projects with several repositories](./multi-repo-projects.md) — Multi-repo folders, external folders, submodules, and custom worktree layouts.
 - [Proxmox LXC](./proxmox.md) — Create Debian and Alpine deployment containers or temporary test boxes from an agent thread.
+- [InstaBox](./instabox.md) — Run short jobs on your own SSH server or a hosted sandbox.
 - [Disposable cloud VMs](./test-vms.md) — Configure paid Hetzner test machines with time and usage limits.
 - [Plugins](./plugins.md) — Adding plugins from GitHub, folders, or archives, building from source, and approving capabilities.
 - [Tokscale](./tokscale.md) — Preview usage before publishing or setting a schedule.

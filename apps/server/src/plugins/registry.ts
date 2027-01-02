@@ -1,3 +1,4 @@
+import { instaboxPlugin } from "./instabox/plugin.ts";
 import { kicadPlugin } from "./kicad.ts";
 import { t3AnalyticsPlugin } from "./t3Analytics.ts";
 import { makeRegionalPlugin } from "./multiRegion.ts";
@@ -27,6 +28,7 @@ const bundledPlugins = [
   kicadPlugin,
   proxmoxPlugin,
   testVmPlugin,
+  instaboxPlugin,
   t3AnalyticsPlugin,
   backupPlugin,
   obsidianSharedMemory,
