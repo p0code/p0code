@@ -3299,6 +3299,18 @@ it.effect("a step finds runs by their key, wakes everyone at a key, and cancels 
           listed,
         );
         assert.lengthOf(listed, 6);
+        const gates = yield* workflows.list({ workflow: "gate" });
+        assert.sameMembers(
+          gates.map((run) => run.runId),
+          [one.runId, two.runId, three.runId],
+        );
+        const page = yield* workflows.list({ workflow: "gate", limit: 2 });
+        const next = yield* workflows.list({ workflow: "gate", before: page[1]!.runId, limit: 2 });
+        assert.deepStrictEqual([...page, ...next], gates);
+        assert.deepStrictEqual(
+          yield* workflows.list({ workflow: "gate", status: "completed" }),
+          [],
+        );
         const unknown = yield* workflows
           .list({ before: "no-such-run", limit: 2 })
           .pipe(Effect.flip);

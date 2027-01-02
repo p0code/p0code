@@ -106,6 +106,11 @@ const startCommand = Command.make("start", {
 
 const listCommand = Command.make("list", {
   ...projectLocationFlags,
+  workflow: Flag.String("workflow").pipe(
+    Flag.withSchema(TrimmedNonEmptyString),
+    Flag.withDescription("Only runs of the workflow with this exact name."),
+    Flag.optional,
+  ),
   status: Flag.Literals("status", WorkflowRunStatus.literals).pipe(
     Flag.withDescription(
       "Only runs in this state. A skipped run is listed only with `skipped`, unless another run invoked it.",
@@ -136,10 +141,12 @@ const listCommand = Command.make("list", {
     withThreadTools(
       flags,
       Effect.fn("cli.workflow.list")(function* (tools) {
+        const workflow = Option.getOrUndefined(flags.workflow);
         const { runs, more } = yield* tools.call(
           "t3_workflow",
           {
             action: "list",
+            ...(workflow === undefined ? {} : { workflow }),
             ...(Option.isSome(flags.status) ? { status: flags.status.value } : {}),
             ...(Option.isSome(flags.tag) ? { tag: flags.tag.value } : {}),
             ...(Option.isSome(flags.subject) ? { subject: flags.subject.value } : {}),
@@ -148,6 +155,12 @@ const listCommand = Command.make("list", {
           },
           RunsResult,
         );
+        // Older servers accept `workflow` for other actions but ignore it on list.
+        if (workflow !== undefined && runs.some((run) => run.workflow !== workflow)) {
+          return yield* new ThreadUsageError({
+            detail: "Update the p0code server to filter runs by workflow.",
+          });
+        }
         const last = runs.at(-1);
         if (more === true && last !== undefined) {
           yield* Console.error(`More runs follow: pass --before ${last.runId} for the next page.`);

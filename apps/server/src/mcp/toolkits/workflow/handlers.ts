@@ -42,6 +42,7 @@ export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
           const limit = input.limit ?? 500;
           const runs = yield* workflows
             .list({
+              ...(input.workflow === undefined ? {} : { workflow: input.workflow }),
               ...(input.status === undefined ? {} : { status: input.status }),
               ...(input.tag === undefined ? {} : { tag: input.tag }),
               ...(input.subject === undefined ? {} : { subject: input.subject }),

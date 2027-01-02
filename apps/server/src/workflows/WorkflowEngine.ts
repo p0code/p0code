@@ -1666,6 +1666,12 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
       };
     }),
     list: Effect.fn("Workflows.list")(function* (filter) {
+      const where = {
+        workflow: filter?.workflow,
+        status: filter?.status,
+        tag: filter?.tag,
+        subject: filter?.subject,
+      };
       if (filter?.before !== undefined || filter?.limit !== undefined) {
         if (filter.before !== undefined && !(yield* store.runExists(filter.before))) {
           return yield* new WorkflowInputError({
@@ -1675,19 +1681,16 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         // One ordered list, so a page ends where the next begins. As in `t3 workflow list`, a
         // skipped run no other run invoked is listed only when asked for by status.
         const rows = yield* store.runsWhere({
-          status: filter.status,
-          tag: filter.tag,
-          subject: filter.subject,
+          ...where,
           before: filter.before,
           limit: filter.limit,
           skippedTopLevel: filter.status === undefined ? false : undefined,
         });
         return rows.map(toRun);
       }
-      if (filter?.tag === undefined && filter?.subject === undefined)
-        return (yield* store.runs(filter?.status)).map(toRun);
-      const where = { status: filter.status, tag: filter.tag, subject: filter.subject };
-      if (filter.status !== undefined) return (yield* store.runsWhere(where)).map(toRun);
+      if (where.workflow === undefined && where.tag === undefined && where.subject === undefined)
+        return (yield* store.runs(where.status)).map(toRun);
+      if (where.status !== undefined) return (yield* store.runsWhere(where)).map(toRun);
       // Skipped runs are counted apart, as in the unfiltered list, so they cannot push out the rest.
       const rows = [
         ...(yield* store.runsWhere({ ...where, skippedTopLevel: false })),
