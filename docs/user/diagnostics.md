@@ -23,14 +23,18 @@ Open **Settings → Maintenance → Diagnostics** (select an environment) to ins
 
 On mobile, startup crashes from the last 7 days are recorded under **Settings → Diagnostics** for bug reports.
 
-## Inspect local trace files (`t3 trace`)
+## Inspect local trace files (`p0 trace`)
 
 Summarize latency, rates, interrupts, and failures from the server's rotated trace files directly from the host terminal:
 
 ```sh
-t3 trace summary                    # Top 25 busiest spans
-t3 trace summary --since 30m        # Spans ended in the last 30 minutes
-t3 trace summary --since 2h --limit 50
+p0 trace summary                              # Top 25 busiest spans
+p0 trace summary --since 30m --sort failed    # Most failures in the last 30 minutes
+p0 trace summary --since 2h --sort p90 --limit 5
 ```
+
+Use `--sort` to rank span names by `count` (the default), `p50`, `p90`, `max`, `interrupted`, or `failed`.
+The highest values come first. Ties favor busier spans, then alphabetical order.
+The limit applies after sorting, so even a single slow call can surface with `--sort max`.
 
 Pass `--base-dir <path>` (or set `T3CODE_HOME`) for a non-default data directory.

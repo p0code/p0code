@@ -37,6 +37,15 @@ const decodeTraceSpanLine = Schema.decodeUnknownOption(
   ),
 );
 
+const sortColumns = [
+  ["count", "count"],
+  ["p50", "p50Ms"],
+  ["p90", "p90Ms"],
+  ["max", "maxMs"],
+  ["interrupted", "interrupted"],
+  ["failed", "failures"],
+] as const;
+
 export function makeTraceSpanSummary(window?: { nowMs: number; duration: Duration.Duration }) {
   const sinceMs = window ? window.nowMs - Duration.toMillis(window.duration) : -Infinity;
   const sinceNanos =
@@ -102,7 +111,7 @@ export function makeTraceSpanSummary(window?: { nowMs: number; duration: Duratio
     byName.set(span.name, stats);
   };
 
-  const finish = () => {
+  const finish = (sortBy: (typeof sortColumns)[number][1] = "count") => {
     const minutes = Number((lastEndNanos ?? 0n) - (firstEndNanos ?? 0n)) / 60_000_000_000;
     const spans = [...byName]
       .map(([name, { durations, interrupted, failures }]) => {
@@ -119,7 +128,12 @@ export function makeTraceSpanSummary(window?: { nowMs: number; duration: Duratio
           failures,
         };
       })
-      .toSorted((left, right) => right.count - left.count || left.name.localeCompare(right.name));
+      .toSorted(
+        (left, right) =>
+          right[sortBy] - left[sortBy] ||
+          right.count - left.count ||
+          left.name.localeCompare(right.name),
+      );
 
     return {
       spanCount,
@@ -194,9 +208,13 @@ const traceSummaryCommand = Command.make("summary", {
     Flag.withDescription("Only count spans that ended in this window, for example 30m or 2h."),
     Flag.optional,
   ),
+  sort: Flag.ChoiceWithValue("sort", sortColumns).pipe(
+    Flag.withDescription("Rank span names by this column, highest first. Defaults to count."),
+    Flag.withDefault("count" as const),
+  ),
   limit: Flag.Int("limit").pipe(
     Flag.withSchema(PositiveInt),
-    Flag.withDescription("Number of span names to show, busiest first."),
+    Flag.withDescription("Number of span names to show after sorting."),
     Flag.withDefault(25),
   ),
 }).pipe(
@@ -219,7 +237,7 @@ const traceSummaryCommand = Command.make("summary", {
         toRotatedTracePaths(traceFilePath, yield* traceMaxFilesConfig),
         (path) => streamTraceFileLines(fs, path, summarizer.addLine).pipe(Effect.result),
       );
-      const summary = summarizer.finish();
+      const summary = summarizer.finish(flags.sort);
       const failures = reads.filter(Result.isFailure);
       const firstFailure = failures[0];
       if (
