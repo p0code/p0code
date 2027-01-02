@@ -15,7 +15,13 @@ import type {
   ThreadSubagentOverviewRow,
   ThreadSubagentsOverview,
 } from "@t3tools/client-runtime/state/thread-subagents";
-import type { OrchestrationV2Subagent, ServerProvider, ThreadId } from "@t3tools/contracts";
+import { subagentRequest } from "@t3tools/client-runtime/state/threads";
+import type {
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadShell,
+  ServerProvider,
+  ThreadId,
+} from "@t3tools/contracts";
 import { resolveSelectableModel } from "@t3tools/shared/model";
 import { msg } from "gt-react-native";
 
@@ -219,7 +225,7 @@ export function overviewRowSubagent(row: ThreadSubagentOverviewRow) {
 
 export interface ThreadAgentsFilter {
   readonly query: string;
-  readonly tone: SubagentRowTone | null;
+  readonly tone: SubagentRowTone | "attention" | null;
 }
 
 export interface FilteredThreadAgents {
@@ -249,6 +255,7 @@ function keepWithAncestors(
 export function filterThreadAgents(
   overview: Pick<ThreadSubagentsOverview, "rows" | "workflowMemberDescendants">,
   filter: ThreadAgentsFilter,
+  shells: ReadonlyArray<OrchestrationV2ThreadShell>,
   resolve: MessageResolver = m,
 ): FilteredThreadAgents {
   const query = filter.query.trim().toLowerCase();
@@ -259,13 +266,23 @@ export function filterThreadAgents(
       memberIds: null,
     };
   }
-  const matchesTone = (status: OrchestrationV2Subagent["status"]) =>
-    filter.tone === null || rowTone(status) === filter.tone;
+  // Workflow members have a child id but no shell on the row. Use the live family snapshot for both.
+  const needsAttention = new Set<string>();
+  if (filter.tone === "attention") {
+    for (const shell of shells) {
+      if (subagentRequest(shell) !== null) needsAttention.add(shell.id);
+    }
+  }
+  const matchesTone = (status: OrchestrationV2Subagent["status"], childThreadId: string | null) =>
+    filter.tone === "attention"
+      ? childThreadId !== null && needsAttention.has(childThreadId)
+      : filter.tone === null || rowTone(status) === filter.tone;
   const matchesQuery = (...texts: ReadonlyArray<string | null | undefined>) =>
     query === "" || texts.some((text) => text?.toLowerCase().includes(query));
   const matchesAgent = (row: ThreadSubagentOverviewRow) => {
     const agent = overviewRowSubagent(row);
-    if (agent === null || !matchesTone(row.status)) return false;
+    if (agent === null || !matchesTone(row.status, row.childThreadId)) return false;
+    if (query === "") return true;
     const { title, detail, runsOn } = resolveSubagentRowPresentation(agent, false, resolve);
     return matchesQuery(title, detail, runsOn, agent.model);
   };
@@ -284,7 +301,7 @@ export function filterThreadAgents(
     let memberMatches = false;
     for (const member of [...phases.flatMap((phase) => phase.members), ...unphasedMembers]) {
       const matches =
-        (matchesTone(member.status) &&
+        (matchesTone(member.status, member.childThreadId) &&
           (nameMatches ||
             matchesQuery(member.title, subagentCardPreview(member), member.error, member.model))) ||
         (member.childThreadId !== null && memberDescendants.has(member.childThreadId as ThreadId));
@@ -292,7 +309,7 @@ export function filterThreadAgents(
       memberIds.add(member.id);
       memberMatches = true;
     }
-    return memberMatches || (nameMatches && matchesTone(row.status));
+    return memberMatches || (nameMatches && matchesTone(row.status, row.childThreadId));
   });
   return { rows, memberDescendants, memberIds };
 }

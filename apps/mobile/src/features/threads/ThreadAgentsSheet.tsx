@@ -156,7 +156,7 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   const filter = filterState.threadKey === threadKey ? filterState.filter : NO_FILTER;
   const setFilter = (next: Partial<ThreadAgentsFilter>) =>
     setFilterState({ threadKey, filter: { ...filter, ...next } });
-  const shown = filterThreadAgents(overview, filter, messages);
+  const shown = filterThreadAgents(overview, filter, descendantShells, messages);
 
   const openChildThread = (child: SubagentThreadTarget, title: string | null = null) => {
     void Haptics.selectionAsync();
@@ -309,6 +309,10 @@ function ThreadAgentsFilterBar(props: {
   const inputRef = useRef<TextInputInstance>(null);
   const tones = [
     { tone: null, label: gt({ context: "filter, agents in any status" })`All` },
+    {
+      tone: "attention",
+      label: gt({ context: "workflow run status: it waits on a person" })`Needs you`,
+    },
     { tone: "working", label: gt({ context: "agent status" })`Working` },
     { tone: "completed", label: gt({ context: "agent status" })`Completed` },
     { tone: "failed", label: gt({ context: "agent status" })`Failed` },
